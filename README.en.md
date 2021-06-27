@@ -1,22 +1,25 @@
 # PlantsVsZombies.net
 
 #### Description
-An opensource cross-platform Plants Vs Zombies remake, written in C#.
+An opensource cross-platform Plants Vs Zombies remake, written in C#, originated from codes in an olde-mobile version.
 
 #### Software Architecture
-Software architecture description
+The whole project comprises of three parts, which are *Lawn*, *Sexy*, and *Sexy.TodLib*.
+*Lawn* contains the very mechanic of the game system, including picking and spawning zombies, setting on the shooter plants, etc.
+*Sexy* works as the intermediate layer between the top-level of the game and XNA framework, providing several managers which help to control multimedia resources, and basic UI widgets.
+*Sexy.TodLib* controls of the rendering of graphic FXs.
 
 #### Installation
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+1.  Clone into local;
+2.	Compile with VS2019;
+3.	Extract game contents (not included in this repo) into the path of the compiled executable;
+4.	Enjoy!
 
 #### Instructions
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+1.  This is an early yet unstable version of the project, things may have broken. If so, please report them as issues, which is very important for me. Thanks to all guys who contribute to this project!
+2.	Save files are storaged in %USERPROFILE%\AppData\Local\IsolatedStorage\RANDOM_STRING\RANDOM_CHARACTERS\YET_ANOTHER_RANDOM_STRING\AppFiles\docs\userdata
 
 #### Contribution
 
@@ -26,11 +29,7 @@ Software architecture description
 4.  Create Pull Request
 
 
-#### Gitee Feature
+#### 联系方式
 
-1.  You can use Readme\_XXX.md to support different languages, such as Readme\_en.md, Readme\_zh.md
-2.  Gitee blog [blog.gitee.com](https://blog.gitee.com)
-3.  Explore open source project [https://gitee.com/explore](https://gitee.com/explore)
-4.  The most valuable open source project [GVP](https://gitee.com/gvp)
-5.  The manual of Gitee [https://gitee.com/help](https://gitee.com/help)
-6.  The most popular members  [https://gitee.com/gitee-stars/](https://gitee.com/gitee-stars/)
+Porting Author: MnJS(2508)
+(OICQ)GroupID：884792079
