@@ -29,7 +29,7 @@ The whole project comprises of three parts, which are *Lawn*, *Sexy*, and *Sexy.
 4.  Create Pull Request
 
 
-#### 联系方式
+#### About Project
 
 Porting Author: MnJS(2508)
-(OICQ)GroupID：884792079
+(OICQ)GroupID: 884792079
