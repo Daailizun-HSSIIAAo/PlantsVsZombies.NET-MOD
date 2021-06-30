@@ -17,7 +17,7 @@ namespace Lawn
 			this.mUserList.mDrawOutline = true;
 			this.mUserList.mJustify = 1;
 			this.mUserList.mItemHeight = (int)Constants.InvertAndScale(24f);
-			this.mButtonMinWidth = (int)Constants.InvertAndScale(130f);
+			this.mButtonMinWidth = (int)Constants.InvertAndScale(100f);
 			this.mRenameButton = GameButton.MakeButton(0, this, "[RENAME_BUTTON]");
 			this.mDeleteButton = GameButton.MakeButton(1, this, "[DELETE_BUTTON]");
 			this.mNumUsers = 0;

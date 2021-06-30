@@ -448,7 +448,15 @@ namespace Sexy
 				return;
 			}
 			g.EndDrawImageTransformed();
-			Graphics.spriteBatch.DrawString(GlobalStaticVars.mGlobalContent.GetLocalizedFont(), theString, new Vector2((float)theX, (float)theY), theColor, 0f, new Vector2(0f, 0f), GlobalStaticVars.mGlobalContent.GetLocalizedFontScale(), SpriteEffects.None, 0f);
+			SpriteFont font = GlobalStaticVars.mGlobalContent.GetLocalizedFont();
+			StringBuilder theSB = new StringBuilder(theString);
+			for(int i = 0; i < theString.Length; i++)
+			{
+				if (!font.Characters.Contains(theString[i])) {
+					theSB[i] = '口'; 
+				}
+			}
+			Graphics.spriteBatch.DrawString(font, theSB, new Vector2((float)theX, (float)theY), theColor, 0f, new Vector2(0f, 0f), GlobalStaticVars.mGlobalContent.GetLocalizedFontScale(), SpriteEffects.None, 0f);
 		}
 
 		

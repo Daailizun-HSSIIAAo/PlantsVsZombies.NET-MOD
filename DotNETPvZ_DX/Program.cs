@@ -3,7 +3,6 @@ using Sexy;
 using System.IO.Compression;
 using System.Windows.Forms;
 
-
 namespace DotNETPvZ
 {
     public static class Program
@@ -22,7 +21,6 @@ namespace DotNETPvZ
                 //MessageBox.Show(AppDomain.CurrentDomain.BaseDirectory, "Info", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 ZipFile.ExtractToDirectory(PackFileName, AppDomain.CurrentDomain.BaseDirectory, true);
 #endif
-
                 game.Run();
 #if !DEBUG
             }

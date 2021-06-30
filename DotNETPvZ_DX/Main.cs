@@ -73,6 +73,7 @@ namespace Sexy
 
 			base.Window.AllowUserResizing = true;
 			base.Window.ClientSizeChanged += new EventHandler<EventArgs>(this.OnResize);
+			base.Window.TextInput += Window_TextInput;
 
 			//PhoneApplicationService.Current.UserIdleDetectionMode = 0;
 			//PhoneApplicationService.Current.Launching += new EventHandler<LaunchingEventArgs>(this.Game_Launching);
@@ -358,16 +359,16 @@ namespace Sexy
 			else if (ms.RightButton == ButtonState.Pressed && this.previousMouseState.RightButton == ButtonState.Released) {
 				GlobalStaticVars.gSexyAppBase.BackButtonPress();
 			}
-			KeyboardState ks = Keyboard.GetState();
+			/*KeyboardState ks = Keyboard.GetState();
 			if (ks.GetPressedKeyCount() == 1) 
 			{
 				this.previousKeyboardState = ks;
 			}
 			if (this.previousKeyboardState.GetPressedKeyCount() == 1 && ks.IsKeyUp(this.previousKeyboardState.GetPressedKeys()[0]))
 			{
-				GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(this.previousKeyboardState.GetPressedKeys()[0].ToString().ToLower().ToCharArray()[0]));
+				GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(this.previousKeyboardState.GetPressedKeys()[0].Character));
 				this.previousKeyboardState = ks;
-			}
+			}*/
 
 
 			this.previousMouseState = ms;
@@ -411,6 +412,13 @@ namespace Sexy
 			
 		}
 
+		private void Window_TextInput(object sender, TextInputEventArgs e)
+		{
+			//MessageBox.Show("KeyInfo",e.Character.ToString(), new[]{ "OK"});
+			GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
+
+			//this.Window.Title = builder.ToString();
+		}
 		protected override void OnActivated(object sender, EventArgs args)
 		{
 			Main.trialModeChecked = false;

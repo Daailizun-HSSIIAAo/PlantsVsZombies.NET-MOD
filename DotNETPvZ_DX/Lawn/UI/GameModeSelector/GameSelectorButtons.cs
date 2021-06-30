@@ -54,6 +54,12 @@ namespace Lawn
 		
 		GameSelector_IZombie,
 		
-		GameSelector_ZenGarden
+		GameSelector_ZenGarden,
+
+		GameSelector_UserDialog,
+
+		GameSelector_ChallengePageSurvival,
+
+		GameSelector_ChallengePageLimbo,
 	}
 }

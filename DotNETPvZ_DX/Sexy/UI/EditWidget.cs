@@ -92,9 +92,8 @@ namespace Sexy
 		public override void GotFocus()
 		{
 			base.GotFocus();
-			Task<string> editTask = KeyboardInput.Show(this.mTitle, this.mDescription, this.mString);
+			Task editTask = KeyboardInput.Show(this.mTitle, this.mDescription, this.mString).ContinueWith(this.KeyboardCallback);
 			//editTask.Start();
-			this.KeyboardCallback(editTask);
 			//if (!Guide.IsVisible)
 			//{
 			//	Guide.BeginShowKeyboardInput(PlayerIndex.One, this.mTitle, this.mDescription, this.mString, new AsyncCallback(this.KeyboardCallback), null);

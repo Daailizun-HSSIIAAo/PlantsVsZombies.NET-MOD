@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
   <PropertyGroup>
-    <OutputType>WinExe</OutputType>
+    <OutputType>Exe</OutputType>
     <TargetFramework>netcoreapp3.1</TargetFramework>
     <PublishReadyToRun>false</PublishReadyToRun>
     <TieredCompilation>false</TieredCompilation>
@@ -18,8 +18,8 @@
   </PropertyGroup>
   <ItemGroup>
 
-	  <TrimmerRootAssembly Include="mscorlib"/>
-	  <TrimmerRootAssembly Include="System.Windows.Forms"/>
+	  <TrimmerRootAssembly Include="mscorlib" />
+	  <TrimmerRootAssembly Include="System.Windows.Forms" />
   </ItemGroup>
 	<ItemGroup>
 		<PackageReference Include="MonoGame.Framework.WindowsDX" Version="3.8.0.1641" />
