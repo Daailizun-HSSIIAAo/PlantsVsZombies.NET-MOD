@@ -573,7 +573,35 @@ namespace Sexy
 		
 		public bool MouseMove(int x, int y)
 		{
-			Debug.ASSERT(false);
+			
+			this.mLastInputUpdateCnt = this.mUpdateCnt;
+			this.mMouseIn = true;
+			this.mLastMouseX = x;
+			this.mLastMouseY = y;
+			if (this.mFocusWidget != null)
+			{
+				Widget widgetAt = this.GetWidgetAt(x, y);
+				TPoint tpoint = this.mFocusWidget.GetAbsPos();
+
+				CGPoint p = new CGPoint(x, y);
+				CGMaths.CGPointTranslate(ref p, -tpoint.mX, -tpoint.mY);
+				this.mFocusWidget.MouseMove((int)p.mX, (int)p.mY);
+				if (widgetAt != mOverWidget)
+				{
+					if (this.mOverWidget == null)
+					{
+						this.mOverWidget = widgetAt;
+						this.MouseEnter(this.mOverWidget);
+						return true;
+					}else
+					{
+						this.MouseLeave(mOverWidget);
+						this.mOverWidget = null;
+					
+					}
+				}
+				
+			}
 			return true;
 		}
 

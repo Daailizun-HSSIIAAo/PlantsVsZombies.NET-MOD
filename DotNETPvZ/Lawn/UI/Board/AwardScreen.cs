@@ -475,19 +475,22 @@ namespace Lawn
 		
 		public virtual void KeyChar(char theChar)
 		{
-			if (theChar == ' ' || theChar == '\r' || theChar == '\u001b')
+			if (mApp.mPlayerInfo.mHasUsedCheatKeys)
 			{
-				this.StartButtonPressed();
-			}
-			if (theChar == '0')
-			{
-				this.mApp.mPlayerInfo.AddCoins(50000);
-				this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
-			}
-			if (theChar == '$')
-			{
-				this.mApp.mPlayerInfo.AddCoins(100);
-				this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
+				if (theChar == ' ' || theChar == '\r' || theChar == '\u001b')
+				{
+					this.StartButtonPressed();
+				}
+				if (theChar == '0')
+				{
+					this.mApp.mPlayerInfo.AddCoins(50000);
+					this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
+				}
+				if (theChar == '$')
+				{
+					this.mApp.mPlayerInfo.AddCoins(100);
+					this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
+				}
 			}
 		}
 

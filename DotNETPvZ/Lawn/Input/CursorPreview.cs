@@ -39,6 +39,7 @@ namespace Lawn
 		public void Draw(Graphics g)
 		{
 			SeedType seedTypeInCursor = this.mBoard.GetSeedTypeInCursor();
+			Debug.OutputDebug<string>(String.Format("CP render: seed = {0}", seedTypeInCursor));
 		}
 
 		

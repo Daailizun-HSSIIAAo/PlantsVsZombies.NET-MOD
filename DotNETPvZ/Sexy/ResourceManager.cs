@@ -1359,49 +1359,56 @@ namespace Sexy
 			{
 				return texture2D;
 			}
-			lock (ResourceManager.DrawLocker)
+
+			RenderTarget2D renderTarget2D = null;
+			if (Main.DO_LOW_MEMORY_OPTIONS)
 			{
-				if (texture2D.Width * texture2D.Height < 4194304)
-				{
-					RenderTarget2D renderTarget2D = null;
-					try
-					{
-						flag = true;
-						lock (SexyAppBase.SplashScreenDrawLock)
-						{
-							if (Main.DO_LOW_MEMORY_OPTIONS)
-							{
-								renderTarget2D = new RenderTarget2D(graphicsDevice, texture2D.Width, texture2D.Height, false, lowMemorySurfaceFormat, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
-							}
-							else
-							{
-								renderTarget2D = new RenderTarget2D(graphicsDevice, texture2D.Width, texture2D.Height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
-							}
-							graphicsDevice.SetRenderTarget(renderTarget2D);
-							graphicsDevice.Clear(Color.Black);
-							ResourceManager.imageLoadSpritebatch.Begin(SpriteSortMode.Immediate, this.blendColorLoadState);
-							ResourceManager.imageLoadSpritebatch.Draw(texture2D, texture2D.Bounds, Color.White);
-							ResourceManager.imageLoadSpritebatch.End();
-							ResourceManager.imageLoadSpritebatch.Begin(SpriteSortMode.Immediate, this.imageLoadBlendAlpha);
-							ResourceManager.imageLoadSpritebatch.Draw(texture2D, texture2D.Bounds, Color.White);
-							ResourceManager.imageLoadSpritebatch.End();
-							graphicsDevice.SetRenderTarget(null);
-							texture2D.Dispose();
-							return renderTarget2D;
-						}
-					}
-					catch (Exception ex)
-					{
-						flag = false;
-						string message = ex.Message;
-						if (renderTarget2D != null)
-						{
-							renderTarget2D.Dispose();
-						}
-					}
-				}
+				renderTarget2D = new RenderTarget2D(graphicsDevice, texture2D.Width, texture2D.Height, false, lowMemorySurfaceFormat, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
 			}
-			if (!flag)
+			else
+			{
+				Debug.OutputDebug<int, int>(texture2D.Width, texture2D.Height);
+				renderTarget2D = new RenderTarget2D(graphicsDevice, texture2D.Width, texture2D.Height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
+			}
+
+
+			lock (ResourceManager.DrawLocker)
+            {
+                if (texture2D.Width * texture2D.Height < 4194304)
+                {
+					
+					try
+                    {
+                        flag = true;
+						
+						lock (SexyAppBase.SplashScreenDrawLock)
+                        {
+                            
+                            graphicsDevice.SetRenderTarget(renderTarget2D);
+                            graphicsDevice.Clear(Color.Black);
+                            ResourceManager.imageLoadSpritebatch.Begin(SpriteSortMode.Immediate, this.blendColorLoadState);
+                            ResourceManager.imageLoadSpritebatch.Draw(texture2D, texture2D.Bounds, Color.White);
+                            ResourceManager.imageLoadSpritebatch.End();
+                            ResourceManager.imageLoadSpritebatch.Begin(SpriteSortMode.Immediate, this.imageLoadBlendAlpha);
+                            ResourceManager.imageLoadSpritebatch.Draw(texture2D, texture2D.Bounds, Color.White);
+                            ResourceManager.imageLoadSpritebatch.End();
+                            graphicsDevice.SetRenderTarget(null);
+                            texture2D.Dispose();
+							return renderTarget2D;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        flag = false;
+                        string message = ex.Message;
+                        if (renderTarget2D != null)
+                        {
+                            renderTarget2D.Dispose();
+                        }
+                    }
+                }
+            }
+            if (!flag)
 			{
 				Color[] array = new Color[texture2D.Width * texture2D.Height];
 				texture2D.GetData<Color>(array);

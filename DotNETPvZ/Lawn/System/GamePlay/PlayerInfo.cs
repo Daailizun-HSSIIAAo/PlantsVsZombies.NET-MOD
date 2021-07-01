@@ -7,18 +7,6 @@ namespace Lawn
 	
 	internal class PlayerInfo
 	{
-		public bool mFullScreen
-		{
-			get
-			{
-				return Main.graphics.IsFullScreen;
-			}
-			set
-			{
-				Main.graphics.IsFullScreen = value;
-			}
-		}
-		
 		public int mLevel
 		{
 			get

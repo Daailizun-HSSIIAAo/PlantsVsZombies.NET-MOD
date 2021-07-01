@@ -28,7 +28,7 @@ namespace Lawn
 			this.mSfxVolumeSlider.SetValue(theApp.GetSfxVolume());
 			this.mVibrateCheckbox = LawnCommon.MakeNewCheckbox(8, this, this.mApp.mPlayerInfo.mDoVibration);
 			//this.mRunWhileLocked = LawnCommon.MakeNewCheckbox(11, this, this.mApp.mPlayerInfo.mRunWhileLocked);
-			this.mFullScreen = LawnCommon.MakeNewCheckbox(0x1000 + 1, this, this.mApp.mPlayerInfo.mFullScreen);
+			this.mCheatCheckBox = LawnCommon.MakeNewCheckbox(11, this, this.mApp.mPlayerInfo.mHasUsedCheatKeys);
 			this.mLinkCredits = new HyperlinkWidget(10, this);
 			this.mLinkCredits.SetFont(Resources.FONT_BRIANNETOD12);
 			this.mLinkCredits.mColor = new SexyColor(255, 255, 136);
@@ -96,7 +96,7 @@ namespace Lawn
 			this.AddWidget(this.mSfxVolumeSlider);
 			this.AddWidget(this.mVibrateCheckbox);
 			//this.AddWidget(this.mRunWhileLocked);
-			this.AddWidget(this.mFullScreen);
+			this.AddWidget(this.mCheatCheckBox);
 			this.AddWidget(this.mBackToGameButton);
 			this.AddWidget(this.mLinkCredits);
 			if (this.mFromGameSelector)
@@ -115,7 +115,7 @@ namespace Lawn
 			this.RemoveWidget(this.mSfxVolumeSlider);
 			this.RemoveWidget(this.mVibrateCheckbox);
 			//this.RemoveWidget(this.mRunWhileLocked);
-			this.RemoveWidget(this.mFullScreen);
+			this.RemoveWidget(this.mCheatCheckBox);
 			this.RemoveWidget(this.mBackToMainButton);
 			this.RemoveWidget(this.mBackToGameButton);
 			this.RemoveWidget(this.mRestartButton);
@@ -137,7 +137,7 @@ namespace Lawn
 			this.mSfxVolumeSlider.Resize(theX2, (int)Constants.InvertAndScale(93f), (int)Constants.InvertAndScale(135f), (int)Constants.InvertAndScale(40f));
 			this.mVibrateCheckbox.Resize(theX2, (int)Constants.InvertAndScale(125f), (int)Constants.InvertAndScale(46f), (int)Constants.InvertAndScale(45f));
 			//this.mRunWhileLocked.Resize(theX2, (int)Constants.InvertAndScale(195f), (int)Constants.InvertAndScale(46f), (int)Constants.InvertAndScale(45f));
-			this.mFullScreen.Resize(theX2, (int)Constants.InvertAndScale(195f), (int)Constants.InvertAndScale(46f), (int)Constants.InvertAndScale(45f));
+			this.mCheatCheckBox.Resize(theX2, (int)Constants.InvertAndScale(195f), (int)Constants.InvertAndScale(46f), (int)Constants.InvertAndScale(45f));
 			this.mMusicVolumeSlider.mY += (int)Constants.InvertAndScale(5f);
 			this.mSfxVolumeSlider.mY += (int)Constants.InvertAndScale(15f);
 			this.mVibrateCheckbox.mY += (int)Constants.InvertAndScale(25f);
@@ -196,7 +196,7 @@ namespace Lawn
 			TodCommon.TodDrawString(g, "[OPTIONS_SOUND_FX]", num2 + Constants.NewOptionsDialog_FXLabel_X, num3 + Constants.NewOptionsDialog_FXLabel_Y + newOptionsDialog_FX_Offset, Resources.FONT_DWARVENTODCRAFT18, theColor, Constants.NewOptionsDialog_VibrationLabel_MaxWidth, DrawStringJustification.DS_ALIGN_RIGHT);
 			TodCommon.TodDrawString(g, "[OPTIONS_VABRATION]", num2 + Constants.NewOptionsDialog_VibrationLabel_X, num3 + Constants.NewOptionsDialog_VibrationLabel_Y + newOptionsDialog_FullScreenOffset, Resources.FONT_DWARVENTODCRAFT18, theColor, Constants.NewOptionsDialog_VibrationLabel_MaxWidth, DrawStringJustification.DS_ALIGN_RIGHT);
 			//TodCommon.TodDrawString(g, "[OPTIONS_RUN_LOCKED]", num2 + Constants.NewOptionsDialog_VibrationLabel_X, num3 + Constants.NewOptionsDialog_LockedLabel_Y + newOptionsDialog_FullScreenOffset, Resources.FONT_DWARVENTODCRAFT18, theColor, Constants.NewOptionsDialog_VibrationLabel_MaxWidth, DrawStringJustification.DS_ALIGN_RIGHT);
-			TodCommon.TodDrawString(g, "[FULL_SCREEN]", 
+			TodCommon.TodDrawString(g, "[OPTIONS_ADDON_CHEAT]", 
 				num2 + Constants.NewOptionsDialog_VibrationLabel_X, 
 				num3 + Constants.NewOptionsDialog_LockedLabel_Y + newOptionsDialog_FullScreenOffset, 
 				Resources.FONT_DWARVENTODCRAFT18, 
@@ -246,17 +246,30 @@ namespace Lawn
 				case 8:
 					this.mApp.mPlayerInfo.mDoVibration = check;
 					return;
+				//case 11:
+				//	this.SetRunWhenLocked(check);
+				//	string theDialogHeader = string.Empty;
+				//	string theDialogLines = string.Empty;
+				//	theDialogHeader = TodStringFile.TodStringTranslate("[WARNING]");
+				//	theDialogLines = TodStringFile.TodStringTranslate("[OPTIONS_RUN_LOCKED_MSG]");
+				//	LawnDialog lawnDialog = this.mApp.DoDialog(Dialogs.RESTART_WARNING, true, theDialogHeader, theDialogLines, "", 3);
+				//	lawnDialog.mLawnYesButton.mLabel = TodStringFile.TodStringTranslate("[DIALOG_BUTTON_OK]");
+				//	return;
 				case 11:
-					this.SetRunWhenLocked(check);
-					string theDialogHeader = string.Empty;
-					string theDialogLines = string.Empty;
-					theDialogHeader = TodStringFile.TodStringTranslate("[WARNING]");
-					theDialogLines = TodStringFile.TodStringTranslate("[OPTIONS_RUN_LOCKED_MSG]");
-					LawnDialog lawnDialog = this.mApp.DoDialog(Dialogs.RESTART_WARNING, true, theDialogHeader, theDialogLines, "", 3);
-					lawnDialog.mLawnYesButton.mLabel = TodStringFile.TodStringTranslate("[DIALOG_BUTTON_OK]");
-					return;
-				case 0x1000 + 1:
-					this.mApp.mPlayerInfo.mFullScreen = check;
+					this.mApp.mPlayerInfo.mHasUsedCheatKeys = check;
+					if (this.mApp.mGameSelector != null) 
+					{
+						if (check)
+						{
+							mApp.mGameSelector.AddWidget(mApp.mGameSelector.mChallengePageSurvivalButton);
+							mApp.mGameSelector.AddWidget(mApp.mGameSelector.mChallengePageLimboButton);
+						}
+						else
+						{
+							mApp.mGameSelector.RemoveWidget(mApp.mGameSelector.mChallengePageSurvivalButton);
+							mApp.mGameSelector.RemoveWidget(mApp.mGameSelector.mChallengePageLimboButton);
+						}
+					}
 					return;
 				default:
 					return;
@@ -423,7 +436,8 @@ namespace Lawn
 		
 		public Checkbox mRunWhileLocked;
 
-		public Checkbox mFullScreen;
+
+		public Checkbox mCheatCheckBox;
 
 		
 		public string mVersion = string.Empty;

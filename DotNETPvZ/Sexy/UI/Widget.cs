@@ -300,6 +300,7 @@ namespace Sexy
 		
 		public virtual void MouseEnter()
 		{
+			
 		}
 
 		
@@ -310,6 +311,8 @@ namespace Sexy
 		
 		public virtual void MouseMove(int x, int y)
 		{
+			Debug.OutputDebug<string>(String.Format("mouse moved: x={0} y={1}",x,y));
+			
 		}
 
 		

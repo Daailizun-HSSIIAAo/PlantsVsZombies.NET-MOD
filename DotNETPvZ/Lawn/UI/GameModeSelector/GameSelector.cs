@@ -64,12 +64,12 @@ namespace Lawn
             this.ToggleGameButton((int)this.mSelectedQuickplayButtonId);
             this.mMoreGamesListWidget = new MoreGamesListWidget(this.mApp);
 
-            this.mUserButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_UserDialog, this, "切换用户");
+            this.mUserButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_UserDialog, this, "[GAMESELECTOR_SWITCH_USER]");
             mUserButton.Resize(Constants.MAIN_MENU_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(90f), (int)Constants.InvertAndScale(120f), (int)Constants.InvertAndScale(30f));
             float limboBtnOffset = 190;
-            this.mChallengePageSurvivalButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_ChallengePageSurvival, this, "生存模式");
+            this.mChallengePageSurvivalButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_ChallengePageSurvival, this, "[GAMESELECTOR_SURVIVAL]");
             mChallengePageSurvivalButton.Resize(Constants.QUICKPLAY_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(limboBtnOffset), (int)Constants.InvertAndScale(100f), (int)Constants.InvertAndScale(30f));
-            this.mChallengePageLimboButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_ChallengePageLimbo, this, "杂项");
+            this.mChallengePageLimboButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_ChallengePageLimbo, this, "[GAMESELECTOR_LIMBO]");
             mChallengePageLimboButton.Resize(Constants.QUICKPLAY_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(limboBtnOffset+30f), (int)Constants.InvertAndScale(100f), (int)Constants.InvertAndScale(30f));
 
             this.LoadGames();
@@ -109,10 +109,12 @@ namespace Lawn
             this.AddWidget(this.mZenGardenButton);
 
             this.AddWidget(this.mUserButton);
-            this.AddWidget(this.mChallengePageSurvivalButton);
-            this.AddWidget(this.mChallengePageLimboButton);
+            if (mApp.mPlayerInfo != null && mApp.mPlayerInfo.mHasUsedCheatKeys)
+            {
+                this.AddWidget(this.mChallengePageSurvivalButton);
+                this.AddWidget(this.mChallengePageLimboButton);
+            }
 
-            
             if (this.mApp.mPlayerInfo != null && this.mApp.mPlayerInfo.mHasUnlockedPuzzleMode)
             {
                 this.AddWidget(this.mVaseBreakerButton);
@@ -784,30 +786,33 @@ namespace Lawn
 
         public override void KeyChar(SexyChar theChar)
         {
-            if (theChar.value_type == 'u' && this.mApp.mPlayerInfo != null)
+            if (mApp.mPlayerInfo.mHasUsedCheatKeys)
             {
-                this.mApp.mPlayerInfo.mFinishedAdventure = 2;
-                this.mApp.mPlayerInfo.AddCoins(50000);
-                this.mApp.mPlayerInfo.mHasUsedCheatKeys = true;
-                this.mApp.mPlayerInfo.mHasUnlockedMinigames = true;
-                this.mApp.mPlayerInfo.mHasUnlockedPuzzleMode = true;
-                this.mApp.mPlayerInfo.mHasUnlockedSurvivalMode = true;
-                for (int i = 0; i < 200; i++)
+                if (theChar.value_type == 'u' && this.mApp.mPlayerInfo != null)
                 {
-                    GameMode gameMode = i + GameMode.GAMEMODE_SURVIVAL_NORMAL_STAGE_1;
-                    if (gameMode != GameMode.GAMEMODE_SCARY_POTTER_ENDLESS && gameMode != GameMode.GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS && gameMode != GameMode.GAMEMODE_SURVIVAL_ENDLESS_STAGE_3)
+                    this.mApp.mPlayerInfo.mFinishedAdventure = 2;
+                    this.mApp.mPlayerInfo.AddCoins(50000);
+                    this.mApp.mPlayerInfo.mHasUsedCheatKeys = true;
+                    this.mApp.mPlayerInfo.mHasUnlockedMinigames = true;
+                    this.mApp.mPlayerInfo.mHasUnlockedPuzzleMode = true;
+                    this.mApp.mPlayerInfo.mHasUnlockedSurvivalMode = true;
+                    for (int i = 0; i < 200; i++)
                     {
-                        this.mApp.mPlayerInfo.mChallengeRecords[i] = 20;
+                        GameMode gameMode = i + GameMode.GAMEMODE_SURVIVAL_NORMAL_STAGE_1;
+                        if (gameMode != GameMode.GAMEMODE_SCARY_POTTER_ENDLESS && gameMode != GameMode.GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS && gameMode != GameMode.GAMEMODE_SURVIVAL_ENDLESS_STAGE_3)
+                        {
+                            this.mApp.mPlayerInfo.mChallengeRecords[i] = 20;
+                        }
                     }
+                    for (int j = 0; j < 80; j++)
+                    {
+                        this.mApp.mPlayerInfo.mPurchases[j] = 1;
+                    }
+                    this.mApp.mPlayerInfo.mPurchases[7] = 0;
+                    this.SyncProfile(true);
+                    string savedGameName = LawnCommon.GetSavedGameName(GameMode.GAMEMODE_ADVENTURE, (int)this.mApp.mPlayerInfo.mId);
+                    this.mApp.EraseFile(savedGameName);
                 }
-                for (int j = 0; j < 80; j++)
-                {
-                    this.mApp.mPlayerInfo.mPurchases[j] = 1;
-                }
-                this.mApp.mPlayerInfo.mPurchases[7] = 0;
-                this.SyncProfile(true);
-                string savedGameName = LawnCommon.GetSavedGameName(GameMode.GAMEMODE_ADVENTURE, (int)this.mApp.mPlayerInfo.mId);
-                this.mApp.EraseFile(savedGameName);
             }
         }
 

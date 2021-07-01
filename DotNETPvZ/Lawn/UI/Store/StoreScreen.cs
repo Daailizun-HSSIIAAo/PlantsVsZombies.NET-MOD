@@ -384,33 +384,36 @@ namespace Lawn
 
         public virtual void KeyChar(char theChar)
         {
-            if (this.mBubbleClickToContinue && (theChar == ' ' || theChar == '\r'))
+            if (mApp.mPlayerInfo.mHasUsedCheatKeys)
             {
-                this.AdvanceCrazyDaveDialog();
-                return;
-            }
-            if (theChar == 'c' || theChar == 'C')
-            {
-                this.mEasyBuyingCheat = true;
-                this.mNextButton.mMouseVisible = true;
-                this.mNextButton.SetDisabled(false);
-                this.mPrevButton.mMouseVisible = true;
-                this.mPrevButton.SetDisabled(false);
-            }
-            if (theChar == '0')
-            {
-                this.mApp.mPlayerInfo.AddCoins(50000);
-                this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
-            }
-            if (theChar == '$')
-            {
-                this.mApp.mPlayerInfo.AddCoins(100);
-                this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
-            }
-            if (theChar == 'l')
-            {
-                this.mApp.mDebugTrialLocked = !this.mApp.mDebugTrialLocked;
-                this.mApp.mTrialType = TrialType.TRIAL_STAGELOCKED;
+                if (this.mBubbleClickToContinue && (theChar == ' ' || theChar == '\r'))
+                {
+                    this.AdvanceCrazyDaveDialog();
+                    return;
+                }
+                if (theChar == 'c' || theChar == 'C')
+                {
+                    this.mEasyBuyingCheat = true;
+                    this.mNextButton.mMouseVisible = true;
+                    this.mNextButton.SetDisabled(false);
+                    this.mPrevButton.mMouseVisible = true;
+                    this.mPrevButton.SetDisabled(false);
+                }
+                if (theChar == '0')
+                {
+                    this.mApp.mPlayerInfo.AddCoins(50000);
+                    this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
+                }
+                if (theChar == '$')
+                {
+                    this.mApp.mPlayerInfo.AddCoins(100);
+                    this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
+                }
+                if (theChar == 'l')
+                {
+                    this.mApp.mDebugTrialLocked = !this.mApp.mDebugTrialLocked;
+                    this.mApp.mTrialType = TrialType.TRIAL_STAGELOCKED;
+                }
             }
         }
 

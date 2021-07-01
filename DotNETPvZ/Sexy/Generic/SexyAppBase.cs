@@ -537,8 +537,7 @@ namespace Sexy
 			return theDialog;
 		}
 
-		
-		public int GetDialogCount()
+        public int GetDialogCount()
 		{
 			return Enumerable.Count<KeyValuePair<int, Dialog>>(this.mDialogMap);
 		}
@@ -667,6 +666,11 @@ namespace Sexy
 		public void KeyChar(SexyChar ch)
 		{
 			this.mWidgetManager.KeyChar(ch);
+		}
+
+		public bool MouseMove(int x, int y)
+		{
+			return mWidgetManager.MouseMove(x, y);
 		}
 
 		public void TouchBegan(_Touch touch)

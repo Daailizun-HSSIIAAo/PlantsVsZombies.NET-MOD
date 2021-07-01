@@ -225,6 +225,7 @@ namespace Sexy
 		
 		public override void MouseEnter()
 		{
+			Debug.OutputDebug<string>(String.Format("mouse Enter:{0}",this.mLabel));
 			base.MouseEnter();
 			if (this.mOverAlphaFadeInSpeed == 0.0 && this.mOverAlpha > 0.0)
 			{

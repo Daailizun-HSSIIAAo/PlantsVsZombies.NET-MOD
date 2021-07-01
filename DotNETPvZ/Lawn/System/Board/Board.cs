@@ -1890,8 +1890,12 @@ namespace Lawn
 		
 		public override void MouseMove(int x, int y)
 		{
+			//Debug.OutputDebug<string>(String.Format("mouse moved: x={0}, y={1}", x, y));
+			this.mLastToolX = x;
+			this.mLastToolY = y;
 			base.MouseMove(x, y);
 			this.mChallenge.MouseMove(x, y);
+			
 		}
 
 		
@@ -2034,8 +2038,8 @@ namespace Lawn
 			base.MouseUp(x, y, theClickCount);
 			if (this.mIgnoreMouseUp)
 			{
-				this.mLastToolX = (this.mLastToolY = -1);
-				this.mLastToolX = 0;
+				//this.mLastToolX = (this.mLastToolY = -1);
+				//this.mLastToolX = 0;
 				return;
 			}
 			if (this.mIgnoreNextMouseUp)
@@ -2142,7 +2146,7 @@ namespace Lawn
 						this.mApp.DoBackToMain();
 					}
 				}
-				this.mLastToolX = (this.mLastToolY = -1);
+				//this.mLastToolX = (this.mLastToolY = -1);
 				return;
 			}
 		}
@@ -2150,841 +2154,844 @@ namespace Lawn
 		
 		public override void KeyChar(SexyChar theChar)
 		{
-			char value_type = theChar.value_type;
-			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN)
+			if (mApp.mPlayerInfo.mHasUsedCheatKeys)
 			{
-				if (value_type == 'm')
+				char value_type = theChar.value_type;
+				if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN)
 				{
-					if (this.mApp.mZenGarden.IsZenGardenFull(true))
-					{
-						return;
-					}
-					PottedPlant pottedPlant = new PottedPlant();
-					pottedPlant.InitializePottedPlant(SeedType.SEED_MARIGOLD);
-					pottedPlant.mPlantAge = PottedPlantAge.PLANTAGE_FULL;
-					pottedPlant.mDrawVariation = (DrawVariation)TodCommon.RandRangeInt(2, 12);
-					this.mApp.mZenGarden.AddPottedPlant(pottedPlant);
-					return;
-				}
-				else
-				{
-					if (value_type == '+')
-					{
-						while (!this.mApp.mZenGarden.IsZenGardenFull(true))
-						{
-							SeedType theSeedType = this.mApp.mZenGarden.PickRandomSeedType();
-							PottedPlant pottedPlant2 = new PottedPlant();
-							pottedPlant2.InitializePottedPlant(theSeedType);
-							pottedPlant2.mPlantAge = PottedPlantAge.PLANTAGE_FULL;
-							this.mApp.mZenGarden.AddPottedPlant(pottedPlant2);
-						}
-						return;
-					}
-					if (value_type == '-')
-					{
-						this.mPlants.Clear();
-						this.mApp.mPlayerInfo.mNumPottedPlants = 0;
-						return;
-					}
-					if (value_type == 'a')
+					if (value_type == 'm')
 					{
 						if (this.mApp.mZenGarden.IsZenGardenFull(true))
 						{
 							return;
 						}
-						SeedType theSeedType2 = this.mApp.mZenGarden.PickRandomSeedType();
-						PottedPlant pottedPlant3 = new PottedPlant();
-						pottedPlant3.InitializePottedPlant(theSeedType2);
-						pottedPlant3.mPlantAge = PottedPlantAge.PLANTAGE_SMALL;
-						this.mApp.mZenGarden.AddPottedPlant(pottedPlant3);
+						PottedPlant pottedPlant = new PottedPlant();
+						pottedPlant.InitializePottedPlant(SeedType.SEED_MARIGOLD);
+						pottedPlant.mPlantAge = PottedPlantAge.PLANTAGE_FULL;
+						pottedPlant.mDrawVariation = (DrawVariation)TodCommon.RandRangeInt(2, 12);
+						this.mApp.mZenGarden.AddPottedPlant(pottedPlant);
 						return;
 					}
 					else
 					{
-						if (value_type == 'f')
+						if (value_type == '+')
 						{
-							int num = -1;
-							Plant plant = null;
-							while (this.IteratePlants(ref plant, ref num))
+							while (!this.mApp.mZenGarden.IsZenGardenFull(true))
 							{
-								if (this.GetZenToolAt(plant.mPlantCol, plant.mRow) == null && plant.mPottedPlantIndex >= 0)
-								{
-									PottedPlant thePottedPlant = this.mApp.mZenGarden.PottedPlantFromIndex(plant.mPottedPlantIndex);
-									PottedPlantNeed plantsNeed = this.mApp.mZenGarden.GetPlantsNeed(thePottedPlant);
-									if (plantsNeed == PottedPlantNeed.PLANTNEED_WATER)
-									{
-										plant.mHighlighted = true;
-										this.mApp.mZenGarden.MouseDownWithFeedingTool(plant.mX, plant.mY, CursorType.CURSOR_TYPE_WATERING_CAN);
-										return;
-									}
-									if (plantsNeed == PottedPlantNeed.PLANTNEED_FERTILIZER)
-									{
-										plant.mHighlighted = true;
-										if (this.mApp.mPlayerInfo.mPurchases[14] <= 1000)
-										{
-											this.mApp.mPlayerInfo.mPurchases[14] = 1001;
-										}
-										this.mApp.mZenGarden.MouseDownWithFeedingTool(plant.mX, plant.mY, CursorType.CURSOR_TYPE_FERTILIZER);
-										return;
-									}
-									if (plantsNeed == PottedPlantNeed.PLANTNEED_BUGSPRAY)
-									{
-										plant.mHighlighted = true;
-										if (this.mApp.mPlayerInfo.mPurchases[15] <= 1000)
-										{
-											this.mApp.mPlayerInfo.mPurchases[15] = 1001;
-										}
-										this.mApp.mZenGarden.MouseDownWithFeedingTool(plant.mX, plant.mY, CursorType.CURSOR_TYPE_BUG_SPRAY);
-										return;
-									}
-									if (plantsNeed == PottedPlantNeed.PLANTNEED_PHONOGRAPH)
-									{
-										plant.mHighlighted = true;
-										this.mApp.mZenGarden.MouseDownWithFeedingTool(plant.mX, plant.mY, CursorType.CURSOR_TYPE_PHONOGRAPH);
-										return;
-									}
-								}
+								SeedType theSeedType = this.mApp.mZenGarden.PickRandomSeedType();
+								PottedPlant pottedPlant2 = new PottedPlant();
+								pottedPlant2.InitializePottedPlant(theSeedType);
+								pottedPlant2.mPlantAge = PottedPlantAge.PLANTAGE_FULL;
+								this.mApp.mZenGarden.AddPottedPlant(pottedPlant2);
 							}
 							return;
 						}
-						if (value_type == 'r')
+						if (value_type == '-')
 						{
-							int num2 = -1;
-							Plant plant2 = null;
-							while (this.IteratePlants(ref plant2, ref num2))
-							{
-								if (plant2.mPottedPlantIndex >= 0)
-								{
-									Debug.ASSERT(plant2.mPottedPlantIndex < this.mApp.mPlayerInfo.mNumPottedPlants);
-									PottedPlant thePottedPlant2 = this.mApp.mPlayerInfo.mPottedPlant[plant2.mPottedPlantIndex];
-									this.mApp.mZenGarden.ResetPlantTimers(thePottedPlant2);
-								}
-							}
+							this.mPlants.Clear();
+							this.mApp.mPlayerInfo.mNumPottedPlants = 0;
 							return;
 						}
-						if (value_type == 's')
+						if (value_type == 'a')
 						{
-							if (this.mApp.mZenGarden.IsStinkySleeping())
+							if (this.mApp.mZenGarden.IsZenGardenFull(true))
 							{
-								this.mApp.mZenGarden.WakeStinky();
 								return;
 							}
-							this.mApp.mZenGarden.ResetStinkyTimers();
+							SeedType theSeedType2 = this.mApp.mZenGarden.PickRandomSeedType();
+							PottedPlant pottedPlant3 = new PottedPlant();
+							pottedPlant3.InitializePottedPlant(theSeedType2);
+							pottedPlant3.mPlantAge = PottedPlantAge.PLANTAGE_SMALL;
+							this.mApp.mZenGarden.AddPottedPlant(pottedPlant3);
 							return;
 						}
-						else if (value_type == 'c')
+						else
 						{
-							if (this.mApp.mPlayerInfo.mPurchases[26] < 1000)
+							if (value_type == 'f')
 							{
-								this.mApp.mPlayerInfo.mPurchases[26] = 1001;
+								int num = -1;
+								Plant plant = null;
+								while (this.IteratePlants(ref plant, ref num))
+								{
+									if (this.GetZenToolAt(plant.mPlantCol, plant.mRow) == null && plant.mPottedPlantIndex >= 0)
+									{
+										PottedPlant thePottedPlant = this.mApp.mZenGarden.PottedPlantFromIndex(plant.mPottedPlantIndex);
+										PottedPlantNeed plantsNeed = this.mApp.mZenGarden.GetPlantsNeed(thePottedPlant);
+										if (plantsNeed == PottedPlantNeed.PLANTNEED_WATER)
+										{
+											plant.mHighlighted = true;
+											this.mApp.mZenGarden.MouseDownWithFeedingTool(plant.mX, plant.mY, CursorType.CURSOR_TYPE_WATERING_CAN);
+											return;
+										}
+										if (plantsNeed == PottedPlantNeed.PLANTNEED_FERTILIZER)
+										{
+											plant.mHighlighted = true;
+											if (this.mApp.mPlayerInfo.mPurchases[14] <= 1000)
+											{
+												this.mApp.mPlayerInfo.mPurchases[14] = 1001;
+											}
+											this.mApp.mZenGarden.MouseDownWithFeedingTool(plant.mX, plant.mY, CursorType.CURSOR_TYPE_FERTILIZER);
+											return;
+										}
+										if (plantsNeed == PottedPlantNeed.PLANTNEED_BUGSPRAY)
+										{
+											plant.mHighlighted = true;
+											if (this.mApp.mPlayerInfo.mPurchases[15] <= 1000)
+											{
+												this.mApp.mPlayerInfo.mPurchases[15] = 1001;
+											}
+											this.mApp.mZenGarden.MouseDownWithFeedingTool(plant.mX, plant.mY, CursorType.CURSOR_TYPE_BUG_SPRAY);
+											return;
+										}
+										if (plantsNeed == PottedPlantNeed.PLANTNEED_PHONOGRAPH)
+										{
+											plant.mHighlighted = true;
+											this.mApp.mZenGarden.MouseDownWithFeedingTool(plant.mX, plant.mY, CursorType.CURSOR_TYPE_PHONOGRAPH);
+											return;
+										}
+									}
+								}
 								return;
 							}
-							this.mApp.mPlayerInfo.mPurchases[26]++;
-							return;
-						}
-						else if (value_type == ']')
-						{
-							PottedPlant pottedPlantInWheelbarrow = this.mApp.mZenGarden.GetPottedPlantInWheelbarrow();
-							if (pottedPlantInWheelbarrow != null)
+							if (value_type == 'r')
 							{
-								pottedPlantInWheelbarrow.mSeedType++;
-								if (pottedPlantInWheelbarrow.mSeedType == SeedType.SEED_GATLINGPEA)
+								int num2 = -1;
+								Plant plant2 = null;
+								while (this.IteratePlants(ref plant2, ref num2))
 								{
-									pottedPlantInWheelbarrow.mSeedType = SeedType.SEED_PEASHOOTER;
+									if (plant2.mPottedPlantIndex >= 0)
+									{
+										Debug.ASSERT(plant2.mPottedPlantIndex < this.mApp.mPlayerInfo.mNumPottedPlants);
+										PottedPlant thePottedPlant2 = this.mApp.mPlayerInfo.mPottedPlant[plant2.mPottedPlantIndex];
+										this.mApp.mZenGarden.ResetPlantTimers(thePottedPlant2);
+									}
 								}
-								if (pottedPlantInWheelbarrow.mSeedType == SeedType.SEED_FLOWERPOT)
+								return;
+							}
+							if (value_type == 's')
+							{
+								if (this.mApp.mZenGarden.IsStinkySleeping())
+								{
+									this.mApp.mZenGarden.WakeStinky();
+									return;
+								}
+								this.mApp.mZenGarden.ResetStinkyTimers();
+								return;
+							}
+							else if (value_type == 'c')
+							{
+								if (this.mApp.mPlayerInfo.mPurchases[26] < 1000)
+								{
+									this.mApp.mPlayerInfo.mPurchases[26] = 1001;
+									return;
+								}
+								this.mApp.mPlayerInfo.mPurchases[26]++;
+								return;
+							}
+							else if (value_type == ']')
+							{
+								PottedPlant pottedPlantInWheelbarrow = this.mApp.mZenGarden.GetPottedPlantInWheelbarrow();
+								if (pottedPlantInWheelbarrow != null)
 								{
 									pottedPlantInWheelbarrow.mSeedType++;
+									if (pottedPlantInWheelbarrow.mSeedType == SeedType.SEED_GATLINGPEA)
+									{
+										pottedPlantInWheelbarrow.mSeedType = SeedType.SEED_PEASHOOTER;
+									}
+									if (pottedPlantInWheelbarrow.mSeedType == SeedType.SEED_FLOWERPOT)
+									{
+										pottedPlantInWheelbarrow.mSeedType++;
+									}
 								}
+								return;
 							}
-							return;
 						}
 					}
 				}
-			}
-			if (this.mApp.mGameMode == GameMode.GAMEMODE_TREE_OF_WISDOM)
-			{
-				if (value_type == 'f')
+				if (this.mApp.mGameMode == GameMode.GAMEMODE_TREE_OF_WISDOM)
 				{
-					if (this.mApp.mPlayerInfo.mPurchases[28] <= 1000)
+					if (value_type == 'f')
 					{
-						this.mApp.mPlayerInfo.mPurchases[28] = 1001;
-					}
-					this.mChallenge.TreeOfWisdomFertilize();
-					return;
-				}
-				if (value_type == 'g')
-				{
-					this.mChallenge.TreeOfWisdomGrow();
-					return;
-				}
-				if (value_type == 'b')
-				{
-					this.mChallenge.mChallengeStateCounter = 1;
-					return;
-				}
-				if (value_type == '0')
-				{
-					int currentChallengeIndex = this.mApp.GetCurrentChallengeIndex();
-					this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex] = 0;
-					this.mChallenge.TreeOfWisdomGrow();
-					return;
-				}
-				if (value_type == '1')
-				{
-					int currentChallengeIndex2 = this.mApp.GetCurrentChallengeIndex();
-					this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex2] = 9;
-					this.mChallenge.TreeOfWisdomGrow();
-					return;
-				}
-				if (value_type == '2')
-				{
-					int currentChallengeIndex3 = this.mApp.GetCurrentChallengeIndex();
-					this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex3] = 19;
-					this.mChallenge.TreeOfWisdomGrow();
-					return;
-				}
-				if (value_type == '3')
-				{
-					int currentChallengeIndex4 = this.mApp.GetCurrentChallengeIndex();
-					this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex4] = 29;
-					this.mChallenge.TreeOfWisdomGrow();
-					return;
-				}
-				if (value_type == '4')
-				{
-					int currentChallengeIndex5 = this.mApp.GetCurrentChallengeIndex();
-					this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex5] = 39;
-					this.mChallenge.TreeOfWisdomGrow();
-					return;
-				}
-				if (value_type == '5')
-				{
-					int currentChallengeIndex6 = this.mApp.GetCurrentChallengeIndex();
-					this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex6] = 49;
-					this.mChallenge.TreeOfWisdomGrow();
-					return;
-				}
-				if (value_type == '6')
-				{
-					int currentChallengeIndex7 = this.mApp.GetCurrentChallengeIndex();
-					this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex7] = 98;
-					this.mChallenge.TreeOfWisdomGrow();
-					return;
-				}
-				if (value_type == '7')
-				{
-					int currentChallengeIndex8 = this.mApp.GetCurrentChallengeIndex();
-					this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex8] = 498;
-					this.mChallenge.TreeOfWisdomGrow();
-					return;
-				}
-				if (value_type == '8')
-				{
-					int currentChallengeIndex9 = this.mApp.GetCurrentChallengeIndex();
-					this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex9] = 998;
-					this.mChallenge.TreeOfWisdomGrow();
-				}
-				return;
-			}
-			else
-			{
-				Zombie bossZombie;
-				if (value_type == '<')
-				{
-					this.mApp.DoNewOptions(false);
-				}
-				else if (value_type == '2')
-				{
-					this.AddZombie(ZombieType.ZOMBIE_DIGGER, GameConstants.ZOMBIE_WAVE_DEBUG);
-				}
-				else if (value_type == 'l')
-				{
-					this.mApp.DoCheatDialog();
-				}
-				else if (value_type == '#')
-				{
-					if (this.mApp.IsSurvivalMode())
-					{
-						if (this.mApp.mGameScene == GameScenes.SCENE_LEVEL_INTRO)
+						if (this.mApp.mPlayerInfo.mPurchases[28] <= 1000)
 						{
-							return;
+							this.mApp.mPlayerInfo.mPurchases[28] = 1001;
 						}
-						this.mCurrentWave = this.mNumWaves;
-						this.mChallenge.mSurvivalStage += 5;
-						this.RemoveAllZombies();
-						this.FadeOutLevel();
-					}
-					else
-					{
-						bossZombie = this.GetBossZombie();
-						if (bossZombie != null)
-						{
-							bossZombie.ApplyBossSmokeParticles(true);
-						}
-					}
-				}
-				else if (value_type == '!')
-				{
-					this.mApp.mBoardResult = BoardResult.BOARDRESULT_CHEAT;
-					if (this.IsLastStandStageWithRepick())
-					{
-						if (this.mNextSurvivalStageCounter == 0)
-						{
-							this.mCurrentWave = this.mNumWaves;
-							this.RemoveAllZombies();
-							this.FadeOutLevel();
-						}
-					}
-					else if ((this.mApp.IsScaryPotterLevel() && !this.IsFinalScaryPotterStage()) || this.mApp.IsEndlessIZombie(this.mApp.mGameMode))
-					{
-						if (this.mNextSurvivalStageCounter == 0)
-						{
-							this.RemoveAllZombies();
-							this.FadeOutLevel();
-						}
-					}
-					else if (this.mApp.IsSurvivalMode())
-					{
-						if (this.mApp.mGameScene == GameScenes.SCENE_LEVEL_INTRO)
-						{
-							return;
-						}
-						this.mCurrentWave = this.mNumWaves;
-						if (!this.IsSurvivalStageWithRepick())
-						{
-							this.RemoveAllZombies();
-						}
-						this.FadeOutLevel();
-					}
-					else
-					{
-						this.RemoveAllZombies();
-						this.FadeOutLevel();
-						this.mBoardFadeOutCounter = 200;
-					}
-				}
-				else if (value_type == '+')
-				{
-					this.mApp.mBoardResult = BoardResult.BOARDRESULT_CHEAT;
-					if (this.IsLastStandStageWithRepick())
-					{
-						if (this.mNextSurvivalStageCounter == 0)
-						{
-							this.mCurrentWave = this.mNumWaves;
-							this.RemoveAllZombies();
-							this.FadeOutLevel();
-						}
-					}
-					else if ((this.mApp.IsScaryPotterLevel() && !this.IsFinalScaryPotterStage()) || this.mApp.IsEndlessIZombie(this.mApp.mGameMode))
-					{
-						if (this.mNextSurvivalStageCounter == 0)
-						{
-							this.RemoveAllZombies();
-							this.FadeOutLevel();
-						}
-					}
-					else if (this.mApp.IsSurvivalEndless(this.mApp.mGameMode))
-					{
-						if (this.mApp.mGameScene == GameScenes.SCENE_LEVEL_INTRO)
-						{
-							return;
-						}
-						this.mCurrentWave = this.mNumWaves;
-						this.RemoveAllZombies();
-						this.FadeOutLevel();
-					}
-					else if (this.mApp.IsSurvivalMode())
-					{
-						this.mChallenge.mSurvivalStage = 5;
-						this.RemoveAllZombies();
-						this.FadeOutLevel();
-						this.mBoardFadeOutCounter = 200;
-					}
-					else
-					{
-						this.RemoveAllZombies();
-						this.FadeOutLevel();
-						this.mBoardFadeOutCounter = 200;
-					}
-				}
-				else if (value_type == '8')
-				{
-					this.mApp.mEasyPlantingCheat = !this.mApp.mEasyPlantingCheat;
-				}
-				else if (value_type == '7')
-				{
-					this.mApp.ToggleSlowMo();
-				}
-				else if (value_type == '6')
-				{
-					this.mApp.ToggleFastMo();
-				}
-				else if (value_type == 'z')
-				{
-					this.ClearAdviceImmediately();
-					this.DisplayAdviceAgain("[ADVICE_HUGE_WAVE]", MessageStyle.MESSAGE_STYLE_HUGE_WAVE, AdviceType.ADVICE_HUGE_WAVE);
-					this.mHugeWaveCountDown = 750;
-					this.mDebugTextMode++;
-					if (this.mDebugTextMode > DebugTextMode.DEBUG_TEXT_COLLISION)
-					{
-						this.mDebugTextMode = DebugTextMode.DEBUG_TEXT_NONE;
-					}
-				}
-				if (this.mApp.mGameScene != GameScenes.SCENE_PLAYING)
-				{
-					return;
-				}
-				bossZombie = this.GetBossZombie();
-				if (bossZombie != null && !bossZombie.IsDeadOrDying())
-				{
-					if (value_type == 'b')
-					{
-						bossZombie.mBossBungeeCounter = 0;
-						return;
-					}
-					if (value_type == 'u')
-					{
-						bossZombie.mSummonCounter = 0;
-						return;
-					}
-					if (value_type == 's')
-					{
-						bossZombie.mBossStompCounter = 0;
-						return;
-					}
-					if (value_type == 'r')
-					{
-						bossZombie.BossRVAttack();
-						return;
-					}
-					if (value_type == 'h')
-					{
-						bossZombie.mBossHeadCounter = 0;
-						return;
-					}
-					if (value_type == 'd')
-					{
-						bossZombie.TakeDamage(10000, 0U);
-						return;
-					}
-				}
-				if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2)
-				{
-					if (value_type == 'w')
-					{
-						this.AddZombie(ZombieType.ZOMBIE_WALLNUT_HEAD, GameConstants.ZOMBIE_WAVE_DEBUG);
-						return;
-					}
-					if (value_type == 't')
-					{
-						this.AddZombie(ZombieType.ZOMBIE_TALLNUT_HEAD, GameConstants.ZOMBIE_WAVE_DEBUG);
-						return;
-					}
-					if (value_type == 'j')
-					{
-						this.AddZombie(ZombieType.ZOMBIE_JALAPENO_HEAD, GameConstants.ZOMBIE_WAVE_DEBUG);
+						this.mChallenge.TreeOfWisdomFertilize();
 						return;
 					}
 					if (value_type == 'g')
 					{
-						this.AddZombie(ZombieType.ZOMBIE_GATLING_HEAD, GameConstants.ZOMBIE_WAVE_DEBUG);
+						this.mChallenge.TreeOfWisdomGrow();
 						return;
 					}
-					if (value_type == 's')
+					if (value_type == 'b')
 					{
-						this.AddZombie(ZombieType.ZOMBIE_SQUASH_HEAD, GameConstants.ZOMBIE_WAVE_DEBUG);
+						this.mChallenge.mChallengeStateCounter = 1;
 						return;
 					}
+					if (value_type == '0')
+					{
+						int currentChallengeIndex = this.mApp.GetCurrentChallengeIndex();
+						this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex] = 0;
+						this.mChallenge.TreeOfWisdomGrow();
+						return;
+					}
+					if (value_type == '1')
+					{
+						int currentChallengeIndex2 = this.mApp.GetCurrentChallengeIndex();
+						this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex2] = 9;
+						this.mChallenge.TreeOfWisdomGrow();
+						return;
+					}
+					if (value_type == '2')
+					{
+						int currentChallengeIndex3 = this.mApp.GetCurrentChallengeIndex();
+						this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex3] = 19;
+						this.mChallenge.TreeOfWisdomGrow();
+						return;
+					}
+					if (value_type == '3')
+					{
+						int currentChallengeIndex4 = this.mApp.GetCurrentChallengeIndex();
+						this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex4] = 29;
+						this.mChallenge.TreeOfWisdomGrow();
+						return;
+					}
+					if (value_type == '4')
+					{
+						int currentChallengeIndex5 = this.mApp.GetCurrentChallengeIndex();
+						this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex5] = 39;
+						this.mChallenge.TreeOfWisdomGrow();
+						return;
+					}
+					if (value_type == '5')
+					{
+						int currentChallengeIndex6 = this.mApp.GetCurrentChallengeIndex();
+						this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex6] = 49;
+						this.mChallenge.TreeOfWisdomGrow();
+						return;
+					}
+					if (value_type == '6')
+					{
+						int currentChallengeIndex7 = this.mApp.GetCurrentChallengeIndex();
+						this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex7] = 98;
+						this.mChallenge.TreeOfWisdomGrow();
+						return;
+					}
+					if (value_type == '7')
+					{
+						int currentChallengeIndex8 = this.mApp.GetCurrentChallengeIndex();
+						this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex8] = 498;
+						this.mChallenge.TreeOfWisdomGrow();
+						return;
+					}
+					if (value_type == '8')
+					{
+						int currentChallengeIndex9 = this.mApp.GetCurrentChallengeIndex();
+						this.mApp.mPlayerInfo.mChallengeRecords[currentChallengeIndex9] = 998;
+						this.mChallenge.TreeOfWisdomGrow();
+					}
+					return;
 				}
-				if (value_type == 'q' && this.mApp.IsSurvivalEndless(this.mApp.mGameMode))
+				else
 				{
-					this.mApp.mEasyPlantingCheat = true;
-					for (int i = 0; i < Constants.MAX_GRIDSIZEY; i++)
+					Zombie bossZombie;
+					if (value_type == '<')
 					{
-						for (int j = 0; j < Constants.GRIDSIZEX; j++)
+						this.mApp.DoNewOptions(false);
+					}
+					else if (value_type == '2')
+					{
+						this.AddZombie(ZombieType.ZOMBIE_DIGGER, GameConstants.ZOMBIE_WAVE_DEBUG);
+					}
+					else if (value_type == 'l')
+					{
+						this.mApp.DoCheatDialog();
+					}
+					else if (value_type == '#')
+					{
+						if (this.mApp.IsSurvivalMode())
 						{
-							if (this.CanPlantAt(j, i, SeedType.SEED_LILYPAD) == PlantingReason.PLANTING_OK)
+							if (this.mApp.mGameScene == GameScenes.SCENE_LEVEL_INTRO)
 							{
-								this.AddPlant(j, i, SeedType.SEED_LILYPAD, SeedType.SEED_NONE);
+								return;
 							}
-							if (this.CanPlantAt(j, i, SeedType.SEED_PUMPKINSHELL) == PlantingReason.PLANTING_OK && (j <= 6 || this.IsPoolSquare(j, i)))
+							this.mCurrentWave = this.mNumWaves;
+							this.mChallenge.mSurvivalStage += 5;
+							this.RemoveAllZombies();
+							this.FadeOutLevel();
+						}
+						else
+						{
+							bossZombie = this.GetBossZombie();
+							if (bossZombie != null)
 							{
-								this.AddPlant(j, i, SeedType.SEED_PUMPKINSHELL, SeedType.SEED_NONE);
+								bossZombie.ApplyBossSmokeParticles(true);
 							}
-							if (this.CanPlantAt(j, i, SeedType.SEED_GATLINGPEA) == PlantingReason.PLANTING_OK)
+						}
+					}
+					else if (value_type == '!')
+					{
+						this.mApp.mBoardResult = BoardResult.BOARDRESULT_CHEAT;
+						if (this.IsLastStandStageWithRepick())
+						{
+							if (this.mNextSurvivalStageCounter == 0)
 							{
-								if (j < 5)
+								this.mCurrentWave = this.mNumWaves;
+								this.RemoveAllZombies();
+								this.FadeOutLevel();
+							}
+						}
+						else if ((this.mApp.IsScaryPotterLevel() && !this.IsFinalScaryPotterStage()) || this.mApp.IsEndlessIZombie(this.mApp.mGameMode))
+						{
+							if (this.mNextSurvivalStageCounter == 0)
+							{
+								this.RemoveAllZombies();
+								this.FadeOutLevel();
+							}
+						}
+						else if (this.mApp.IsSurvivalMode())
+						{
+							if (this.mApp.mGameScene == GameScenes.SCENE_LEVEL_INTRO)
+							{
+								return;
+							}
+							this.mCurrentWave = this.mNumWaves;
+							if (!this.IsSurvivalStageWithRepick())
+							{
+								this.RemoveAllZombies();
+							}
+							this.FadeOutLevel();
+						}
+						else
+						{
+							this.RemoveAllZombies();
+							this.FadeOutLevel();
+							this.mBoardFadeOutCounter = 200;
+						}
+					}
+					else if (value_type == '+')
+					{
+						this.mApp.mBoardResult = BoardResult.BOARDRESULT_CHEAT;
+						if (this.IsLastStandStageWithRepick())
+						{
+							if (this.mNextSurvivalStageCounter == 0)
+							{
+								this.mCurrentWave = this.mNumWaves;
+								this.RemoveAllZombies();
+								this.FadeOutLevel();
+							}
+						}
+						else if ((this.mApp.IsScaryPotterLevel() && !this.IsFinalScaryPotterStage()) || this.mApp.IsEndlessIZombie(this.mApp.mGameMode))
+						{
+							if (this.mNextSurvivalStageCounter == 0)
+							{
+								this.RemoveAllZombies();
+								this.FadeOutLevel();
+							}
+						}
+						else if (this.mApp.IsSurvivalEndless(this.mApp.mGameMode))
+						{
+							if (this.mApp.mGameScene == GameScenes.SCENE_LEVEL_INTRO)
+							{
+								return;
+							}
+							this.mCurrentWave = this.mNumWaves;
+							this.RemoveAllZombies();
+							this.FadeOutLevel();
+						}
+						else if (this.mApp.IsSurvivalMode())
+						{
+							this.mChallenge.mSurvivalStage = 5;
+							this.RemoveAllZombies();
+							this.FadeOutLevel();
+							this.mBoardFadeOutCounter = 200;
+						}
+						else
+						{
+							this.RemoveAllZombies();
+							this.FadeOutLevel();
+							this.mBoardFadeOutCounter = 200;
+						}
+					}
+					else if (value_type == '8')
+					{
+						this.mApp.mEasyPlantingCheat = !this.mApp.mEasyPlantingCheat;
+					}
+					else if (value_type == '7')
+					{
+						this.mApp.ToggleSlowMo();
+					}
+					else if (value_type == '6')
+					{
+						this.mApp.ToggleFastMo();
+					}
+					else if (value_type == 'z')
+					{
+						this.ClearAdviceImmediately();
+						this.DisplayAdviceAgain("[ADVICE_HUGE_WAVE]", MessageStyle.MESSAGE_STYLE_HUGE_WAVE, AdviceType.ADVICE_HUGE_WAVE);
+						this.mHugeWaveCountDown = 750;
+						this.mDebugTextMode++;
+						if (this.mDebugTextMode > DebugTextMode.DEBUG_TEXT_COLLISION)
+						{
+							this.mDebugTextMode = DebugTextMode.DEBUG_TEXT_NONE;
+						}
+					}
+					if (this.mApp.mGameScene != GameScenes.SCENE_PLAYING)
+					{
+						return;
+					}
+					bossZombie = this.GetBossZombie();
+					if (bossZombie != null && !bossZombie.IsDeadOrDying())
+					{
+						if (value_type == 'b')
+						{
+							bossZombie.mBossBungeeCounter = 0;
+							return;
+						}
+						if (value_type == 'u')
+						{
+							bossZombie.mSummonCounter = 0;
+							return;
+						}
+						if (value_type == 's')
+						{
+							bossZombie.mBossStompCounter = 0;
+							return;
+						}
+						if (value_type == 'r')
+						{
+							bossZombie.BossRVAttack();
+							return;
+						}
+						if (value_type == 'h')
+						{
+							bossZombie.mBossHeadCounter = 0;
+							return;
+						}
+						if (value_type == 'd')
+						{
+							bossZombie.TakeDamage(10000, 0U);
+							return;
+						}
+					}
+					if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2)
+					{
+						if (value_type == 'w')
+						{
+							this.AddZombie(ZombieType.ZOMBIE_WALLNUT_HEAD, GameConstants.ZOMBIE_WAVE_DEBUG);
+							return;
+						}
+						if (value_type == 't')
+						{
+							this.AddZombie(ZombieType.ZOMBIE_TALLNUT_HEAD, GameConstants.ZOMBIE_WAVE_DEBUG);
+							return;
+						}
+						if (value_type == 'j')
+						{
+							this.AddZombie(ZombieType.ZOMBIE_JALAPENO_HEAD, GameConstants.ZOMBIE_WAVE_DEBUG);
+							return;
+						}
+						if (value_type == 'g')
+						{
+							this.AddZombie(ZombieType.ZOMBIE_GATLING_HEAD, GameConstants.ZOMBIE_WAVE_DEBUG);
+							return;
+						}
+						if (value_type == 's')
+						{
+							this.AddZombie(ZombieType.ZOMBIE_SQUASH_HEAD, GameConstants.ZOMBIE_WAVE_DEBUG);
+							return;
+						}
+					}
+					if (value_type == 'q' && this.mApp.IsSurvivalEndless(this.mApp.mGameMode))
+					{
+						this.mApp.mEasyPlantingCheat = true;
+						for (int i = 0; i < Constants.MAX_GRIDSIZEY; i++)
+						{
+							for (int j = 0; j < Constants.GRIDSIZEX; j++)
+							{
+								if (this.CanPlantAt(j, i, SeedType.SEED_LILYPAD) == PlantingReason.PLANTING_OK)
 								{
-									this.AddPlant(j, i, SeedType.SEED_GATLINGPEA, SeedType.SEED_NONE);
+									this.AddPlant(j, i, SeedType.SEED_LILYPAD, SeedType.SEED_NONE);
 								}
-								else if (j == 5)
+								if (this.CanPlantAt(j, i, SeedType.SEED_PUMPKINSHELL) == PlantingReason.PLANTING_OK && (j <= 6 || this.IsPoolSquare(j, i)))
 								{
-									this.AddPlant(j, i, SeedType.SEED_TORCHWOOD, SeedType.SEED_NONE);
+									this.AddPlant(j, i, SeedType.SEED_PUMPKINSHELL, SeedType.SEED_NONE);
 								}
-								else if (j == 6)
+								if (this.CanPlantAt(j, i, SeedType.SEED_GATLINGPEA) == PlantingReason.PLANTING_OK)
 								{
-									this.AddPlant(j, i, SeedType.SEED_SPLITPEA, SeedType.SEED_NONE);
-								}
-								else if (i == 2 || i == 3)
-								{
-									this.AddPlant(j, i, SeedType.SEED_GLOOMSHROOM, SeedType.SEED_NONE);
-									if (this.CanPlantAt(j, i, SeedType.SEED_INSTANT_COFFEE) == PlantingReason.PLANTING_OK)
+									if (j < 5)
 									{
-										this.AddPlant(j, i, SeedType.SEED_INSTANT_COFFEE, SeedType.SEED_NONE);
+										this.AddPlant(j, i, SeedType.SEED_GATLINGPEA, SeedType.SEED_NONE);
+									}
+									else if (j == 5)
+									{
+										this.AddPlant(j, i, SeedType.SEED_TORCHWOOD, SeedType.SEED_NONE);
+									}
+									else if (j == 6)
+									{
+										this.AddPlant(j, i, SeedType.SEED_SPLITPEA, SeedType.SEED_NONE);
+									}
+									else if (i == 2 || i == 3)
+									{
+										this.AddPlant(j, i, SeedType.SEED_GLOOMSHROOM, SeedType.SEED_NONE);
+										if (this.CanPlantAt(j, i, SeedType.SEED_INSTANT_COFFEE) == PlantingReason.PLANTING_OK)
+										{
+											this.AddPlant(j, i, SeedType.SEED_INSTANT_COFFEE, SeedType.SEED_NONE);
+										}
 									}
 								}
 							}
 						}
-					}
-					return;
-				}
-				if (value_type == 'q' && this.mApp.IsIZombieLevel())
-				{
-					this.mApp.mEasyPlantingCheat = true;
-					if (this.mApp.IsIZombieLevel())
-					{
-						for (int k = 0; k < 5; k++)
-						{
-							this.mChallenge.IZombiePlaceZombie(ZombieType.ZOMBIE_FOOTBALL, 6, k);
-						}
 						return;
 					}
-				}
-				else if (value_type == 'q')
-				{
-					this.mApp.mEasyPlantingCheat = true;
-					for (int l = 0; l < Constants.MAX_GRIDSIZEY; l++)
+					if (value_type == 'q' && this.mApp.IsIZombieLevel())
 					{
-						for (int m = 0; m < Constants.GRIDSIZEX; m++)
+						this.mApp.mEasyPlantingCheat = true;
+						if (this.mApp.IsIZombieLevel())
 						{
-							if (this.StageHasRoof() && this.CanPlantAt(m, l, SeedType.SEED_FLOWERPOT) == PlantingReason.PLANTING_OK)
+							for (int k = 0; k < 5; k++)
 							{
-								this.AddPlant(m, l, SeedType.SEED_FLOWERPOT, SeedType.SEED_NONE);
+								this.mChallenge.IZombiePlaceZombie(ZombieType.ZOMBIE_FOOTBALL, 6, k);
 							}
-							if (this.CanPlantAt(m, l, SeedType.SEED_LILYPAD) == PlantingReason.PLANTING_OK)
-							{
-								this.AddPlant(m, l, SeedType.SEED_LILYPAD, SeedType.SEED_NONE);
-							}
-							if (this.CanPlantAt(m, l, SeedType.SEED_THREEPEATER) == PlantingReason.PLANTING_OK)
-							{
-								this.AddPlant(m, l, SeedType.SEED_THREEPEATER, SeedType.SEED_NONE);
-							}
+							return;
 						}
 					}
-					if (!this.mChallenge.UpdateZombieSpawning())
+					else if (value_type == 'q')
 					{
-						int num3 = Math.Min(this.mNumWaves - this.mCurrentWave, 20);
-						for (int n = 0; n < num3; n++)
+						this.mApp.mEasyPlantingCheat = true;
+						for (int l = 0; l < Constants.MAX_GRIDSIZEY; l++)
 						{
-							this.SpawnZombieWave();
-						}
-					}
-					if (this.mApp.IsScaryPotterLevel())
-					{
-						int num4 = -1;
-						GridItem gridItem = null;
-						while (this.IterateGridItems(ref gridItem, ref num4))
-						{
-							if (gridItem.mGridItemType == GridItemType.GRIDITEM_SCARY_POT)
+							for (int m = 0; m < Constants.GRIDSIZEX; m++)
 							{
-								this.mChallenge.ScaryPotterOpenPot(gridItem);
+								if (this.StageHasRoof() && this.CanPlantAt(m, l, SeedType.SEED_FLOWERPOT) == PlantingReason.PLANTING_OK)
+								{
+									this.AddPlant(m, l, SeedType.SEED_FLOWERPOT, SeedType.SEED_NONE);
+								}
+								if (this.CanPlantAt(m, l, SeedType.SEED_LILYPAD) == PlantingReason.PLANTING_OK)
+								{
+									this.AddPlant(m, l, SeedType.SEED_LILYPAD, SeedType.SEED_NONE);
+								}
+								if (this.CanPlantAt(m, l, SeedType.SEED_THREEPEATER) == PlantingReason.PLANTING_OK)
+								{
+									this.AddPlant(m, l, SeedType.SEED_THREEPEATER, SeedType.SEED_NONE);
+								}
 							}
 						}
-						return;
-					}
-				}
-				else if (value_type == ']')
-				{
-					this.mApp.mEasyPlantingCheat = true;
-					for (int num5 = 0; num5 < Constants.MAX_GRIDSIZEY; num5++)
-					{
-						for (int num6 = 0; num6 < Constants.GRIDSIZEX; num6++)
+						if (!this.mChallenge.UpdateZombieSpawning())
 						{
-							if (this.StageHasRoof() && this.CanPlantAt(num6, num5, SeedType.SEED_FLOWERPOT) == PlantingReason.PLANTING_OK)
+							int num3 = Math.Min(this.mNumWaves - this.mCurrentWave, 20);
+							for (int n = 0; n < num3; n++)
 							{
-								this.AddPlant(num6, num5, SeedType.SEED_FLOWERPOT, SeedType.SEED_NONE);
-							}
-							if (this.CanPlantAt(num6, num5, SeedType.SEED_LILYPAD) == PlantingReason.PLANTING_OK)
-							{
-								this.AddPlant(num6, num5, SeedType.SEED_LILYPAD, SeedType.SEED_NONE);
-							}
-							if (this.CanPlantAt(num6, num5, SeedType.SEED_PEASHOOTER) == PlantingReason.PLANTING_OK)
-							{
-								this.AddPlant(num6, num5, SeedType.SEED_PEASHOOTER, SeedType.SEED_NONE);
+								this.SpawnZombieWave();
 							}
 						}
-					}
-					if (!this.mChallenge.UpdateZombieSpawning())
-					{
-						int num7 = Math.Min(this.mNumWaves - this.mCurrentWave, 20);
-						for (int num8 = 0; num8 < num7; num8++)
+						if (this.mApp.IsScaryPotterLevel())
 						{
-							this.SpawnZombieWave();
+							int num4 = -1;
+							GridItem gridItem = null;
+							while (this.IterateGridItems(ref gridItem, ref num4))
+							{
+								if (gridItem.mGridItemType == GridItemType.GRIDITEM_SCARY_POT)
+								{
+									this.mChallenge.ScaryPotterOpenPot(gridItem);
+								}
+							}
+							return;
 						}
 					}
-					if (this.mApp.IsScaryPotterLevel())
+					else if (value_type == ']')
 					{
-						int num9 = -1;
-						GridItem gridItem2 = null;
-						while (this.IterateGridItems(ref gridItem2, ref num9))
+						this.mApp.mEasyPlantingCheat = true;
+						for (int num5 = 0; num5 < Constants.MAX_GRIDSIZEY; num5++)
 						{
-							if (gridItem2.mGridItemType == GridItemType.GRIDITEM_SCARY_POT)
+							for (int num6 = 0; num6 < Constants.GRIDSIZEX; num6++)
 							{
-								this.mChallenge.ScaryPotterOpenPot(gridItem2);
+								if (this.StageHasRoof() && this.CanPlantAt(num6, num5, SeedType.SEED_FLOWERPOT) == PlantingReason.PLANTING_OK)
+								{
+									this.AddPlant(num6, num5, SeedType.SEED_FLOWERPOT, SeedType.SEED_NONE);
+								}
+								if (this.CanPlantAt(num6, num5, SeedType.SEED_LILYPAD) == PlantingReason.PLANTING_OK)
+								{
+									this.AddPlant(num6, num5, SeedType.SEED_LILYPAD, SeedType.SEED_NONE);
+								}
+								if (this.CanPlantAt(num6, num5, SeedType.SEED_PEASHOOTER) == PlantingReason.PLANTING_OK)
+								{
+									this.AddPlant(num6, num5, SeedType.SEED_PEASHOOTER, SeedType.SEED_NONE);
+								}
 							}
 						}
-						return;
-					}
-				}
-				else if (value_type == '[')
-				{
-					if (!this.mChallenge.UpdateZombieSpawning())
-					{
-						int num10 = 1;
-						for (int num11 = 0; num11 < num10; num11++)
+						if (!this.mChallenge.UpdateZombieSpawning())
 						{
-							this.SpawnZombieWave();
+							int num7 = Math.Min(this.mNumWaves - this.mCurrentWave, 20);
+							for (int num8 = 0; num8 < num7; num8++)
+							{
+								this.SpawnZombieWave();
+							}
 						}
-						return;
-					}
-				}
-				else if (value_type == '?' || value_type == '/')
-				{
-					if (this.mHugeWaveCountDown > 0)
-					{
-						this.mHugeWaveCountDown = 1;
-						return;
-					}
-					this.mZombieCountDown = 6;
-					return;
-				}
-				else if (value_type == 'b')
-				{
-					if (this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED_TWIST)
-					{
-						this.AddZombie(ZombieType.ZOMBIE_BUNGEE, GameConstants.ZOMBIE_WAVE_DEBUG);
-						return;
-					}
-				}
-				else
-				{
-					if (value_type == 'O')
-					{
-						this.AddZombie(ZombieType.ZOMBIE_FOOTBALL, GameConstants.ZOMBIE_WAVE_DEBUG);
-						return;
-					}
-					if (value_type == 's')
-					{
-						this.AddZombie(ZombieType.ZOMBIE_DOOR, GameConstants.ZOMBIE_WAVE_DEBUG);
-						return;
-					}
-					if (value_type == 'L')
-					{
-						this.AddZombie(ZombieType.ZOMBIE_LADDER, GameConstants.ZOMBIE_WAVE_DEBUG);
-						return;
-					}
-					if (value_type == 'y')
-					{
-						this.AddZombie(ZombieType.ZOMBIE_YETI, GameConstants.ZOMBIE_WAVE_DEBUG);
-						return;
-					}
-					if (value_type == 'a')
-					{
-						this.AddZombie(ZombieType.ZOMBIE_FLAG, GameConstants.ZOMBIE_WAVE_DEBUG);
-						return;
-					}
-					if (value_type == 'w')
-					{
-						this.AddZombie(ZombieType.ZOMBIE_NEWSPAPER, GameConstants.ZOMBIE_WAVE_DEBUG);
-						return;
-					}
-					if (value_type == 'F')
-					{
-						this.AddZombie(ZombieType.ZOMBIE_BALLOON, GameConstants.ZOMBIE_WAVE_DEBUG);
-						return;
-					}
-					if (value_type == 'n')
-					{
-						if (this.StageHasPool())
+						if (this.mApp.IsScaryPotterLevel())
 						{
-							this.AddZombie(ZombieType.ZOMBIE_SNORKEL, GameConstants.ZOMBIE_WAVE_DEBUG);
+							int num9 = -1;
+							GridItem gridItem2 = null;
+							while (this.IterateGridItems(ref gridItem2, ref num9))
+							{
+								if (gridItem2.mGridItemType == GridItemType.GRIDITEM_SCARY_POT)
+								{
+									this.mChallenge.ScaryPotterOpenPot(gridItem2);
+								}
+							}
+							return;
+						}
+					}
+					else if (value_type == '[')
+					{
+						if (!this.mChallenge.UpdateZombieSpawning())
+						{
+							int num10 = 1;
+							for (int num11 = 0; num11 < num10; num11++)
+							{
+								this.SpawnZombieWave();
+							}
+							return;
+						}
+					}
+					else if (value_type == '?' || value_type == '/')
+					{
+						if (this.mHugeWaveCountDown > 0)
+						{
+							this.mHugeWaveCountDown = 1;
+							return;
+						}
+						this.mZombieCountDown = 6;
+						return;
+					}
+					else if (value_type == 'b')
+					{
+						if (this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED_TWIST)
+						{
+							this.AddZombie(ZombieType.ZOMBIE_BUNGEE, GameConstants.ZOMBIE_WAVE_DEBUG);
 							return;
 						}
 					}
 					else
 					{
-						if (value_type == 'c')
+						if (value_type == 'O')
 						{
-							this.AddZombie(ZombieType.ZOMBIE_TRAFFIC_CONE, GameConstants.ZOMBIE_WAVE_DEBUG);
+							this.AddZombie(ZombieType.ZOMBIE_FOOTBALL, GameConstants.ZOMBIE_WAVE_DEBUG);
 							return;
 						}
-						if (value_type == 'm')
+						if (value_type == 's')
 						{
-							this.AddZombie(ZombieType.ZOMBIE_DANCER, GameConstants.ZOMBIE_WAVE_DEBUG);
+							this.AddZombie(ZombieType.ZOMBIE_DOOR, GameConstants.ZOMBIE_WAVE_DEBUG);
 							return;
 						}
-						if (value_type == '*')
+						if (value_type == 'L')
 						{
-							Console.Write("CRASHING ON PURPOSE\n");
-							Debug.ASSERT(false);
+							this.AddZombie(ZombieType.ZOMBIE_LADDER, GameConstants.ZOMBIE_WAVE_DEBUG);
 							return;
 						}
-						if (value_type == ' ')
+						if (value_type == 'y')
 						{
-							this.mApp.DoPauseDialog();
+							this.AddZombie(ZombieType.ZOMBIE_YETI, GameConstants.ZOMBIE_WAVE_DEBUG);
 							return;
 						}
-						if (value_type == 'h')
+						if (value_type == 'a')
 						{
-							this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
+							this.AddZombie(ZombieType.ZOMBIE_FLAG, GameConstants.ZOMBIE_WAVE_DEBUG);
 							return;
 						}
-						if (value_type == 'H')
+						if (value_type == 'w')
 						{
-							this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
-							this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
-							this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
-							this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
-							this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
+							this.AddZombie(ZombieType.ZOMBIE_NEWSPAPER, GameConstants.ZOMBIE_WAVE_DEBUG);
 							return;
 						}
-						if (value_type == 'D')
+						if (value_type == 'F')
 						{
-							this.AddZombie(ZombieType.ZOMBIE_DIGGER, GameConstants.ZOMBIE_WAVE_DEBUG);
+							this.AddZombie(ZombieType.ZOMBIE_BALLOON, GameConstants.ZOMBIE_WAVE_DEBUG);
 							return;
 						}
-						if (value_type == 'p')
-						{
-							this.AddZombie(ZombieType.ZOMBIE_POLEVAULTER, GameConstants.ZOMBIE_WAVE_DEBUG);
-							return;
-						}
-						if (value_type == 'P')
-						{
-							this.AddZombie(ZombieType.ZOMBIE_POGO, GameConstants.ZOMBIE_WAVE_DEBUG);
-							return;
-						}
-						if (value_type == 'R')
+						if (value_type == 'n')
 						{
 							if (this.StageHasPool())
 							{
-								this.AddZombie(ZombieType.ZOMBIE_DOLPHIN_RIDER, GameConstants.ZOMBIE_WAVE_DEBUG);
+								this.AddZombie(ZombieType.ZOMBIE_SNORKEL, GameConstants.ZOMBIE_WAVE_DEBUG);
 								return;
 							}
 						}
 						else
 						{
-							if (value_type == 'j')
+							if (value_type == 'c')
 							{
-								this.AddZombie(ZombieType.ZOMBIE_JACK_IN_THE_BOX, GameConstants.ZOMBIE_WAVE_DEBUG);
+								this.AddZombie(ZombieType.ZOMBIE_TRAFFIC_CONE, GameConstants.ZOMBIE_WAVE_DEBUG);
 								return;
 							}
-							if (value_type == 'g')
+							if (value_type == 'm')
 							{
-								this.AddZombie(ZombieType.ZOMBIE_GARGANTUAR, GameConstants.ZOMBIE_WAVE_DEBUG);
+								this.AddZombie(ZombieType.ZOMBIE_DANCER, GameConstants.ZOMBIE_WAVE_DEBUG);
 								return;
 							}
-							if (value_type == 'G')
+							if (value_type == '*')
 							{
-								this.AddZombie(ZombieType.ZOMBIE_REDEYE_GARGANTUAR, GameConstants.ZOMBIE_WAVE_DEBUG);
+								Console.Write("CRASHING ON PURPOSE\n");
+								Debug.ASSERT(false);
 								return;
 							}
-							if (value_type == 'i')
+							if (value_type == ' ')
 							{
-								this.AddZombie(ZombieType.ZOMBIE_ZAMBONI, GameConstants.ZOMBIE_WAVE_DEBUG);
+								this.mApp.DoPauseDialog();
 								return;
 							}
-							if (value_type == 'C')
+							if (value_type == 'h')
 							{
-								this.AddZombie(ZombieType.ZOMBIE_CATAPULT, GameConstants.ZOMBIE_WAVE_DEBUG);
+								this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
 								return;
 							}
-							if (value_type == '1')
+							if (value_type == 'H')
 							{
-								Plant topPlantAt = this.GetTopPlantAt(0, 0, PlantPriority.TOPPLANT_ANY);
-								if (topPlantAt != null)
+								this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
+								this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
+								this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
+								this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
+								this.AddZombie(ZombieType.ZOMBIE_PAIL, GameConstants.ZOMBIE_WAVE_DEBUG);
+								return;
+							}
+							if (value_type == 'D')
+							{
+								this.AddZombie(ZombieType.ZOMBIE_DIGGER, GameConstants.ZOMBIE_WAVE_DEBUG);
+								return;
+							}
+							if (value_type == 'p')
+							{
+								this.AddZombie(ZombieType.ZOMBIE_POLEVAULTER, GameConstants.ZOMBIE_WAVE_DEBUG);
+								return;
+							}
+							if (value_type == 'P')
+							{
+								this.AddZombie(ZombieType.ZOMBIE_POGO, GameConstants.ZOMBIE_WAVE_DEBUG);
+								return;
+							}
+							if (value_type == 'R')
+							{
+								if (this.StageHasPool())
 								{
-									topPlantAt.Die();
-									this.mChallenge.ZombieAtePlant(null, topPlantAt);
+									this.AddZombie(ZombieType.ZOMBIE_DOLPHIN_RIDER, GameConstants.ZOMBIE_WAVE_DEBUG);
 									return;
 								}
 							}
 							else
 							{
-								if (value_type == 'B')
+								if (value_type == 'j')
 								{
-									this.mFogBlownCountDown = 2200;
+									this.AddZombie(ZombieType.ZOMBIE_JACK_IN_THE_BOX, GameConstants.ZOMBIE_WAVE_DEBUG);
 									return;
 								}
-								if (value_type == 't')
+								if (value_type == 'g')
 								{
-									if (!this.CanAddBobSled())
+									this.AddZombie(ZombieType.ZOMBIE_GARGANTUAR, GameConstants.ZOMBIE_WAVE_DEBUG);
+									return;
+								}
+								if (value_type == 'G')
+								{
+									this.AddZombie(ZombieType.ZOMBIE_REDEYE_GARGANTUAR, GameConstants.ZOMBIE_WAVE_DEBUG);
+									return;
+								}
+								if (value_type == 'i')
+								{
+									this.AddZombie(ZombieType.ZOMBIE_ZAMBONI, GameConstants.ZOMBIE_WAVE_DEBUG);
+									return;
+								}
+								if (value_type == 'C')
+								{
+									this.AddZombie(ZombieType.ZOMBIE_CATAPULT, GameConstants.ZOMBIE_WAVE_DEBUG);
+									return;
+								}
+								if (value_type == '1')
+								{
+									Plant topPlantAt = this.GetTopPlantAt(0, 0, PlantPriority.TOPPLANT_ANY);
+									if (topPlantAt != null)
 									{
-										int num12 = RandomNumbers.NextNumber(5);
-										int num13 = 400;
-										if (this.StageHasPool())
-										{
-											num12 = RandomNumbers.NextNumber(2);
-										}
-										else if (this.StageHasRoof())
-										{
-											num13 = 500;
-										}
-										this.mIceTimer[num12] = 3000;
-										this.mIceMinX[num12] = num13;
-									}
-									this.AddZombie(ZombieType.ZOMBIE_BOBSLED, GameConstants.ZOMBIE_WAVE_DEBUG);
-									return;
-								}
-								if (value_type == 'r')
-								{
-									this.SpawnZombiesFromGraves();
-									return;
-								}
-								if (value_type == '0')
-								{
-									this.AddSunMoney(100);
-									this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
-									return;
-								}
-								if (value_type == '9')
-								{
-									this.AddSunMoney(999999);
-									this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
-									return;
-								}
-								if (value_type == '$')
-								{
-									this.mApp.mPlayerInfo.AddCoins(100);
-									this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
-									this.ShowCoinBank();
-									return;
-								}
-								if (value_type == '-')
-								{
-									this.mSunMoney -= 100;
-									if (this.mSunMoney < 0)
-									{
-										this.mSunMoney = 0;
+										topPlantAt.Die();
+										this.mChallenge.ZombieAtePlant(null, topPlantAt);
 										return;
 									}
 								}
 								else
 								{
-									if (value_type == '%')
+									if (value_type == 'B')
 									{
+										this.mFogBlownCountDown = 2200;
 										return;
 									}
-									if (value_type == 'M')
+									if (value_type == 't')
 									{
-										this.mLawnMowers.Clear();
+										if (!this.CanAddBobSled())
+										{
+											int num12 = RandomNumbers.NextNumber(5);
+											int num13 = 400;
+											if (this.StageHasPool())
+											{
+												num12 = RandomNumbers.NextNumber(2);
+											}
+											else if (this.StageHasRoof())
+											{
+												num13 = 500;
+											}
+											this.mIceTimer[num12] = 3000;
+											this.mIceMinX[num12] = num13;
+										}
+										this.AddZombie(ZombieType.ZOMBIE_BOBSLED, GameConstants.ZOMBIE_WAVE_DEBUG);
+										return;
+									}
+									if (value_type == 'r')
+									{
+										this.SpawnZombiesFromGraves();
+										return;
+									}
+									if (value_type == '0')
+									{
+										this.AddSunMoney(100);
+										this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
+										return;
+									}
+									if (value_type == '9')
+									{
+										this.AddSunMoney(999999);
+										this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
+										return;
+									}
+									if (value_type == '$')
+									{
+										this.mApp.mPlayerInfo.AddCoins(100);
+										this.mApp.PlaySample(Resources.SOUND_BUTTONCLICK);
+										this.ShowCoinBank();
+										return;
+									}
+									if (value_type == '-')
+									{
+										this.mSunMoney -= 100;
+										if (this.mSunMoney < 0)
+										{
+											this.mSunMoney = 0;
+											return;
+										}
+									}
+									else
+									{
+										if (value_type == '%')
+										{
+											return;
+										}
+										if (value_type == 'M')
+										{
+											this.mLawnMowers.Clear();
+										}
 									}
 								}
 							}
 						}
 					}
+					return;
 				}
-				return;
 			}
 		}
 
@@ -3288,7 +3295,7 @@ namespace Lawn
 		//shovel. hammer. etc.
 		public void DrawCursorOverlay(Graphics g)
 		{
-			if (this.mTimeStopCounter == 0 && this.mIsDown && ((float)this.mLastToolX >= (float)Constants.LAWN_XMIN * Constants.S || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN) && this.mCursorObject.BeginDraw(g))
+			if (this.mTimeStopCounter == 0 /*&& this.mIsDown && ((float)this.mLastToolX >= (float)Constants.LAWN_XMIN * Constants.S || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN)*/ && this.mCursorObject.BeginDraw(g))
 			{
 				this.mCursorObject.DrawTopLayer(g);
 				this.mCursorObject.EndDraw(g);

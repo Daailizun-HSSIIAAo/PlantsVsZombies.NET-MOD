@@ -532,17 +532,20 @@ namespace Lawn
 		
 		public override void KeyChar(SexyChar theChar)
 		{
-			if (this.mChooseState == SeedChooserState.CHOOSE_VIEW_LAWN && (theChar.value_type == ' ' || theChar.value_type == '\r' || theChar.value_type == '\u001b'))
+			if (mApp.mPlayerInfo.mHasUsedCheatKeys)
 			{
-				this.CancelLawnView();
-				return;
+				if (this.mChooseState == SeedChooserState.CHOOSE_VIEW_LAWN && (theChar.value_type == ' ' || theChar.value_type == '\r' || theChar.value_type == '\u001b'))
+				{
+					this.CancelLawnView();
+					return;
+				}
+				if (this.mApp.mTodCheatKeys && theChar == KeyCode.KEYCODE_ESCAPE)
+				{
+					this.PickRandomSeeds();
+					return;
+				}
+				this.mBoard.KeyChar(theChar);
 			}
-			if (this.mApp.mTodCheatKeys && theChar == KeyCode.KEYCODE_ESCAPE)
-			{
-				this.PickRandomSeeds();
-				return;
-			}
-			this.mBoard.KeyChar(theChar);
 		}
 
 		
