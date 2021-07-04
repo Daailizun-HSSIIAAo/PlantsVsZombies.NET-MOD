@@ -1,16 +1,16 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
   <PropertyGroup>
-    <OutputType>WinExe</OutputType>
+    <OutputType>Exe</OutputType>
     <TargetFramework>netcoreapp3.1</TargetFramework>
     <PublishReadyToRun>false</PublishReadyToRun>
     <TieredCompilation>false</TieredCompilation>
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Icon.ico</ApplicationIcon>
     <AssemblyName>LAWN</AssemblyName>
-    <StartupObject>DotNETPvZ.Program</StartupObject>
+    <StartupObject></StartupObject>
+    <RootNamespace>DotNETPvZ_GL_PC</RootNamespace>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
     <DefineConstants>TRACE</DefineConstants>
@@ -33,4 +33,5 @@
       <Generator>MSBuild:Compile</Generator>
     </None>
   </ItemGroup>
+  <Import Project="..\DotNETPvZ_Shared\DotNETPvZ_Shared.projitems" Label="Shared" />
 </Project>

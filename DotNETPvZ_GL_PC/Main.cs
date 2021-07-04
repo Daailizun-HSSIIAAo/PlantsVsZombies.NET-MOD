@@ -175,9 +175,9 @@ namespace Sexy
 			base.Window.OrientationChanged += new EventHandler<EventArgs>(this.Window_OrientationChanged);
 			ReportAchievement.Initialise();
 			base.Initialize();
-			GlobalStaticVars.gSexyAppBase.mScreenScales.Init(1600, 960, 800, 480);
-			Main.graphics.PreferredBackBufferWidth = 1600;
-			Main.graphics.PreferredBackBufferHeight = 960;
+			GlobalStaticVars.gSexyAppBase.mScreenScales.Init(800, 480, 800, 480);
+			Main.graphics.PreferredBackBufferWidth = 800;
+			Main.graphics.PreferredBackBufferHeight = 480;
 			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 
 		}
