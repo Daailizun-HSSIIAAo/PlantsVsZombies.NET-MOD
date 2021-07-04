@@ -91,7 +91,7 @@ namespace Lawn
 			this.mNumSections = 0;
 			for (;;)
 			{
-				Debug.ASSERT(this.mNumSections < 64);
+				Debug.ASSERT(this.mNumSections <= 64);
 				string theString = Common.StrFormat_("[CREDITS_ROLES{0}]", this.mNumSections + 1);
 				if (!TodStringFile.TodStringListExists(theString))
 				{

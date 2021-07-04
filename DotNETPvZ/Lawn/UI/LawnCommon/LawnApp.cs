@@ -3773,7 +3773,7 @@ namespace Lawn
         private const string PLACEHOLDER_CRAZYDAVE_0 = "[CRAZY_DAVE_{0}]";
 
 
-        public static string AppVersionNumber = "1.3";
+        public static string AppVersionNumber = "0.0.7.1";
 
 
         public Board mBoard;

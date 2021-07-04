@@ -9,6 +9,8 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using Microsoft.Xna.Framework.Input.Touch;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Sexy
 {
@@ -214,6 +216,9 @@ namespace Sexy
 
 		protected override void Update(GameTime gameTime)
 		{
+			while (_texturefuncs.Count > 0)
+				_texturefuncs.Dequeue().RunSynchronously();
+
 			if (!base.IsActive)
 			{
 				return;
@@ -481,6 +486,15 @@ namespace Sexy
 		private KeyboardState previousKeyboardState = default(KeyboardState);
 
 		private Stopwatch _gameTimer = new Stopwatch();
+
+		private static Queue<Task<Texture2D>> _texturefuncs = new 
+			Queue<Task<Texture2D>>();
+
+		internal static void Enqueue(Task<Texture2D> func)
+		{
+			if (func == null) return;
+			_texturefuncs.Enqueue(func);
+		}
 
 	}
 }
