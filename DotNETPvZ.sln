@@ -12,8 +12,14 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 EndProject
 Project("{D954291E-2A0B-460D-934E-DC6B0785DB48}") = "DotNETPvZ_Shared", "DotNETPvZ_Shared\DotNETPvZ_Shared.shproj", "{7C202DAC-59D5-49B1-B761-39C42A01CDA6}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DotNETPvZ_Android", "DotNETPvZ_Android\DotNETPvZ_Android.csproj", "{3A153E0C-2F08-4F96-A1A3-5E2CA3176DCC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DotNETPvZ_DX_PC", "DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj", "{3235E3E4-0A37-48A4-AAD0-2478B019A69E}"
+EndProject
 Global
 	GlobalSection(SharedMSBuildProjectFiles) = preSolution
+		DotNETPvZ_Shared\DotNETPvZ_Shared.projitems*{3235e3e4-0a37-48a4-aad0-2478b019a69e}*SharedItemsImports = 5
+		DotNETPvZ_Shared\DotNETPvZ_Shared.projitems*{3a153e0c-2f08-4f96-a1a3-5e2ca3176dcc}*SharedItemsImports = 4
 		DotNETPvZ_Shared\DotNETPvZ_Shared.projitems*{3a4cd650-8343-4f53-9a31-bf92b316b1fb}*SharedItemsImports = 5
 		DotNETPvZ_Shared\DotNETPvZ_Shared.projitems*{7c202dac-59d5-49b1-b761-39c42a01cda6}*SharedItemsImports = 13
 	EndGlobalSection
@@ -26,6 +32,16 @@ Global
 		{3A4CD650-8343-4F53-9A31-BF92B316B1FB}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3A4CD650-8343-4F53-9A31-BF92B316B1FB}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{3A4CD650-8343-4F53-9A31-BF92B316B1FB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3A153E0C-2F08-4F96-A1A3-5E2CA3176DCC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3A153E0C-2F08-4F96-A1A3-5E2CA3176DCC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3A153E0C-2F08-4F96-A1A3-5E2CA3176DCC}.Debug|Any CPU.Deploy.0 = Debug|Any CPU
+		{3A153E0C-2F08-4F96-A1A3-5E2CA3176DCC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3A153E0C-2F08-4F96-A1A3-5E2CA3176DCC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3A153E0C-2F08-4F96-A1A3-5E2CA3176DCC}.Release|Any CPU.Deploy.0 = Release|Any CPU
+		{3235E3E4-0A37-48A4-AAD0-2478B019A69E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3235E3E4-0A37-48A4-AAD0-2478B019A69E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3235E3E4-0A37-48A4-AAD0-2478B019A69E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3235E3E4-0A37-48A4-AAD0-2478B019A69E}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

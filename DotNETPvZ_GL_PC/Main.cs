@@ -62,6 +62,7 @@ namespace Sexy
 			Main.graphics.IsFullScreen = false;
 			//Guide.SimulateTrialMode = false;
 
+
 			GraphicsState.mGraphicsDeviceManager.SupportedOrientations = Constants.SupportedOrientations;
 			GraphicsState.mGraphicsDeviceManager.DeviceCreated += new EventHandler<EventArgs>(this.graphics_DeviceCreated);
 			GraphicsState.mGraphicsDeviceManager.DeviceReset += new EventHandler<EventArgs>(this.graphics_DeviceReset);
