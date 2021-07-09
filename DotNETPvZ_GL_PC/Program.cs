@@ -1,7 +1,7 @@
 ﻿using System;
 using Sexy;
 using System.IO.Compression;
-using System.Windows.Forms;
+//using System.Windows.Forms;
 
 namespace DotNETPvZ
 {
@@ -26,19 +26,19 @@ namespace DotNETPvZ
             }
             catch (NullReferenceException err)
             {
-                MessageBox.Show(err.ToString(), "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                //MessageBox.Show(err.ToString(), "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch (System.IO.FileNotFoundException)
             {
-                MessageBox.Show(String.Format("请将 {0} 放置于执行目录下", PackFileName), "未找到资源包", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                //MessageBox.Show(String.Format("请将 {0} 放置于执行目录下", PackFileName), "未找到资源包", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch (Microsoft.Xna.Framework.Content.ContentLoadException err)
             {
-                MessageBox.Show("错误：未找到内部资源\n" + err.InnerException.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                //MessageBox.Show("错误：未找到内部资源\n" + err.InnerException.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch (Exception err)
             {
-                MessageBox.Show(err.ToString(), "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                //MessageBox.Show(err.ToString(), "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
 #endif
         }

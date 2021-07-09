@@ -47,7 +47,7 @@ namespace Sexy
 		
 		public override bool LoadSound(uint theSfxID, string theFilename)
 		{
-			SoundEffect mSound = this.mContent.Load<SoundEffect>("sounds/"+theFilename);
+			SoundEffect mSound = this.mContent.Load<SoundEffect>("sounds"+theFilename);
 			XNASoundEntry xnasoundEntry = new XNASoundEntry();
 			xnasoundEntry.mSound = mSound;
 			this.mSounds[(int)((UIntPtr)theSfxID)] = xnasoundEntry;

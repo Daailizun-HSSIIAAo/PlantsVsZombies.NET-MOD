@@ -53,10 +53,19 @@
     <AndroidLinkMode>SdkOnly</AndroidLinkMode>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="Java.Interop" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="MonoGame.IMEHelper, Version=0.10.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>..\packages\MonoGame.IMEHelper.Android.0.10.0\lib\monoandroid90\MonoGame.IMEHelper.dll</HintPath>
+    </Reference>
+    <Reference Include="MonoGame.IMEHelper.Common, Version=0.9.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>..\packages\MonoGame.IMEHelper.Common.0.9.0\lib\netstandard2.0\MonoGame.IMEHelper.Common.dll</HintPath>
+    </Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml" />
     <Reference Include="Mono.Android" />
+    <Reference Include="System.Xml.Linq" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Activity1.cs" />
@@ -68,594 +77,6 @@
   <ItemGroup>
     <AndroidResource Include="Resources\Drawable\Icon.png" />
     <AndroidResource Include="Resources\Values\Strings.xml" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\AppManifest.xaml" />
-    <AndroidAsset Include="Assets\Content\480x800\Loading.png" />
-    <AndroidAsset Include="Assets\Content\480x800\popcap_logo.jpg" />
-    <AndroidAsset Include="Assets\Content\fonts\Arial.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\BrianneTod18\BrianneTod18Definition.xml" />
-    <AndroidAsset Include="Assets\Content\fonts\BrianneTod18\BrianneTod18_layer0.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\BrianneTod24\BrianneTod24Definition.xml" />
-    <AndroidAsset Include="Assets\Content\fonts\BrianneTod24\BrianneTod24_layer0.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\ContinuumBold21Outline\ContinuumBold21OutlineDefinition.xml" />
-    <AndroidAsset Include="Assets\Content\fonts\ContinuumBold21\ContinuumBold21Definition.xml" />
-    <AndroidAsset Include="Assets\Content\fonts\ContinuumBold21\ContinuumBold21_layer0.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\ContinuumBold21\ContinuumBold21_layer1.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\DwarvenTodCraft18\DwarvenTodCraft18Definition.xml" />
-    <AndroidAsset Include="Assets\Content\fonts\DwarvenTodCraft18\DwarvenTodCraft18_layer0.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\DwarvenTodCraft23\DwarvenTodCraft23Definition.xml" />
-    <AndroidAsset Include="Assets\Content\fonts\DwarvenTodCraft23\DwarvenTodCraft23_layer0.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\DwarvenTodCraft27\DwarvenTodCraft27Definition.xml" />
-    <AndroidAsset Include="Assets\Content\fonts\DwarvenTodCraft27\DwarvenTodCraft27_layer0.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\Font.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\HouseOfTerror24\HouseOfTerror24Definition.xml" />
-    <AndroidAsset Include="Assets\Content\fonts\HouseOfTerror24\HouseOfTerror24_layer0.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\HouseOfTerror24\HouseOfTerror24_layer1.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\Pico1214\Pico1214Definition.xml" />
-    <AndroidAsset Include="Assets\Content\fonts\Pico1214\Pico1214_layer0.xnb" />
-    <AndroidAsset Include="Assets\Content\fonts\Yahei.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\achievements_gnome.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\AlmanacUI.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\aquarium1.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background1.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background1unsodded.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background1_gameover_interior_overlay.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background1_gameover_mask.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background2.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background2_gameover_interior_overlay.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background2_gameover_mask.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background3.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background3_gameover_interior_overlay.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background3_gameover_mask.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background4.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background4_gameover_interior_overlay.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background4_gameover_mask.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background5.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background5_gameover_mask.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background6boss.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\background6_gameover_mask.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\Background_Greenhouse.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\Background_MushroomGarden.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\belt.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\BG_leaderboards.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\black_hole_circular.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\Cached.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\CharredZombies.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\conveyorbelt_backdrop.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\Dave.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\credits_zombienote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\loc.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\pvz_logo.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\selector_achievements_top_background.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\zombiefinalnote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\zombienote1.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\zombienote2.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\zombienote3.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\zombienote4.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\zombienotehelp.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\de\zombieswon.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\Dialog.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\edgeofspace_gradient.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\credits_zombienote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\loc.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\pvz_logo.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\selector_achievements_top_background.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\zombiefinalnote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\zombienote1.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\zombienote2.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\zombienote3.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\zombienote4.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\zombienotehelp.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\en\zombieswon.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\credits_zombienote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\loc.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\pvz_logo.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\selector_achievements_top_background.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\zombiefinalnote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\zombienote1.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\zombienote2.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\zombienote3.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\zombienote4.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\zombienotehelp.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\es\zombieswon.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fog.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\credits_zombienote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\loc.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\pvz_logo.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\selector_achievements_top_background.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\zombiefinalnote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\zombienote1.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\zombienote2.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\zombienote3.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\zombienote4.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\zombienotehelp.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\fr\zombieswon.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\Goodies.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\hole.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\hole_china.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\credits_zombienote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\loc.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\pvz_logo.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\selector_achievements_top_background.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\zombiefinalnote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\zombienote1.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\zombienote2.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\zombienote3.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\zombienote4.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\zombienotehelp.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\it\zombieswon.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\Loading.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\MiniGames.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\Particles.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\Pile.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\PlantsZombies.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\popcap_logo.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\popcap_logo_registered.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\Quickplay.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\scary_pot.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\SeedAtlas.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\selector_main_background.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\selector_quickplay_background.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\SlotMachine_Overlay.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\SpeechBubble.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\store_background.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\store_backgroundnight.jpg" />
-    <AndroidAsset Include="Assets\Content\images\480x800\store_car.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\store_carclosed.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\store_carclosed_night.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\store_car_night.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\store_hatchbackopen.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\titlescreen.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zengarden.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\credits_zombienote.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\loc.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\pvz_logo.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\selector_achievements_top_background.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\zombiefinalnote.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\zombienote1.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\zombienote2.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\zombienote3.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\zombienote4.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\zombienotehelp.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zh_cn\zombieswon.xnb" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zombienote.png" />
-    <AndroidAsset Include="Assets\Content\images\480x800\zombienotesmall.png" />
-    <AndroidAsset Include="Assets\Content\music\boss.ogg" />
-    <AndroidAsset Include="Assets\Content\music\cerebrawl.ogg" />
-    <AndroidAsset Include="Assets\Content\music\chooseyourseeds.ogg" />
-    <AndroidAsset Include="Assets\Content\music\conveyor.ogg" />
-    <AndroidAsset Include="Assets\Content\music\crazydave.ogg" />
-    <AndroidAsset Include="Assets\Content\music\day.ogg" />
-    <AndroidAsset Include="Assets\Content\music\fog.ogg" />
-    <AndroidAsset Include="Assets\Content\music\loonboon.ogg" />
-    <AndroidAsset Include="Assets\Content\music\night.ogg" />
-    <AndroidAsset Include="Assets\Content\music\pool.ogg" />
-    <AndroidAsset Include="Assets\Content\music\roof.ogg" />
-    <AndroidAsset Include="Assets\Content\music\zengarden.ogg" />
-    <AndroidAsset Include="Assets\Content\music_olde\boss.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\cerebrawl.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\chooseyourseeds.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\conveyor.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\crazydave.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\day.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\fog.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\loonboon.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\night.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\pool.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\roof.wma" />
-    <AndroidAsset Include="Assets\Content\music_olde\zengarden.wma" />
-    <AndroidAsset Include="Assets\Content\particles\ArtChallengePlant.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Award.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\AwardPickupArrow.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\BlastMark.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\BossExplosion.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\BossIceBallTrail.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ButterSplat.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\CabbageSplat.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\CatapultExplosion.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\CircleEvenSpacing.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\CoinPickupArrow.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Daisy.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\DancerRise.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\DiggerRise.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\DiggerTunnel.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Doom.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Dust_Foot.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Dust_Squash.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\FireBallDeath.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Fireball_Trail.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\FumeCloud.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\GloomCloud.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\GraveBuster.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\GraveBusterDie.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\GraveStoneRise.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\IceBallDeath.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Iceball_Trail.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\IceSparkle.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\IceTrail.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\IceTrap.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\IceTrapRelease.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\IceTrapZombie.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ImitaterMorph.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\JackExplode.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\KernelSplat.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\LanternShine.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\melonimpact.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\MindControl.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\MowerCloud.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\MoweredZombieArm.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\MoweredZombieHead.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PeaSplat.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PerfTest.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Pinata.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Planting.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PlantingPool.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PoolSparkly.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PoolSplash.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PopcornSplash.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PortalCircle.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PortalSquare.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PotatoMine.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PotatoMineRise.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PottedPlantGlow.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PottedWaterPlantGlow.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PottedZenGlow.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Pow.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Powie.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PresentPickup.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PuffShroomMuzzle.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PuffShroomTrail.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\PuffSplat.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ScreenFlash.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\SeedPacket.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\SeedPacketFlash.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\SeedPacketPick.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\SeedPacketPickup.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\SimpleParticle.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\SnowPeaPuff.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\SnowPeaSplat.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\SnowPeaTrail.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\SodRoll.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Starburst.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\StarSplat.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\TallNutBlock.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\TrophySparkle.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\UmbrellaReflect.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\UpsellArrow.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\VaseShatter.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\VaseShatterLeaf.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\VaseShatterZombie.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\WallnutEatLarge.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\WallnutEatSmall.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\WhackAZombieRise.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\WinterMelonImpact.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZamboniExplosion.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZamboniExplosion2.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZamboniSmoke.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZamboniTire.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieArm.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieBalloonHead.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieDoor.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieFlag.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieFutureGlasses.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieHead.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieHeadLight.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieHeadPool.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieHelmet.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieLadder.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieMustache.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieNewspaper.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieNewspaperHead.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombiePail.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombiePogo.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombiePogoHead.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieRise.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\ZombieTrafficCone.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Zombie_boss_fireball.xnb" />
-    <AndroidAsset Include="Assets\Content\particles\Zombie_seaweed.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\astronaut.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Blover.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Cabbagepult.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Cactus.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Caltrop.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Cattail.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\CherryBomb.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Chomper.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\CobCannon.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Coffeebean.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Coin_gold.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Coin_silver.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Cornpult.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\CrazyDave.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Diamond.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Digger_rising_dirt.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\DoomShroom.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\FinalWave.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\fire.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\FirePea.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\FumeShroom.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Garlic.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\GatlingPea.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\GloomShroom.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\GoldMagnet.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Gravebuster.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Hammer.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\HypnoShroom.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\IceShroom.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Imitater.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Jalapeno.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\LawnMower.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\LawnMoweredZombie.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\LilyPad.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\LoadBar_sprout.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\LoadBar_Zombiehead.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Magnetshroom.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Marigold.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Melonpult.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\menu_crow.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\moneybag.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\PeaShooter.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\PeaShooterSingle.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Plantern.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\PoolCleaner.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Portal_Circle.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Portal_Square.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Pot.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\PotatoMine.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Puff.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\PuffShroom.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Pumpkin.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Rain_circle.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Rain_splash.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Rake.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\RoofCleaner.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\ScaredyShroom.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\SeaShroom.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\SelectorScreen.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\SlotMachine.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\SnowPea.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\SodRoll.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\SpikeRock.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\splash.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\SplitPea.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Squash.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Starfruit.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\StartReadySetPlant.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Stinky.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Sun.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\SunFlower.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\SunShroom.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Tallnut.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Tanglekelp.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\TextFadeOn.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\ThreePeater.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Torchwood.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\TreeFood.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\TwinSunflower.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Umbrellaleaf.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Wallnut.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\WinterMelon.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\woodsign.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Z.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\ZenGarden_bugspray.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\ZenGarden_fertilizer.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\ZenGarden_phonograph.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\ZenGarden_sprout.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\ZenGarden_wateringcan.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\ZombiesWon.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_backup.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_balloon.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_bobsled.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_boss.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_Boss_driver.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_boss_fireball.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_boss_iceball.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_bungi.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_catapult.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_charred.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_charred_catapult.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_charred_digger.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_charred_gargantuar.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_charred_imp.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_charred_zamboni.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_credits_conehead.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_credits_screendoor.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_digger.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_disco.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_dolphinrider.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_flagpole.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_football.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_gargantuar.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_imp.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_jackbox.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_ladder.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_paper.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_pogo.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_polevaulter.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_snorkle.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_surprise.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_yeti.xnb" />
-    <AndroidAsset Include="Assets\Content\reanim\Zombie_zamboni.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\achievement.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\awooga.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\ballooninflate.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\balloon_pop.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\basketball.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bigchomp.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bleep.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\blover.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\boing.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bonk.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bossboulderattack.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bossexplosion.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bowling.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bowlingimpact.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bowlingimpact2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bugspray.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bungee_scream.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bungee_scream2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\bungee_scream3.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\butter.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\buttonclick.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\buzzer.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\ceramic.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\cherrybomb.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\chime.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\chomp.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\chomp2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\chompsoft.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\coblaunch.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\coffee.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\coin.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydavecrazy.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydaveextralong1.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydaveextralong2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydaveextralong3.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydavelong1.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydavelong2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydavelong3.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydavescream.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydavescream2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydaveshort1.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydaveshort2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\crazydaveshort3.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\dancer.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\diamond.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\digger_zombie.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\dirt_rise.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\dolphin_appears.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\dolphin_before_jumping.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\doomshroom.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\evillaugh.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\explosion.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\fertilizer.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\finalfanfare.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\finalwave.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\firepea.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\floop.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\frozen.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\fume.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\gargantuar_thump.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\gargantudeath.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\grassstep.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\gravebusterchomp.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\gravebutton.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\gravestone_rumble.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\groan.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\groan2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\groan3.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\groan4.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\groan5.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\groan6.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\gulp.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\hatchback_close.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\hatchback_open.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\hugewave.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\hydraulic.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\hydraulic_short.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\ignite.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\ignite2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\imp.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\imp2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\jackinthebox.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\jack_surprise.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\jack_surprise2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\jalapeno.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\juicy.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\kernelpult.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\kernelpult2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\ladder_zombie.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\lawnmower.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\lightfill.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\limbs_pop.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\loadingbar_flower.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\loadingbar_zombie.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\losemusic.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\lowgroan.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\lowgroan2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\magnetshroom.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\melonimpact.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\melonimpact2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\mindcontrolled.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\moneyfalls.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\newspaper_rarrgh.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\newspaper_rarrgh2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\newspaper_rip.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\paper.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\pause.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\phonograph.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\plant.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\plant2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\plantern.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\plantgrow.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\plant_water.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\plastichit.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\plastichit2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\pogo_zombie.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\points.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\polevault.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\pool_cleaner.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\portal.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\potato_mine.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\prize.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\puff.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\rain.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\readysetplant.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\reverse_explosion.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\roll_in.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\RVthrow.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\scream.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\seedlift.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\shieldhit.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\shieldhit2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\shoop.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\shovel.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\siren.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\slotmachine.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\slurp.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\snow_pea_sparkles.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\splat.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\splat2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\splat3.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\squash_hmm.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\squash_hmm2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\sukhbir.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\sukhbir2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\sukhbir3.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\sukhbir4.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\sukhbir5.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\sukhbir6.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\swing.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\tap.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\tap2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\throw.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\throw2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\thunder.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\vase_breaking.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\wakeup.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\watering.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\winmusic.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\yuck.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\yuck2.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\zamboni.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\zombaquarium_die.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\zombiesplash.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\zombie_entering_water.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\zombie_falling_1.xnb" />
-    <AndroidAsset Include="Assets\Content\sounds\zombie_falling_2.xnb" />
-    <AndroidAsset Include="Assets\Content\video\credits.wmv" />
-    <AndroidAsset Include="Assets\LawnStrings_de.txt" />
-    <AndroidAsset Include="Assets\LawnStrings_en.txt" />
-    <AndroidAsset Include="Assets\LawnStrings_es.txt" />
-    <AndroidAsset Include="Assets\LawnStrings_fr.txt" />
-    <AndroidAsset Include="Assets\LawnStrings_it.txt" />
-    <AndroidAsset Include="Assets\MDILFileList.xml" />
-    <AndroidAsset Include="Assets\PvZ_tile_mobile173x173.png" />
-    <AndroidAsset Include="Assets\resources.xml" />
-    <AndroidAsset Include="Assets\todresources.xml" />
-    <AndroidAsset Include="Assets\WMAppManifest.xml" />
   </ItemGroup>
   <ItemGroup>
     <AndroidAsset Include="Assets\AppManifest.xaml">
@@ -1147,73 +568,73 @@
     <AndroidAsset Include="Assets\Content\music\boss.ogg" />
   </ItemGroup>
   <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\boss.xnb" />
+  </ItemGroup>
+  <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\cerebrawl.ogg" />
+  </ItemGroup>
+  <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\cerebrawl.xnb" />
   </ItemGroup>
   <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\chooseyourseeds.ogg" />
   </ItemGroup>
   <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\chooseyourseeds.xnb" />
+  </ItemGroup>
+  <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\conveyor.ogg" />
+  </ItemGroup>
+  <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\conveyor.xnb" />
   </ItemGroup>
   <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\crazydave.ogg" />
   </ItemGroup>
   <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\crazydave.xnb" />
+  </ItemGroup>
+  <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\day.ogg" />
+  </ItemGroup>
+  <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\day.xnb" />
   </ItemGroup>
   <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\fog.ogg" />
   </ItemGroup>
   <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\fog.xnb" />
+  </ItemGroup>
+  <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\loonboon.ogg" />
+  </ItemGroup>
+  <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\loonboon.xnb" />
   </ItemGroup>
   <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\night.ogg" />
   </ItemGroup>
   <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\night.xnb" />
+  </ItemGroup>
+  <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\pool.ogg" />
+  </ItemGroup>
+  <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\pool.xnb" />
   </ItemGroup>
   <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\roof.ogg" />
   </ItemGroup>
   <ItemGroup>
+    <AndroidAsset Include="Assets\Content\music\roof.xnb" />
+  </ItemGroup>
+  <ItemGroup>
     <AndroidAsset Include="Assets\Content\music\zengarden.ogg" />
   </ItemGroup>
   <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\boss.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\cerebrawl.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\chooseyourseeds.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\conveyor.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\crazydave.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\day.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\fog.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\loonboon.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\night.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\pool.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\roof.wma" />
-  </ItemGroup>
-  <ItemGroup>
-    <AndroidAsset Include="Assets\Content\music_olde\zengarden.wma" />
+    <AndroidAsset Include="Assets\Content\music\zengarden.xnb" />
   </ItemGroup>
   <ItemGroup>
     <AndroidAsset Include="Assets\Content\particles\ArtChallengePlant.xnb" />
@@ -2417,6 +1838,9 @@
   </ItemGroup>
   <ItemGroup>
     <AndroidAsset Include="Assets\Content\video\credits.wmv" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="packages.config" />
   </ItemGroup>
   <Import Project="..\DotNETPvZ_Shared\DotNETPvZ_Shared.projitems" Label="Shared" />
   <Import Project="$(MSBuildExtensionsPath)\Xamarin\Android\Xamarin.Android.CSharp.targets" />

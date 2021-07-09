@@ -27,23 +27,27 @@ namespace Lawn
 		
 		public override int GetPreferredHeight(int theWidth)
 		{
-			return this.GetPreferredHeight(theWidth) + (int)Constants.InvertAndScale(40f);
+			return this.GetPreferredHeight(theWidth); //(int)Constants.InvertAndScale(40f);
 		}
 
 		
 		public override void Resize(int theX, int theY, int theWidth, int theHeight)
 		{
 			base.Resize(theX, theY, theWidth, theHeight);
-			this.mNameEditWidget.Resize(this.mContentInsets.mLeft + (int)Constants.InvertAndScale(12f), (int)Constants.InvertAndScale((float)(this.mIsRename ? 143 : 170)), this.mWidth - this.mContentInsets.mLeft - this.mContentInsets.mRight - (int)Constants.InvertAndScale(24f), (int)Constants.InvertAndScale(28f));
+			this.mNameEditWidget.Resize(this.mContentInsets.mLeft + (int)Constants.InvertAndScale(12f),
+				(int)Constants.InvertAndScale((float)(this.mIsRename ? 143 : 143)), // 170 if no button will be shown
+				this.mWidth - this.mContentInsets.mLeft - this.mContentInsets.mRight - (int)Constants.InvertAndScale(24f),
+				(int)Constants.InvertAndScale(28f));
 		}
 
 		
 		public override void AddedToManager(WidgetManager theWidgetManager)
 		{
+			base.AddedToManager(theWidgetManager);
 			this.AddWidget(this.mNameEditWidget);
 			theWidgetManager.SetFocus(this.mNameEditWidget);
-			this.RemoveWidget(this.mLawnNoButton);
-			this.RemoveWidget(this.mLawnYesButton);
+			//this.RemoveWidget(this.mLawnNoButton);
+			//this.RemoveWidget(this.mLawnYesButton);
 		}
 
 		
@@ -53,7 +57,7 @@ namespace Lawn
 			this.RemoveWidget(this.mNameEditWidget);
 		}
 
-		
+
 		public override void Draw(Graphics g)
 		{
 			base.Draw(g);
@@ -73,7 +77,12 @@ namespace Lawn
 			this.mApp.ButtonDepress(2000 + this.mId + theId);
 		}
 
-		
+		public override void ButtonDepress(int theId)
+		{
+			base.ButtonDepress(theId);
+		}
+
+
 		public virtual bool AllowChar(int theId, SexyChar theChar)
 		{
 			return true;

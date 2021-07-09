@@ -267,8 +267,8 @@ namespace Lawn
             Resources.LinkUpResArray();
             ReanimationParams[] array = new ReanimationParams[]
             {
-                new ReanimationParams(ReanimationType.REANIM_LOADBAR_SPROUT, "reanim/loadbar_sprout", 1),
-                new ReanimationParams(ReanimationType.REANIM_LOADBAR_ZOMBIEHEAD, "reanim/loadbar_zombiehead", 1)
+                new ReanimationParams(ReanimationType.REANIM_LOADBAR_SPROUT, "reanim/LoadBar_sprout", 1),
+                new ReanimationParams(ReanimationType.REANIM_LOADBAR_ZOMBIEHEAD, "reanim/LoadBar_Zombiehead", 1)
             };
             ReanimatorXnaHelpers.ReanimatorLoadDefinitions(ref array, array.Length);
             TodStringFile.TodStringListLoad("LawnStrings_" + Constants.LanguageSubDir + ".txt");
@@ -453,7 +453,7 @@ namespace Lawn
             NewUserDialog newUserDialog = new NewUserDialog(this, false, !isOnlyUser);
             LawnApp.CenterDialog(newUserDialog, newUserDialog.mWidth, newUserDialog.mHeight);
             base.AddDialog(Dialogs.DIALOG_CREATEUSER, newUserDialog);
-            this.FinishCreateUserDialog(true);
+            //this.FinishCreateUserDialog(true);
         }
 
 
@@ -492,7 +492,7 @@ namespace Lawn
         {
             NewUserDialog newUserDialog = (NewUserDialog)base.GetDialog(Dialogs.DIALOG_CREATEUSER);
             string text = newUserDialog.mNameEditWidget.mString;
-            //string theDialogLines = "[ENTER_NEW_USER]";
+            string theDialogLines = "[ENTER_NEW_USER]";
             if (isYes && text.empty() && this.mPlayerInfo != null)
             {
                 this.KillDialog(Dialogs.DIALOG_CREATEUSER);
@@ -500,7 +500,7 @@ namespace Lawn
             }
             if (this.mPlayerInfo == null && (!isYes || text.empty()))
             {
-                //this.DoDialog(Dialogs.DIALOG_CREATEUSERERROR, true, "[ENTER_YOUR_NAME]", theDialogLines, "[DIALOG_BUTTON_OK]", 3);
+                this.DoDialog(Dialogs.DIALOG_CREATEUSERERROR, true, "[ENTER_YOUR_NAME]", theDialogLines, "[DIALOG_BUTTON_OK]", 3);
                 return;
             }
             if (!isYes)
@@ -3773,7 +3773,7 @@ namespace Lawn
         private const string PLACEHOLDER_CRAZYDAVE_0 = "[CRAZY_DAVE_{0}]";
 
 
-        public static string AppVersionNumber = "0.0.7.1";
+        public static string AppVersionNumber = "0.0.7.9";
 
 
         public Board mBoard;

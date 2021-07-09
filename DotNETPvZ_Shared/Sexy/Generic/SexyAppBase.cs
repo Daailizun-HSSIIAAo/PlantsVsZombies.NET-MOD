@@ -675,6 +675,7 @@ namespace Sexy
 
 		public void TouchBegan(_Touch touch)
 		{
+			mIMEHandler.StopTextComposition();	// for IME support, dispose when touching other parts
 			this.mWidgetManager.TouchBegan(touch);
 		}
 
@@ -1086,5 +1087,7 @@ namespace Sexy
 		protected bool wantToShowUpdateMessage;
 
 		public ScreenScales mScreenScales = new ScreenScales();
+
+		public MonoGame.IMEHelper.IMEHandler mIMEHandler;
 	}
 }

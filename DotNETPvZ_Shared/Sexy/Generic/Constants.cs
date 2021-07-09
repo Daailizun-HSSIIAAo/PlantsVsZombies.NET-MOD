@@ -597,7 +597,7 @@ namespace Sexy
 			}
 			Constants.Loaded = true;
 			Constants.BackBufferSize = new Point(480, 800);
-			Constants.ImageSubPath = "\\480x800\\";
+			Constants.ImageSubPath = "480x800/";
 			Constants.BOARD_WIDTH = 800;
 			Constants.BOARD_HEIGHT = 480;
 			Constants.BOARD_EDGE = 50;

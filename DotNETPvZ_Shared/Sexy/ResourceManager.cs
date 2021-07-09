@@ -1351,18 +1351,17 @@ namespace Sexy
         {
             Texture2D texture2D = null;
             GraphicsDevice graphicsDevice = GlobalStaticVars.g.GraphicsDevice;
-            using (Stream stream = TitleContainer.OpenStream("Content/images" + filename + "." + format.ToString()))
+            using (Stream stream = TitleContainer.OpenStream("Content/images" + filename + "." + format.ToString().ToLower()))
             {
                 texture2D = Texture2D.FromStream(graphicsDevice, stream);
             }
-            if (!premultiply)
+            if (!premultiply/* || true*/)
             {
                 return texture2D;
             }
             Task<Texture2D> task = new Task<Texture2D>(() => TextureBlendAlpha(texture2D, format, lowMemorySurfaceFormat));
             
-            if (System.Threading.Thread.CurrentThread.GetApartmentState() != System.Threading.ApartmentState.STA ||
-                System.Threading.Thread.CurrentThread.ManagedThreadId != 1 ||
+            if (
                 System.Threading.Thread.CurrentThread.IsBackground || System.Threading.Thread.CurrentThread.IsThreadPoolThread)
             {
                 Main.Enqueue(task);

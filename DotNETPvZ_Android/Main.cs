@@ -12,6 +12,7 @@ using Microsoft.Xna.Framework.Input.Touch;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
+
 namespace Sexy
 {
 	public class Main : Game
@@ -73,8 +74,7 @@ namespace Sexy
 			base.Exiting += new EventHandler<EventArgs>(this.Main_Exiting);
 
 			//base.Window.AllowUserResizing = true;
-			//base.Window.ClientSizeChanged += new EventHandler<EventArgs>(this.OnResize);
-			//base.Window.TextInput += Window_TextInput;
+			base.Window.ClientSizeChanged += new EventHandler<EventArgs>(this.OnResize);
 
 			//PhoneApplicationService.Current.UserIdleDetectionMode = 0;
 			//PhoneApplicationService.Current.Launching += new EventHandler<LaunchingEventArgs>(this.Game_Launching);
@@ -125,12 +125,12 @@ namespace Sexy
 			}
 			if (GlobalStaticVars.gSexyAppBase != null)
 			{
-				GlobalStaticVars.gSexyAppBase.mScreenScales.Init(W, H, DefaultW, DefaultH);
+				GlobalStaticVars.gSexyAppBase.mScreenScales.Init(bounds.Width, bounds.Height, DefaultW, DefaultH);
 			}
-			
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = W;
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = H;
-			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
+
+			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = W;//bounds.Width;
+			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = H;// bounds.Height;
+			//GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 		}
 		public static bool RunWhenLocked
 		{
@@ -178,10 +178,15 @@ namespace Sexy
 			base.Window.OrientationChanged += new EventHandler<EventArgs>(this.Window_OrientationChanged);
 			ReportAchievement.Initialise();
 			base.Initialize();
-			GlobalStaticVars.gSexyAppBase.mScreenScales.Init(800, 480, 800, 480);
-			Main.graphics.PreferredBackBufferWidth = 800;
-			Main.graphics.PreferredBackBufferHeight = 480;
+			GlobalStaticVars.gSexyAppBase.mScreenScales.Init(Window.ClientBounds.Width, Window.ClientBounds.Height, 800, 480, Window.ClientBounds.X, Window.ClientBounds.Y);
+			//Main.graphics.PreferredBackBufferWidth = 800;
+			//Main.graphics.PreferredBackBufferHeight = 480;
 			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
+			GlobalStaticVars.gSexyAppBase.mIMEHandler = new MonoGame.IMEHelper.AndroidIMEHandler(this);
+			GlobalStaticVars.gSexyAppBase.mIMEHandler.TextInput += (s, e) =>
+			{
+				GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
+			};
 
 		}
 
@@ -335,13 +340,13 @@ namespace Sexy
 			{
 				GlobalStaticVars.gSexyAppBase.BackButtonPress();
 			}
-			//TouchCollection state2 = TouchPanel.GetState();
+			TouchCollection state2 = TouchPanel.GetState();
 			MouseState ms = Mouse.GetState();
 			if (ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Released)
 			{
 				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioX;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioY;
+				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
 				GlobalStaticVars.gSexyAppBase.TouchBegan(touch);
 
 			}
@@ -349,15 +354,15 @@ namespace Sexy
 			{
 
 				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioX;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioY;
+				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
 				GlobalStaticVars.gSexyAppBase.TouchEnded(touch);
 			} else if(ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y 
 				&& ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Pressed)
 			{
 				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioX;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioY;
+				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
 				GlobalStaticVars.gSexyAppBase.TouchMoved(touch);
 			}
 			else if (ms.RightButton == ButtonState.Pressed && this.previousMouseState.RightButton == ButtonState.Released)
@@ -366,8 +371,8 @@ namespace Sexy
 			}else if (ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y)
 			{
 				GlobalStaticVars.gSexyAppBase.MouseMove(
-						(int)(ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioX),
-						(int)(ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioY));
+						(int)(ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin),
+						(int)(ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin));
 			}
 
 
@@ -384,26 +389,26 @@ namespace Sexy
 
 
 			this.previousMouseState = ms;
-			/*bool flag = false;
+			bool touchflag = false;
 			foreach (TouchLocation touchLocation in state2)
 			{
 				_Touch touch = default(_Touch);
-				touch.location.mX = touchLocation.Position.X;
-				touch.location.mY = touchLocation.Position.Y;
+				touch.location.mX = touchLocation.Position.X/ GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mY = touchLocation.Position.Y/ GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
 				TouchLocation touchLocation2;
 				if (touchLocation.TryGetPreviousLocation(out touchLocation2))
 				{
-					touch.previousLocation = new CGPoint(touchLocation2.Position.X, touchLocation2.Position.Y);
+					touch.previousLocation = new CGPoint(touchLocation2.Position.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin, touchLocation2.Position.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin);
 				}
 				else
 				{
 					touch.previousLocation = touch.location;
 				}
 				touch.timestamp = gameTime.TotalGameTime.TotalSeconds;
-				if (touchLocation.State == TouchLocationState.Pressed && !flag)
+				if (touchLocation.State == TouchLocationState.Pressed && !touchflag)
 				{
 					GlobalStaticVars.gSexyAppBase.TouchBegan(touch);
-					flag = true;
+					touchflag = true;
 				}
 				else if (touchLocation.State == TouchLocationState.Moved)
 				{
@@ -418,11 +423,12 @@ namespace Sexy
 					GlobalStaticVars.gSexyAppBase.TouchesCanceled();
 				}
 			}
-			*/
+			
 
 			this.previousGamepadState = state;
 			
 		}
+		
 
 		private void Window_TextInput(object sender, TextInputEventArgs e)
 		{
@@ -447,13 +453,16 @@ namespace Sexy
 
 		protected override void OnDeactivated(object sender, EventArgs args)
 		{
-			GlobalStaticVars.gSexyAppBase.LostFocus();
-			if (!GlobalStaticVars.gSexyAppBase.mMusicInterface.isStopped)
-			{
-				GlobalStaticVars.gSexyAppBase.mMusicInterface.PauseMusic();
-			}
-			GlobalStaticVars.gSexyAppBase.AppEnteredBackground();
-			base.OnDeactivated(sender, args);
+			if (GlobalStaticVars.gSexyAppBase != null)//
+			{//
+				GlobalStaticVars.gSexyAppBase.LostFocus();
+				if (!GlobalStaticVars.gSexyAppBase.mMusicInterface.isStopped)
+				{
+					GlobalStaticVars.gSexyAppBase.mMusicInterface.PauseMusic();
+				}
+				GlobalStaticVars.gSexyAppBase.AppEnteredBackground();
+				base.OnDeactivated(sender, args);
+			}//
 		}
 
 		public static bool IsInTrialMode

@@ -102,8 +102,18 @@ namespace Sexy
                                  //{
                                  //	Guide.BeginShowKeyboardInput(PlayerIndex.One, this.mTitle, this.mDescription, this.mString, new AsyncCallback(this.KeyboardCallback), null);
                                  //}
+            MonoGame.IMEHelper.IMEHandler imeHandler = GlobalStaticVars.gSexyAppBase.mIMEHandler;
+            if (!imeHandler.Enabled)
+                imeHandler.StartTextComposition();
+            //for retraction handler binding, see TouchBegan in SexyAppBase.cs
+
         }
 
+        public override void MouseDown(int theX, int theY, int theClickCount)
+        {
+            base.MouseDown(theX, theY, theClickCount);
+            this.GotFocus();
+        }
 
         public override void KeyChar(SexyChar theChar)
         {

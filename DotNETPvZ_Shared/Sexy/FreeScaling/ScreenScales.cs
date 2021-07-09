@@ -11,46 +11,63 @@ namespace Sexy {
 
         public void Init(int screenWidth, int screenHeight, int virtualWidth, int virtualHeight) 
         {
-            this.DestWidth = screenWidth;
-            this.DestHeight = screenHeight;
-            this.mWidth = virtualWidth;
-            this.mHeight = virtualHeight;
+            int W, H;
+            if ((screenHeight * virtualWidth) >= (screenWidth * virtualHeight))
+            {
+                W = screenWidth;
+                H = (int)(virtualHeight * screenWidth / virtualWidth);
+                mTransY = (screenHeight - H) / 2;
+                mScaleFactor = (float)(W) / virtualWidth;
+            }
+            else
+            {
+                W = (int)(virtualWidth * screenHeight / virtualHeight);
+                H = screenHeight;
+                mTransX = (screenWidth - W) / 2;
+                mScaleFactor = (float)(H) / virtualHeight;
+            }
+        }
+        public void Init(int screenWidth, int screenHeight, int virtualWidth, int virtualHeight, int transX, int transY)
+        {
+            mScaleFactor = MathHelper.Min((float)(screenHeight) / virtualHeight, (float)(screenWidth) / virtualWidth);
+            mTransX = transX;
+            mTransY = transY;
         }
 
-        public TPointFloat ScaleRatio
+        public float TranslationX
         {
             get
             {
-                return new TPointFloat(ScaleRatioX, ScaleRatioY);
+                return mTransX;
             }
         }
 
-        public float ScaleRatioX
+        public float TranslationY
         {
             get
             {
-                return ((float)this.DestWidth) / this.mWidth;
-            }
-        }
-        public float ScaleRatioY
-        {
-            get
-            {
-                return ((float)this.DestHeight) / this.mHeight;
+                return mTransY;
             }
         }
 
-        public int DestWidth;
-        public int DestHeight;
-        public int mWidth;
-        public int mHeight;
+        public float ScaleRatioMin
+        {
+            get
+            {
+                return mScaleFactor;
+            }
+        }
+
+        public int mTransX = 0;
+        public int mTransY = 0;
+        public float mScaleFactor = 1.0f;
 
         public void Scale(ref TRect inRect) 
         {
-            inRect.mX = (int)(ScaleRatioX * inRect.mX);
-            inRect.mY = (int)(ScaleRatioY * inRect.mY);
-            inRect.mWidth = (int)(ScaleRatioX * inRect.mWidth);
-            inRect.mHeight = (int)(ScaleRatioY * inRect.mHeight);
+            inRect.mX = (int)(ScaleRatioMin * inRect.mX + TranslationX);
+            inRect.mY = (int)(ScaleRatioMin * inRect.mY + TranslationY);
+            inRect.mWidth = (int)(ScaleRatioMin * inRect.mWidth);
+            inRect.mHeight = (int)(ScaleRatioMin * inRect.mHeight);
         }
         public TRect Scale(TRect inRect)
         {
@@ -62,10 +79,19 @@ namespace Sexy {
         {
             get 
             {
-                return Matrix.CreateScale(ScaleRatioX, ScaleRatioY, 1.0f);
+                return Matrix.CreateScale(ScaleRatioMin, ScaleRatioMin, 1.0f)//;
+                    * Matrix.CreateTranslation(TranslationX, TranslationY, 0.0f);
             }
         }
 
-    
+        public Matrix TranslationMatrix
+        {
+            get
+            {
+                return Matrix.CreateTranslation(TranslationX, TranslationY, 0.0f);
+            }
+        }
+
+
     }
 }
