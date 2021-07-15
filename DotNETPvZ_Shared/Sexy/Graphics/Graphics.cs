@@ -254,7 +254,7 @@ namespace Sexy
 			BlendState blendState = (this.mDrawMode == Graphics.DrawMode.DRAWMODE_ADDITIVE) ? Graphics.additiveState : BlendState.AlphaBlend;
 			this.GraphicsDevice.BlendState = blendState;
 			//
-			var matrix = GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleMatrix;
+			var matrix = GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleMatrix * GlobalStaticVars.gSexyAppBase.mScreenScales.TranslationMatrix;
 			//
 			if (Graphics.gTransformStack.empty<SexyTransform2D>())
 			{
@@ -992,10 +992,10 @@ namespace Sexy
 				this.EndFrame();
 			}
 			this.SetupDrawMode(theDrawMode);
-			Matrix? transform = GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleMatrix;
+			Matrix? transform = GlobalStaticVars.gSexyAppBase.mScreenScales.IdentityMatrix;
 			if (Graphics.gTransformStack.Count > 0)
 			{
-				transform = (Graphics.gTransformStack.Peek().mMatrix == null) ? GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleMatrix : new Matrix?(Graphics.gTransformStack.Peek().mMatrix) * GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleMatrix;
+				transform = (Graphics.gTransformStack.Peek().mMatrix == null) ? GlobalStaticVars.gSexyAppBase.mScreenScales.IdentityMatrix : new Matrix?(Graphics.gTransformStack.Peek().mMatrix) * GlobalStaticVars.gSexyAppBase.mScreenScales.IdentityMatrix;
 			}
 			Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, null, Graphics.NormalSamplerState);
 			Graphics.primitiveBatch.AddVertex(new Vector2(p1.x, p1.y), c1);
@@ -1599,12 +1599,12 @@ namespace Sexy
 		{
 			this.EndFrame();
 			TRect aRect = this.mClipRect;
-			aRect = aRect.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
 			GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(ref aRect);
+			aRect = aRect.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
 			this.GraphicsDevice.ScissorRectangle = aRect;
 			Graphics.hardwareClippingEnabled = true;
 			TRect bRect = this.mClipRect;
-			//GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(ref bRect);
+			GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(ref bRect);
 			Graphics.hardwareClippedRectangle = bRect;
 			this.BeginFrame(Graphics.hardwareClipState, spriteSortMode);
 		}
@@ -1630,6 +1630,7 @@ namespace Sexy
 			this.EndFrame();
 			theClip.mX += this.mTransX;
 			theClip.mY += this.mTransY;
+			GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(ref theClip);
 			Rectangle rectangle = theClip.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
 			Graphics.hardwareClippingEnabled = true;
 			Graphics.hardwareClippedRectangle = (TRect)rectangle;

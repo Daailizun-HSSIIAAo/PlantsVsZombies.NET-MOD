@@ -110,7 +110,7 @@ namespace Sexy
 			int DefaultH = 480;
 			Rectangle bounds = Window.ClientBounds;
 			int W, H;
-			if ((bounds.Height * DefaultW) >= (bounds.Width * DefaultH))
+			/*if ((bounds.Height * DefaultW) >= (bounds.Width * DefaultH))
 			{
 				W = bounds.Width;
 				H = (int)(DefaultH * bounds.Width / DefaultW);
@@ -119,15 +119,15 @@ namespace Sexy
 			{
 				W = (int)(DefaultW * bounds.Height / DefaultH);
 				H = bounds.Height;
-			}
+			}*/
 			if (GlobalStaticVars.gSexyAppBase != null)
 			{
-				GlobalStaticVars.gSexyAppBase.mScreenScales.Init(W, H, DefaultW, DefaultH);
+				GlobalStaticVars.gSexyAppBase.mScreenScales.Init(bounds.Width, bounds.Height, DefaultW, DefaultH);
 			}
 			
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = W;
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = H;
-			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
+			//GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = W;
+			//GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = H;
+			//GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 		}
 		public static bool RunWhenLocked
 		{
@@ -175,9 +175,9 @@ namespace Sexy
 			base.Window.OrientationChanged += new EventHandler<EventArgs>(this.Window_OrientationChanged);
 			ReportAchievement.Initialise();
 			base.Initialize();
-			GlobalStaticVars.gSexyAppBase.mScreenScales.Init(800, 480, 800, 480);
-			Main.graphics.PreferredBackBufferWidth = 800;
-			Main.graphics.PreferredBackBufferHeight = 480;
+			GlobalStaticVars.gSexyAppBase.mScreenScales.Init(1600, 960, 800, 480);
+			Main.graphics.PreferredBackBufferWidth = 1600;
+			Main.graphics.PreferredBackBufferHeight = 960;
 			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 			GlobalStaticVars.gSexyAppBase.mIMEHandler = new MonoGame.IMEHelper.WinFormsIMEHandler(this);
 			GlobalStaticVars.gSexyAppBase.mIMEHandler.TextInput += (s, e) =>
@@ -341,8 +341,8 @@ namespace Sexy
 			if (ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Released)
 			{
 				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mX = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X);
+				touch.location.mY = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y);
 				GlobalStaticVars.gSexyAppBase.TouchBegan(touch);
 
 			}
@@ -350,15 +350,15 @@ namespace Sexy
 			{
 
 				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mX = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X);
+				touch.location.mY = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y);
 				GlobalStaticVars.gSexyAppBase.TouchEnded(touch);
 			} else if(ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y 
 				&& ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Pressed)
 			{
 				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mX = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X);
+				touch.location.mY = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y);
 				GlobalStaticVars.gSexyAppBase.TouchMoved(touch);
 			}
 			else if (ms.RightButton == ButtonState.Pressed && this.previousMouseState.RightButton == ButtonState.Released)
@@ -367,8 +367,8 @@ namespace Sexy
 			}else if (ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y)
 			{
 				GlobalStaticVars.gSexyAppBase.MouseMove(
-						(int)(ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin),
-						(int)(ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin));
+						(int)(GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X)),
+						(int)(GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y)));
 			}
 
 

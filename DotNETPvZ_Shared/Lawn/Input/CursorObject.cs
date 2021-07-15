@@ -141,7 +141,7 @@ namespace Lawn
             switch (mCursorType)
             {
                 case CursorType.CURSOR_TYPE_SHOVEL:
-                    if (this.mBoard.mIgnoreMouseUp || (float)this.mX * Constants.IS < (float)Constants.LAWN_XMIN || (float)this.mY * Constants.IS < (float)Constants.LAWN_YMIN)
+                    if (this.mBoard.mIgnoreMouseUp/*|| (float)this.mX * Constants.IS < (float)Constants.LAWN_XMIN || (float)this.mY * Constants.IS < (float)Constants.LAWN_YMIN*/)
                     {
                         return;
                     }
@@ -180,10 +180,64 @@ namespace Lawn
                     }
                     break;
                 case CursorType.CURSOR_TYPE_PLANT_FROM_BANK:
-                    Image image = AtlasResources.GetImageInAtlasById((int)(10300 + mType));
-                    int w = image.GetCelWidth();
-                    int h = image.GetCelHeight();
-                    g.DrawImage(image, -w / 2, -h / 2, w, h);
+                    if (this.mBoard.mIgnoreMouseUp)
+                    {
+                        return;
+                    }
+                    int xPos = -40;
+                    int yPos = -40;
+                    PlantDefinition plantDef = Plant.GetPlantDefinition(mType);
+                    Reanimation plantReanim = this.mApp.AddReanimation(xPos, yPos, 0, plantDef.mReanimationType);
+                    plantReanim.mIsAttachment = true;
+                    plantReanim.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_idle);
+                    plantReanim.mAnimTime = 1f;
+                    this.mReanimCursorID = this.mApp.ReanimationGetID(plantReanim);
+                    SeedType theSeedType = mType;
+                    if (theSeedType == SeedType.SEED_PEASHOOTER || theSeedType == SeedType.SEED_SNOWPEA || theSeedType == SeedType.SEED_REPEATER || theSeedType == SeedType.SEED_LEFTPEATER || theSeedType == SeedType.SEED_GATLINGPEA)
+                    {
+                        plantReanim.mAnimRate = TodCommon.RandRangeFloat(15f, 20f);
+                        Reanimation reanimation2 = this.mApp.AddReanimation(xPos, yPos, this.mRenderOrder + 2, Plant.GetPlantDefinition(mType).mReanimationType);
+                        reanimation2.mLoopType = ReanimLoopType.REANIM_LOOP;
+                        reanimation2.mAnimRate = plantReanim.mAnimRate;
+                        reanimation2.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_head_idle);
+                        reanimation2.AttachToAnotherReanimation(ref plantReanim, GlobalMembersReanimIds.ReanimTrackId_anim_idle);
+                    }
+                    else if (theSeedType == SeedType.SEED_SPLITPEA)
+                    {
+                        Debug.ASSERT(plantReanim != null);
+                        plantReanim.mAnimRate = TodCommon.RandRangeFloat(15f, 20f);
+                        Reanimation reanimation3 = this.mApp.AddReanimation(xPos, yPos, this.mRenderOrder + 2, plantDef.mReanimationType);
+                        reanimation3.mLoopType = ReanimLoopType.REANIM_LOOP;
+                        reanimation3.mAnimRate = plantReanim.mAnimRate;
+                        reanimation3.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_head_idle);
+                        reanimation3.AttachToAnotherReanimation(ref plantReanim, GlobalMembersReanimIds.ReanimTrackId_anim_idle);
+                        Reanimation reanimation4 = this.mApp.AddReanimation(xPos, yPos, this.mRenderOrder + 2, plantDef.mReanimationType);
+                        reanimation4.mLoopType = ReanimLoopType.REANIM_LOOP;
+                        reanimation4.mAnimRate = plantReanim.mAnimRate;
+                        reanimation4.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_splitpea_idle);
+                        reanimation4.AttachToAnotherReanimation(ref plantReanim, GlobalMembersReanimIds.ReanimTrackId_anim_idle);
+                    }
+                    else if (theSeedType == SeedType.SEED_THREEPEATER)
+                    {
+                        Debug.ASSERT(plantReanim != null);
+                        plantReanim.mAnimRate = TodCommon.RandRangeFloat(15f, 20f);
+                        Reanimation reanimation5 = this.mApp.AddReanimation(xPos, yPos, this.mRenderOrder + 2, plantDef.mReanimationType);
+                        reanimation5.mLoopType = ReanimLoopType.REANIM_LOOP;
+                        reanimation5.mAnimRate = plantReanim.mAnimRate;
+                        reanimation5.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_head_idle1);
+                        reanimation5.AttachToAnotherReanimation(ref plantReanim, GlobalMembersReanimIds.ReanimTrackId_anim_head1);
+                        Reanimation reanimation6 = this.mApp.AddReanimation(xPos, yPos, this.mRenderOrder + 2, plantDef.mReanimationType);
+                        reanimation6.mLoopType = ReanimLoopType.REANIM_LOOP;
+                        reanimation6.mAnimRate = plantReanim.mAnimRate;
+                        reanimation6.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_head_idle2);
+                        reanimation6.AttachToAnotherReanimation(ref plantReanim, GlobalMembersReanimIds.ReanimTrackId_anim_head2);
+                        Reanimation reanimation7 = this.mApp.AddReanimation(xPos, yPos, this.mRenderOrder + 2, plantDef.mReanimationType);
+                        reanimation7.mLoopType = ReanimLoopType.REANIM_LOOP;
+                        reanimation7.mAnimRate = plantReanim.mAnimRate;
+                        reanimation7.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_head_idle3);
+                        reanimation7.AttachToAnotherReanimation(ref plantReanim, GlobalMembersReanimIds.ReanimTrackId_anim_head3);
+                    }
+                    plantReanim.Draw(g);
                     return;
                 default:
                     break;

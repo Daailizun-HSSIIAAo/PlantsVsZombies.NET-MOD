@@ -16,6 +16,7 @@ namespace Sexy {
             {
                 W = screenWidth;
                 H = (int)(virtualHeight * screenWidth / virtualWidth);
+                mTransX = 0;
                 mTransY = (screenHeight - H) / 2;
                 mScaleFactor = (float)(W) / virtualWidth;
             }
@@ -24,6 +25,7 @@ namespace Sexy {
                 W = (int)(virtualWidth * screenHeight / virtualHeight);
                 H = screenHeight;
                 mTransX = (screenWidth - W) / 2;
+                mTransY = 0;
                 mScaleFactor = (float)(H) / virtualHeight;
             }
         }
@@ -58,9 +60,21 @@ namespace Sexy {
             }
         }
 
+        
+
         public int mTransX = 0;
         public int mTransY = 0;
         public float mScaleFactor = 1.0f;
+
+        public float inverseMapTouchX(float x) 
+        {
+            return (x - mTransX) / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+        }
+
+        public float inverseMapTouchY(float y)
+        {
+            return (y - mTransY) / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+        }
 
         public void Scale(ref TRect inRect) 
         {
@@ -79,8 +93,15 @@ namespace Sexy {
         {
             get 
             {
-                return Matrix.CreateScale(ScaleRatioMin, ScaleRatioMin, 1.0f)//;
-                    * Matrix.CreateTranslation(TranslationX, TranslationY, 0.0f);
+                return Matrix.CreateScale(ScaleRatioMin, ScaleRatioMin, 1.0f);
+            }
+        }
+
+        public Matrix IdentityMatrix
+        {
+            get
+            {
+                return Matrix.Identity; //ScaleMatrix * TranslationMatrix;
             }
         }
 

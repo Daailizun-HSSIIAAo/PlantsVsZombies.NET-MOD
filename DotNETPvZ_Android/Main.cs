@@ -125,11 +125,11 @@ namespace Sexy
 			}
 			if (GlobalStaticVars.gSexyAppBase != null)
 			{
-				GlobalStaticVars.gSexyAppBase.mScreenScales.Init(bounds.Width, bounds.Height, DefaultW, DefaultH);
+				GlobalStaticVars.gSexyAppBase.mScreenScales.Init(GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Width, GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Height, DefaultW, DefaultH);
 			}
 
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = W;//bounds.Width;
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = H;// bounds.Height;
+			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Width;
+			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Height;
 			//GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 		}
 		public static bool RunWhenLocked
@@ -178,7 +178,7 @@ namespace Sexy
 			base.Window.OrientationChanged += new EventHandler<EventArgs>(this.Window_OrientationChanged);
 			ReportAchievement.Initialise();
 			base.Initialize();
-			GlobalStaticVars.gSexyAppBase.mScreenScales.Init(Window.ClientBounds.Width, Window.ClientBounds.Height, 800, 480, Window.ClientBounds.X, Window.ClientBounds.Y);
+			GlobalStaticVars.gSexyAppBase.mScreenScales.Init(GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Width, GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Height, 800, 480);
 			//Main.graphics.PreferredBackBufferWidth = 800;
 			//Main.graphics.PreferredBackBufferHeight = 480;
 			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
@@ -341,64 +341,21 @@ namespace Sexy
 				GlobalStaticVars.gSexyAppBase.BackButtonPress();
 			}
 			TouchCollection state2 = TouchPanel.GetState();
-			MouseState ms = Mouse.GetState();
-			if (ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Released)
-			{
-				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				GlobalStaticVars.gSexyAppBase.TouchBegan(touch);
-
-			}
-			else if (ms.LeftButton == ButtonState.Released && this.previousMouseState.LeftButton == ButtonState.Pressed)
-			{
-
-				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				GlobalStaticVars.gSexyAppBase.TouchEnded(touch);
-			} else if(ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y 
-				&& ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Pressed)
-			{
-				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				GlobalStaticVars.gSexyAppBase.TouchMoved(touch);
-			}
-			else if (ms.RightButton == ButtonState.Pressed && this.previousMouseState.RightButton == ButtonState.Released)
-			{
-				GlobalStaticVars.gSexyAppBase.BackButtonPress();
-			}else if (ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y)
-			{
-				GlobalStaticVars.gSexyAppBase.MouseMove(
-						(int)(ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin),
-						(int)(ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin));
-			}
 
 
-			/*KeyboardState ks = Keyboard.GetState();
-			if (ks.GetPressedKeyCount() == 1) 
-			{
-				this.previousKeyboardState = ks;
-			}
-			if (this.previousKeyboardState.GetPressedKeyCount() == 1 && ks.IsKeyUp(this.previousKeyboardState.GetPressedKeys()[0]))
-			{
-				GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(this.previousKeyboardState.GetPressedKeys()[0].Character));
-				this.previousKeyboardState = ks;
-			}*/
 
 
-			this.previousMouseState = ms;
+
 			bool touchflag = false;
 			foreach (TouchLocation touchLocation in state2)
 			{
 				_Touch touch = default(_Touch);
-				touch.location.mX = touchLocation.Position.X/ GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				touch.location.mY = touchLocation.Position.Y/ GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mX = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(touchLocation.Position.X);
+				touch.location.mY = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(touchLocation.Position.Y);
 				TouchLocation touchLocation2;
 				if (touchLocation.TryGetPreviousLocation(out touchLocation2))
 				{
-					touch.previousLocation = new CGPoint(touchLocation2.Position.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin, touchLocation2.Position.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin);
+					touch.previousLocation = new CGPoint(GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(touchLocation2.Position.X), GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(touchLocation2.Position.Y));
 				}
 				else
 				{

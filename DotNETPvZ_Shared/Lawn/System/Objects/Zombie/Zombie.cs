@@ -4595,7 +4595,8 @@ namespace Lawn
                 case ZombieType.ZOMBIE_POLEVAULTER:
                     break;
                 case ZombieType.ZOMBIE_SNORKEL:
-                    if (this.mZombiePhase == ZombiePhase.PHASE_ZOMBIE_DYING || this.mZombiePhase == ZombiePhase.PHASE_SNORKEL_WALKING)
+                    if (this.mZombiePhase == ZombiePhase.PHASE_ZOMBIE_DYING || 
+                        this.mZombiePhase == ZombiePhase.PHASE_SNORKEL_WALKING)
                     {
                         if (this.mScaleZombie == 1f)
                         {
@@ -4695,7 +4696,10 @@ namespace Lawn
                     }
                     break;
             }
-            if (this.mScaleZombie != 1f && this.mAltitude != 0f && this.mZombiePhase != ZombiePhase.PHASE_RISING_FROM_GRAVE && this.mInPool)
+            if (this.mScaleZombie != 1f 
+                && this.mAltitude != 0f 
+                && this.mZombiePhase != ZombiePhase.PHASE_RISING_FROM_GRAVE 
+                && this.mInPool)
             {
                 offsetY -= this.mAltitude;
             }

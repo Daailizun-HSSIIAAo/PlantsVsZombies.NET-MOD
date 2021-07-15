@@ -641,20 +641,20 @@ namespace Lawn
                 plant = this.mBoard.GetPumpkinAt(this.mPlantCol, this.mRow);
                 if (plant != null)
                 {
-                    Plant plant2 = this.mBoard.GetTopPlantAt(this.mPlantCol, this.mRow, PlantPriority.TOPPLANT_ONLY_NORMAL_POSITION);
-                    if (plant2 != null && plant2.mRenderOrder > plant.mRenderOrder)
+                    Plant theTopPlant = this.mBoard.GetTopPlantAt(this.mPlantCol, this.mRow, PlantPriority.TOPPLANT_ONLY_NORMAL_POSITION);
+                    if (theTopPlant != null && theTopPlant.mRenderOrder > plant.mRenderOrder)
                     {
-                        plant2 = null;
+                        theTopPlant = null;
                     }
-                    if (plant2 != null && plant2.mOnBungeeState == PlantOnBungeeState.PLANT_GETTING_GRABBED_BY_BUNGEE)
+                    if (theTopPlant != null && theTopPlant.mOnBungeeState == PlantOnBungeeState.PLANT_GETTING_GRABBED_BY_BUNGEE)
                     {
-                        plant2 = null;
+                        theTopPlant = null;
                     }
-                    if (plant2 == this)
+                    if (theTopPlant == this)
                     {
                         flag = true;
                     }
-                    if (plant2 == null && this.mSeedType == SeedType.SEED_PUMPKINSHELL)
+                    if (theTopPlant == null && this.mSeedType == SeedType.SEED_PUMPKINSHELL)
                     {
                         flag = true;
                     }

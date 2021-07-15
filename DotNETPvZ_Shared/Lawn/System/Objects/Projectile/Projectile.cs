@@ -925,18 +925,24 @@ namespace Lawn
 		
 		public void CheckForHighGround()
 		{
-			float num = this.mShadowY - this.mPosY;
-			if ((this.mProjectileType == ProjectileType.PROJECTILE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA || this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL || this.mProjectileType == ProjectileType.PROJECTILE_SPIKE || this.mProjectileType == ProjectileType.PROJECTILE_COBBIG) && num < 28f)
+			float relativeHeight = this.mShadowY - this.mPosY;
+			if ((this.mProjectileType == ProjectileType.PROJECTILE_PEA 
+				|| this.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA 
+				|| this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL 
+				|| this.mProjectileType == ProjectileType.PROJECTILE_SPIKE 
+				|| this.mProjectileType == ProjectileType.PROJECTILE_COBBIG) 
+				&&
+				relativeHeight < 28f)
 			{
 				this.DoImpact(null);
 				return;
 			}
-			if (this.mProjectileType == ProjectileType.PROJECTILE_PUFF && num < 0f)
+			if (this.mProjectileType == ProjectileType.PROJECTILE_PUFF && relativeHeight < 0f)
 			{
 				this.DoImpact(null);
 				return;
 			}
-			if (this.mProjectileType == ProjectileType.PROJECTILE_STAR && num < 23f)
+			if (this.mProjectileType == ProjectileType.PROJECTILE_STAR && relativeHeight < 23f)
 			{
 				this.DoImpact(null);
 				return;
@@ -945,8 +951,8 @@ namespace Lawn
 			{
 				return;
 			}
-			int num2 = this.mBoard.PixelToGridXKeepOnBoard((int)this.mPosX + 30, (int)this.mPosY);
-			if (this.mBoard.mGridSquareType[num2, this.mRow] == GridSquareType.GRIDSQUARE_HIGH_GROUND)
+			int theColumn = this.mBoard.PixelToGridXKeepOnBoard((int)this.mPosX + 30, (int)this.mPosY);
+			if (this.mBoard.mGridSquareType[theColumn, this.mRow] == GridSquareType.GRIDSQUARE_HIGH_GROUND)
 			{
 				this.DoImpact(null);
 			}

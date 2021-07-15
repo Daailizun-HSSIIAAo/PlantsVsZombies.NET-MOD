@@ -24,7 +24,14 @@ namespace Sexy
 		
 		public void SetupMatrices()
 		{
-			this.basicEffect.View = Matrix.CreateOrthographicOffCenter(0f, (float)this.device.PresentationParameters.BackBufferWidth, (float)this.device.PresentationParameters.BackBufferHeight, 0f, 0f, 1f);
+			float offsetX = GlobalStaticVars.gSexyAppBase.mScreenScales.mTransX
+			* 480f / (float)this.device.PresentationParameters.BackBufferHeight;
+			float offsetY = GlobalStaticVars.gSexyAppBase.mScreenScales.mTransY
+				* 800f / (float)this.device.PresentationParameters.BackBufferWidth;
+			this.basicEffect.View = Matrix.CreateOrthographicOffCenter(0f - offsetX,
+				800 + offsetX/*(float)this.device.PresentationParameters.BackBufferWidth*/,
+				480 + offsetY/*(float)this.device.PresentationParameters.BackBufferHeight*/, 
+				0f - offsetY, 0f, 1f);
 			this.screenWidth = this.device.PresentationParameters.BackBufferWidth;
 			this.screenHeight = this.device.PresentationParameters.BackBufferHeight;
 		}
@@ -70,7 +77,7 @@ namespace Sexy
 			}
 			if (transform != null)
 			{
-				Matrix value = transform.Value * GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleMatrix;
+				Matrix value = transform.Value * GlobalStaticVars.gSexyAppBase.mScreenScales.IdentityMatrix;
 				value.M41 += value.M11 * -center.X + value.M21 * -center.Y;
 				value.M42 += value.M12 * -center.X + value.M22 * -center.Y;
 				this.Transform = value;
@@ -79,7 +86,7 @@ namespace Sexy
 			else
 			{
 				//this.mHasTransform = false;
-				this.Transform = GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleMatrix;
+				this.Transform = GlobalStaticVars.gSexyAppBase.mScreenScales.IdentityMatrix;
 				this.mHasTransform = true;
 			}
 			this.Texture = img;

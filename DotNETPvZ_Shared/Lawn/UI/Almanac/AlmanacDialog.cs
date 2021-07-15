@@ -340,8 +340,8 @@ namespace Lawn
 				Graphics @new = Graphics.GetNew(g);
 				@new.mTransX += (int)((float)this.mZombie.mX * Constants.S);
 				@new.mTransY += (int)((float)this.mZombie.mY * Constants.S);
-				TRect zombieClipRect = GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(Constants.Almanac_ZombieClipRect);
-				//@new.SetClipRect(ref zombieClipRect);
+				TRect zombieClipRect = Constants.Almanac_ZombieClipRect;
+				@new.SetClipRect(ref zombieClipRect);
 				if (this.mZombie.mZombieType == ZombieType.ZOMBIE_ZAMBONI)
 				{
 					@new.mTransX += (int)(-30f * Constants.S);
