@@ -60,11 +60,11 @@ namespace Sexy
 			Main.SetupTileSchedule();
 			Main.graphics = Graphics.GetNew(this);
 			//Main.SetLowMem();
-			Main.graphics.IsFullScreen = false;
+			Main.graphics.IsFullScreen = true;
 			//Guide.SimulateTrialMode = false;
 
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = 800;
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = 480;
+			//GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = 800;
+			//GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = 480;
 
 			GraphicsState.mGraphicsDeviceManager.SupportedOrientations = Constants.SupportedOrientations;
 			GraphicsState.mGraphicsDeviceManager.DeviceCreated += new EventHandler<EventArgs>(this.graphics_DeviceCreated);
@@ -130,7 +130,7 @@ namespace Sexy
 
 			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Width;
 			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Height;
-			//GraphicsState.mGraphicsDeviceManager.ApplyChanges();
+			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 		}
 		public static bool RunWhenLocked
 		{
@@ -233,7 +233,11 @@ namespace Sexy
 			}
 			if (GlobalStaticVars.gSexyAppBase.WantsToExit)
 			{
+				GlobalStaticVars.gSexyAppBase.WantsToExit = false;
+				Main_Exiting(null, null);
 				base.Exit();
+				Activity.Finish();
+				Process.GetCurrentProcess().Kill();
 			}
 			this.HandleInput(gameTime);
 			GlobalStaticVars.gSexyAppBase.UpdateApp();

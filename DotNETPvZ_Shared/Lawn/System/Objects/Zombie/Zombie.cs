@@ -254,570 +254,540 @@ namespace Lawn
             {
                 this.LoadReanim(zombieDefinition.mReanimationType);
             }
-            if (theType == ZombieType.ZOMBIE_NORMAL)
+            switch (theType)
             {
-                this.LoadPlainZombieReanim();
-            }
-            else if (theType == ZombieType.ZOMBIE_DUCKY_TUBE)
-            {
-                this.LoadPlainZombieReanim();
-            }
-            else if (theType == ZombieType.ZOMBIE_TRAFFIC_CONE)
-            {
-                this.LoadPlainZombieReanim();
-                this.ReanimShowPrefix("anim_cone", 0);
-                this.ReanimShowPrefix("anim_hair", -1);
-                this.mHelmType = HelmType.HELMTYPE_TRAFFIC_CONE;
-                this.mHelmHealth = 370;
-            }
-            else if (theType == ZombieType.ZOMBIE_PAIL)
-            {
-                this.LoadPlainZombieReanim();
-                this.ReanimShowPrefix("anim_bucket", 0);
-                this.ReanimShowPrefix("anim_hair", -1);
-                this.mHelmType = HelmType.HELMTYPE_PAIL;
-                this.mHelmHealth = 1100;
-            }
-            else if (theType == ZombieType.ZOMBIE_DOOR)
-            {
-                this.mShieldType = ShieldType.SHIELDTYPE_DOOR;
-                this.mShieldHealth = 1100;
-                this.mPosX += 60f;
-                this.LoadPlainZombieReanim();
-                this.AttachShield();
-            }
-            else if (theType == ZombieType.ZOMBIE_YETI)
-            {
-                this.mBodyHealth = 1350;
-                this.mPhaseCounter = TodCommon.RandRangeInt(1500, 2000);
-                this.mHasObject = true;
-                this.mZombieAttackRect = new TRect(20, 0, 50, 115);
-                this.mPosX += 60f;
-            }
-            else if (theType == ZombieType.ZOMBIE_LADDER)
-            {
-                this.mBodyHealth = 500;
-                this.mShieldType = ShieldType.SHIELDTYPE_LADDER;
-                this.mShieldHealth = 500;
-                this.mZombieAttackRect = new TRect(10, 0, 50, 115);
-                if (this.IsOnBoard())
-                {
-                    this.mZombiePhase = ZombiePhase.PHASE_LADDER_CARRYING;
-                    this.StartWalkAnim(0);
-                }
-                this.AttachShield();
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_BUNGEE)
-            {
-                this.mBodyHealth = 450;
-                this.mAnimFrames = 4;
-                this.mAltitude = (float)(GameConstants.BUNGEE_ZOMBIE_HEIGHT + TodCommon.RandRangeInt(0, 150));
-                this.mVelX = 0f;
-                if (this.IsOnBoard())
-                {
-                    this.PickBungeeZombieTarget(-1);
-                    if (this.mDead)
+                case ZombieType.ZOMBIE_NORMAL:
+                case ZombieType.ZOMBIE_DUCKY_TUBE:
+                    this.LoadPlainZombieReanim();
+                    break;
+                case ZombieType.ZOMBIE_TRAFFIC_CONE:
+                    this.LoadPlainZombieReanim();
+                    this.ReanimShowPrefix("anim_cone", 0);
+                    this.ReanimShowPrefix("anim_hair", -1);
+                    this.mHelmType = HelmType.HELMTYPE_TRAFFIC_CONE;
+                    this.mHelmHealth = 370;
+                    break;
+                case ZombieType.ZOMBIE_PAIL:
+                    this.LoadPlainZombieReanim();
+                    this.ReanimShowPrefix("anim_bucket", 0);
+                    this.ReanimShowPrefix("anim_hair", -1);
+                    this.mHelmType = HelmType.HELMTYPE_PAIL;
+                    this.mHelmHealth = 1100;
+                    break;
+                case ZombieType.ZOMBIE_DOOR:
+                    this.mShieldType = ShieldType.SHIELDTYPE_DOOR;
+                    this.mShieldHealth = 1100;
+                    this.mPosX += 60f;
+                    this.LoadPlainZombieReanim();
+                    this.AttachShield();
+                    break;
+                case ZombieType.ZOMBIE_YETI:
+                    this.mBodyHealth = 1350;
+                    this.mPhaseCounter = TodCommon.RandRangeInt(1500, 2000);
+                    this.mHasObject = true;
+                    this.mZombieAttackRect = new TRect(20, 0, 50, 115);
+                    this.mPosX += 60f;
+                    break;
+                case ZombieType.ZOMBIE_LADDER:
+                    this.mBodyHealth = 500;
+                    this.mShieldType = ShieldType.SHIELDTYPE_LADDER;
+                    this.mShieldHealth = 500;
+                    this.mZombieAttackRect = new TRect(10, 0, 50, 115);
+                    if (this.IsOnBoard())
                     {
-                        return;
+                        this.mZombiePhase = ZombiePhase.PHASE_LADDER_CARRYING;
+                        this.StartWalkAnim(0);
                     }
-                    this.mZombiePhase = ZombiePhase.PHASE_BUNGEE_DIVING;
-                }
-                else
-                {
-                    this.mZombiePhase = ZombiePhase.PHASE_BUNGEE_CUTSCENE;
-                    this.mPhaseCounter = TodCommon.RandRangeInt(0, 200);
-                }
-                this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_drop, ReanimLoopType.REANIM_LOOP, 0, 24f);
-                Reanimation reanimation = this.mApp.ReanimationGet(this.mBodyReanimID);
-                reanimation.AssignRenderGroupToPrefix("Zombie_bungi_rightarm_lower2", GameConstants.RENDER_GROUP_ARMS);
-                reanimation.AssignRenderGroupToPrefix("Zombie_bungi_rightarm_hand2", GameConstants.RENDER_GROUP_ARMS);
-                reanimation.AssignRenderGroupToPrefix("Zombie_bungi_leftarm_lower2", GameConstants.RENDER_GROUP_ARMS);
-                reanimation.AssignRenderGroupToPrefix("Zombie_bungi_leftarm_hand2", GameConstants.RENDER_GROUP_ARMS);
-                reanimation.SetTruncateDisappearingFrames(string.Empty, false);
-                theRenderLayer = RenderLayer.RENDER_LAYER_GRAVE_STONE;
-                theLayerOffset = 7;
-                this.mZombieRect = new TRect(-20, 22, 110, 94);
-                this.mZombieAttackRect = new TRect(0, 0, 0, 0);
-                this.mVariant = false;
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_FOOTBALL)
-            {
-                this.mZombieRect = new TRect(50, 0, 57, 115);
-                this.ReanimShowPrefix("anim_hair", -1);
-                this.mHelmType = HelmType.HELMTYPE_FOOTBALL;
-                this.mHelmHealth = 1400;
-                this.mAnimTicksPerFrame = 6;
-                this.mVariant = false;
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_DIGGER)
-            {
-                this.mHelmType = HelmType.HELMTYPE_DIGGER;
-                this.mHelmHealth = 100;
-                this.mVariant = false;
-                this.mHasObject = true;
-                this.mZombieRect = new TRect(50, 0, 28, 115);
-                Reanimation reanimation2 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                reanimation2.SetTruncateDisappearingFrames(string.Empty, false);
-                if (!this.IsOnBoard())
-                {
-                    this.mZombiePhase = ZombiePhase.PHASE_DIGGER_CUTSCENE;
-                }
-                else
-                {
-                    this.mZombiePhase = ZombiePhase.PHASE_DIGGER_TUNNELING;
-                    this.AddAttachedParticle(60, 100, ParticleEffect.PARTICLE_DIGGER_TUNNEL);
-                    theLayerOffset = 7;
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_dig, ReanimLoopType.REANIM_LOOP_FULL_LAST_FRAME, 0, 12f);
-                    this.PickRandomSpeed();
-                }
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_POLEVAULTER)
-            {
-                this.mBodyHealth = 500;
-                this.mAnimTicksPerFrame = 6;
-                this.mZombiePhase = ZombiePhase.PHASE_POLEVAULTER_PRE_VAULT;
-                this.mHasObject = true;
-                this.mVariant = false;
-                this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 70 + RandomNumbers.NextNumber(10));
-                if (this.IsOnBoard())
-                {
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_run, ReanimLoopType.REANIM_LOOP, 0, 0f);
-                    this.PickRandomSpeed();
-                }
-                if (this.mApp.IsWallnutBowlingLevel())
-                {
-                    this.mZombieAttackRect = new TRect(-229, 0, 270, 115);
-                }
-                else
-                {
-                    this.mZombieAttackRect = new TRect(-29, 0, 70, 115);
-                }
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_DOLPHIN_RIDER)
-            {
-                this.mBodyHealth = 500;
-                this.mAnimTicksPerFrame = 6;
-                this.mZombiePhase = ZombiePhase.PHASE_DOLPHIN_WALKING;
-                this.mVariant = false;
-                if (this.IsOnBoard())
-                {
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_walkdolphin, ReanimLoopType.REANIM_LOOP, 0, 0f);
-                    this.PickRandomSpeed();
-                }
-                this.SetupWaterTrack(ref GlobalMembersReanimIds.ReanimTrackId_zombie_dolphinrider_whitewater);
-                this.SetupWaterTrack(ref GlobalMembersReanimIds.ReanimTrackId_zombie_dolphinrider_dolphininwater);
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_GARGANTUAR || this.mZombieType == ZombieType.ZOMBIE_REDEYE_GARGANTUAR)
-            {
-                this.mBodyHealth = 3000;
-                this.mAnimFrames = 24;
-                this.mAnimTicksPerFrame = 8;
-                this.mWidth = 180;
-                this.mHeight = 180;
-                this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 45 + RandomNumbers.NextNumber(10));
-                this.mZombieRect = new TRect(-17, -38, 125, 154);
-                this.mZombieAttackRect = new TRect(-30, -38, 89, 154);
-                this.mVariant = false;
-                theLayerOffset = 8;
-                this.mHasObject = true;
-                int num = RandomNumbers.NextNumber(100);
-                int num2;
-                if (!this.IsOnBoard() || this.mBoard.mLevel == 48)
-                {
-                    num2 = 0;
-                }
-                else if (num < 10)
-                {
-                    num2 = 2;
-                }
-                else if (num < 35)
-                {
-                    num2 = 1;
-                }
-                else
-                {
-                    num2 = 0;
-                }
-                Reanimation reanimation3 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                if (num2 == 2)
-                {
-                    reanimation3.SetImageOverride(GlobalMembersReanimIds.ReanimTrackId_zombie_gargantuar_telephonepole, AtlasResources.IMAGE_REANIM_ZOMBIE_GARGANTUAR_ZOMBIE);
-                }
-                else if (num2 == 1)
-                {
-                    reanimation3.SetImageOverride(GlobalMembersReanimIds.ReanimTrackId_zombie_gargantuar_telephonepole, AtlasResources.IMAGE_REANIM_ZOMBIE_GARGANTUAR_DUCKXING);
-                }
-                if (this.mZombieType == ZombieType.ZOMBIE_REDEYE_GARGANTUAR)
-                {
-                    reanimation3.SetImageOverride(GlobalMembersReanimIds.ReanimTrackId_anim_head1, AtlasResources.IMAGE_REANIM_ZOMBIE_GARGANTUAR_HEAD_REDEYE);
-                    this.mBodyHealth = 6000;
-                }
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_ZAMBONI)
-            {
-                this.mBodyHealth = 1350;
-                this.mAnimFrames = 2;
-                this.mAnimTicksPerFrame = 8;
-                this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + RandomNumbers.NextNumber(10) + 20);
-                theLayerOffset = 8;
-                this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_drive, ReanimLoopType.REANIM_LOOP, 0, 12f);
-                this.mZombieRect = new TRect(0, -13, 153, 140);
-                this.mZombieAttackRect = new TRect(10, -13, 133, 140);
-                this.mVariant = false;
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_CATAPULT)
-            {
-                this.mBodyHealth = 850;
-                this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 25 + RandomNumbers.NextNumber(10));
-                this.mSummonCounter = 20;
-                if (this.IsOnBoard())
-                {
-                    this.PlayZombieReanim(ref Reanimation.ReanimTrackId_anim_walk, ReanimLoopType.REANIM_LOOP, 0, 5.5f);
-                }
-                else
-                {
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, 8f);
-                }
-                this.mZombieRect = new TRect(0, -13, 153, 140);
-                this.mZombieAttackRect = new TRect(10, -13, 133, 140);
-                this.mVariant = false;
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_SNORKEL)
-            {
-                this.mZombieRect = new TRect(12, 0, 62, 115);
-                this.mZombieAttackRect = new TRect(-5, 0, 55, 115);
-                this.SetupWaterTrack(ref GlobalMembersReanimIds.ReanimTrackId_zombie_snorkle_whitewater);
-                this.SetupWaterTrack(ref GlobalMembersReanimIds.ReanimTrackId_zombie_snorkle_whitewater2);
-                this.mVariant = false;
-                this.mZombiePhase = ZombiePhase.PHASE_SNORKEL_WALKING;
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_JACK_IN_THE_BOX)
-            {
-                this.mBodyHealth = 500;
-                this.mAnimTicksPerFrame = 6;
-                int num3 = 450 + RandomNumbers.NextNumber(300);
-                if (RandomNumbers.NextNumber(20) == 0)
-                {
-                    num3 /= 3;
-                }
-                this.mPhaseCounter = (int)((float)num3 / this.mVelX) * GameConstants.ZOMBIE_LIMP_SPEED_FACTOR;
-                this.mZombieAttackRect = new TRect(20, 0, 50, 115);
-                if (this.mApp.IsScaryPotterLevel())
-                {
-                    this.mPhaseCounter = 10;
-                }
-                if (this.IsOnBoard())
-                {
-                    this.mZombiePhase = ZombiePhase.PHASE_JACK_IN_THE_BOX_RUNNING;
-                }
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_BOBSLED)
-            {
-                theLayerOffset = 3;
-                if (theParentZombie != null)
-                {
-                    int num4 = 0;
-                    while (num4 < 3 && theParentZombie.mFollowerZombieID[num4] != null)
+                    this.AttachShield();
+                    break;
+                case ZombieType.ZOMBIE_BUNGEE:
+                    this.mBodyHealth = 450;
+                    this.mAnimFrames = 4;
+                    this.mAltitude = (float)(GameConstants.BUNGEE_ZOMBIE_HEIGHT + TodCommon.RandRangeInt(0, 150));
+                    this.mVelX = 0f;
+                    if (this.IsOnBoard())
                     {
-                        num4++;
-                    }
-                    Debug.ASSERT(num4 < 3);
-                    theParentZombie.mFollowerZombieID[num4] = this.mBoard.ZombieGetID(this);
-                    this.mRelatedZombieID = this.mBoard.ZombieGetID(theParentZombie);
-                    this.mPosX = theParentZombie.mPosX + (float)((num4 + 1) * 50);
-                    if (num4 == 0)
-                    {
-                        theLayerOffset = 1;
-                        this.mAltitude = 9f;
-                    }
-                    else if (num4 == 1)
-                    {
-                        theLayerOffset = 2;
-                        this.mAltitude = -7f;
+                        this.PickBungeeZombieTarget(-1);
+                        if (this.mDead)
+                        {
+                            return;
+                        }
+                        this.mZombiePhase = ZombiePhase.PHASE_BUNGEE_DIVING;
                     }
                     else
                     {
-                        theLayerOffset = 0;
-                        this.mAltitude = 9f;
+                        this.mZombiePhase = ZombiePhase.PHASE_BUNGEE_CUTSCENE;
+                        this.mPhaseCounter = TodCommon.RandRangeInt(0, 200);
                     }
-                }
-                else
-                {
-                    this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 80);
-                    this.mAltitude = -10f;
-                    this.mHelmType = HelmType.HELMTYPE_BOBSLED;
-                    this.mHelmHealth = 300;
-                    this.mZombieRect = new TRect(-50, 0, 275, 115);
-                }
-                this.mVelX = 0.6f;
-                this.mZombiePhase = ZombiePhase.PHASE_BOBSLED_SLIDING;
-                this.mPhaseCounter = 500;
-                this.mVariant = false;
-                if (theFromWave == GameConstants.ZOMBIE_WAVE_CUTSCENE)
-                {
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_jump, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 0, 20f);
-                    Reanimation reanimation4 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                    reanimation4.mAnimTime = 1f;
-                    this.mAltitude = 18f;
-                }
-                else if (this.IsOnBoard())
-                {
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_push, ReanimLoopType.REANIM_LOOP, 0, 30f);
-                }
-            }
-            else if (theType == ZombieType.ZOMBIE_FLAG)
-            {
-                this.mHasObject = true;
-                this.LoadPlainZombieReanim();
-                Reanimation reanimation5 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                Reanimation reanimation6 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_ZOMBIE_FLAGPOLE);
-                reanimation6.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_zombie_flag, ReanimLoopType.REANIM_LOOP, 0, 15f);
-                this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation6);
-                ReanimatorTrackInstance trackInstanceByName = reanimation5.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_zombie_flaghand);
-                GlobalMembersAttachment.AttachReanim(ref trackInstanceByName.mAttachmentID, reanimation6, 0f, 0f);
-                reanimation5.mFrameBasePose = 0;
-                this.mPosX = (float)Constants.WIDE_BOARD_WIDTH;
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_POGO)
-            {
-                this.mVariant = false;
-                this.mZombiePhase = ZombiePhase.PHASE_POGO_BOUNCING;
-                this.mPhaseCounter = RandomNumbers.NextNumber(GameConstants.POGO_BOUNCE_TIME) + 1;
-                this.mHasObject = true;
-                this.mBodyHealth = 500;
-                this.mZombieAttackRect = new TRect(10, 0, 30, 115);
-                this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_pogo, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 0, 40f);
-                Reanimation reanimation7 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                reanimation7.mAnimTime = 1f;
-            }
-            else if (theType == ZombieType.ZOMBIE_NEWSPAPER)
-            {
-                this.mZombieAttackRect = new TRect(20, 0, 50, 115);
-                this.mZombiePhase = ZombiePhase.PHASE_NEWSPAPER_READING;
-                this.mShieldType = ShieldType.SHIELDTYPE_NEWSPAPER;
-                this.mShieldHealth = 150;
-                this.mVariant = false;
-                this.AttachShield();
-            }
-            else if (theType == ZombieType.ZOMBIE_BALLOON)
-            {
-                Reanimation reanimation8 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                reanimation8.SetTruncateDisappearingFrames(string.Empty, false);
-                if (this.IsOnBoard())
-                {
-                    this.mZombiePhase = ZombiePhase.PHASE_BALLOON_FLYING;
-                    this.mAltitude = 25f;
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, reanimation8.mAnimRate);
-                }
-                else
-                {
-                    float animRate = TodCommon.RandRangeFloat(8f, 10f);
-                    this.SetAnimRate(animRate);
-                }
-                Reanimation reanimation9 = this.mApp.AddReanimation(0f, 0f, 0, zombieDefinition.mReanimationType);
-                reanimation9.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_propeller);
-                reanimation9.mLoopType = ReanimLoopType.REANIM_LOOP_FULL_LAST_FRAME;
-                reanimation9.AttachToAnotherReanimation(ref reanimation8, GlobalMembersReanimIds.ReanimTrackId_hat);
-                this.mFlyingHealth = 20;
-                this.mZombieRect = new TRect(36, 30, 42, 115);
-                this.mZombieAttackRect = new TRect(20, 30, 50, 115);
-                this.mVariant = false;
-            }
-            else if (theType == ZombieType.ZOMBIE_DANCER)
-            {
-                if (!this.IsOnBoard())
-                {
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_moonwalk, ReanimLoopType.REANIM_LOOP, 0, 12f);
-                }
-                else
-                {
-                    this.mZombiePhase = ZombiePhase.PHASE_DANCER_DANCING_IN;
-                    this.mPhaseCounter = 200 + RandomNumbers.NextNumber(12);
-                    this.mVelX = 0.5f;
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_moonwalk, ReanimLoopType.REANIM_LOOP, 0, 24f);
-                }
-                this.mBodyHealth = 500;
-                this.mVariant = false;
-            }
-            else if (theType == ZombieType.ZOMBIE_BACKUP_DANCER)
-            {
-                if (!this.IsOnBoard())
-                {
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_armraise, ReanimLoopType.REANIM_LOOP, 0, 12f);
-                }
-                this.ReanimShowPrefix("Zombie_disco_outerarm_upper_bone", -1);
-                this.mZombiePhase = ZombiePhase.PHASE_DANCER_DANCING_LEFT;
-                this.mVariant = false;
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_IMP)
-            {
-                if (!this.IsOnBoard())
-                {
-                    this.PlayZombieReanim(ref Reanimation.ReanimTrackId_anim_walk, ReanimLoopType.REANIM_LOOP, 0, 12f);
-                }
-                if (this.mApp.IsIZombieLevel())
-                {
-                    this.mBodyHealth = 70;
-                }
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_BOSS)
-            {
-                this.mPosX = (float)Constants.BOARD_EXTRA_ROOM;
-                this.mPosY = 0f;
-                this.mZombieRect = new TRect(700, 80, 90, 430);
-                this.mZombieAttackRect = default(TRect);
-                theRenderLayer = RenderLayer.RENDER_LAYER_TOP;
-                if (this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode())
-                {
-                    this.mBodyHealth = 40000;
-                }
-                else
-                {
-                    this.mBodyHealth = 60000;
-                }
-                if (this.IsOnBoard())
-                {
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_enter, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 0, 12f);
-                    this.mSummonCounter = 500;
-                    this.mBossHeadCounter = 5000;
-                    this.mZombiePhase = ZombiePhase.PHASE_BOSS_ENTER;
-                }
-                else
-                {
-                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_head_idle, ReanimLoopType.REANIM_LOOP, 0, 12f);
-                }
-                this.BossSetupReanim();
-            }
-            else if (theType == ZombieType.ZOMBIE_PEA_HEAD)
-            {
-                this.LoadPlainZombieReanim();
-                this.ReanimShowPrefix("anim_hair", -1);
-                this.ReanimShowPrefix("anim_head2", -1);
-                Reanimation reanimation10 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                if (this.IsOnBoard())
-                {
-                    reanimation10.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
-                }
-                ReanimatorTrackInstance trackInstanceByName2 = reanimation10.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_anim_head1);
-                trackInstanceByName2.mImageOverride = AtlasResources.IMAGE_BLANK;
-                Reanimation reanimation11 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_PEASHOOTER);
-                reanimation11.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_head_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
-                this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation11);
-                AttachEffect attachEffect = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName2.mAttachmentID, reanimation11, 0f, 0f);
-                reanimation10.mFrameBasePose = 0;
-                TodCommon.TodScaleRotateTransformMatrix(ref attachEffect.mOffset.mMatrix, 65f * Constants.S, -8f * Constants.S, 0.2f, -1f, 1f);
-                this.mPhaseCounter = 150;
-                this.mVariant = false;
-            }
-            else if (theType == ZombieType.ZOMBIE_WALLNUT_HEAD)
-            {
-                this.LoadPlainZombieReanim();
-                this.ReanimShowPrefix("anim_hair", -1);
-                this.ReanimShowPrefix("anim_head", -1);
-                this.ReanimShowPrefix("Zombie_tie", -1);
-                Reanimation reanimation12 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                if (this.IsOnBoard())
-                {
-                    reanimation12.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
-                }
-                ReanimatorTrackInstance trackInstanceByName3 = reanimation12.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_zombie_body);
-                Reanimation reanimation13 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_WALLNUT);
-                reanimation13.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
-                this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation13);
-                AttachEffect attachEffect2 = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName3.mAttachmentID, reanimation13, 0f, 0f);
-                reanimation12.mFrameBasePose = 0;
-                TodCommon.TodScaleRotateTransformMatrix(ref attachEffect2.mOffset.mMatrix, 50f * Constants.S, 0f, 0.2f, -0.8f, 0.8f);
-                this.mHelmType = HelmType.HELMTYPE_WALLNUT;
-                this.mHelmHealth = 1100;
-                this.mVariant = false;
-            }
-            else if (theType == ZombieType.ZOMBIE_TALLNUT_HEAD)
-            {
-                this.LoadPlainZombieReanim();
-                this.ReanimShowPrefix("anim_hair", -1);
-                this.ReanimShowPrefix("anim_head", -1);
-                this.ReanimShowPrefix("Zombie_tie", -1);
-                Reanimation reanimation14 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                if (this.IsOnBoard())
-                {
-                    reanimation14.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
-                }
-                ReanimatorTrackInstance trackInstanceByName4 = reanimation14.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_zombie_body);
-                Reanimation reanimation15 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_TALLNUT);
-                reanimation15.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
-                this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation15);
-                AttachEffect attachEffect3 = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName4.mAttachmentID, reanimation15, 0f, 0f);
-                reanimation14.mFrameBasePose = 0;
-                TodCommon.TodScaleRotateTransformMatrix(ref attachEffect3.mOffset.mMatrix, 37f * Constants.S, 0f, 0.2f, -0.8f, 0.8f);
-                this.mHelmType = HelmType.HELMTYPE_TALLNUT;
-                this.mHelmHealth = 2200;
-                this.mVariant = false;
-                this.mPosX += 30f;
-            }
-            else if (this.mZombieType == ZombieType.ZOMBIE_JALAPENO_HEAD)
-            {
-                this.LoadPlainZombieReanim();
-                this.ReanimShowPrefix("anim_hair", -1);
-                this.ReanimShowPrefix("anim_head", -1);
-                this.ReanimShowPrefix("Zombie_tie", -1);
-                Reanimation reanimation16 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                if (this.IsOnBoard())
-                {
-                    reanimation16.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
-                }
-                ReanimatorTrackInstance trackInstanceByName5 = reanimation16.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_zombie_body);
-                Reanimation reanimation17 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_JALAPENO);
-                reanimation17.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
-                this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation17);
-                AttachEffect attachEffect4 = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName5.mAttachmentID, reanimation17, 0f, 0f);
-                reanimation16.mFrameBasePose = 0;
-                TodCommon.TodScaleRotateTransformMatrix(ref attachEffect4.mOffset.mMatrix, 55f * Constants.S, -5f * Constants.S, 0.2f, -1f, 1f);
-                this.mVariant = false;
-                this.mBodyHealth = 500;
-                int num5 = 275 + RandomNumbers.NextNumber(175);
-                this.mPhaseCounter = (int)((float)num5 / this.mVelX) * GameConstants.ZOMBIE_LIMP_SPEED_FACTOR;
-            }
-            else if (theType == ZombieType.ZOMBIE_GATLING_HEAD)
-            {
-                this.LoadPlainZombieReanim();
-                this.ReanimShowPrefix("anim_hair", -1);
-                this.ReanimShowPrefix("anim_head2", -1);
-                Reanimation reanimation18 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                if (this.IsOnBoard())
-                {
-                    reanimation18.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
-                }
-                ReanimatorTrackInstance trackInstanceByName6 = reanimation18.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_anim_head1);
-                trackInstanceByName6.mImageOverride = AtlasResources.IMAGE_BLANK;
-                Reanimation reanimation19 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_GATLINGPEA);
-                reanimation19.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_head_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
-                this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation19);
-                AttachEffect attachEffect5 = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName6.mAttachmentID, reanimation19, 0f, 0f);
-                reanimation18.mFrameBasePose = 0;
-                TodCommon.TodScaleRotateTransformMatrix(ref attachEffect5.mOffset.mMatrix, 65f * Constants.S, -18f * Constants.S, 0.2f, -1f, 1f);
-                this.mPhaseCounter = 150;
-                this.mVariant = false;
-            }
-            else if (theType == ZombieType.ZOMBIE_SQUASH_HEAD)
-            {
-                this.LoadPlainZombieReanim();
-                this.ReanimShowPrefix("anim_hair", -1);
-                this.ReanimShowPrefix("anim_head2", -1);
-                Reanimation reanimation20 = this.mApp.ReanimationGet(this.mBodyReanimID);
-                if (this.IsOnBoard())
-                {
-                    reanimation20.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
-                }
-                ReanimatorTrackInstance trackInstanceByName7 = reanimation20.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_anim_head1);
-                trackInstanceByName7.mImageOverride = AtlasResources.IMAGE_BLANK;
-                Reanimation reanimation21 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_SQUASH);
-                reanimation21.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
-                this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation21);
-                AttachEffect attachEffect6 = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName7.mAttachmentID, reanimation21, 0f, 0f);
-                reanimation20.mFrameBasePose = 0;
-                TodCommon.TodScaleRotateTransformMatrix(ref attachEffect6.mOffset.mMatrix, 55f * Constants.S, -15f * Constants.S, 0.2f, -0.75f, 0.75f);
-                this.mZombiePhase = ZombiePhase.PHASE_SQUASH_PRE_LAUNCH;
-                this.mVariant = false;
+                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_drop, ReanimLoopType.REANIM_LOOP, 0, 24f);
+                    Reanimation reanimation = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    reanimation.AssignRenderGroupToPrefix("Zombie_bungi_rightarm_lower2", GameConstants.RENDER_GROUP_ARMS);
+                    reanimation.AssignRenderGroupToPrefix("Zombie_bungi_rightarm_hand2", GameConstants.RENDER_GROUP_ARMS);
+                    reanimation.AssignRenderGroupToPrefix("Zombie_bungi_leftarm_lower2", GameConstants.RENDER_GROUP_ARMS);
+                    reanimation.AssignRenderGroupToPrefix("Zombie_bungi_leftarm_hand2", GameConstants.RENDER_GROUP_ARMS);
+                    reanimation.SetTruncateDisappearingFrames(string.Empty, false);
+                    theRenderLayer = RenderLayer.RENDER_LAYER_GRAVE_STONE;
+                    theLayerOffset = 7;
+                    this.mZombieRect = new TRect(-20, 22, 110, 94);
+                    this.mZombieAttackRect = new TRect(0, 0, 0, 0);
+                    this.mVariant = false;
+                    break;
+                case ZombieType.ZOMBIE_FOOTBALL:
+                    this.mZombieRect = new TRect(50, 0, 57, 115);
+                    this.ReanimShowPrefix("anim_hair", -1);
+                    this.mHelmType = HelmType.HELMTYPE_FOOTBALL;
+                    this.mHelmHealth = 1400;
+                    this.mAnimTicksPerFrame = 6;
+                    this.mVariant = false;
+                    break;
+                case ZombieType.ZOMBIE_DIGGER:
+                    this.mHelmType = HelmType.HELMTYPE_DIGGER;
+                    this.mHelmHealth = 100;
+                    this.mVariant = false;
+                    this.mHasObject = true;
+                    this.mZombieRect = new TRect(50, 0, 28, 115);
+                    Reanimation reanimation2 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    reanimation2.SetTruncateDisappearingFrames(string.Empty, false);
+                    if (!this.IsOnBoard())
+                    {
+                        this.mZombiePhase = ZombiePhase.PHASE_DIGGER_CUTSCENE;
+                    }
+                    else
+                    {
+                        this.mZombiePhase = ZombiePhase.PHASE_DIGGER_TUNNELING;
+                        this.AddAttachedParticle(60, 100, ParticleEffect.PARTICLE_DIGGER_TUNNEL);
+                        theLayerOffset = 7;
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_dig, ReanimLoopType.REANIM_LOOP_FULL_LAST_FRAME, 0, 12f);
+                        this.PickRandomSpeed();
+                    }
+                    break;
+                case ZombieType.ZOMBIE_POLEVAULTER:
+                    this.mBodyHealth = 500;
+                    this.mAnimTicksPerFrame = 6;
+                    this.mZombiePhase = ZombiePhase.PHASE_POLEVAULTER_PRE_VAULT;
+                    this.mHasObject = true;
+                    this.mVariant = false;
+                    this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 70 + RandomNumbers.NextNumber(10));
+                    if (this.IsOnBoard())
+                    {
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_run, ReanimLoopType.REANIM_LOOP, 0, 0f);
+                        this.PickRandomSpeed();
+                    }
+                    if (this.mApp.IsWallnutBowlingLevel())
+                    {
+                        this.mZombieAttackRect = new TRect(-229, 0, 270, 115);
+                    }
+                    else
+                    {
+                        this.mZombieAttackRect = new TRect(-29, 0, 70, 115);
+                    }
+                    break;
+                case ZombieType.ZOMBIE_DOLPHIN_RIDER:
+                    this.mBodyHealth = 500;
+                    this.mAnimTicksPerFrame = 6;
+                    this.mZombiePhase = ZombiePhase.PHASE_DOLPHIN_WALKING;
+                    this.mVariant = false;
+                    if (this.IsOnBoard())
+                    {
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_walkdolphin, ReanimLoopType.REANIM_LOOP, 0, 0f);
+                        this.PickRandomSpeed();
+                    }
+                    this.SetupWaterTrack(ref GlobalMembersReanimIds.ReanimTrackId_zombie_dolphinrider_whitewater);
+                    this.SetupWaterTrack(ref GlobalMembersReanimIds.ReanimTrackId_zombie_dolphinrider_dolphininwater);
+                    break;
+                case ZombieType.ZOMBIE_GARGANTUAR:
+                case ZombieType.ZOMBIE_REDEYE_GARGANTUAR:
+                    this.mBodyHealth = 3000;
+                    this.mAnimFrames = 24;
+                    this.mAnimTicksPerFrame = 8;
+                    this.mWidth = 180;
+                    this.mHeight = 180;
+                    this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 45 + RandomNumbers.NextNumber(10));
+                    this.mZombieRect = new TRect(-17, -38, 125, 154);
+                    this.mZombieAttackRect = new TRect(-30, -38, 89, 154);
+                    this.mVariant = false;
+                    theLayerOffset = 8;
+                    this.mHasObject = true;
+                    int num = RandomNumbers.NextNumber(100);
+                    int num2;
+                    if (!this.IsOnBoard() || this.mBoard.mLevel == 48)
+                    {
+                        num2 = 0;
+                    }
+                    else if (num < 10)
+                    {
+                        num2 = 2;
+                    }
+                    else if (num < 35)
+                    {
+                        num2 = 1;
+                    }
+                    else
+                    {
+                        num2 = 0;
+                    }
+                    Reanimation reanimation3 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    if (num2 == 2)
+                    {
+                        reanimation3.SetImageOverride(GlobalMembersReanimIds.ReanimTrackId_zombie_gargantuar_telephonepole, AtlasResources.IMAGE_REANIM_ZOMBIE_GARGANTUAR_ZOMBIE);
+                    }
+                    else if (num2 == 1)
+                    {
+                        reanimation3.SetImageOverride(GlobalMembersReanimIds.ReanimTrackId_zombie_gargantuar_telephonepole, AtlasResources.IMAGE_REANIM_ZOMBIE_GARGANTUAR_DUCKXING);
+                    }
+                    if (this.mZombieType == ZombieType.ZOMBIE_REDEYE_GARGANTUAR)
+                    {
+                        reanimation3.SetImageOverride(GlobalMembersReanimIds.ReanimTrackId_anim_head1, AtlasResources.IMAGE_REANIM_ZOMBIE_GARGANTUAR_HEAD_REDEYE);
+                        this.mBodyHealth = 6000;
+                    }
+                    break;
+                case ZombieType.ZOMBIE_ZAMBONI:
+                    this.mBodyHealth = 1350;
+                    this.mAnimFrames = 2;
+                    this.mAnimTicksPerFrame = 8;
+                    this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + RandomNumbers.NextNumber(10) + 20);
+                    theLayerOffset = 8;
+                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_drive, ReanimLoopType.REANIM_LOOP, 0, 12f);
+                    this.mZombieRect = new TRect(0, -13, 153, 140);
+                    this.mZombieAttackRect = new TRect(10, -13, 133, 140);
+                    this.mVariant = false;
+                    break;
+                case ZombieType.ZOMBIE_CATAPULT:
+                    this.mBodyHealth = 850;
+                    this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 25 + RandomNumbers.NextNumber(10));
+                    this.mSummonCounter = 20;
+                    if (this.IsOnBoard())
+                    {
+                        this.PlayZombieReanim(ref Reanimation.ReanimTrackId_anim_walk, ReanimLoopType.REANIM_LOOP, 0, 5.5f);
+                    }
+                    else
+                    {
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, 8f);
+                    }
+                    this.mZombieRect = new TRect(0, -13, 153, 140);
+                    this.mZombieAttackRect = new TRect(10, -13, 133, 140);
+                    this.mVariant = false;
+                    break;
+                case ZombieType.ZOMBIE_SNORKEL:
+                    this.mZombieRect = new TRect(12, 0, 62, 115);
+                    this.mZombieAttackRect = new TRect(-5, 0, 55, 115);
+                    this.SetupWaterTrack(ref GlobalMembersReanimIds.ReanimTrackId_zombie_snorkle_whitewater);
+                    this.SetupWaterTrack(ref GlobalMembersReanimIds.ReanimTrackId_zombie_snorkle_whitewater2);
+                    this.mVariant = false;
+                    this.mZombiePhase = ZombiePhase.PHASE_SNORKEL_WALKING;
+                    break;
+                case ZombieType.ZOMBIE_JACK_IN_THE_BOX:
+                    this.mBodyHealth = 500;
+                    this.mAnimTicksPerFrame = 6;
+                    int num3 = 450 + RandomNumbers.NextNumber(300);
+                    if (RandomNumbers.NextNumber(20) == 0)
+                    {
+                        num3 /= 3;
+                    }
+                    this.mPhaseCounter = (int)((float)num3 / this.mVelX) * GameConstants.ZOMBIE_LIMP_SPEED_FACTOR;
+                    this.mZombieAttackRect = new TRect(20, 0, 50, 115);
+                    if (this.mApp.IsScaryPotterLevel())
+                    {
+                        this.mPhaseCounter = 10;
+                    }
+                    if (this.IsOnBoard())
+                    {
+                        this.mZombiePhase = ZombiePhase.PHASE_JACK_IN_THE_BOX_RUNNING;
+                    }
+                    break;
+                case ZombieType.ZOMBIE_BOBSLED:
+                    theLayerOffset = 3;
+                    if (theParentZombie != null)
+                    {
+                        int num4 = 0;
+                        while (num4 < 3 && theParentZombie.mFollowerZombieID[num4] != null)
+                        {
+                            num4++;
+                        }
+                        Debug.ASSERT(num4 < 3);
+                        theParentZombie.mFollowerZombieID[num4] = this.mBoard.ZombieGetID(this);
+                        this.mRelatedZombieID = this.mBoard.ZombieGetID(theParentZombie);
+                        this.mPosX = theParentZombie.mPosX + (float)((num4 + 1) * 50);
+                        if (num4 == 0)
+                        {
+                            theLayerOffset = 1;
+                            this.mAltitude = 9f;
+                        }
+                        else if (num4 == 1)
+                        {
+                            theLayerOffset = 2;
+                            this.mAltitude = -7f;
+                        }
+                        else
+                        {
+                            theLayerOffset = 0;
+                            this.mAltitude = 9f;
+                        }
+                    }
+                    else
+                    {
+                        this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 80);
+                        this.mAltitude = -10f;
+                        this.mHelmType = HelmType.HELMTYPE_BOBSLED;
+                        this.mHelmHealth = 300;
+                        this.mZombieRect = new TRect(-50, 0, 275, 115);
+                    }
+                    this.mVelX = 0.6f;
+                    this.mZombiePhase = ZombiePhase.PHASE_BOBSLED_SLIDING;
+                    this.mPhaseCounter = 500;
+                    this.mVariant = false;
+                    if (theFromWave == GameConstants.ZOMBIE_WAVE_CUTSCENE)
+                    {
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_jump, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 0, 20f);
+                        Reanimation reanimation4 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                        reanimation4.mAnimTime = 1f;
+                        this.mAltitude = 18f;
+                    }
+                    else if (this.IsOnBoard())
+                    {
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_push, ReanimLoopType.REANIM_LOOP, 0, 30f);
+                    }
+                    break;
+                case ZombieType.ZOMBIE_FLAG:
+                    this.mHasObject = true;
+                    this.LoadPlainZombieReanim();
+                    Reanimation reanimation5 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    Reanimation reanimation6 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_ZOMBIE_FLAGPOLE);
+                    reanimation6.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_zombie_flag, ReanimLoopType.REANIM_LOOP, 0, 15f);
+                    this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation6);
+                    ReanimatorTrackInstance trackInstanceByName = reanimation5.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_zombie_flaghand);
+                    GlobalMembersAttachment.AttachReanim(ref trackInstanceByName.mAttachmentID, reanimation6, 0f, 0f);
+                    reanimation5.mFrameBasePose = 0;
+                    this.mPosX = (float)Constants.WIDE_BOARD_WIDTH;
+                    break;
+                case ZombieType.ZOMBIE_POGO:
+                    this.mVariant = false;
+                    this.mZombiePhase = ZombiePhase.PHASE_POGO_BOUNCING;
+                    this.mPhaseCounter = RandomNumbers.NextNumber(GameConstants.POGO_BOUNCE_TIME) + 1;
+                    this.mHasObject = true;
+                    this.mBodyHealth = 500;
+                    this.mZombieAttackRect = new TRect(10, 0, 30, 115);
+                    this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_pogo, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 0, 40f);
+                    Reanimation reanimation7 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    reanimation7.mAnimTime = 1f;
+                    break;
+                case ZombieType.ZOMBIE_NEWSPAPER:
+                    this.mZombieAttackRect = new TRect(20, 0, 50, 115);
+                    this.mZombiePhase = ZombiePhase.PHASE_NEWSPAPER_READING;
+                    this.mShieldType = ShieldType.SHIELDTYPE_NEWSPAPER;
+                    this.mShieldHealth = 150;
+                    this.mVariant = false;
+                    this.AttachShield();
+                    break;
+                case ZombieType.ZOMBIE_BALLOON:
+                    Reanimation reanimation8 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    reanimation8.SetTruncateDisappearingFrames(string.Empty, false);
+                    if (this.IsOnBoard())
+                    {
+                        this.mZombiePhase = ZombiePhase.PHASE_BALLOON_FLYING;
+                        this.mAltitude = 25f;
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, reanimation8.mAnimRate);
+                    }
+                    else
+                    {
+                        float animRate = TodCommon.RandRangeFloat(8f, 10f);
+                        this.SetAnimRate(animRate);
+                    }
+                    Reanimation reanimation9 = this.mApp.AddReanimation(0f, 0f, 0, zombieDefinition.mReanimationType);
+                    reanimation9.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_propeller);
+                    reanimation9.mLoopType = ReanimLoopType.REANIM_LOOP_FULL_LAST_FRAME;
+                    reanimation9.AttachToAnotherReanimation(ref reanimation8, GlobalMembersReanimIds.ReanimTrackId_hat);
+                    this.mFlyingHealth = 20;
+                    this.mZombieRect = new TRect(36, 30, 42, 115);
+                    this.mZombieAttackRect = new TRect(20, 30, 50, 115);
+                    this.mVariant = false;
+                    break;
+                case ZombieType.ZOMBIE_DANCER:
+                    if (!this.IsOnBoard())
+                    {
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_moonwalk, ReanimLoopType.REANIM_LOOP, 0, 12f);
+                    }
+                    else
+                    {
+                        this.mZombiePhase = ZombiePhase.PHASE_DANCER_DANCING_IN;
+                        this.mPhaseCounter = 200 + RandomNumbers.NextNumber(12);
+                        this.mVelX = 0.5f;
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_moonwalk, ReanimLoopType.REANIM_LOOP, 0, 24f);
+                    }
+                    this.mBodyHealth = 500;
+                    this.mVariant = false;
+                    break;
+                case ZombieType.ZOMBIE_BACKUP_DANCER:
+                    if (!this.IsOnBoard())
+                    {
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_armraise, ReanimLoopType.REANIM_LOOP, 0, 12f);
+                    }
+                    this.ReanimShowPrefix("Zombie_disco_outerarm_upper_bone", -1);
+                    this.mZombiePhase = ZombiePhase.PHASE_DANCER_DANCING_LEFT;
+                    this.mVariant = false;
+                    break;
+                case ZombieType.ZOMBIE_IMP:
+                    if (!this.IsOnBoard())
+                    {
+                        this.PlayZombieReanim(ref Reanimation.ReanimTrackId_anim_walk, ReanimLoopType.REANIM_LOOP, 0, 12f);
+                    }
+                    if (this.mApp.IsIZombieLevel())
+                    {
+                        this.mBodyHealth = 70;
+                    }
+                    break;
+                case ZombieType.ZOMBIE_BOSS:
+                    this.mPosX = (float)Constants.BOARD_EXTRA_ROOM;
+                    this.mPosY = 0f;
+                    this.mZombieRect = new TRect(700, 80, 90, 430);
+                    this.mZombieAttackRect = default(TRect);
+                    theRenderLayer = RenderLayer.RENDER_LAYER_TOP;
+                    if (this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode())
+                    {
+                        this.mBodyHealth = 40000;
+                    }
+                    else
+                    {
+                        this.mBodyHealth = 60000;
+                    }
+                    if (this.IsOnBoard())
+                    {
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_enter, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 0, 12f);
+                        this.mSummonCounter = 500;
+                        this.mBossHeadCounter = 5000;
+                        this.mZombiePhase = ZombiePhase.PHASE_BOSS_ENTER;
+                    }
+                    else
+                    {
+                        this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_head_idle, ReanimLoopType.REANIM_LOOP, 0, 12f);
+                    }
+                    this.BossSetupReanim();
+                    break;
+                case ZombieType.ZOMBIE_PEA_HEAD:
+                    this.LoadPlainZombieReanim();
+                    this.ReanimShowPrefix("anim_hair", -1);
+                    this.ReanimShowPrefix("anim_head2", -1);
+                    Reanimation reanimation10 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    if (this.IsOnBoard())
+                    {
+                        reanimation10.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
+                    }
+                    ReanimatorTrackInstance trackInstanceByName2 = reanimation10.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_anim_head1);
+                    trackInstanceByName2.mImageOverride = AtlasResources.IMAGE_BLANK;
+                    Reanimation reanimation11 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_PEASHOOTER);
+                    reanimation11.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_head_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
+                    this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation11);
+                    AttachEffect attachEffect = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName2.mAttachmentID, reanimation11, 0f, 0f);
+                    reanimation10.mFrameBasePose = 0;
+                    TodCommon.TodScaleRotateTransformMatrix(ref attachEffect.mOffset.mMatrix, 65f * Constants.S, -8f * Constants.S, 0.2f, -1f, 1f);
+                    this.mPhaseCounter = 150;
+                    this.mVariant = false;
+                    break;
+                case ZombieType.ZOMBIE_WALLNUT_HEAD:
+                    this.LoadPlainZombieReanim();
+                    this.ReanimShowPrefix("anim_hair", -1);
+                    this.ReanimShowPrefix("anim_head", -1);
+                    this.ReanimShowPrefix("Zombie_tie", -1);
+                    Reanimation reanimation12 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    if (this.IsOnBoard())
+                    {
+                        reanimation12.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
+                    }
+                    ReanimatorTrackInstance trackInstanceByName3 = reanimation12.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_zombie_body);
+                    Reanimation reanimation13 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_WALLNUT);
+                    reanimation13.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
+                    this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation13);
+                    AttachEffect attachEffect2 = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName3.mAttachmentID, reanimation13, 0f, 0f);
+                    reanimation12.mFrameBasePose = 0;
+                    TodCommon.TodScaleRotateTransformMatrix(ref attachEffect2.mOffset.mMatrix, 50f * Constants.S, 0f, 0.2f, -0.8f, 0.8f);
+                    this.mHelmType = HelmType.HELMTYPE_WALLNUT;
+                    this.mHelmHealth = 1100;
+                    this.mVariant = false;
+                    break;
+                case ZombieType.ZOMBIE_TALLNUT_HEAD:
+                    this.LoadPlainZombieReanim();
+                    this.ReanimShowPrefix("anim_hair", -1);
+                    this.ReanimShowPrefix("anim_head", -1);
+                    this.ReanimShowPrefix("Zombie_tie", -1);
+                    Reanimation reanimation14 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    if (this.IsOnBoard())
+                    {
+                        reanimation14.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
+                    }
+                    ReanimatorTrackInstance trackInstanceByName4 = reanimation14.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_zombie_body);
+                    Reanimation reanimation15 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_TALLNUT);
+                    reanimation15.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
+                    this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation15);
+                    AttachEffect attachEffect3 = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName4.mAttachmentID, reanimation15, 0f, 0f);
+                    reanimation14.mFrameBasePose = 0;
+                    TodCommon.TodScaleRotateTransformMatrix(ref attachEffect3.mOffset.mMatrix, 37f * Constants.S, 0f, 0.2f, -0.8f, 0.8f);
+                    this.mHelmType = HelmType.HELMTYPE_TALLNUT;
+                    this.mHelmHealth = 2200;
+                    this.mVariant = false;
+                    this.mPosX += 30f;
+                    break;
+                case ZombieType.ZOMBIE_JALAPENO_HEAD:
+                    this.LoadPlainZombieReanim();
+                    this.ReanimShowPrefix("anim_hair", -1);
+                    this.ReanimShowPrefix("anim_head", -1);
+                    this.ReanimShowPrefix("Zombie_tie", -1);
+                    Reanimation reanimation16 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    if (this.IsOnBoard())
+                    {
+                        reanimation16.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
+                    }
+                    ReanimatorTrackInstance trackInstanceByName5 = reanimation16.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_zombie_body);
+                    Reanimation reanimation17 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_JALAPENO);
+                    reanimation17.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
+                    this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation17);
+                    AttachEffect attachEffect4 = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName5.mAttachmentID, reanimation17, 0f, 0f);
+                    reanimation16.mFrameBasePose = 0;
+                    TodCommon.TodScaleRotateTransformMatrix(ref attachEffect4.mOffset.mMatrix, 55f * Constants.S, -5f * Constants.S, 0.2f, -1f, 1f);
+                    this.mVariant = false;
+                    this.mBodyHealth = 500;
+                    int num5 = 275 + RandomNumbers.NextNumber(175);
+                    this.mPhaseCounter = (int)((float)num5 / this.mVelX) * GameConstants.ZOMBIE_LIMP_SPEED_FACTOR;
+                    break;
+                case ZombieType.ZOMBIE_GATLING_HEAD:
+                    this.LoadPlainZombieReanim();
+                    this.ReanimShowPrefix("anim_hair", -1);
+                    this.ReanimShowPrefix("anim_head2", -1);
+                    Reanimation reanimation18 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    if (this.IsOnBoard())
+                    {
+                        reanimation18.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
+                    }
+                    ReanimatorTrackInstance trackInstanceByName6 = reanimation18.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_anim_head1);
+                    trackInstanceByName6.mImageOverride = AtlasResources.IMAGE_BLANK;
+                    Reanimation reanimation19 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_GATLINGPEA);
+                    reanimation19.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_head_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
+                    this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation19);
+                    AttachEffect attachEffect5 = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName6.mAttachmentID, reanimation19, 0f, 0f);
+                    reanimation18.mFrameBasePose = 0;
+                    TodCommon.TodScaleRotateTransformMatrix(ref attachEffect5.mOffset.mMatrix, 65f * Constants.S, -18f * Constants.S, 0.2f, -1f, 1f);
+                    this.mPhaseCounter = 150;
+                    this.mVariant = false;
+                    break;
+                case ZombieType.ZOMBIE_SQUASH_HEAD:
+                    this.LoadPlainZombieReanim();
+                    this.ReanimShowPrefix("anim_hair", -1);
+                    this.ReanimShowPrefix("anim_head2", -1);
+                    Reanimation reanimation20 = this.mApp.ReanimationGet(this.mBodyReanimID);
+                    if (this.IsOnBoard())
+                    {
+                        reanimation20.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_walk2);
+                    }
+                    ReanimatorTrackInstance trackInstanceByName7 = reanimation20.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_anim_head1);
+                    trackInstanceByName7.mImageOverride = AtlasResources.IMAGE_BLANK;
+                    Reanimation reanimation21 = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_SQUASH);
+                    reanimation21.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_idle, ReanimLoopType.REANIM_LOOP, 0, 15f);
+                    this.mSpecialHeadReanimID = this.mApp.ReanimationGetID(reanimation21);
+                    AttachEffect attachEffect6 = GlobalMembersAttachment.AttachReanim(ref trackInstanceByName7.mAttachmentID, reanimation21, 0f, 0f);
+                    reanimation20.mFrameBasePose = 0;
+                    TodCommon.TodScaleRotateTransformMatrix(ref attachEffect6.mOffset.mMatrix, 55f * Constants.S, -15f * Constants.S, 0.2f, -0.75f, 0.75f);
+                    this.mZombiePhase = ZombiePhase.PHASE_SQUASH_PRE_LAUNCH;
+                    this.mVariant = false;
+                    break;
             }
             if (this.mApp.IsLittleTroubleLevel() && (this.IsOnBoard() || theFromWave == GameConstants.ZOMBIE_WAVE_CUTSCENE))
             {
@@ -4510,34 +4480,37 @@ namespace Lawn
                 flag = true;
             }
             this.ApplyChill(true);
-            if (!this.CanBeFrozen())
+            if (this.CanBeFrozen())
             {
-                return false;
-            }
-            if (this.mInPool)
-            {
-                this.mIceTrapCounter = 300;
-            }
-            else if (flag)
-            {
-                this.mIceTrapCounter = TodCommon.RandRangeInt(300, 400);
+                if (this.mInPool)
+                {
+                    this.mIceTrapCounter = 300;
+                }
+                else if (flag)
+                {
+                    this.mIceTrapCounter = TodCommon.RandRangeInt(300, 400);
+                }
+                else
+                {
+                    this.mIceTrapCounter = TodCommon.RandRangeInt(400, 600);
+                }
+                this.StopZombieSound();
+                if (this.mZombieType == ZombieType.ZOMBIE_BALLOON)
+                {
+                    this.BalloonPropellerHatSpin(false);
+                }
+                if (this.mZombiePhase == ZombiePhase.PHASE_BOSS_HEAD_SPIT)
+                {
+                    this.mBoard.RemoveParticleByType(ParticleEffect.PARTICLE_ZOMBIE_BOSS_FIREBALL);
+                }
+                this.TakeDamage(20, 1U);
+                this.UpdateAnimSpeed();
+                return true;
             }
             else
             {
-                this.mIceTrapCounter = TodCommon.RandRangeInt(400, 600);
+                return false;
             }
-            this.StopZombieSound();
-            if (this.mZombieType == ZombieType.ZOMBIE_BALLOON)
-            {
-                this.BalloonPropellerHatSpin(false);
-            }
-            if (this.mZombiePhase == ZombiePhase.PHASE_BOSS_HEAD_SPIT)
-            {
-                this.mBoard.RemoveParticleByType(ParticleEffect.PARTICLE_ZOMBIE_BOSS_FIREBALL);
-            }
-            this.TakeDamage(20, 1U);
-            this.UpdateAnimSpeed();
-            return true;
         }
 
 
@@ -4595,7 +4568,7 @@ namespace Lawn
                 case ZombieType.ZOMBIE_POLEVAULTER:
                     break;
                 case ZombieType.ZOMBIE_SNORKEL:
-                    if (this.mZombiePhase == ZombiePhase.PHASE_ZOMBIE_DYING || 
+                    if (this.mZombiePhase == ZombiePhase.PHASE_ZOMBIE_DYING ||
                         this.mZombiePhase == ZombiePhase.PHASE_SNORKEL_WALKING)
                     {
                         if (this.mScaleZombie == 1f)
@@ -4696,9 +4669,9 @@ namespace Lawn
                     }
                     break;
             }
-            if (this.mScaleZombie != 1f 
-                && this.mAltitude != 0f 
-                && this.mZombiePhase != ZombiePhase.PHASE_RISING_FROM_GRAVE 
+            if (this.mScaleZombie != 1f
+                && this.mAltitude != 0f
+                && this.mZombiePhase != ZombiePhase.PHASE_RISING_FROM_GRAVE
                 && this.mInPool)
             {
                 offsetY -= this.mAltitude;
@@ -7809,7 +7782,21 @@ namespace Lawn
 
         public bool CanBeFrozen()
         {
-            return this.CanBeChilled() && this.mZombiePhase != ZombiePhase.PHASE_POLEVAULTER_IN_VAULT && this.mZombiePhase != ZombiePhase.PHASE_DOLPHIN_INTO_POOL && this.mZombiePhase != ZombiePhase.PHASE_DOLPHIN_IN_JUMP && this.mZombiePhase != ZombiePhase.PHASE_SNORKEL_INTO_POOL && !this.IsFlying() && this.mZombiePhase != ZombiePhase.PHASE_IMP_GETTING_THROWN && this.mZombiePhase != ZombiePhase.PHASE_IMP_LANDING && this.mZombiePhase != ZombiePhase.PHASE_BOBSLED_CRASHING && this.mZombiePhase != ZombiePhase.PHASE_JACK_IN_THE_BOX_POPPING && this.mZombiePhase != ZombiePhase.PHASE_SQUASH_RISING && this.mZombiePhase != ZombiePhase.PHASE_SQUASH_FALLING && this.mZombiePhase != ZombiePhase.PHASE_SQUASH_DONE_FALLING && !this.IsBouncingPogo() && (this.mZombieType != ZombieType.ZOMBIE_BUNGEE || this.mZombiePhase == ZombiePhase.PHASE_BUNGEE_AT_BOTTOM);
+            return this.CanBeChilled()
+                && this.mZombiePhase != ZombiePhase.PHASE_POLEVAULTER_IN_VAULT
+                && this.mZombiePhase != ZombiePhase.PHASE_DOLPHIN_INTO_POOL
+                && this.mZombiePhase != ZombiePhase.PHASE_DOLPHIN_IN_JUMP
+                && this.mZombiePhase != ZombiePhase.PHASE_SNORKEL_INTO_POOL
+                && !this.IsFlying()
+                && this.mZombiePhase != ZombiePhase.PHASE_IMP_GETTING_THROWN
+                && this.mZombiePhase != ZombiePhase.PHASE_IMP_LANDING
+                && this.mZombiePhase != ZombiePhase.PHASE_BOBSLED_CRASHING
+                && this.mZombiePhase != ZombiePhase.PHASE_JACK_IN_THE_BOX_POPPING
+                && this.mZombiePhase != ZombiePhase.PHASE_SQUASH_RISING
+                && this.mZombiePhase != ZombiePhase.PHASE_SQUASH_FALLING
+                && this.mZombiePhase != ZombiePhase.PHASE_SQUASH_DONE_FALLING
+                && !this.IsBouncingPogo()
+                && (this.mZombieType != ZombieType.ZOMBIE_BUNGEE || this.mZombiePhase == ZombiePhase.PHASE_BUNGEE_AT_BOTTOM);
         }
 
 

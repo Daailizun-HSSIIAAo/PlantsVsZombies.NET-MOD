@@ -180,12 +180,18 @@ namespace Lawn
                     }
                     break;
                 case CursorType.CURSOR_TYPE_PLANT_FROM_BANK:
-                    if (this.mBoard.mIgnoreMouseUp)
+                    if (this.mBoard.mIgnoreMouseUp || (float)this.mX * Constants.IS < (float)Constants.LAWN_XMIN || (float)this.mY * Constants.IS < (float)Constants.LAWN_YMIN)
                     {
                         return;
                     }
                     int xPos = -40;
                     int yPos = -40;
+                    if (Challenge.IsZombieSeedType(mType))
+                    {
+                        ZombieType theZombieType = Challenge.IZombieSeedTypeToZombieType(mType);
+                        GlobalStaticVars.gLawnApp.mReanimatorCache.DrawCachedZombie(g, xPos, yPos, theZombieType);
+                        return;
+                    }
                     PlantDefinition plantDef = Plant.GetPlantDefinition(mType);
                     Reanimation plantReanim = this.mApp.AddReanimation(xPos, yPos, 0, plantDef.mReanimationType);
                     plantReanim.mIsAttachment = true;

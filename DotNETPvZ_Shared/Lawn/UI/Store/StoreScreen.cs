@@ -273,7 +273,7 @@ namespace Lawn
             Graphics @new = Graphics.GetNew(g);
             @new.mTransX += Constants.StoreScreen_RetardedDave_Offset_X;
             Graphics graphics = @new;
-            graphics.mTransY = graphics.mTransY;
+            //graphics.mTransY = graphics.mTransY;
             this.mApp.DrawCrazyDave(@new);
             @new.PrepareForReuse();
             if (this.mHatchTimer == 0 && this.mHatchOpen)
@@ -293,9 +293,9 @@ namespace Lawn
             g.SetColor(new SexyColor(180, 255, 90));
             g.SetFont(Resources.FONT_CONTINUUMBOLD14);
             string moneyString = LawnApp.GetMoneyString(this.mApp.mPlayerInfo.mCoins);
-            int num = storeScreen_Coinbank_X + Constants.StoreScreen_Coinbank_TextOffset.X - Resources.FONT_CONTINUUMBOLD14.StringWidth(moneyString);
             GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kArial);
-            g.DrawString(moneyString, num + 5 * moneyString.length(), storeScreen_Coinbank_Y + 6 + Constants.StoreScreen_Coinbank_TextOffset.Y);
+            int moneyStringXOffset = storeScreen_Coinbank_X + Constants.StoreScreen_Coinbank_TextOffset.X - Resources.FONT_CONTINUUMBOLD14.StringWidth(moneyString);
+            g.DrawString(moneyString, moneyStringXOffset + 5 * moneyString.length(), storeScreen_Coinbank_Y + 6 + Constants.StoreScreen_Coinbank_TextOffset.Y);
         }
 
 

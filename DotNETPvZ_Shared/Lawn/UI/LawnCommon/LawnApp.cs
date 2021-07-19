@@ -2818,7 +2818,7 @@ namespace Lawn
                     TodCommon.TodDrawString(g, "[TAP_TO_CONTINUE]", mX + theRect.mWidth / 2, num2 + Constants.RetardedDave_Bubble_TapToContinue_Y, Resources.FONT_PICO129, SexyColor.Black, DrawStringJustification.DS_ALIGN_CENTER);
                 }
             }
-            reanimation.Draw(g);
+            reanimation.Draw(g, false); // isHardwareClipRequired = false
         }
 
 
@@ -3773,7 +3773,7 @@ namespace Lawn
         private const string PLACEHOLDER_CRAZYDAVE_0 = "[CRAZY_DAVE_{0}]";
 
 
-        public static string AppVersionNumber = "0.0.7.15";
+        public static string AppVersionNumber = "0.0.7.19";
 
 
         public Board mBoard;

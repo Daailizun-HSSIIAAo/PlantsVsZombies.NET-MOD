@@ -104,14 +104,14 @@ namespace Sexy
 		//	PhoneApplicationService.Current.State.Clear();
 		//}
 
-		public void OnResize(object sender, EventArgs e) 
+		public void OnResize(object sender, EventArgs e)
 		{
-			
+
 			int DefaultW = 800;
 			int DefaultH = 480;
 			Rectangle bounds = Window.ClientBounds;
 			int W, H;
-			if ((bounds.Height * DefaultW) >= (bounds.Width * DefaultH))
+			/*if ((bounds.Height * DefaultW) >= (bounds.Width * DefaultH))
 			{
 				W = bounds.Width;
 				H = (int)(DefaultH * bounds.Width / DefaultW);
@@ -120,15 +120,15 @@ namespace Sexy
 			{
 				W = (int)(DefaultW * bounds.Height / DefaultH);
 				H = bounds.Height;
-			}
+			}*/
 			if (GlobalStaticVars.gSexyAppBase != null)
 			{
-				GlobalStaticVars.gSexyAppBase.mScreenScales.Init(W, H, DefaultW, DefaultH);
+				GlobalStaticVars.gSexyAppBase.mScreenScales.Init(bounds.Width, bounds.Height, DefaultW, DefaultH);
 			}
-			
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = W;
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = H;
-			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
+
+			//GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = W;
+			//GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = H;
+			//GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 		}
 		public static bool RunWhenLocked
 		{
@@ -343,8 +343,8 @@ namespace Sexy
 			if (ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Released)
 			{
 				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mX = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X);
+				touch.location.mY = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y);
 				GlobalStaticVars.gSexyAppBase.TouchBegan(touch);
 
 			}
@@ -352,35 +352,38 @@ namespace Sexy
 			{
 
 				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mX = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X);
+				touch.location.mY = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y);
 				GlobalStaticVars.gSexyAppBase.TouchEnded(touch);
-			} else if(ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y 
-				&& ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Pressed)
+			}
+			else if (ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y
+			  && ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Pressed)
 			{
 				_Touch touch = default(_Touch);
-				touch.location.mX = ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
-				touch.location.mY = ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin;
+				touch.location.mX = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X);
+				touch.location.mY = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y);
 				GlobalStaticVars.gSexyAppBase.TouchMoved(touch);
 			}
 			else if (ms.RightButton == ButtonState.Pressed && this.previousMouseState.RightButton == ButtonState.Released)
 			{
 				GlobalStaticVars.gSexyAppBase.BackButtonPress();
-			}else if (ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y)
+			}
+			else if (ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y)
 			{
 				GlobalStaticVars.gSexyAppBase.MouseMove(
-						(int)(ms.X / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin),
-						(int)(ms.Y / GlobalStaticVars.gSexyAppBase.mScreenScales.ScaleRatioMin));
+						(int)(GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X)),
+						(int)(GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y)));
 			}
 
 
 			this.previousMouseState = ms;
 
+
 			this.previousGamepadState = state;
-			
+
 		}
 
-		
+
 		protected override void OnActivated(object sender, EventArgs args)
 		{
 			Main.trialModeChecked = false;

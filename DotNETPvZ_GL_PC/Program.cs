@@ -21,6 +21,8 @@ namespace DotNETPvZ
                 //MessageBox.Show(AppDomain.CurrentDomain.BaseDirectory, "Info", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 ZipFile.ExtractToDirectory(PackFileName, AppDomain.CurrentDomain.BaseDirectory, true);
 #endif
+                game.Window.Title = String.Format
+                ("植物大战僵尸.Net v{0}",Lawn.LawnApp.AppVersionNumber) ;
                 game.Run();
 #if !DEBUG
             }

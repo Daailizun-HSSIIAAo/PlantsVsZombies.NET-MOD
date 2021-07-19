@@ -388,9 +388,9 @@ namespace Lawn
 			g.SetFont(theFont);
 			g.SetScale(fontScale);
 			g.SetColor(new SexyColor(21, 175, 0));
+			GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kYahei);
 			num += (theWidth - theFont.StringWidth(theLabel)) / 2 + 1;
 			num2 += (theHeight + theFont.GetAscent()) / 2;
-			GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kYahei);
 			g.DrawString(theLabel, num - 10, num2 + 12);
 			g.SetColor(SexyColor.White);
 			g.SetScale(1f);
