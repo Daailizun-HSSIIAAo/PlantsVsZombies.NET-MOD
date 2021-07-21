@@ -2785,7 +2785,11 @@ namespace Lawn
             _frameCounter.Update(deltaTime);
             drawStringWithOutline(string.Format("FPS: {0:N3}", _frameCounter.AverageFramesPerSecond), new SexyColor(180, 255, 90), new SexyColor(20, 20, 20), 0, 0, 1, 1);
             drawStringWithOutline(string.Format("TP60F: {0:N3}", _tp60f), new SexyColor(180, 255, 90), new SexyColor(20, 20, 20), 120, 0, 1, 1);
-
+            var theOverWidget = this.mWidgetManager.mOverWidget;
+            bool hasOverWidget = theOverWidget != null;
+            string overWidgetTypeName = hasOverWidget ? theOverWidget.GetType().Name : "None";
+            string overWidgetParentTypeName = hasOverWidget && theOverWidget.mParent != null ? theOverWidget.mParent.GetType().Name : "None";
+            drawStringWithOutline(string.Format("OverWidget: {0} at {1}", overWidgetTypeName, overWidgetParentTypeName), new SexyColor(180, 255, 90), new SexyColor(20, 20, 20), 0, 20, 1, 1);
 
         }
 
