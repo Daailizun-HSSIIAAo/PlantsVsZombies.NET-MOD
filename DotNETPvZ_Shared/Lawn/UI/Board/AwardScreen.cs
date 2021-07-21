@@ -285,7 +285,7 @@ namespace Lawn
 			this.mContinueButton.Update();
 			if (this.mFadeInCounter > 0)
 			{
-				this.mFadeInCounter -= 3;
+				this.mFadeInCounter -= 1;
 				if (this.mFadeInCounter < 0)
 				{
 					this.mFadeInCounter = 0;

@@ -10,7 +10,7 @@ namespace Sexy
 		void Init();
 
 		
-		bool UpdateApp();
+		bool UpdateApp(GameTime gameTime);
 
 		
 		void UpdateFrames();

@@ -549,15 +549,15 @@ namespace Lawn
             }
             if (this.mRecentlyEatenCountdown > 0)
             {
-                this.mRecentlyEatenCountdown -= 3;
+                this.mRecentlyEatenCountdown -= 1;
             }
             if (this.mEatenFlashCountdown > 0)
             {
-                this.mEatenFlashCountdown -= 3;
+                this.mEatenFlashCountdown -= 1;
             }
             if (this.mBeghouledFlashCountdown > 0)
             {
-                this.mBeghouledFlashCountdown -= 3;
+                this.mBeghouledFlashCountdown -= 1;
             }
             if (this.mSquished)
             {
@@ -582,7 +582,7 @@ namespace Lawn
                 int num = this.mFrameLength * this.mNumFrames - 1;
                 if (this.mAnimCounter < num)
                 {
-                    this.mAnimCounter += 3;
+                    this.mAnimCounter += 1;
                 }
                 else
                 {
@@ -592,7 +592,7 @@ namespace Lawn
             }
             else if (this.mAnimCounter > 0)
             {
-                this.mAnimCounter -= 3;
+                this.mAnimCounter -= 1;
             }
             else
             {
@@ -1435,7 +1435,7 @@ namespace Lawn
             {
                 return;
             }
-            this.mLaunchCounter -= 3;
+            this.mLaunchCounter -= 1;
             if (this.mLaunchCounter <= 100)
             {
                 int num = TodCommon.TodAnimateCurve(100, 0, this.mLaunchCounter, 0, 100, TodCurves.CURVE_LINEAR);
@@ -1863,7 +1863,7 @@ namespace Lawn
             }
             if (this.mState == PlantState.STATE_DOINGSPECIAL || this.mSquished)
             {
-                this.mDisappearCountdown -= 3;
+                this.mDisappearCountdown -= 1;
                 if (this.mDisappearCountdown < 0)
                 {
                     this.Die();
@@ -1872,12 +1872,12 @@ namespace Lawn
             }
             if (this.mWakeUpCounter > 0)
             {
-                this.mWakeUpCounter -= 3;
-                if (this.mWakeUpCounter >= 60 && this.mWakeUpCounter < 63)
+                this.mWakeUpCounter -= 1;
+                if (this.mWakeUpCounter == 60)
                 {
                     this.mApp.PlayFoley(FoleyType.FOLEY_WAKEUP);
                 }
-                if (this.mWakeUpCounter >= 0 && this.mWakeUpCounter < 3)
+                if (this.mWakeUpCounter == 0)
                 {
                     this.SetSleeping(false);
                 }
@@ -1889,12 +1889,10 @@ namespace Lawn
             this.UpdateShooting();
             if (this.mStateCountdown > 0)
             {
-                this.mStateCountdown -= 3;
+                this.mStateCountdown -= 1;
             }
             if (this.mApp.IsWallnutBowlingLevel())
             {
-                this.UpdateBowling();
-                this.UpdateBowling();
                 this.UpdateBowling();
                 return;
             }
@@ -1989,12 +1987,10 @@ namespace Lawn
             if (this.mSubclass == 1)
             {
                 this.UpdateShooter();
-                this.UpdateShooter();
-                this.UpdateShooter();
             }
             if (this.mDoSpecialCountdown > 0)
             {
-                this.mDoSpecialCountdown -= 3;
+                this.mDoSpecialCountdown -= 1;
                 if (this.mDoSpecialCountdown <= 0)
                 {
                     this.DoSpecial();
@@ -2910,7 +2906,7 @@ namespace Lawn
             }
             if (this.mBlinkCountdown > 0)
             {
-                this.mBlinkCountdown -= 3;
+                this.mBlinkCountdown -= 1;
                 if (this.mBlinkCountdown == 0)
                 {
                     this.DoBlink();
@@ -3498,8 +3494,8 @@ namespace Lawn
             {
                 return;
             }
-            this.mShootingCounter -= 3;
-            if (this.mSeedType == SeedType.SEED_FUMESHROOM && this.mShootingCounter >= 15 && this.mShootingCounter < 18)
+            this.mShootingCounter -= 1;
+            if (this.mSeedType == SeedType.SEED_FUMESHROOM && this.mShootingCounter == 15)
             {
                 int theRenderPostition = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_PARTICLE, this.mRow, 0);
                 this.AddAttachedParticle(this.mX + 85, this.mY + 31, theRenderPostition, ParticleEffect.PARTICLE_FUMECLOUD);
@@ -3508,26 +3504,26 @@ namespace Lawn
             Reanimation reanimation6;
             if (this.mSeedType == SeedType.SEED_GLOOMSHROOM)
             {
-                if ((this.mShootingCounter >= 136 && this.mShootingCounter < 139) || (this.mShootingCounter >= 108 && this.mShootingCounter < 111) || (this.mShootingCounter >= 80 && this.mShootingCounter < 83) || (this.mShootingCounter >= 52 && this.mShootingCounter < 55))
+                if ((this.mShootingCounter == 136) || (this.mShootingCounter == 108) || (this.mShootingCounter == 80) || (this.mShootingCounter == 52))
                 {
                     int theRenderPostition2 = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_PARTICLE, this.mRow, 0);
                     this.AddAttachedParticle(this.mX + 40, this.mY + 40, theRenderPostition2, ParticleEffect.PARTICLE_GLOOMCLOUD);
                 }
-                if ((this.mShootingCounter >= 126 && this.mShootingCounter < 129) || (this.mShootingCounter >= 98 && this.mShootingCounter < 101) || (this.mShootingCounter >= 70 && this.mShootingCounter < 73) || (this.mShootingCounter >= 42 && this.mShootingCounter < 45))
+                if ((this.mShootingCounter == 126) || (this.mShootingCounter == 98) || (this.mShootingCounter == 70) || (this.mShootingCounter == 42))
                 {
                     this.Fire(null, this.mRow, PlantWeapon.WEAPON_PRIMARY);
                 }
             }
             else if (this.mSeedType == SeedType.SEED_GATLINGPEA)
             {
-                if ((this.mShootingCounter >= 18 && this.mShootingCounter < 21) || (this.mShootingCounter >= 35 && this.mShootingCounter < 38) || (this.mShootingCounter >= 51 && this.mShootingCounter < 54) || (this.mShootingCounter >= 68 && this.mShootingCounter < 71))
+                if ((this.mShootingCounter == 18) || (this.mShootingCounter == 35) || (this.mShootingCounter == 51) || (this.mShootingCounter == 68))
                 {
                     this.Fire(null, this.mRow, PlantWeapon.WEAPON_PRIMARY);
                 }
             }
             else if (this.mSeedType == SeedType.SEED_CATTAIL)
             {
-                if (this.mShootingCounter >= 19 && this.mShootingCounter < 22)
+                if (this.mShootingCounter == 19)
                 {
                     Zombie zombie = this.FindTargetZombie(this.mRow, PlantWeapon.WEAPON_PRIMARY);
                     if (zombie != null)
@@ -3536,7 +3532,7 @@ namespace Lawn
                     }
                 }
             }
-            else if (this.mShootingCounter >= 1 && this.mShootingCounter < 4)
+            else if (this.mShootingCounter == 1)
             {
                 if (this.mSeedType == SeedType.SEED_THREEPEATER)
                 {
@@ -3700,7 +3696,7 @@ namespace Lawn
                     return;
                 }
             }
-            this.mShootingCounter = 3;
+            this.mShootingCounter = 1;
         }
 
 

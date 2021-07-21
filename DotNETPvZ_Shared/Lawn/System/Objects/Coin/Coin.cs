@@ -435,12 +435,12 @@ namespace Lawn
 		
 		public void Update()
 		{
-			this.mCoinAge += 3;
+			this.mCoinAge += 1;
 			if (this.mApp.mGameScene != GameScenes.SCENE_PLAYING && this.mApp.mGameScene != GameScenes.SCENE_AWARD && this.mBoard != null && !this.mBoard.mCutScene.ShouldRunUpsellBoard())
 			{
 				return;
 			}
-			if (this.mFadeCount < 0 || this.mFadeCount >= 3)
+			if (this.mFadeCount == 0)
 			{
 				this.UpdateFade();
 			}
@@ -918,8 +918,8 @@ namespace Lawn
 			{
 				return;
 			}
-			this.mFadeCount -= 3;
-			if (this.mFadeCount >= 0 && this.mFadeCount < 3)
+			this.mFadeCount -= 1;
+			if (this.mFadeCount == 0)
 			{
 				if (this.mType == CoinType.COIN_SILVER || this.mType == CoinType.COIN_GOLD)
 				{
@@ -956,8 +956,8 @@ namespace Lawn
 			}
 			if (this.mCoinMotion == CoinMotion.COIN_MOTION_FROM_PRESENT)
 			{
-				this.mPosX += 3f * this.mVelX;
-				this.mPosY += 3f * this.mVelY;
+				this.mPosX += this.mVelX;//3f * 
+				this.mPosY += this.mVelY;//3f * 
 				this.mVelX *= 0.857f;
 				this.mVelY *= 0.857f;
 				if (this.mCoinAge >= 80)
@@ -967,16 +967,16 @@ namespace Lawn
 			}
 			else if (this.mPosY + this.mVelY < (float)this.mGroundY)
 			{
-				this.mPosY += 3f * this.mVelY;
+				this.mPosY += this.mVelY;//3f * 
 				if (this.mCoinMotion == CoinMotion.COIN_MOTION_FROM_PLANT)
 				{
-					this.mVelY += 3f * Constants.InvertAndScale(0.09f);
+					this.mVelY += Constants.InvertAndScale(0.09f);//3f * 
 				}
 				else if (this.mCoinMotion == CoinMotion.COIN_MOTION_COIN || this.mCoinMotion == CoinMotion.COIN_MOTION_FROM_BOSS)
 				{
-					this.mVelY += 3f * Constants.InvertAndScale(0.15f);
+					this.mVelY += Constants.InvertAndScale(0.15f);//3f * 
 				}
-				this.mPosX += 3f * this.mVelX;
+				this.mPosX += this.mVelX;//3f * 
 				if (this.mPosX > (float)(800 - this.mWidth) && this.mCoinMotion != CoinMotion.COIN_MOTION_FROM_BOSS)
 				{
 					this.mPosX = (float)(800 - this.mWidth);
@@ -1068,7 +1068,7 @@ namespace Lawn
 				this.mPosX = (float)TodCommon.FloatRoundToInt(this.mPosX);
 				if ((this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_LAST_STAND || this.mBoard == null || this.mBoard.mChallenge.mChallengeState == ChallengeState.STATECHALLENGE_LAST_STAND_ONSLAUGHT) && !this.IsLevelAward() && !this.IsPresentWithAdvice())
 				{
-					this.mDisappearCounter += 3;
+					this.mDisappearCounter += 1;
 					int disappearTime = this.GetDisappearTime();
 					if (this.mDisappearCounter >= disappearTime)
 					{
@@ -1232,7 +1232,7 @@ namespace Lawn
 			{
 				if (this.mType == CoinType.COIN_AWARD_PRESENT || this.mType == CoinType.COIN_PRESENT_PLANT)
 				{
-					this.mDisappearCounter += 3;
+					this.mDisappearCounter += 1;
 					if (this.mDisappearCounter >= 200)
 					{
 						this.StartFade();
@@ -1243,13 +1243,13 @@ namespace Lawn
 				{
 					if (this.mType == CoinType.COIN_USABLE_SEED_PACKET)
 					{
-						this.mDisappearCounter += 3;
+						this.mDisappearCounter += 1;
 					}
 					return;
 				}
 				num = Constants.Coin_AwardSeedpacket_Pos.X - this.mWidth / 2;
 				num2 = Constants.Coin_AwardSeedpacket_Pos.Y - this.mHeight / 2;
-				this.mDisappearCounter += 3;
+				this.mDisappearCounter += 1;
 			}
 			if (this.IsLevelAward())
 			{
@@ -1262,19 +1262,19 @@ namespace Lawn
 			float num4 = Math.Abs(this.mPosY - (float)num2);
 			if (this.mPosX > (float)num)
 			{
-				this.mPosX -= num3 / 7f;
+				this.mPosX -= num3 / 21f; //7f
 			}
 			else if (this.mPosX < (float)num)
 			{
-				this.mPosX += num3 / 7f;
+				this.mPosX += num3 / 21f; //7f
 			}
 			if (this.mPosY > (float)num2)
 			{
-				this.mPosY -= num4 / 7f;
+				this.mPosY -= num4 / 21f; //7f
 			}
 			else if (this.mPosY < (float)num2)
 			{
-				this.mPosY += num4 / 7f;
+				this.mPosY += num4 / 21f; //7f
 			}
 			this.mCollectionDistance = (float)Math.Sqrt((double)(num4 * num4 + num3 * num3));
 			if (this.IsPresentWithAdvice())

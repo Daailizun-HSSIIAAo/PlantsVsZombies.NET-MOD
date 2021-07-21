@@ -122,19 +122,19 @@ namespace Lawn
                 }
                 return;
             }
-            this.mStoreTime += 3;
+            this.mStoreTime += 1;
             if (this.mApp.mCrazyDaveState != CrazyDaveState.CRAZY_DAVE_OFF && this.mApp.mCrazyDaveState != CrazyDaveState.CRAZY_DAVE_ENTERING)
             {
                 if (this.mHatchTimer > 0)
                 {
-                    this.mHatchTimer -= 3;
+                    this.mHatchTimer -= 1;
                     this.mBackButton.mX -= this.mShakeX;
                     this.mBackButton.mY -= this.mShakeY;
                     this.mPrevButton.mX -= this.mShakeX;
                     this.mPrevButton.mY -= this.mShakeY;
                     this.mNextButton.mX -= this.mShakeX;
                     this.mNextButton.mY -= this.mShakeY;
-                    if (this.mHatchTimer >= 0 && this.mHatchTimer < 3)
+                    if (this.mHatchTimer == 0)
                     {
                         if (!this.mBubbleClickToContinue)
                         {
@@ -169,12 +169,12 @@ namespace Lawn
                 {
                     if (this.mBubbleCountDown > 0)
                     {
-                        this.mBubbleCountDown -= 3;
-                        if (this.mBubbleCountDown >= 0 && this.mBubbleCountDown < 3)
+                        this.mBubbleCountDown -= 1;
+                        if (this.mBubbleCountDown == 0)
                         {
                             if (this.mApp.mSoundSystem.IsFoleyPlaying(FoleyType.FOLEY_CRAZYDAVESHORT) || this.mApp.mSoundSystem.IsFoleyPlaying(FoleyType.FOLEY_CRAZYDAVELONG) || this.mApp.mSoundSystem.IsFoleyPlaying(FoleyType.FOLEY_CRAZYDAVEEXTRALONG))
                             {
-                                this.mBubbleCountDown = 3;
+                                this.mBubbleCountDown = 1;
                             }
                             else if (this.mBubbleAutoAdvance)
                             {
@@ -188,7 +188,7 @@ namespace Lawn
                     }
                     else
                     {
-                        this.mAmbientSpeechCountDown -= 3;
+                        this.mAmbientSpeechCountDown -= 1;
                         if (this.mAmbientSpeechCountDown <= 0)
                         {
                             for (int i = 0; i < 4; i++)

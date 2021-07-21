@@ -7,6 +7,8 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Media;
 using Sexy;
 using Sexy.TodLib;
+using Newtonsoft.Json;
+
 
 namespace Lawn
 {
@@ -1767,20 +1769,33 @@ namespace Lawn
             {
                 num = 20;
             }
-            for (int i = 0; i < num; i++)
+            int numUpdates = (_drawGameFrameNumber + 1) * 100 / 60 - (_drawGameFrameNumber) * 100 / 60;
+            for (int j = 0; j < numUpdates; j++)
             {
-                this.mAppCounter++;
-                if (this.mBoard != null)
+                for (int i = 0; i < num; i++)
                 {
-                    this.mBoard.ProcessDeleteQueue();
+                    this.mAppCounter++;
+                    if (this.mBoard != null)
+                    {
+                        this.mBoard.ProcessDeleteQueue();
+                    }
+                    base.UpdateFrames();
+                    if (this.mLoadingThreadCompleted && this.mEffectSystem != null)
+                    {
+                        this.mEffectSystem.ProcessDeleteQueue();
+                    }
+                    this.CheckForGameEnd();
+                    _ticksNumber++;
                 }
-                base.UpdateFrames();
-                if (this.mLoadingThreadCompleted && this.mEffectSystem != null)
-                {
-                    this.mEffectSystem.ProcessDeleteQueue();
-                }
-                this.CheckForGameEnd();
             }
+            _drawGameFrameNumber++;
+            if (_drawGameFrameNumber == 60)
+            {
+                _drawGameFrameNumber = 0;
+                _tp60f = _ticksNumber;
+                _ticksNumber = 0;
+            }
+            
         }
 
 
@@ -2747,6 +2762,32 @@ namespace Lawn
             this.DrawCrazyDave(g, false);
         }
 
+        public override void DrawGame(GameTime gameTime)
+        {
+            GlobalStaticVars.g.BeginFrame();
+            this.mWidgetManager.DrawScreen();
+            if(_showDebugScreen)
+                DrawDebugInfo(gameTime);
+            GlobalStaticVars.g.EndFrame();
+        }
+        public void DrawDebugInfo(GameTime gameTime)
+        {
+            Action<string, SexyColor, SexyColor, int, int, int, int> drawStringWithOutline = (str, textColor, outlineColor, x, y, dx, dy) =>
+            {
+                GlobalStaticVars.mGlobalContent.SetLocalizeFont(Lawn.Loc_Font.kArial);
+                GlobalStaticVars.g.SetColor(outlineColor);
+                GlobalStaticVars.g.SetFont(Resources.FONT_CONTINUUMBOLD14);
+                GlobalStaticVars.g.DrawString(str, x + dx, y + dy);
+                GlobalStaticVars.g.SetColor(textColor);
+                GlobalStaticVars.g.DrawString(str, x, y);
+            };
+            var deltaTime = (float)gameTime.ElapsedGameTime.TotalSeconds;
+            _frameCounter.Update(deltaTime);
+            drawStringWithOutline(string.Format("FPS: {0:N3}", _frameCounter.AverageFramesPerSecond), new SexyColor(180, 255, 90), new SexyColor(20, 20, 20), 0, 0, 1, 1);
+            drawStringWithOutline(string.Format("TP60F: {0:N3}", _tp60f), new SexyColor(180, 255, 90), new SexyColor(20, 20, 20), 120, 0, 1, 1);
+
+
+        }
 
         public void DrawCrazyDave(Graphics g, bool theUseSmallFont)
         {
@@ -3760,6 +3801,15 @@ namespace Lawn
             return base.ShouldAutorotateToInterfaceOrientation(theOrientation) && (theOrientation == UI_ORIENTATION.UI_ORIENTATION_LANDSCAPE_LEFT || theOrientation == UI_ORIENTATION.UI_ORIENTATION_LANDSCAPE_RIGHT);
         }
 
+        public override void UpdateKeys(List<string> keynames)
+        {
+            Debug.OutputDebug<string>(JsonConvert.SerializeObject(keynames));
+            if (keynames.Contains("F3")) 
+            {
+                _showDebugScreen = !_showDebugScreen;
+            }
+        }
+
 
         private const string PLACEHOLDER_PLAYER = "{PLAYER_NAME}";
 
@@ -3773,7 +3823,7 @@ namespace Lawn
         private const string PLACEHOLDER_CRAZYDAVE_0 = "[CRAZY_DAVE_{0}]";
 
 
-        public static string AppVersionNumber = "0.0.7.19";
+        public static string AppVersionNumber = "0.0.7.21";
 
 
         public Board mBoard;
@@ -4055,5 +4105,12 @@ namespace Lawn
 
             public int mAdditiveImageId;
         }
+
+        private FrameCounter _frameCounter = new FrameCounter();
+
+        private int _ticksNumber = 0;
+        private int _drawGameFrameNumber = 0;
+        private int _tp60f = 0;
+        private bool _showDebugScreen = false;
     }
 }

@@ -126,10 +126,10 @@ namespace Lawn
 				this.mTitleStateDuration = 0;
 				this.mTitleStateCounter = 100;
 			}
-			this.mTitleAge += 3;
+			this.mTitleAge += 1;
 			if (this.mTitleStateCounter > 0)
 			{
-				this.mTitleStateCounter -= 3;
+				this.mTitleStateCounter -= 1;
 			}
 			if (this.mTitleState == TitleState.TITLESTATE_POPCAP_LOGO)
 			{

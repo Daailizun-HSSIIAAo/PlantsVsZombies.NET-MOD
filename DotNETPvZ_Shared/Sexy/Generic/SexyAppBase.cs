@@ -302,7 +302,7 @@ namespace Sexy
 		}
 
 		
-		public bool UpdateApp()
+		public bool UpdateApp(GameTime gameTime)
 		{
 			this.UpdateAudio();
 			this.UpdateInput();
@@ -310,7 +310,7 @@ namespace Sexy
 			{
 				SexyAppBase.FirstRun = false;
 			}
-			this.DoUpdateFrames();
+			DoUpdateFrames();
 			return true;
 		}
 
@@ -361,6 +361,7 @@ namespace Sexy
 			GlobalStaticVars.g.EndFrame();
 		}
 
+		
 		
 		public void DeviceOrientationChanged(UI_ORIENTATION toOrientation)
 		{
@@ -946,6 +947,10 @@ namespace Sexy
 			{
 				return false;
 			}
+		}
+
+		public virtual void UpdateKeys(List<string> keynames) 
+		{
 		}
 
 		

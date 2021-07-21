@@ -846,16 +846,10 @@ namespace Lawn
             {
                 return;
             }
-            this.mAnimCounter += 3;
+            this.mAnimCounter += 1;
             if (this.mYuckyFace)
             {
-                for (int i = 0; i < 3; i++)
-                {
-                    if (this.mYuckyFace)
-                    {
-                        this.UpdateYuckyFace();
-                    }
-                }
+                this.UpdateYuckyFace();
             }
             if (this.mIsEating && this.mHasHead)
             {
@@ -1056,11 +1050,11 @@ namespace Lawn
                     this.mBoard.AddCoin(thePlant.mX, thePlant.mY, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_FROM_PLANT);
                 }
             }
-            thePlant.mPlantHealth -= 3 * GameConstants.TICKS_BETWEEN_EATS;
+            thePlant.mPlantHealth -= GameConstants.TICKS_BETWEEN_EATS; // 3 * 
             thePlant.mRecentlyEatenCountdown = 50;
             if (this.mApp.IsIZombieLevel() && this.mJustGotShotCounter < -500 && (thePlant.mSeedType == SeedType.SEED_WALLNUT || thePlant.mSeedType == SeedType.SEED_TALLNUT || thePlant.mSeedType == SeedType.SEED_PUMPKINSHELL))
             {
-                thePlant.mPlantHealth -= 3 * GameConstants.TICKS_BETWEEN_EATS;
+                thePlant.mPlantHealth -= GameConstants.TICKS_BETWEEN_EATS; //3 * 
             }
             if (thePlant.mPlantHealth <= 0)
             {
@@ -1366,7 +1360,7 @@ namespace Lawn
         {
             this.cachedZombieRectUpToDate = false;
             Debug.ASSERT(!this.mDead);
-            this.mZombieAge += 3;
+            this.mZombieAge += 1;
             bool flag = this.mSurprised;
             if ((this.mApp.mGameScene != GameScenes.SCENE_LEVEL_INTRO || this.mZombieType != ZombieType.ZOMBIE_BOSS) && (!this.IsOnBoard() || !this.mBoard.mCutScene.ShouldRunUpsellBoard()) && this.mApp.mGameScene != GameScenes.SCENE_PLAYING && this.IsOnBoard() && this.mFromWave != GameConstants.ZOMBIE_WAVE_WINNER)
             {
@@ -1389,7 +1383,7 @@ namespace Lawn
             {
                 if (this.mPhaseCounter > 0 && !this.IsImmobilizied())
                 {
-                    this.mPhaseCounter -= 3;
+                    this.mPhaseCounter -= 1;
                 }
                 if (this.mApp.mGameScene == GameScenes.SCENE_ZOMBIES_WON)
                 {
@@ -1413,18 +1407,18 @@ namespace Lawn
                 }
                 this.Animate();
             }
-            this.mJustGotShotCounter -= 3;
+            this.mJustGotShotCounter -= 1;
             if (this.mShieldJustGotShotCounter > 0)
             {
-                this.mShieldJustGotShotCounter -= 3;
+                this.mShieldJustGotShotCounter -= 1;
             }
             if (this.mShieldRecoilCounter > 0)
             {
-                this.mShieldRecoilCounter -= 3;
+                this.mShieldRecoilCounter -= 1;
             }
             if (this.mZombieFade > 0)
             {
-                this.mZombieFade -= 3;
+                this.mZombieFade -= 1;
                 if (this.mZombieFade <= 0)
                 {
                     this.DieNoLoot(true);
@@ -2163,12 +2157,14 @@ namespace Lawn
                     this.mZombiePhase = ZombiePhase.PHASE_POLEVAULTER_POST_VAULT;
                     this.mZombieAttackRect = new TRect(50, 0, 20, 115);
                     this.StartWalkAnim(0);
-                    return;
                 }
-                float num3 = this.mPosX;
-                this.mPosX -= 150f * reanimation2.mAnimTime;
-                this.mPosY = this.GetPosYBasedOnRow(this.mRow);
-                this.mPosX = num3;
+                else 
+                {
+                    float num3 = this.mPosX;
+                    this.mPosX -= 150f * reanimation2.mAnimTime;
+                    this.mPosY = this.GetPosYBasedOnRow(this.mRow);
+                    this.mPosX = num3;
+                }
             }
         }
 
@@ -2555,10 +2551,10 @@ namespace Lawn
         {
             if (this.mZombieHeight == ZombieHeight.HEIGHT_OUT_OF_POOL)
             {
-                this.mAltitude += 3f;
+                this.mAltitude += 1f;
                 if (this.mZombieType == ZombieType.ZOMBIE_SNORKEL)
                 {
-                    this.mAltitude += 3f;
+                    this.mAltitude += 1f;
                 }
                 if (this.mAltitude >= 0f)
                 {
@@ -2570,7 +2566,7 @@ namespace Lawn
             }
             else if (this.mZombieHeight == ZombieHeight.HEIGHT_IN_TO_POOL)
             {
-                this.mAltitude -= 3f;
+                this.mAltitude -= 1f;
                 int num = -40;
                 num *= (int)this.mScaleZombie;
                 if (this.mAltitude <= (float)num)
@@ -2583,7 +2579,7 @@ namespace Lawn
             }
             else if (this.mZombieHeight == ZombieHeight.HEIGHT_DRAGGED_UNDER)
             {
-                this.mAltitude -= 3f;
+                this.mAltitude -= 1f;
             }
         }
 
@@ -2923,7 +2919,7 @@ namespace Lawn
             }
             if (this.mZombieHeight == ZombieHeight.HEIGHT_UP_TO_HIGH_GROUND)
             {
-                this.mAltitude += 3f;
+                this.mAltitude += 1f;
                 if (this.mAltitude >= (float)Constants.HIGH_GROUND_HEIGHT)
                 {
                     this.mAltitude = (float)Constants.HIGH_GROUND_HEIGHT;
@@ -2933,7 +2929,7 @@ namespace Lawn
             }
             else if (this.mZombieHeight == ZombieHeight.HEIGHT_DOWN_OFF_HIGH_GROUND)
             {
-                this.mAltitude -= 3f;
+                this.mAltitude -= 1f;
                 if (this.mAltitude <= 0f)
                 {
                     this.mAltitude = 0f;
@@ -3331,7 +3327,7 @@ namespace Lawn
                 float posYBasedOnRow = this.GetPosYBasedOnRow(this.mRow);
                 if (this.mPosY < posYBasedOnRow)
                 {
-                    this.mPosY += 3f * Math.Min(1f, posYBasedOnRow - this.mPosY);
+                    this.mPosY += Math.Min(1f, posYBasedOnRow - this.mPosY); //3f * 
                     if (this.mPosY > posYBasedOnRow)
                     {
                         this.mPosY = posYBasedOnRow;
@@ -3340,7 +3336,7 @@ namespace Lawn
                 }
                 else if (this.mPosY > posYBasedOnRow)
                 {
-                    this.mPosY -= 3f * Math.Min(1f, this.mPosY - posYBasedOnRow);
+                    this.mPosY -= Math.Min(1f, this.mPosY - posYBasedOnRow);//3f * 
                     if (this.mPosY < posYBasedOnRow)
                     {
                         this.mPosY = posYBasedOnRow;
@@ -3407,7 +3403,7 @@ namespace Lawn
                 float num;
                 if (this.IsBouncingPogo() || this.mZombiePhase == ZombiePhase.PHASE_BALLOON_FLYING || this.mZombiePhase == ZombiePhase.PHASE_DOLPHIN_RIDING || this.mZombiePhase == ZombiePhase.PHASE_SNORKEL_WALKING_IN_POOL || this.mZombieType == ZombieType.ZOMBIE_CATAPULT)
                 {
-                    num = this.mVelX * 3f;
+                    num = this.mVelX;// * 3f;
                     if (this.IsMovingAtChilledSpeed())
                     {
                         num *= GameConstants.CHILLED_SPEED_FACTOR;
@@ -3415,7 +3411,7 @@ namespace Lawn
                 }
                 else if (this.mZombieType == ZombieType.ZOMBIE_ZAMBONI || this.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING || this.mZombiePhase == ZombiePhase.PHASE_DOLPHIN_IN_JUMP || this.IsBobsledTeamWithSled() || this.mZombiePhase == ZombiePhase.PHASE_POLEVAULTER_IN_VAULT || this.mZombiePhase == ZombiePhase.PHASE_SNORKEL_INTO_POOL)
                 {
-                    num = this.mVelX * 3f;
+                    num = this.mVelX;// * 3f;
                 }
                 else if (this.mHasGroundTrack)
                 {
@@ -3424,7 +3420,7 @@ namespace Lawn
                 }
                 else
                 {
-                    num = this.mVelX * 3f;
+                    num = this.mVelX;// * 3f;
                     if (this.IsMovingAtChilledSpeed())
                     {
                         num *= GameConstants.CHILLED_SPEED_FACTOR;
@@ -3479,17 +3475,17 @@ namespace Lawn
             {
                 flag = true;
             }
-            else if (this.mFrame >= 0 && this.mFrame <= 2)
+            else if (this.mFrame == 0)
             {
                 flag = true;
             }
-            else if (this.mFrame >= 6 && this.mFrame <= 8)
+            else if (this.mFrame == 6)
             {
                 flag = true;
             }
             if (flag)
             {
-                float num2 = this.mVelX * 3f;
+                float num2 = this.mVelX;// * 3f;
                 if (this.IsMovingAtChilledSpeed())
                 {
                     num2 *= GameConstants.CHILLED_SPEED_FACTOR;
@@ -3519,7 +3515,7 @@ namespace Lawn
             {
                 num = 4;
             }
-            num *= 3;
+            //num *= 3;
             while (num-- != 0)
             {
                 this.UpdateZombieWalking();
@@ -3593,7 +3589,7 @@ namespace Lawn
             }
             if (this.mZombiePhase == ZombiePhase.PHASE_BOBSLED_SLIDING)
             {
-                if (this.mPhaseCounter >= 0 && this.mPhaseCounter < 3)
+                if (this.mPhaseCounter == 0)
                 {
                     this.mZombiePhase = ZombiePhase.PHASE_BOBSLED_BOARDING;
                     this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_jump, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 0, 20f);
@@ -3810,13 +3806,13 @@ namespace Lawn
             float num2 = 9f;
             this.mAltitude = TodCommon.TodAnimateCurveFloat(GameConstants.POGO_BOUNCE_TIME, 0, this.mPhaseCounter, num2, num + num2, TodCurves.CURVE_BOUNCE_SLOW_MIDDLE);
             this.mFrame = TodCommon.ClampInt(3 - (int)this.mAltitude / 3, 0, 3);
-            if (this.mPhaseCounter >= 8 && this.mPhaseCounter < 11)
+            if (this.mPhaseCounter == 8)
             {
                 Reanimation reanimation = this.mApp.ReanimationGet(this.mBodyReanimID);
                 reanimation.mAnimTime = 0f;
                 reanimation.mLoopType = ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD;
             }
-            if (this.IsOnBoard() && this.mPhaseCounter >= 5 && this.mPhaseCounter < 8)
+            if (this.IsOnBoard() && this.mPhaseCounter == 5)
             {
                 this.mApp.PlayFoley(FoleyType.FOLEY_POGO_ZOMBIE);
             }
@@ -3835,7 +3831,7 @@ namespace Lawn
                 this.mAltitude += (float)Constants.HIGH_GROUND_HEIGHT;
             }
             Plant plant;
-            if (this.mZombiePhase == ZombiePhase.PHASE_POGO_FORWARD_BOUNCE_2 && this.mPhaseCounter >= 71 && this.mPhaseCounter < 74)
+            if (this.mZombiePhase == ZombiePhase.PHASE_POGO_FORWARD_BOUNCE_2 && this.mPhaseCounter == 70)
             {
                 plant = this.FindPlantTarget(Zombie.ZombieAttackType.ATTACKTYPE_VAULT);
                 if (plant != null && plant.mSeedType == SeedType.SEED_TALLNUT)
@@ -3942,11 +3938,11 @@ namespace Lawn
                 {
                     this.mAltitude = (float)TodCommon.TodAnimateCurve(30, 0, this.mPhaseCounter, 20, 0, TodCurves.CURVE_EASE_IN);
                 }
-                if (this.mPhaseCounter >= 30 && this.mPhaseCounter < 33)
+                if (this.mPhaseCounter == 30)
                 {
                     this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_landing, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 0, 12f);
                 }
-                if (this.mPhaseCounter >= 0 && this.mPhaseCounter < 3)
+                if (this.mPhaseCounter == 0)
                 {
                     this.mZombiePhase = ZombiePhase.PHASE_DIGGER_STUNNED;
                     this.mAltitude = 0f;
@@ -3956,11 +3952,11 @@ namespace Lawn
             }
             else if (this.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING_PAUSE_WITHOUT_AXE)
             {
-                if (this.mPhaseCounter >= 150 && this.mPhaseCounter < 153)
+                if (this.mPhaseCounter == 150)
                 {
                     this.AddAttachedReanim(23, 93, ReanimationType.REANIM_ZOMBIE_SURPRISE);
                 }
-                if (this.mPhaseCounter >= 0 && this.mPhaseCounter < 3)
+                if (this.mPhaseCounter == 0)
                 {
                     this.mZombiePhase = ZombiePhase.PHASE_DIGGER_RISE_WITHOUT_AXE;
                     this.mPhaseCounter = 130;
@@ -3982,11 +3978,11 @@ namespace Lawn
                 {
                     this.mAltitude = (float)TodCommon.TodAnimateCurve(30, 0, this.mPhaseCounter, 20, 0, TodCurves.CURVE_EASE_IN);
                 }
-                if (this.mPhaseCounter >= 30 && this.mPhaseCounter < 33)
+                if (this.mPhaseCounter == 30)
                 {
                     this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_landing, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 20, 12f);
                 }
-                if (this.mPhaseCounter >= 0 && this.mPhaseCounter < 3)
+                if (this.mPhaseCounter == 0)
                 {
                     this.mZombiePhase = ZombiePhase.PHASE_DIGGER_WALKING_WITHOUT_AXE;
                     this.mAltitude = 0f;
@@ -4082,10 +4078,10 @@ namespace Lawn
 
         public void UpdateZombieFalling()
         {
-            this.mAltitude -= 3f;
+            this.mAltitude -= 1f;
             if (this.mZombiePhase == ZombiePhase.PHASE_POLEVAULTER_PRE_VAULT)
             {
-                this.mAltitude -= 3f;
+                this.mAltitude -= 1f;
             }
             int num = 0;
             if (this.IsOnHighGround())
@@ -4809,7 +4805,7 @@ namespace Lawn
         public void UpdatePlaying()
         {
             Debug.ASSERT(this.mBodyHealth > 0 || this.mZombiePhase == ZombiePhase.PHASE_BOBSLED_CRASHING);
-            this.mGroanCounter -= 3;
+            this.mGroanCounter -= 1;
             int count = this.mBoard.mZombies.Count;
             if (this.mGroanCounter <= 0 && RandomNumbers.NextNumber(count) == 0 && this.mHasHead && this.mZombieType != ZombieType.ZOMBIE_BOSS && !this.mBoard.HasLevelAwardDropped())
             {
@@ -4834,8 +4830,8 @@ namespace Lawn
             }
             if (this.mIceTrapCounter > 0)
             {
-                this.mIceTrapCounter -= 3;
-                if (this.mIceTrapCounter <= 0)
+                this.mIceTrapCounter -= 1;
+                if (this.mIceTrapCounter == 0)
                 {
                     this.RemoveIceTrap();
                     this.AddAttachedParticle(75, 106, ParticleEffect.PARTICLE_ICE_TRAP_RELEASE);
@@ -4843,16 +4839,16 @@ namespace Lawn
             }
             if (this.mChilledCounter > 0)
             {
-                this.mChilledCounter -= 3;
-                if (this.mChilledCounter <= 0)
+                this.mChilledCounter -= 1;
+                if (this.mChilledCounter == 0)
                 {
                     this.UpdateAnimSpeed();
                 }
             }
             if (this.mButteredCounter > 0)
             {
-                this.mButteredCounter -= 3;
-                if (this.mButteredCounter <= 0)
+                this.mButteredCounter -= 1;
+                if (this.mButteredCounter == 0)
                 {
                     this.RemoveButter();
                 }
@@ -5342,7 +5338,7 @@ namespace Lawn
             }
             if (this.mZombieType == ZombieType.ZOMBIE_ZAMBONI && this.mPhaseCounter > 0)
             {
-                this.mPhaseCounter -= 3;
+                this.mPhaseCounter -= 1;
                 if (this.mPhaseCounter <= 0)
                 {
                     reanimation = this.mApp.ReanimationTryToGet(this.mBodyReanimID);
@@ -5361,7 +5357,7 @@ namespace Lawn
             }
             if (this.mZombieType == ZombieType.ZOMBIE_CATAPULT)
             {
-                this.mPhaseCounter -= 3;
+                this.mPhaseCounter -= 1;
                 if (this.mPhaseCounter <= 0)
                 {
                     this.mApp.AddTodParticle(this.mPosX + 80f, this.mPosY + 60f, this.mRenderOrder + 1, ParticleEffect.PARTICLE_CATAPULT_EXPLOSION);
@@ -7007,7 +7003,7 @@ namespace Lawn
 
         public void UpdateBurn()
         {
-            this.mPhaseCounter -= 3;
+            this.mPhaseCounter -= 1;
             if (this.mPhaseCounter == 0)
             {
                 this.DieWithLoot();
@@ -8703,19 +8699,19 @@ namespace Lawn
             {
                 if (this.mSummonCounter > 0)
                 {
-                    this.mSummonCounter -= 3;
+                    this.mSummonCounter -= 1;
                 }
                 if (this.mBossBungeeCounter > 0)
                 {
-                    this.mBossBungeeCounter -= 3;
+                    this.mBossBungeeCounter -= 1;
                 }
                 if (this.mBossStompCounter > 0)
                 {
-                    this.mBossStompCounter -= 3;
+                    this.mBossStompCounter -= 1;
                 }
                 if (this.mBossHeadCounter > 0)
                 {
-                    this.mBossHeadCounter -= 3;
+                    this.mBossHeadCounter -= 1;
                 }
                 if (this.mChilledCounter > 0)
                 {
@@ -9643,8 +9639,6 @@ namespace Lawn
             if (this.mZombieHeight == ZombieHeight.HEIGHT_UP_LADDER)
             {
                 this.UpdateClimbingLadder();
-                this.UpdateClimbingLadder();
-                this.UpdateClimbingLadder();
             }
             if (this.mZombieHeight == ZombieHeight.HEIGHT_ZOMBIQUARIUM)
             {
@@ -9721,19 +9715,13 @@ namespace Lawn
             if (this.mZombieType == ZombieType.ZOMBIE_DANCER)
             {
                 this.UpdateZombieDancer();
-                this.UpdateZombieDancer();
-                this.UpdateZombieDancer();
             }
             if (this.mZombieType == ZombieType.ZOMBIE_BACKUP_DANCER)
             {
                 this.UpdateZombieBackupDancer();
-                this.UpdateZombieBackupDancer();
-                this.UpdateZombieBackupDancer();
             }
             if (this.mZombieType == ZombieType.ZOMBIE_IMP)
             {
-                this.UpdateZombieImp();
-                this.UpdateZombieImp();
                 this.UpdateZombieImp();
             }
             if (this.mZombieType == ZombieType.ZOMBIE_PEA_HEAD)
@@ -10146,7 +10134,7 @@ namespace Lawn
             {
                 return;
             }
-            if (this.mPhaseCounter >= 36 && this.mPhaseCounter < 39)
+            if (this.mPhaseCounter == 35)
             {
                 Reanimation reanimation = this.mApp.ReanimationGet(this.mSpecialHeadReanimID);
                 if (reanimation != null)
@@ -10155,7 +10143,7 @@ namespace Lawn
                     return;
                 }
             }
-            else if (this.mPhaseCounter <= 0)
+            else if (this.mPhaseCounter == 0)
             {
                 Reanimation reanimation2 = this.mApp.ReanimationGet(this.mSpecialHeadReanimID);
                 if (reanimation2 != null)
@@ -10479,13 +10467,13 @@ namespace Lawn
             {
                 return;
             }
-            if (this.mPhaseCounter >= 99 && this.mPhaseCounter < 102)
+            if (this.mPhaseCounter == 100)
             {
                 Reanimation reanimation = this.mApp.ReanimationGet(this.mSpecialHeadReanimID);
                 reanimation.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_shooting, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 20, 38f);
                 return;
             }
-            if ((this.mPhaseCounter >= 18 && this.mPhaseCounter < 21) || (this.mPhaseCounter >= 36 && this.mPhaseCounter < 39) || (this.mPhaseCounter >= 51 && this.mPhaseCounter < 54) || (this.mPhaseCounter >= 69 && this.mPhaseCounter < 72))
+            if (this.mPhaseCounter == 18 || this.mPhaseCounter == 35 || this.mPhaseCounter == 51 || this.mPhaseCounter == 68)
             {
                 this.mApp.PlayFoley(FoleyType.FOLEY_THROW);
                 Reanimation reanimation2 = this.mApp.ReanimationGet(this.mBodyReanimID);
@@ -10566,7 +10554,7 @@ namespace Lawn
                 int num8 = this.mBoard.GridToPixelX(num3, this.mRow);
                 Reanimation reanimation = this.mApp.ReanimationGet(this.mSpecialHeadReanimID);
                 reanimation.SetPosition((this.mPosX + num + (float)num8 - this.mPosX) * Constants.S, (this.mPosY + num2 + (float)num7) * Constants.S);
-                if (this.mPhaseCounter >= 4 && this.mPhaseCounter < 7)
+                if (this.mPhaseCounter == 4)
                 {
                     num3 = this.mBoard.PixelToGridXKeepOnBoard(this.mX, this.mY);
                     this.SquishAllInSquare(num3, this.mRow, Zombie.ZombieAttackType.ATTACKTYPE_CHEW);

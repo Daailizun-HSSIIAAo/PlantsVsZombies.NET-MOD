@@ -70,7 +70,7 @@ namespace Sexy
 			GraphicsState.mGraphicsDeviceManager.DeviceCreated += new EventHandler<EventArgs>(this.graphics_DeviceCreated);
 			GraphicsState.mGraphicsDeviceManager.DeviceReset += new EventHandler<EventArgs>(this.graphics_DeviceReset);
 			GraphicsState.mGraphicsDeviceManager.PreparingDeviceSettings += new EventHandler<PreparingDeviceSettingsEventArgs>(this.mGraphicsDeviceManager_PreparingDeviceSettings);
-			base.TargetElapsedTime = TimeSpan.FromSeconds(0.03333333333333333);
+			base.TargetElapsedTime = TimeSpan.FromSeconds(1.0/60);
 			base.Exiting += new EventHandler<EventArgs>(this.Main_Exiting);
 
 			//base.Window.AllowUserResizing = true;
@@ -240,7 +240,7 @@ namespace Sexy
 				Process.GetCurrentProcess().Kill();
 			}
 			this.HandleInput(gameTime);
-			GlobalStaticVars.gSexyAppBase.UpdateApp();
+			GlobalStaticVars.gSexyAppBase.UpdateApp(gameTime);
 			if (!Main.trialModeChecked)
 			{
 				Main.trialModeChecked = true;
@@ -393,7 +393,6 @@ namespace Sexy
 
 		private void Window_TextInput(object sender, TextInputEventArgs e)
 		{
-			//MessageBox.Show("KeyInfo",e.Character.ToString(), new[]{ "OK"});
 			GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
 
 			//this.Window.Title = builder.ToString();

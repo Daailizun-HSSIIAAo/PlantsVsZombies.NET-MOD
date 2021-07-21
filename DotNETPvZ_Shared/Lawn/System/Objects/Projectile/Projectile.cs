@@ -279,7 +279,7 @@ namespace Lawn
 		
 		public void Update()
 		{
-			this.mProjectileAge += 3;
+			this.mProjectileAge += 1;
 			if (this.mApp.mGameScene != GameScenes.SCENE_PLAYING && !this.mBoard.mCutScene.ShouldRunUpsellBoard())
 			{
 				return;
@@ -299,9 +299,9 @@ namespace Lawn
 			}
 			if (this.mClickBackoffCounter > 0)
 			{
-				this.mClickBackoffCounter -= 3;
+				this.mClickBackoffCounter -= 1;
 			}
-			this.mRotation += this.mRotationSpeed * 3f;
+			this.mRotation += this.mRotationSpeed;// * 3f;
 			this.UpdateMotion();
 			GlobalMembersAttachment.AttachmentUpdateAndMove(ref this.mAttachmentID, this.mPosX, this.mPosY + this.mPosZ);
 		}
@@ -806,14 +806,14 @@ namespace Lawn
 				this.mShadowY = this.mPosY + 67f;
 				this.mRotation = -1.5707964f;
 			}
-			this.mVelZ += 3f * this.mAccZ;
+			this.mVelZ += this.mAccZ; //3f * 
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_HIGH_GRAVITY)
 			{
-				this.mVelZ += 3f * this.mAccZ;
+				this.mVelZ += this.mAccZ; //3f *
 			}
-			this.mPosX += 3f * this.mVelX;
-			this.mPosY += 3f * this.mVelY;
-			this.mPosZ += 3f * this.mVelZ;
+			this.mPosX += this.mVelX;//3f * 
+			this.mPosY += this.mVelY;//3f * 
+			this.mPosZ += this.mVelZ;//3f * 
 			bool flag = this.mVelZ < 0f;
 			if (flag && (this.mProjectileType == ProjectileType.PROJECTILE_BASKETBALL || this.mProjectileType == ProjectileType.PROJECTILE_COBBIG))
 			{
@@ -1072,7 +1072,7 @@ namespace Lawn
 		{
 			if (this.mMotionType == ProjectileMotion.MOTION_BACKWARDS)
 			{
-				this.mPosX -= 9.99f;
+				this.mPosX -= 3.33f;
 			}
 			else if (this.mMotionType == ProjectileMotion.MOTION_HOMING)
 			{
@@ -1091,16 +1091,16 @@ namespace Lawn
 					this.mVelY = sexyVector2.y;
 					this.mRotation = (float)(-(float)Math.Atan2((double)this.mVelY, (double)this.mVelX));
 				}
-				this.mPosY += 3f * this.mVelY;
-				this.mPosX += 3f * this.mVelX;
-				this.mShadowY += 3f * this.mVelY;
+				this.mPosY += this.mVelY; //3f * 
+				this.mPosX += this.mVelX; //3f * 
+				this.mShadowY += this.mVelY; //3f * 
 				this.mRow = this.mBoard.PixelToGridYKeepOnBoard((int)this.mPosX, (int)this.mPosY);
 			}
 			else if (this.mMotionType == ProjectileMotion.MOTION_STAR)
 			{
-				this.mPosY += 3f * this.mVelY;
-				this.mPosX += 3f * this.mVelX;
-				this.mShadowY += 3f * this.mVelY;
+				this.mPosY += this.mVelY; //3f * 
+				this.mPosX += this.mVelX; //3f * 
+				this.mShadowY += this.mVelY; //3f * 
 				if (this.mVelY != 0f)
 				{
 					int mRow = this.mBoard.PixelToGridYKeepOnBoard((int)this.mPosX, (int)this.mPosY);
@@ -1111,53 +1111,51 @@ namespace Lawn
 			{
 				if (this.mProjectileAge < 60)
 				{
-					this.mPosY -= 1.5f;
+					this.mPosY -= 0.5f;
 				}
-				this.mPosX += 9.99f;
+				this.mPosX += 3.33f;
 			}
 			else if (this.mMotionType == ProjectileMotion.MOTION_FLOAT_OVER)
 			{
 				if (this.mVelZ < 0f)
 				{
-					this.mVelZ += 0.006f;
+					this.mVelZ += 0.002f;
 					this.mVelZ = Math.Min(this.mVelZ, 0f);
-					this.mPosY += 3f * this.mVelZ;
+					this.mPosY += this.mVelZ;//3f * 
 					this.mRotation = 0.3f + -0.70000005f * this.mVelZ * 3.1415927f * 0.25f;
 				}
-				this.mPosX += 1.2f;
+				this.mPosX += 0.4f;
 			}
 			else if (this.mMotionType == ProjectileMotion.MOTION_BEE_BACKWARDS)
 			{
 				if (this.mProjectileAge < 60)
 				{
-					this.mPosY -= 1.5f;
+					this.mPosY -= 0.5f;
 				}
-				this.mPosX -= 9.99f;
+				this.mPosX -= 3.33f;
 			}
 			else if (this.mMotionType == ProjectileMotion.MOTION_THREEPEATER)
 			{
-				this.mPosX += 9.99f;
-				this.mPosY += 3f * this.mVelY;
+				this.mPosX += 3.33f;
+				this.mPosY += this.mVelY;//3f * 
 				this.mVelY *= 0.97f;
-				this.mVelY *= 0.97f;
-				this.mVelY *= 0.97f;
-				this.mShadowY += 3f * this.mVelY;
+				this.mShadowY += this.mVelY;//3f * 
 			}
 			else
 			{
-				this.mPosX += 9.99f;
+				this.mPosX += 3.33f;
 			}
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_HIGH_GRAVITY)
 			{
 				if (this.mMotionType == ProjectileMotion.MOTION_FLOAT_OVER)
 				{
-					this.mVelZ += 0.012f;
+					this.mVelZ += 0.004f;
 				}
 				else
 				{
-					this.mVelZ += 0.6f;
+					this.mVelZ += 0.2f;
 				}
-				this.mPosY += 3f * this.mVelZ;
+				this.mPosY += this.mVelZ;//3f * 
 			}
 			this.CheckForCollision();
 			this.CheckForHighGround();

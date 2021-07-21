@@ -2074,20 +2074,20 @@ namespace Lawn
 			{
 				return;
 			}
-			this.mBoard.mZombieCountDown -= 3;
+			this.mBoard.mZombieCountDown -= 1;
 			int num = 300;
-			if (this.mBoard.mZombieCountDown >= 100 && this.mBoard.mZombieCountDown < 103 && this.mBoard.mCurrentWave > 0)
+			if (this.mBoard.mZombieCountDown == 100 && this.mBoard.mCurrentWave > 0)
 			{
 				int graveStoneCount = this.mBoard.GetGraveStoneCount();
 				int num2 = 5;
 				int theGraveCount = Math.Max(1, num2 - graveStoneCount);
 				this.WhackAZombiePlaceGraves(theGraveCount);
 			}
-			if (this.mBoard.mZombieCountDown >= 5 && this.mBoard.mZombieCountDown < 8)
+			if (this.mBoard.mZombieCountDown == 5)
 			{
 				this.mBoard.NextWaveComing();
 			}
-			if (this.mBoard.mZombieCountDown >= 0 && this.mBoard.mZombieCountDown < 3)
+			if (this.mBoard.mZombieCountDown == 0)
 			{
 				this.mBoard.mZombieCountDown = 2000;
 				this.mBoard.mZombieCountDownStart = this.mBoard.mZombieCountDown;
@@ -2098,15 +2098,15 @@ namespace Lawn
 				}
 				else
 				{
-					this.mChallengeStateCounter = 3;
+					this.mChallengeStateCounter = 1;
 				}
 			}
 			else if (this.mBoard.mZombieCountDown < num)
 			{
 				return;
 			}
-			this.mChallengeStateCounter -= 3;
-			if (this.mChallengeStateCounter < 0 || this.mChallengeStateCounter >= 3)
+			this.mChallengeStateCounter -= 1;
+			if (this.mChallengeStateCounter == 0)
 			{
 				return;
 			}
@@ -5158,7 +5158,7 @@ namespace Lawn
 				return false;
 			}
 			theZombie.StartEating();
-			gridItem.mGridItemCounter -= 3;
+			gridItem.mGridItemCounter -= 1;
 			if (gridItem.mGridItemCounter <= 0)
 			{
 				this.mApp.PlaySample(Resources.SOUND_GULP);

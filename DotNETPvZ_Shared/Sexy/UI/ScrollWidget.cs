@@ -406,8 +406,6 @@ namespace Sexy
 		{
 			base.Update();
 			this.DoScrollUpdate();
-			this.DoScrollUpdate();
-			this.DoScrollUpdate();
 		}
 
 		

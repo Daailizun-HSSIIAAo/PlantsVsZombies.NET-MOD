@@ -292,7 +292,7 @@ namespace Lawn
 			{
 				return;
 			}
-			this.mCreditsY -= 3f * Constants.InvertAndScale(0.25f);
+			this.mCreditsY -= Constants.InvertAndScale(0.25f); // 3f * 
 			if (this.mCreditsY < (float)(-(float)(this.mCreditsHeight + Constants.CreditScreen_TextStart)))
 			{
 				this.RestartScroll();

@@ -3036,19 +3036,14 @@ namespace Lawn
 			}
 		}
 
-		
-		public override void Update()
+		public override void Update() 
 		{
 			base.Update();
 			this.MarkDirty();
-			this.mCutScene.Update(false);
-			this.mCutScene.Update(false);
 			this.mCutScene.Update(true);
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN)
 			{
 				this.mApp.mZenGarden.ZenGardenUpdate(0);
-				this.mApp.mZenGarden.ZenGardenUpdate(1);
-				this.mApp.mZenGarden.ZenGardenUpdate(2);
 				this.mApp.UpdateCrazyDave();
 			}
 			if (this.IsScaryPotterDaveTalking())
@@ -3057,8 +3052,6 @@ namespace Lawn
 			}
 			if (this.mPaused)
 			{
-				this.mChallenge.Update();
-				this.mChallenge.Update();
 				this.mChallenge.Update();
 				this.mCursorPreview.mVisible = false;
 				this.mCursorObject.mVisible = false;
@@ -3078,19 +3071,17 @@ namespace Lawn
 			this.mApp.mEffectSystem.Update();
 			this.mAdvice.Update();
 			this.UpdateTutorial();
-			this.UpdateTutorial();
-			this.UpdateTutorial();
 			if (this.mCobCannonCursorDelayCounter > 0)
 			{
-				this.mCobCannonCursorDelayCounter -= 3;
+				this.mCobCannonCursorDelayCounter -= 1;
 			}
 			if (this.mOutOfMoneyCounter > 0)
 			{
-				this.mOutOfMoneyCounter -= 3;
+				this.mOutOfMoneyCounter -= 1;
 			}
 			if (this.mShakeCounter > 0)
 			{
-				this.mShakeCounter -= 3;
+				this.mShakeCounter -= 1;
 				if (this.mShakeCounter == 0)
 				{
 					this.mX = Constants.Board_Offset_AspectRatio_Correction;
@@ -3104,18 +3095,18 @@ namespace Lawn
 			}
 			if (this.mCoinBankFadeCount > 0 && this.mApp.GetDialog(Dialogs.DIALOG_PURCHASE_PACKET_SLOT) == null)
 			{
-				this.mCoinBankFadeCount -= 3;
+				this.mCoinBankFadeCount -= 1;
 			}
 			if (this.mLevelFadeCount > 0)
 			{
-				this.mLevelFadeCount -= 3;
+				this.mLevelFadeCount -= 1;
 			}
 			this.UpdateLayers();
 			if (this.mTimeStopCounter > 0)
 			{
 				return;
 			}
-			this.mEffectCounter += 3;
+			this.mEffectCounter += 1;
 			if (this.StageHasPool() && this.mPoolSparklyParticleID == null)
 			{
 				int aRenderOrder = 220000;
@@ -3126,17 +3117,14 @@ namespace Lawn
 			this.UpdateFwoosh();
 			this.UpdateGame();
 			this.UpdateFog();
-			this.UpdateFog();
-			this.UpdateFog();
 			this.mChallenge.Update();
-			this.mChallenge.Update();
-			this.mChallenge.Update();
-			this.UpdateLevelEndSequence();
-			this.UpdateLevelEndSequence();
 			this.UpdateLevelEndSequence();
 			this.mPrevMouseX = this.mApp.mWidgetManager.mLastMouseX;
 			this.mPrevMouseY = this.mApp.mWidgetManager.mLastMouseY;
 		}
+
+
+		
 
 		
 		public void UpdateLayers()
@@ -3725,8 +3713,6 @@ namespace Lawn
 			for (int l = 0; l < this.mSeedBank.mNumPackets; l++)
 			{
 				SeedPacket seedPacket = this.mSeedBank.mSeedPackets[l];
-				seedPacket.Update();
-				seedPacket.Update();
 				seedPacket.Update();
 			}
 		}
@@ -4876,7 +4862,7 @@ namespace Lawn
 			}
 		}
 
-		
+
 		public void UpdateZombieSpawning()
 		{
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_UPSELL || this.mApp.mGameMode == GameMode.GAMEMODE_INTRO)
@@ -4885,8 +4871,8 @@ namespace Lawn
 			}
 			if (this.mFinalWaveSoundCounter > 0)
 			{
-				this.mFinalWaveSoundCounter -= 3;
-				if (this.mFinalWaveSoundCounter >= 0 && this.mFinalWaveSoundCounter < 3)
+				this.mFinalWaveSoundCounter -= 1;
+				if (this.mFinalWaveSoundCounter == 0)
 				{
 					this.mApp.PlaySample(Resources.SOUND_FINALWAVE);
 				}
@@ -4901,24 +4887,28 @@ namespace Lawn
 			}
 			if (this.mRiseFromGraveCounter > 0)
 			{
-				this.mRiseFromGraveCounter -= 3;
-				if (this.mRiseFromGraveCounter >= 0 && this.mRiseFromGraveCounter < 3)
+				this.mRiseFromGraveCounter -= 1;
+				if (this.mRiseFromGraveCounter == 0)
 				{
 					this.SpawnZombiesFromGraves();
 				}
 			}
 			if (this.mHugeWaveCountDown > 0)
 			{
-				this.mHugeWaveCountDown -= 3;
-				if (this.mHugeWaveCountDown >= 0 && this.mHugeWaveCountDown < 3)
+				this.mHugeWaveCountDown -= 1;
+				if (this.mHugeWaveCountDown == 0)
 				{
 					this.ClearAdvice(AdviceType.ADVICE_HUGE_WAVE);
 					this.NextWaveComing();
-					this.mZombieCountDown = 3;
+					this.mZombieCountDown = 1;
 				}
 				else
 				{
-					if (this.mHugeWaveCountDown < 723 || this.mHugeWaveCountDown >= 726)
+					if (this.mHugeWaveCountDown == 725)
+					{
+						this.mApp.PlaySample(Resources.SOUND_HUGE_WAVE);
+					}
+					else
 					{
 						if (this.mApp.mMusic.mCurMusicTune == MusicTune.MUSIC_TUNE_DAY_GRASSWALK || this.mApp.mMusic.mCurMusicTune == MusicTune.MUSIC_TUNE_POOL_WATERYGRAVES || this.mApp.mMusic.mCurMusicTune == MusicTune.MUSIC_TUNE_FOG_RIGORMORMIST || this.mApp.mMusic.mCurMusicTune == MusicTune.MUSIC_TUNE_ROOF_GRAZETHEROOF)
 						{
@@ -4933,7 +4923,7 @@ namespace Lawn
 						}
 						return;
 					}
-					this.mApp.PlaySample(Resources.SOUND_HUGE_WAVE);
+					
 				}
 			}
 			if (this.mChallenge.UpdateZombieSpawning())
@@ -4955,10 +4945,10 @@ namespace Lawn
 					return;
 				}
 			}
-			this.mZombieCountDown -= 3;
+			this.mZombieCountDown -= 1;
 			if (this.mCurrentWave == this.mNumWaves && this.mApp.IsSurvivalMode())
 			{
-				if (this.mZombieCountDown >= 0 && this.mZombieCountDown < 3)
+				if (this.mZombieCountDown == 0)
 				{
 					this.FadeOutLevel();
 				}
@@ -4973,7 +4963,7 @@ namespace Lawn
 					this.mZombieCountDown = 201;
 				}
 			}
-			if (this.mZombieCountDown >= 5 && this.mZombieCountDown < 8)
+			if (this.mZombieCountDown == 5)
 			{
 				if (this.IsFlagWave(this.mCurrentWave))
 				{
@@ -4984,36 +4974,39 @@ namespace Lawn
 				}
 				this.NextWaveComing();
 			}
-			if (this.mZombieCountDown < 0 || this.mZombieCountDown >= 3)
+			if (this.mZombieCountDown == 0)
 			{
-				return;
-			}
-			this.SpawnZombieWave();
-			this.mZombieHealthWaveStart = this.TotalZombiesHealthInWave(this.mCurrentWave - 1);
-			bool flag = this.mApp.IsWallnutBowlingLevel() || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_LAST_STAND;
-			if (this.mCurrentWave == this.mNumWaves && this.mApp.IsSurvivalMode())
-			{
-				this.mZombieHealthToNextWave = 0;
-				this.mZombieCountDown = 5499;
-			}
-			else if (this.IsFlagWave(this.mCurrentWave) && !flag)
-			{
-				this.mZombieHealthToNextWave = 0;
-				this.mZombieCountDown = 4500;
-			}
-			else
-			{
-				this.mZombieHealthToNextWave = (int)(TodCommon.RandRangeFloat(0.5f, 0.65f) * (float)this.mZombieHealthWaveStart);
-				if (this.mApp.IsLittleTroubleLevel() || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_COLUMN || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_LAST_STAND)
+				this.SpawnZombieWave();
+				this.mZombieHealthWaveStart = this.TotalZombiesHealthInWave(this.mCurrentWave - 1);
+				bool flag = this.mApp.IsWallnutBowlingLevel() || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_LAST_STAND;
+				if (this.mCurrentWave == this.mNumWaves && this.mApp.IsSurvivalMode())
 				{
-					this.mZombieCountDown = 750;
+					this.mZombieHealthToNextWave = 0;
+					this.mZombieCountDown = 5499;
+				}
+				else if (this.IsFlagWave(this.mCurrentWave) && !flag)
+				{
+					this.mZombieHealthToNextWave = 0;
+					this.mZombieCountDown = 4500;
 				}
 				else
 				{
-					this.mZombieCountDown = 2500 + RandomNumbers.NextNumber(600);
+					this.mZombieHealthToNextWave = (int)(TodCommon.RandRangeFloat(0.5f, 0.65f) * (float)this.mZombieHealthWaveStart);
+					if (this.mApp.IsLittleTroubleLevel() || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_COLUMN || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_LAST_STAND)
+					{
+						this.mZombieCountDown = 750;
+					}
+					else
+					{
+						this.mZombieCountDown = 2500 + RandomNumbers.NextNumber(600);
+					}
 				}
+				this.mZombieCountDownStart = this.mZombieCountDown;
 			}
-			this.mZombieCountDownStart = this.mZombieCountDown;
+			else 
+			{
+				return;
+			}
 		}
 
 		
@@ -5039,7 +5032,7 @@ namespace Lawn
 			{
 				return;
 			}
-			this.mSunCountDown -= 3;
+			this.mSunCountDown -= 1;
 			if (this.mSunCountDown > 0)
 			{
 				return;
@@ -5582,12 +5575,12 @@ namespace Lawn
 			{
 				if (this.mIceTimer[i] > 0)
 				{
-					this.mIceTimer[i] -= 3;
+					this.mIceTimer[i] -= 1;
 					if (this.mIceTimer[i] < 0)
 					{
 						this.mIceTimer[i] = 0;
 					}
-					if (this.mIceTimer[i] >= 0 && this.mIceTimer[i] < 3)
+					if (this.mIceTimer[i] == 0)
 					{
 						this.mIceMinX[i] = Constants.Board_Ice_Start;
 					}
@@ -6121,7 +6114,7 @@ namespace Lawn
 				}
 				if (this.mFlagRaiseCounter > 0)
 				{
-					this.mFlagRaiseCounter -= 3;
+					this.mFlagRaiseCounter -= 1;
 				}
 				int num = 150;
 				int numWavesPerFlag = this.GetNumWavesPerFlag();
@@ -6806,14 +6799,14 @@ namespace Lawn
 			{
 				return;
 			}
-			this.mMainCounter += 3;
+			this.mMainCounter += 1;
 			this.UpdateSunSpawning();
 			this.UpdateZombieSpawning();
 			this.UpdateIce();
 			if (this.mIceTrapCounter > 0)
 			{
-				this.mIceTrapCounter -= 3;
-				if (this.mIceTrapCounter >= 0 && this.mIceTrapCounter < 3)
+				this.mIceTrapCounter -= 1;
+				if (this.mIceTrapCounter <= 0)
 				{
 					TodParticleSystem todParticleSystem = this.mApp.ParticleTryToGet(this.mPoolSparklyParticleID);
 					if (todParticleSystem != null)
@@ -6824,9 +6817,9 @@ namespace Lawn
 			}
 			if (this.mFogBlownCountDown > 0)
 			{
-				this.mFogBlownCountDown -= 3;
+				this.mFogBlownCountDown -= 1;
 			}
-			if (this.mMainCounter == 3)
+			if (this.mMainCounter == 1)
 			{
 				if (this.mApp.IsFirstTimeAdventureMode() && this.mLevel == 1)
 				{
@@ -7625,7 +7618,7 @@ namespace Lawn
 			{
 				return;
 			}
-			this.mFwooshCountDown -= 3;
+			this.mFwooshCountDown -= 1;
 			int num = TodCommon.TodAnimateCurve(50, 0, this.mFwooshCountDown, 12, 0, TodCurves.CURVE_LINEAR);
 			for (int i = 0; i < Constants.MAX_GRIDSIZEY; i++)
 			{
@@ -7723,22 +7716,20 @@ namespace Lawn
 			{
 				if (this.mEnableGraveStones && gridItem.mGridItemType == GridItemType.GRIDITEM_GRAVESTONE && gridItem.mGridItemCounter < 100)
 				{
-					gridItem.mGridItemCounter += 3;
+					gridItem.mGridItemCounter += 1;
 				}
 				if (gridItem.mGridItemType == GridItemType.GRIDITEM_CRATER && this.mApp.mGameScene == GameScenes.SCENE_PLAYING)
 				{
 					if (gridItem.mGridItemCounter > 0)
 					{
-						gridItem.mGridItemCounter -= 3;
+						gridItem.mGridItemCounter -= 1;
 					}
-					if (gridItem.mGridItemCounter <= 0)
+					if (gridItem.mGridItemCounter == 0)
 					{
 						gridItem.GridItemDie();
 					}
 				}
 				gridItem.Update(0);
-				gridItem.Update(1);
-				gridItem.Update(2);
 			}
 		}
 

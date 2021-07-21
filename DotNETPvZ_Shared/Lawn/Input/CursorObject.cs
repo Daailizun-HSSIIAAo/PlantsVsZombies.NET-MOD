@@ -197,7 +197,7 @@ namespace Lawn
                     plantReanim.mIsAttachment = true;
                     plantReanim.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_idle);
                     plantReanim.mAnimTime = 1f;
-                    this.mReanimCursorID = this.mApp.ReanimationGetID(plantReanim);
+                    //this.mReanimCursorID = this.mApp.ReanimationGetID(plantReanim);
                     SeedType theSeedType = mType;
                     if (theSeedType == SeedType.SEED_PEASHOOTER || theSeedType == SeedType.SEED_SNOWPEA || theSeedType == SeedType.SEED_REPEATER || theSeedType == SeedType.SEED_LEFTPEATER || theSeedType == SeedType.SEED_GATLINGPEA)
                     {

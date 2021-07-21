@@ -673,7 +673,7 @@ namespace Lawn
 						this.mApp.PlayFoley(FoleyType.FOLEY_BONK);
 					}
 				}
-				this.mGridItemCounter -= 3;
+				this.mGridItemCounter -= 1;
 				if (this.mGridItemCounter <= 0)
 				{
 					this.GridItemDie();
@@ -735,7 +735,7 @@ namespace Lawn
 		{
 			if (this.mGridItemState == GridItemState.GRIDITEM_STATE_BRAIN_SQUISHED)
 			{
-				this.mGridItemCounter -= 3;
+				this.mGridItemCounter -= 1;
 				if (this.mGridItemCounter <= 0)
 				{
 					this.GridItemDie();
@@ -743,7 +743,7 @@ namespace Lawn
 			}
 			if (this.mTransparentCounter > 0)
 			{
-				this.mTransparentCounter -= 3;
+				this.mTransparentCounter -= 1;
 			}
 		}
 

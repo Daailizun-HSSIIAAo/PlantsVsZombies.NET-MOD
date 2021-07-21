@@ -115,7 +115,7 @@ namespace Lawn
 				if (this.mSlotMachiningPosition >= 1f)
 				{
 					this.mPacketType = this.mSlotMachiningNextSeed;
-					if (this.mSlotMachineCountDown >= 0 && this.mSlotMachineCountDown < 3)
+					if (this.mSlotMachineCountDown == 0)
 					{
 						this.mSlotMachiningPosition = 0f;
 						this.Activate();
@@ -127,7 +127,7 @@ namespace Lawn
 				}
 				else if (this.mSlotMachineCountDown == 0)
 				{
-					this.mSlotMachineCountDown = 3;
+					this.mSlotMachineCountDown = 1;
 				}
 			}
 		}

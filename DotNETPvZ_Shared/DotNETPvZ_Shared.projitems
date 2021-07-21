@@ -333,6 +333,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Generic\SexyAppFrameworkConstants.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\GlobalMembersFlags.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\GlobalMembersInterpolator.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Sexy\Graphics\FrameCounter.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Graphics\Graphics.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Graphics\GraphicsState.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Graphics\PrimitiveBatch.cs" />

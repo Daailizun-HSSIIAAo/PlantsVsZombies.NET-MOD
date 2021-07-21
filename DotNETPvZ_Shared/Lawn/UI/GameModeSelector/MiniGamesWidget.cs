@@ -14,7 +14,7 @@ namespace Lawn
 			this.mApp = theApp;
 			this.mListener = theListener;
 			this.mWidth = 0;
-			this.mHeight = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight + 20;
+			this.mHeight = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight + 50;
 			this.mMode = MiniGameMode.MINI_GAME_MODE_GAMES;
 		}
 
@@ -197,7 +197,7 @@ namespace Lawn
 			{
 				this.mWidth = (10 + AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth) * this.GetModeLevelCount();
 			}
-			this.mHeight = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight + 10;
+			this.mHeight = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight + 50;
 		}
 
 		

@@ -444,8 +444,8 @@ namespace Lawn
                 int theNewX = TodCommon.TodAnimateCurve(75, 0, this.mSlideCounter, this.mStartX, this.mDestX, TodCurves.CURVE_EASE_IN_OUT);
                 int theNewY = TodCommon.TodAnimateCurve(75, 0, this.mSlideCounter, this.mStartY, this.mDestY, TodCurves.CURVE_EASE_IN_OUT);
                 this.Move(theNewX, theNewY);
-                this.mSlideCounter -= 3;
-                if (this.mSlideCounter >= 0 && this.mSlideCounter < 3)
+                this.mSlideCounter -= 1;
+                if (this.mSlideCounter == 0)
                 {
                     if (this.mX == -Constants.MAIN_MENU_ORIGIN_X && this.mY == 0 && this.mSignState == SelectorSignState.SIGN_UP)
                     {
@@ -471,8 +471,8 @@ namespace Lawn
                 }
                 this.mQuickplayScrollWidget.Move(this.mQuickplayScrollWidget.mX, theNewY2);
                 this.mMiniGamesScrollWidget.Move(this.mMiniGamesScrollWidget.mX, theNewY2);
-                this.mQuickplaySlideCounter -= 3;
-                if (this.mQuickplaySlideCounter >= 0 && this.mQuickplaySlideCounter < 3 && this.mRetractingQuickplay && (this.mSlideCounter == 0 || this.mDestX == -Constants.QUICKPLAY_ORIGIN_X))
+                this.mQuickplaySlideCounter -= 1;
+                if (this.mQuickplaySlideCounter == 0 && this.mRetractingQuickplay && (this.mSlideCounter == 0 || this.mDestX == -Constants.QUICKPLAY_ORIGIN_X))
                 {
                     this.PopulateQuickPlayWidget();
                     this.SlideOutQuickPlayWidget();
@@ -543,7 +543,7 @@ namespace Lawn
             reanimation.Update();
             if (this.mFadeInCounter > 0)
             {
-                this.mFadeInCounter -= 3;
+                this.mFadeInCounter -= 1;
             }
         }
 

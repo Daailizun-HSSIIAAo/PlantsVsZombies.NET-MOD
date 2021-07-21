@@ -137,7 +137,7 @@ namespace Lawn
 		{
 			if (this.mMowerState == LawnMowerState.MOWER_SQUISHED)
 			{
-				this.mSquishedCounter -= 3;
+				this.mSquishedCounter -= 1;
 				if (this.mSquishedCounter <= 0)
 				{
 					this.Die();
@@ -146,7 +146,7 @@ namespace Lawn
 			}
 			if (this.mMowerState == LawnMowerState.MOWER_ROLLING_IN)
 			{
-				this.mRollingInCounter += 3;
+				this.mRollingInCounter += 1;
 				this.mPosX = TodCommon.TodAnimateCurveFloat(0, 100, this.mRollingInCounter, -160f, -21f, TodCurves.CURVE_EASE_IN_OUT) + (float)Constants.BOARD_EXTRA_ROOM;
 				if (this.mRollingInCounter >= 100)
 				{
@@ -193,10 +193,10 @@ namespace Lawn
 			}
 			if (this.mChompCounter > 0)
 			{
-				this.mChompCounter -= 3;
+				this.mChompCounter -= 1;
 				num2 = TodCommon.TodAnimateCurveFloat(50, 0, this.mChompCounter, num2, 1f, TodCurves.CURVE_BOUNCE_SLOW_MIDDLE);
 			}
-			this.mPosX += 3f * num2;
+			this.mPosX += num2; //3f * 
 			this.mPosY = this.mBoard.GetPosYBasedOnRow(this.mPosX + 40f, this.mRow) + 23f;
 			if (this.mMowerType == LawnMowerType.LAWNMOWER_POOL)
 			{

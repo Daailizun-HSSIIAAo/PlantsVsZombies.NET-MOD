@@ -67,7 +67,7 @@ namespace Sexy
 			GraphicsState.mGraphicsDeviceManager.DeviceCreated += new EventHandler<EventArgs>(this.graphics_DeviceCreated);
 			GraphicsState.mGraphicsDeviceManager.DeviceReset += new EventHandler<EventArgs>(this.graphics_DeviceReset);
 			GraphicsState.mGraphicsDeviceManager.PreparingDeviceSettings += new EventHandler<PreparingDeviceSettingsEventArgs>(this.mGraphicsDeviceManager_PreparingDeviceSettings);
-			base.TargetElapsedTime = TimeSpan.FromSeconds(0.03333333333333333);
+			base.TargetElapsedTime = TimeSpan.FromSeconds(1.0/60/*0.03333333333333333*/);
 			base.Exiting += new EventHandler<EventArgs>(this.Main_Exiting);
 
 			base.Window.AllowUserResizing = true;
@@ -182,6 +182,7 @@ namespace Sexy
 			GlobalStaticVars.gSexyAppBase.mIMEHandler = new MonoGame.IMEHelper.WinFormsIMEHandler(this);
 			GlobalStaticVars.gSexyAppBase.mIMEHandler.TextInput += (s, e) =>
 			{
+				Debug.OutputDebug<string>(String.Format("input:{0}", e.Character));
 				GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
 			};
 		}
@@ -232,7 +233,7 @@ namespace Sexy
 				base.Exit();
 			}
 			this.HandleInput(gameTime);
-			GlobalStaticVars.gSexyAppBase.UpdateApp();
+			GlobalStaticVars.gSexyAppBase.UpdateApp(gameTime);
 			if (!Main.trialModeChecked)
 			{
 				Main.trialModeChecked = true;
@@ -319,9 +320,15 @@ namespace Sexy
 			
 			lock (ResourceManager.DrawLocker)
 			{
+
 				base.GraphicsDevice.Clear(Color.Black);
 				GlobalStaticVars.gSexyAppBase.DrawGame(gameTime);
+
+				
+
 				base.Draw(gameTime);
+
+				
 			}
 		}
 
@@ -371,12 +378,22 @@ namespace Sexy
 						(int)(GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y)));
 			}
 
+			List<string> keynames = new List<string>();
+			KeyboardState keys = Keyboard.GetState();
+			foreach (Keys it in keys.GetPressedKeys()) 
+			{
+				if (previousKeyboardState.IsKeyUp(it)) 
+				{
+					keynames.Add(it.ToString());
+				}
+			}
+			if (keynames.Count > 0)
+				GlobalStaticVars.gSexyAppBase.UpdateKeys(keynames);
+
 
 			this.previousMouseState = ms;
-			
-
 			this.previousGamepadState = state;
-			
+			this.previousKeyboardState = keys;
 		}
 
 		protected override void OnActivated(object sender, EventArgs args)
@@ -446,6 +463,8 @@ namespace Sexy
 			if (func == null) return;
 			_texturefuncs.Enqueue(func);
 		}
+
+		
 
 	}
 }

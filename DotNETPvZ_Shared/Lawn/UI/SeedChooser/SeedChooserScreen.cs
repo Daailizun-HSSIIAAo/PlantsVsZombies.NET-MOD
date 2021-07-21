@@ -210,7 +210,7 @@ namespace Lawn
 			base.Update();
 			this.mLastMouseX = this.mApp.mWidgetManager.mLastMouseX;
 			this.mLastMouseY = this.mApp.mWidgetManager.mLastMouseY;
-			this.mSeedChooserAge += 3;
+			this.mSeedChooserAge += 1;
 			for (int i = 0; i < 49; i++)
 			{
 				SeedType theSeedType = (SeedType)i;

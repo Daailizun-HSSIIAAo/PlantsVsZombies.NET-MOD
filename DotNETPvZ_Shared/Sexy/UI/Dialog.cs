@@ -397,7 +397,7 @@ namespace Sexy
 		
 		public virtual int WaitForResult(bool autoKill)
 		{
-			while (GlobalStaticVars.gSexyAppBase.UpdateApp() && this.mWidgetManager != null && this.mResult == 2147483647)
+			while (/*GlobalStaticVars.gSexyAppBase.UpdateApp() &&*/ this.mWidgetManager != null && this.mResult == 2147483647)
 			{
 			}
 			if (autoKill)

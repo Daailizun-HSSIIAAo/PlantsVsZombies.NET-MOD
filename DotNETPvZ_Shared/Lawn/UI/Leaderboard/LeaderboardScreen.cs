@@ -75,7 +75,7 @@ namespace Lawn
 				int theNewX = TodCommon.TodAnimateCurve(75, 0, this.mSlideCounter, this.mStartX, this.mDestX, TodCurves.CURVE_EASE_IN_OUT);
 				int theNewY = TodCommon.TodAnimateCurve(75, 0, this.mSlideCounter, this.mStartY, this.mDestY, TodCurves.CURVE_EASE_IN_OUT);
 				this.Move(theNewX, theNewY);
-				this.mSlideCounter -= 3;
+				this.mSlideCounter -= 1;
 			}
 		}
 
