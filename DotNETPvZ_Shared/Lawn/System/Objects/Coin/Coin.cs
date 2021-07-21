@@ -440,18 +440,23 @@ namespace Lawn
 			{
 				return;
 			}
+
 			if (this.mFadeCount == 0)
+			{
+				if (this.mIsBeingCollected)
+				{
+					this.UpdateCollected();
+				}
+				else
+				{
+					this.UpdateFall();
+				}
+			}
+			else 
 			{
 				this.UpdateFade();
 			}
-			else if (!this.mIsBeingCollected)
-			{
-				this.UpdateFall();
-			}
-			else
-			{
-				this.UpdateCollected();
-			}
+
 			if (this.mAttachmentID != null)
 			{
 				float num = 0f;
