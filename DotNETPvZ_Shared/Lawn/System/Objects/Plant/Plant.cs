@@ -4105,7 +4105,7 @@ namespace Lawn
             Reanimation reanimation = this.mApp.ReanimationTryToGet(this.mBodyReanimID);
             if (reanimation != null && reanimation.TrackExists(Reanimation.ReanimTrackId__ground))
             {
-                float num = reanimation.GetTrackVelocity(Reanimation.ReanimTrackId__ground) / 4f;
+                float num = reanimation.GetTrackVelocity(Reanimation.ReanimTrackId__ground);
                 if (this.mSeedType == SeedType.SEED_GIANT_WALLNUT)
                 {
                     num *= 2f;

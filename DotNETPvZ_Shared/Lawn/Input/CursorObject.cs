@@ -135,9 +135,14 @@ namespace Lawn
             }
         }
 
+        public void DrawToolIconImage(Graphics g, Image image)
+        {
+            g.DrawImage(image, -image.mWidth / 2, -image.mHeight / 2, image.mWidth, image.mHeight);
+        }
 
         public void DrawTopLayer(Graphics g)
         {
+            
             switch (mCursorType)
             {
                 case CursorType.CURSOR_TYPE_SHOVEL:
@@ -152,8 +157,7 @@ namespace Lawn
                     g.DrawImage(AtlasResources.IMAGE_SHOVEL_HI_RES, num, -mHeight - num, mWidth, mHeight);
                     return;
                 case CursorType.CURSOR_TYPE_HAMMER:
-                    Reanimation reanimation = this.mApp.ReanimationGet(this.mReanimCursorID);
-                    reanimation.Draw(g);
+                    this.mApp.ReanimationGet(this.mReanimCursorID).Draw(g);
                     return;
                 case CursorType.CURSOR_TYPE_COBCANNON_TARGET:
                     if ((float)this.mX * Constants.IS < (float)Constants.LAWN_XMIN || (float)this.mY * Constants.IS < (float)Constants.LAWN_YMIN)
@@ -177,9 +181,42 @@ namespace Lawn
                             int mHeight2 = AtlasResources.IMAGE_ZEN_GOLDTOOLRETICLE.mHeight;
                             g.DrawImage(AtlasResources.IMAGE_ZEN_GOLDTOOLRETICLE, -mWidth2 / 2, -mHeight2 / 2, mWidth2, mHeight2);
                         }
+                        DrawToolIconImage(g, AtlasResources.IMAGE_REANIM_ZENGARDEN_WATERINGCAN1_GOLD);
+                    }
+                    else 
+                    {
+                        DrawToolIconImage(g, AtlasResources.IMAGE_REANIM_ZENGARDEN_WATERINGCAN1);
                     }
                     break;
+                case CursorType.CURSOR_TYPE_BUG_SPRAY:
+                    DrawToolIconImage(g, AtlasResources.IMAGE_REANIM_ZENGARDEN_BUGSPRAY_BOTTLE);
+                    return;
+                case CursorType.CURSOR_TYPE_PHONOGRAPH:
+                    DrawToolIconImage(g, AtlasResources.IMAGE_PHONOGRAPH);
+                    return;
+                case CursorType.CURSOR_TYPE_FERTILIZER:
+                    DrawToolIconImage(g, AtlasResources.IMAGE_REANIM_ZENGARDEN_FERTILIZER_BAG1);
+                    return;
+                case CursorType.CURSOR_TYPE_GLOVE:
+                    DrawToolIconImage(g, AtlasResources.IMAGE_ZEN_GARDENGLOVE);
+                    return;
+                case CursorType.CURSOR_TYPE_CHOCOLATE:
+                    DrawToolIconImage(g, AtlasResources.IMAGE_CHOCOLATE);
+                    return;
+                case CursorType.CURSOR_TYPE_MONEY_SIGN:
+                    DrawToolIconImage(g, AtlasResources.IMAGE_ZEN_MONEYSIGN);
+                    return;
+                case CursorType.CURSOR_TYPE_WHEEELBARROW:
+                    Image wbimage = AtlasResources.IMAGE_ZEN_WHEELBARROW;
+                    DrawToolIconImage(g, wbimage);
+                    PottedPlant wbplant = this.mApp.mZenGarden.GetPottedPlantInWheelbarrow();
+                    if (wbplant != null)
+                    {
+                        this.mApp.mZenGarden.DrawPottedPlant(g, -wbimage.mWidth/2 + (float)(Constants.ZenGardenButton_WheelbarrowPlant_Offset.X), -wbimage.mHeight / 2 + (float)(Constants.ZenGardenButton_WheelbarrowPlant_Offset.Y), wbplant, 0.6f, true);
+                    }
+                    return;
                 case CursorType.CURSOR_TYPE_PLANT_FROM_BANK:
+                case CursorType.CURSOR_TYPE_PLANT_FROM_USABLE_COIN:
                     if (this.mBoard.mIgnoreMouseUp || (float)this.mX * Constants.IS < (float)Constants.LAWN_XMIN || (float)this.mY * Constants.IS < (float)Constants.LAWN_YMIN)
                     {
                         return;

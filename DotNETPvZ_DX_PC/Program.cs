@@ -36,7 +36,7 @@ namespace DotNETPvZ
             }
             catch (Microsoft.Xna.Framework.Content.ContentLoadException err)
             {
-                MessageBox.Show("错误：未找到内部资源\n" + err.InnerException.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("错误：未找到内部资源\n" + ((err.InnerException == null) ? err.Message : err.InnerException.Message), "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch (Exception err)
             {
