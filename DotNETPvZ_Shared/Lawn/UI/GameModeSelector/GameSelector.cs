@@ -796,6 +796,9 @@ namespace Lawn
                     this.mApp.mPlayerInfo.mHasUnlockedMinigames = true;
                     this.mApp.mPlayerInfo.mHasUnlockedPuzzleMode = true;
                     this.mApp.mPlayerInfo.mHasUnlockedSurvivalMode = true;
+                    this.mApp.mPlayerInfo.mMiniGamesUnlocked = 19;
+                    this.mApp.mPlayerInfo.mIZombieUnlocked = 10;
+                    this.mApp.mPlayerInfo.mVasebreakerUnlocked = 10;
                     for (int i = 0; i < 200; i++)
                     {
                         GameMode gameMode = i + GameMode.GAMEMODE_SURVIVAL_NORMAL_STAGE_1;
