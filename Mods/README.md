@@ -520,4 +520,8 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 
 `add_all_kit` 新增 `AddAllKit.ContentPacks.LoadFromString / LoadFromFile(path,dryRun)` 数据包加载器（schemaVersion=1、白名单配方、完整校验、dry-run、异常回滚）；新增官方示例 MOD `Mods\Samples\ContentPackDemo`（`content_pack_demo`，数据文件 `content_pack.json`：1 子弹 / 2 植物 / 1 僵尸原型），实际 PC/Android 日志均 `PASS (projectiles=1, plants=2, zombies=1)`。
 
-**按要求未实现：** 音频门面（`ModAudioApi` / 音频调用）与自定义美术资源注册（纹理/reanim/图鉴资源加载），留给合作方。`p0_selftest` 扩展为 73 项契约断言，PC/Android 最新结果均为 PASS；当前共 13 个 MOD 加载成功。API 用法详见 [ADD_ALL_API.md](ADD_ALL_API.md)。
+**按要求未实现：** 音频门面（`ModAudioApi` / 音频调用）与自定义美术资源注册（纹理/reanim/图鉴资源加载），留给合作方。`p0_selftest` 扩展为 73 项契约断言，PC/Android 最新结果均为 PASS；当前共 14 个 MOD 加载成功（含 `elite_waves`）。API 用法详见 [ADD_ALL_API.md](ADD_ALL_API.md)。
+
+## 精英出怪编排（elite_waves）
+
+独立官方玩法 MOD `Mods/Official/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 按每波原版僵尸点数预算与最低行贪心配平选怪（可弃置余额、可无限制超支），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，MOD 菜单可切换系统、预算倍率（默认 1/5）、随机概率（默认 1/5）、无限制开关与内置演示精英；默认配置与完整说明见 [ELITE_WAVES.md](ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。

@@ -6078,6 +6078,7 @@ namespace Lawn
 		
 		public void PickZombieWaves()
 		{
+			this.ResetWaveZombiePoints();
 			if ((this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()) && this.mApp.IsWhackAZombieLevel())
 			{
 				this.mNumWaves = 8;
@@ -6262,6 +6263,8 @@ namespace Lawn
 						}
 					}
 				}
+				// 持久化随机挑选开始前的本波点数预算；后续 while 会把它消耗到 <=0。
+				this.StoreWaveZombiePoints(i, zombiePicker.mZombiePoints);
 				while (zombiePicker.mZombiePoints > 0 && zombiePicker.mZombieCount < 50)
 				{
 					ZombieType theZombieType = this.PickZombieType(zombiePicker.mZombiePoints, i, zombiePicker);
@@ -6270,6 +6273,150 @@ namespace Lawn
 				int mZombiePoints = zombiePicker.mZombiePoints;
 				
 			}
+		}
+
+		private void ResetWaveZombiePoints()
+		{
+			if (this.mWaveZombiePoints == null || this.mWaveZombiePoints.Length != 100)
+			{
+				this.mWaveZombiePoints = new int[100];
+			}
+			for (int i = 0; i < this.mWaveZombiePoints.Length; i++) this.mWaveZombiePoints[i] = -1;
+		}
+
+		private void StoreWaveZombiePoints(int theWaveIndex, int thePoints)
+		{
+			if (this.mWaveZombiePoints == null || this.mWaveZombiePoints.Length != 100)
+			{
+				this.mWaveZombiePoints = new int[100];
+				for (int i = 0; i < this.mWaveZombiePoints.Length; i++) this.mWaveZombiePoints[i] = -1;
+			}
+			if (theWaveIndex >= 0 && theWaveIndex < 100) this.mWaveZombiePoints[theWaveIndex] = Math.Max(0, thePoints);
+		}
+
+		/// <summary>供 ModWaveApi 读取：优先返回 PickZombieWaves 规划时持久化的值；旧存档/未初始化时按同一公式懒重算。</summary>
+		internal int GetWaveZombiePointsAt(int theWaveIndex)
+		{
+			if (theWaveIndex < 0 || theWaveIndex >= 100 || theWaveIndex >= this.mNumWaves) return 0;
+			if (this.mWaveZombiePoints != null && theWaveIndex < this.mWaveZombiePoints.Length && this.mWaveZombiePoints[theWaveIndex] >= 0)
+			{
+				return this.mWaveZombiePoints[theWaveIndex];
+			}
+			int computed = this.ComputeWaveZombiePoints(theWaveIndex);
+			this.StoreWaveZombiePoints(theWaveIndex, computed);
+			return computed;
+		}
+
+		/// <summary>
+		/// 与 PickZombieWaves 规划期一致的只读预算重算（不修改棋盘/计划名单）。
+		/// 复现：基础点数 → 旗波预置僵尸与 ×2.5 → 各模式倍率 → 必出僵尸/最后一波补全/柱状模式预置 扣除后的剩余预算。
+		/// </summary>
+		internal int ComputeWaveZombiePoints(int theWaveIndex)
+		{
+			if (this.mApp == null || theWaveIndex < 0 || theWaveIndex >= 100 || theWaveIndex >= this.mNumWaves) return 0;
+			ZombiePicker picker = new ZombiePicker();
+			Board.ZombiePickerInit(picker);
+			Board.ZombiePickerInitForWave(picker);
+			bool flag = this.IsFlagWave(theWaveIndex);
+			bool flag2 = theWaveIndex == this.mNumWaves - 1;
+			ZombieType introducedZombieType = this.GetIntroducedZombieType();
+			if (this.mApp.IsBungeeBlitzLevel() && flag)
+			{
+				for (int i = 0; i < 5; i++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_BUNGEE);
+			}
+			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_LAST_STAND)
+			{
+				picker.mZombiePoints = (this.mChallenge.mSurvivalStage * this.GetNumWavesPerSurvivalStage() + theWaveIndex + 10) * 2 / 5 + 1;
+			}
+			else if (this.mApp.IsSurvivalMode() && this.mChallenge.mSurvivalStage > 0)
+			{
+				picker.mZombiePoints = (this.mChallenge.mSurvivalStage * this.GetNumWavesPerSurvivalStage() + theWaveIndex) * 2 / 5 + 1;
+			}
+			else if (this.mApp.IsAdventureMode() && this.mApp.HasFinishedAdventure() && this.mLevel != 5)
+			{
+				picker.mZombiePoints = theWaveIndex * 2 / 5 + 1;
+			}
+			else
+			{
+				picker.mZombiePoints = theWaveIndex / 3 + 1;
+			}
+			if (flag)
+			{
+				int num = Math.Min(picker.mZombiePoints, 8);
+				picker.mZombiePoints = (int)((float)picker.mZombiePoints * 2.5f);
+				if (this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2)
+				{
+					for (int j = 0; j < num; j++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_NORMAL);
+					Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_FLAG);
+				}
+			}
+			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_COLUMN)
+			{
+				picker.mZombiePoints *= 6;
+			}
+			else if (this.mApp.IsLittleTroubleLevel() || this.mApp.IsWallnutBowlingLevel())
+			{
+				picker.mZombiePoints *= 4;
+			}
+			else if (this.mApp.IsMiniBossLevel())
+			{
+				picker.mZombiePoints *= 3;
+			}
+			else if (this.mApp.IsStormyNightLevel() && (this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()))
+			{
+				picker.mZombiePoints *= 3;
+			}
+			else if (this.mApp.IsShovelLevel() || this.mApp.IsBungeeBlitzLevel() || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_PORTAL_COMBAT || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_INVISIGHOUL)
+			{
+				picker.mZombiePoints *= 2;
+			}
+			if (introducedZombieType != ZombieType.ZOMBIE_INVALID && introducedZombieType != ZombieType.ZOMBIE_DUCKY_TUBE)
+			{
+				bool flag3 = false;
+				if (introducedZombieType == ZombieType.ZOMBIE_DIGGER || introducedZombieType == ZombieType.ZOMBIE_BALLOON)
+				{
+					if (theWaveIndex + 1 == 7 || flag2) flag3 = true;
+				}
+				else if (introducedZombieType == ZombieType.ZOMBIE_YETI)
+				{
+					if (theWaveIndex == this.mNumWaves / 2 && !this.mApp.mKilledYetiAndRestarted && !this.mApp.IsQuickPlayMode()) flag3 = true;
+				}
+				else if (theWaveIndex == this.mNumWaves / 2 || flag2)
+				{
+					flag3 = true;
+				}
+				if (flag3) Board.SimulateWavePickerPut(picker, introducedZombieType);
+			}
+			if (this.mLevel == 50 && flag2) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
+			if ((this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()) && flag2)
+			{
+				for (int k = 0; k < (int)ZombieType.NUM_ZOMBIE_TYPES; k++)
+				{
+					ZombieType zombieType = (ZombieType)k;
+					if (picker.mZombieTypeCount[k] <= 0 && zombieType != ZombieType.ZOMBIE_YETI && Board.CanZombieSpawnOnLevel(zombieType, this.mLevel))
+					{
+						Board.SimulateWavePickerPut(picker, zombieType);
+					}
+				}
+			}
+			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_COLUMN)
+			{
+				if (theWaveIndex % 10 == 5) for (int l = 0; l < 10; l++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_LADDER);
+				if (theWaveIndex % 10 == 8) for (int m = 0; m < 10; m++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_JACK_IN_THE_BOX);
+				if (theWaveIndex == 19) for (int n = 0; n < 3; n++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
+				if (theWaveIndex == 29) for (int num3 = 0; num3 < 5; num3++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
+			}
+			return Math.Max(0, picker.mZombiePoints);
+		}
+
+		private static void SimulateWavePickerPut(ZombiePicker thePicker, ZombieType theType)
+		{
+			if (thePicker.mZombieCount >= 50) return;
+			thePicker.mZombieCount++;
+			ZombieDefinition zombieDefinition = Zombie.GetZombieDefinition(theType);
+			thePicker.mZombiePoints -= zombieDefinition.mZombieValue;
+			thePicker.mZombieTypeCount[(int)theType]++;
+			thePicker.mAllWavesZombieTypeCount[(int)theType]++;
 		}
 
 		
@@ -10480,6 +10627,8 @@ namespace Lawn
 
 		
 		public int mNumWaves;
+		/// <summary>每波规划时实际用于随机出怪的僵尸点数预算（-1=未记录，旧存档按 ComputeWaveZombiePoints 懒重算）。</summary>
+		internal int[] mWaveZombiePoints;
 
 		
 		public int mMainCounter;

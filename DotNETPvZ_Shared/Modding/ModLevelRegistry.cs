@@ -263,7 +263,12 @@ namespace Lawn.Modding
 			ModLevelDefinition def = sPending;
 			sPending = null;
 			sActiveDef = def;
-			if (def == null) return;
+			if (def == null)
+			{
+				// 普通/原版关卡开始时清除上一次自定义关卡 id，避免 customLevelId 规则错误命中旧关卡。
+				CurrentLevelId = null;
+				return;
+			}
 			CurrentLevelId = def.Id;
 			Console.WriteLine("[mod_level] 进入自定义关卡：" + def.Name + " (" + def.Id + ") 类别=" + def.Category + " 模板=" + (int)theBoard.mApp.mGameMode);
 			if (def.OnReady != null)

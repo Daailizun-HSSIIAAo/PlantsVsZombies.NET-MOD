@@ -1,0 +1,65 @@
+using System;
+using System.Collections.Generic;
+
+namespace EliteWaves
+{
+	/// <summary>系统2：每只原型怪 1/N 概率精英化；命中后按 1/ElitePoints 权重从基础原型一致的允许池中抽选（0 点权重 1）。</summary>
+	internal static class EliteWavesSystem2
+	{
+		public static bool RollElite(int theChanceDenominator, Func<double> nextUnit)
+		{
+			if (theChanceDenominator <= 0) return false;
+			double v = nextUnit();
+			if (v < 0.0) v = 0.0;
+			if (v >= 1.0) v = 0.999999999999;
+			return v < 1.0 / (double)theChanceDenominator;
+		}
+
+		public static EliteWavesPoolEntry PickWeighted(List<EliteWavesPoolEntry> theCandidates, Func<double> nextUnit)
+		{
+			if (theCandidates == null || theCandidates.Count == 0) return null;
+			double total = 0.0;
+			for (int i = 0; i < theCandidates.Count; i++)
+			{
+				EliteWavesPoolEntry e = theCandidates[i];
+				total += Weight(e);
+			}
+			if (total <= 0.0) return theCandidates[0];
+			double roll = nextUnit() * total;
+			if (roll < 0.0) roll = 0.0;
+			double cumulative = 0.0;
+			for (int i = 0; i < theCandidates.Count; i++)
+			{
+				cumulative += Weight(theCandidates[i]);
+				if (roll < cumulative) return theCandidates[i];
+			}
+			return theCandidates[theCandidates.Count - 1];
+		}
+
+		private static double Weight(EliteWavesPoolEntry theEntry)
+		{
+			return theEntry.ElitePoints > 0 ? 1.0 / (double)theEntry.ElitePoints : 1.0;
+		}
+
+		public static List<EliteWavesPoolEntry> CandidatesForBase(List<EliteWavesPoolEntry> thePool, int theBaseZombieType)
+		{
+			List<EliteWavesPoolEntry> list = new List<EliteWavesPoolEntry>();
+			if (thePool == null) return list;
+			for (int i = 0; i < thePool.Count; i++)
+			{
+				if (thePool[i].BaseZombieType == theBaseZombieType) list.Add(thePool[i]);
+			}
+			return list;
+		}
+
+		public static bool TryPickForType(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, int theChanceDenominator, Func<double> nextUnit, out EliteWavesPoolEntry theChosen)
+		{
+			theChosen = null;
+			List<EliteWavesPoolEntry> candidates = CandidatesForBase(thePool, theBaseZombieType);
+			if (candidates.Count == 0) return false;
+			if (!RollElite(theChanceDenominator, nextUnit)) return false;
+			theChosen = PickWeighted(candidates, nextUnit);
+			return theChosen != null;
+		}
+	}
+}

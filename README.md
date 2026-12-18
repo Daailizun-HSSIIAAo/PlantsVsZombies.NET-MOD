@@ -193,6 +193,7 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 
 - [MOD 系统文档](Mods/README.md)
 - [AddAll API 介绍](Mods/ADD_ALL_API.md)
+- [精英出怪编排（elite_waves）介绍](Mods/ELITE_WAVES.md)
 
 ### 最小事件 MOD 示例
 
@@ -231,6 +232,7 @@ public static class MyMod
 | `add_all` | `Mods/Official/addAll` | 官方纯 API（v2.2.0），不包含具体内容 |
 | `add_all_kit` | `Mods/Official/addAllKit` | 编译期工具包/行为配方/数据包加载器 |
 | `extra_levels` | `Mods/Official/extraLevels` | 自定义关卡、原版入口扩展与自定义入口示例 |
+| `elite_waves` | `Mods/Official/elite_waves` | 精英怪出怪编排：系统1 按波次预算配平 / 系统2 随机概率，`config.json` 按关卡配置允许池 |
 | `cheat_debug` | `Mods/Official/cheatDebug` | 作弊调试：一键通关/解锁/金币/清怪等 |
 | `add_all_demo` | `Mods/Samples/AddAllDemo` | 新增植物/子弹/僵尸/多形态完整示例 |
 | `elite_forms` | `Mods/Samples/EliteFormsDemo` | 精英怪与多形态示例 |
@@ -257,6 +259,7 @@ PlantsVsZombies.NET/
 │   ├── Official/             官方外置 MOD 源码
 │   ├── Samples/              示例与自检 MOD
 │   ├── ADD_ALL_API.md        AddAll API 介绍
+│   ├── ELITE_WAVES.md        精英出怪编排说明
 │   └── README.md             MOD 使用/制作文档
 ├── tools/                    构建、预补丁、Hook 生成、MOD 脚手架与部署脚本
 ├── Assets.zip                游戏资源包（版权归原权利方，不属于 MIT 授权）
@@ -287,7 +290,7 @@ PlantsVsZombies.NET/
 
 ## 验证与自检
 
-- `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；当前共 **13 个 MOD**（含示例）成功加载。
+- `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；当前共 **14 个 MOD**（含示例）成功加载。
 - `p0_selftest`：**73 项**断言，覆盖内容注册/句柄/构建器/生命周期/热重载清理、数据包校验、状态/子弹字段、图鉴条目、自定义入口等。
 - Android：已在 MuMu 模拟器与 Android 16 实体手机验证完整管线构建、安装启动、MOD 加载与主要 UI 修复。
 

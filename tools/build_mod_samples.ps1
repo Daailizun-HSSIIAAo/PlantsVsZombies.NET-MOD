@@ -25,6 +25,7 @@ $mods = @(
     @{ Id = 'auto_hooks_demo';   Proj = 'Mods\Samples\AutoHooksDemo\AutoHooksDemo.csproj';   Dll = 'AutoHooksDemo.dll' },
     @{ Id = 'add_all_demo';      Proj = 'Mods\Samples\AddAllDemo\AddAllDemoMod.csproj';      Dll = 'AddAllDemoMod.dll' },
     @{ Id = 'elite_forms';       Proj = 'Mods\Samples\EliteFormsDemo\EliteFormsMod.csproj';     Dll = 'EliteFormsMod.dll' },
+    @{ Id = 'elite_waves';       Proj = 'Mods\Official\elite_waves\EliteWavesMod.csproj';       Dll = 'EliteWavesMod.dll' },
     @{ Id = 'cheat_debug';       Proj = 'Mods\Official\cheatDebug\CheatDebugMod.csproj';       Dll = 'CheatDebugMod.dll' },
     @{ Id = 'extra_levels';      Proj = 'Mods\Official\extraLevels\ExtraLevelsMod.csproj';    Dll = 'ExtraLevelsMod.dll' },
     @{ Id = 'p0_selftest';       Proj = 'Mods\Samples\AddAllP0SelfTest\P0SelfTestMod.csproj'; Dll = 'P0SelfTestMod.dll' },

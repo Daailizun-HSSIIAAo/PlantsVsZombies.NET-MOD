@@ -11,5 +11,7 @@ namespace Lawn.Modding
 		public static int Sun(object theBoard) { Board b = theBoard as Board; return b != null ? b.mSunMoney : 0; }
 		public static int Wave(object theBoard) { Board b = theBoard as Board; return b != null ? b.mCurrentWave : 0; }
 		public static int Level(object theBoard) { Board b = theBoard as Board; return b != null ? b.mLevel : 0; }
+		/// <summary>当前游戏模式（(int)Board.mApp.mGameMode）；无效棋盘返回 -1。用于我是僵尸排除与 config.json 的 gamemode 规则匹配。</summary>
+		public static int GameMode(object theBoard) { Board b = theBoard as Board; return b != null && b.mApp != null ? (int)b.mApp.mGameMode : -1; }
 	}
 }

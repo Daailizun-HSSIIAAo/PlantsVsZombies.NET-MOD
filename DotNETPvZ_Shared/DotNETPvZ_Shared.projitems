@@ -33,6 +33,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSceneApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSpawnApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAlmanacRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModWaveApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLayoutConfig.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHooks.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDynamicHooks.cs" />

@@ -1,0 +1,141 @@
+# 精英出怪编排（elite_waves）
+
+`elite_waves` 是 PvZ.NET MOD 版的独立官方玩法 MOD，用于把普通出怪中的一部分转化为其他 MOD 已注册的精英僵尸原型。
+
+- **MOD Id**：`elite_waves`
+- **当前版本**：1.0.0
+- **源码**：[Mods/Official/elite_waves](Official/elite_waves/)
+- **默认配置**：[config.json](Official/elite_waves/config.json)
+
+> `elite_waves` 只负责**出怪编排**，不会注册新的玩法 API，也不并入 `add_all`。精英原型由内容 MOD（例如 `elite_forms`、`add_all` 兼容的原型注册）提供；同时内置了两个低点数演示精英方便独立试玩，可在 MOD 菜单关闭。
+
+---
+
+## 两种出怪系统
+
+在游戏内 **MOD 菜单 → 精英出怪编排** 中切换，默认使用系统 1。
+
+### 系统 1：按波次编排
+
+适合想让精英出现得更有节奏、点数分布更均衡的玩法。
+
+- 每一波以该波原版僵尸点数预算为基准，乘上可选的倍率（默认 **1/5**，向下取整）作为本波精英点数预算。
+- 从本关允许的精英池中抽选，只转化**本波计划里确实会出现的基础原型**，且转化数量不会超过该原型本波计划出怪数。
+- 精英与普通僵尸在波次开始时按计划选出，僵尸出生时立即以精英形态出现。
+- **不改变本波僵尸总数与出怪节奏**。
+- 每个行独立累计精英点数；每次把转化机会优先给当前精英点数最低的行（并列都可以），让五行分布尽量均匀。
+- 预算无法继续支付任何可出场精英时，剩余点数直接弃置，不会结转到下一波。
+- **无限制出精英怪**（默认关）：开启后，当随机抽中的精英点数超过剩余预算时，仍会直接入选并结束本波精英选择（允许超支）。
+
+### 系统 2：随机出怪
+
+适合“每一只怪都有机会变异”的玩法。
+
+- 没有点数预算。
+- 凡是通过 `AddZombieInRow` 出场的僵尸都会参与判定，包括波次出怪、墓碑升起、蹦极、空投、小游戏特殊出怪以及各种召唤物。
+- 每只僵尸按 **1/N** 概率尝试精英化（默认 **1/5**）。
+- 命中后只从**基础原型与该僵尸一致**的允许精英中抽选。
+- 权重为 `1 / 精英点数`：点数越低越常见（1 点权重 1，2 点权重 0.5，4 点权重 0.25）；0 点精英权重按 1 处理。
+- 不允许出精英时保持普通，不消耗任何补偿。
+
+### 适用范围
+
+- **我是僵尸（I, Zombie）**：完全禁用，不会精英化。
+- **有关卡波次的关卡**：跟随 MOD 菜单中配置的系统。
+- **无波次关卡**（例如砸罐子等）：默认采用系统 2；如果没有对应的允许精英或没有僵尸出场，则不产生效果。
+
+---
+
+## 关卡允许池 `config.json`
+
+放在 `Mods/elite_waves/config.json`。只有配置进允许池的精英才会出场；**演示精英只注册，不会自动加入允许池**。
+
+```json
+{
+  "defaultAllowed": [],
+  "rules": [
+    {
+      "adventure": [1, 2, 3, 4, 5],
+      "allowed": [
+        "elite_forms.elite_spore_lord",
+        "elite_forms.elite_runner_bucket",
+        "elite_waves.demo_cone",
+        "elite_waves.demo_bucket"
+      ]
+    },
+    {
+      "gamemode": ["GAMEMODE_SCARY_POTTER_1"],
+      "allowed": ["elite_waves.demo_bucket"]
+    },
+    {
+      "customLevelId": "extra_levels.adv_snow_trial",
+      "allowed": ["elite_forms.elite_summoner"]
+    }
+  ]
+}
+```
+
+### 规则匹配
+
+一条规则可以同时写多个字段，多个字段之间是 **AND**；多条规则可以同时命中同一关，`allowed` 取**并集并按 id 去重**。
+
+| 字段 | 类型 | 匹配条件 |
+|---|---|---|
+| `adventure` | 整数数组，值域 1–50 | 当前为冒险模式或 QuickPlay 1–50，且当前关卡号在数组中 |
+| `gamemode` | 字符串数组 | 与当前 `GameMode` 枚举名精确匹配（例如 `GAMEMODE_ADVENTURE`、`GAMEMODE_SCARY_POTTER_1`） |
+| `customLevelId` | 字符串 | 与当前自定义关卡 id 精确匹配（由 `ModLevelRegistry` 注册的关卡） |
+| `allowed` | 字符串数组，必填 | 该规则允许出场的僵尸原型 id 列表 |
+
+没有命中任何规则时使用 `defaultAllowed`；默认配置为空数组，即该关不出精英。
+
+### 校验与回退
+
+- `allowed` 中尚未注册的 id 会被跳过并写入日志。
+- 原型未激活、或 `ElitePoints < 0` 的条目会被剔除并记日志。
+- `config.json` 不存在、不是合法 JSON、包含未知字段/错误类型/非法枚举名/未知 GameMode 等错误时，**整体按“无允许池”降级**（该关不出精英），错误写入日志，不会崩溃。
+- 如果你只安装了 `elite_waves` 而没有 `elite_forms`，仍可使用内置演示精英：把 `elite_waves.demo_cone` / `elite_waves.demo_bucket` 写入 `allowed` 或 `defaultAllowed` 即可。
+- 修改配置后可在 MOD 菜单点击「重新加载精英配置文件」，或重启游戏生效；MOD 菜单也可查看当前关卡允许池与最近一波结果。
+
+---
+
+## MOD 菜单设置
+
+设置会自动保存到 `Mods/elite_waves/mod_config.ini`：
+
+| 配置 | 可选值 | 默认 | 说明 |
+|---|---|---|---|
+| 精英出怪系统 | 系统1：按波次编排 / 系统2：随机出怪 | 系统1 | 有关卡波次时使用的系统（每关开始时解析；我是僵尸始终禁用） |
+| 系统1 精英预算倍率 | `1/10`、`1/8`、`1/5`、`1/4`、`1/3`、`1/2`、`1/1`、`2/1` | `1/5` | 精英预算 = `floor(该波原版僵尸点数 × 倍率)` |
+| 系统2 精英化概率 | `1/10`、`1/8`、`1/5`、`1/4`、`1/3`、`1/2` | `1/5` | 每只僵尸成为精英的概率 |
+| 无限制出精英怪 | 开 / 关 | 关 | 仅系统1：超预算抽中的精英仍然入选并结束本波选怪 |
+| 内置演示精英 | 开 / 关 | 开 | 注册/停用 `elite_waves.demo_cone`（1点路障）、`elite_waves.demo_bucket`（2点铁桶） |
+
+倍率/概率档位修改后下一次选怪/下一只出怪即应用；系统切换在下一关生效。
+
+---
+
+## 日志与排查
+
+日志位于 `Mods/elite_waves/elite_waves_log.txt`（PC 为游戏执行目录下；Android 为应用 MOD 根目录下），同时输出到控制台/logcat：
+
+- MOD 加载与 `config.json` 解析结果、允许池解析明细；
+- 系统 1 每波：原版点数、倍率、精英预算、计划怪物统计、抽中列表、已花费/剩余/是否超支；
+- 系统 1 每次转化：波次、原出怪类型、行号、目标精英与点数、五行当前点数；
+- 系统 1 弃置：下一波开始/关卡结束/MOD 卸载时尚未转化的剩余队列；
+- 系统 2 每次命中：原类型、行号、目标精英、基础原型与概率；
+- 无效配置与转化失败告警。
+
+MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量上限、无限制超支、0 点精英、五行配平与偏斜弃置、系统2概率与权重、基底匹配、配置匹配/非法回退、有效系统解析，结果写入同一日志。
+
+---
+
+## 与内容 MOD 的配合
+
+任何通过 `ModContentRegistry.RegisterZombieArchetype` 注册且 `IsActive` 的僵尸原型都可以进入允许池，只要：
+
+- `ElitePoints >= 0`；
+- `BaseZombieType` 填写对应原版 `ZombieType` 的整数值（系统2必须与该次出怪类型一致；系统1要求本波计划中存在该类型）。
+
+转化使用 `ModContentRegistry.TransformZombie(zombie, archetypeId, preserveHealthPercent: true, clearStatuses: false)`，会保留位置/行号、映射生命百分比、重新着色并触发精英原型的 `OnSpawn` 及其行为逻辑。精英的周期攻击、召唤、受伤封顶、死亡效果等完全由原型定义/内容 MOD 的行为决定。
+
+需要编写新的精英内容 MOD 时，可参考 [AddAll API 介绍](ADD_ALL_API.md) 与 [EliteFormsDemo](Samples/EliteFormsDemo/EliteFormsMod.cs)。

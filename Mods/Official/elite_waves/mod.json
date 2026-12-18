@@ -1,0 +1,10 @@
+{
+  "id": "elite_waves",
+  "name": "精英出怪编排",
+  "version": "1.0.0",
+  "assembly": "EliteWavesMod.dll",
+  "order": 7,
+  "author": "PlantsVsZombies.NET 官方",
+  "dependencies": [],
+  "description": "两种精英怪出怪系统：系统1 按波次僵尸点数预算编排选怪并把本波对应原型转化为精英（每行点数大体相等，可弃置余额、可无限制出精英）；系统2 每只原型怪出怪时按 1/N 概率随机精英化。允许池由 config.json 按关卡配置；MOD 菜单可切换系统与倍率。"
+}

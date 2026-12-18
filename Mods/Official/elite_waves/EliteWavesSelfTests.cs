@@ -1,0 +1,203 @@
+using System;
+using System.Collections.Generic;
+using Lawn;
+
+namespace EliteWaves
+{
+	/// <summary>纯算法/配置自检（固定随机序列，不依赖棋盘，不注册内容）。</summary>
+	internal static class EliteWavesSelfTests
+	{
+		private static int sPassed;
+		private static int sFailed;
+
+		public static void RunAll()
+		{
+			sPassed = 0;
+			sFailed = 0;
+			Test("budget0/empty plan produce no selection", delegate
+			{
+				EliteWavesPoolEntry a = Entry(1, 0, 2);
+				EliteWavesWavePlan p1 = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { a }, new int[] { 0, 0 }, 0, false, Seq(0.0));
+				EliteWavesWavePlan p2 = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { a }, new int[0], 10, false, Seq(0.0));
+				EliteWavesWavePlan p3 = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry>(), new int[] { 0 }, 10, false, Seq(0.0));
+				return p1.Selected.Count == 0 && p2.Selected.Count == 0 && p3.Selected.Count == 0;
+			});
+			Test("pool base must exist in wave plan", delegate
+			{
+				EliteWavesPoolEntry pail = Entry(10, (int)ZombieType.ZOMBIE_PAIL, 1);
+				EliteWavesWavePlan p = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { pail }, new int[] { 0, 0, 0 }, 99, false, Seq(0.0));
+				return p.Selected.Count == 0 && p.Spent == 0 && p.Remaining == 99;
+			});
+			Test("normal selection respects points and base count cap", delegate
+			{
+				EliteWavesPoolEntry a = Entry(1, 0, 2);
+				EliteWavesPoolEntry b = Entry(2, 0, 3);
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { a, b };
+				EliteWavesWavePlan p = EliteWavesSystem1.PlanWave(pool, new int[] { 0, 0, 0 }, 4, false, Seq(0.0));
+				EliteWavesWavePlan q = EliteWavesSystem1.PlanWave(pool, new int[] { 0, 0, 0 }, 5, false, Seq(0.0));
+				return p.Selected.Count == 2 && p.Spent == 4 && p.Remaining == 0 && !p.Overdraw
+					&& q.Selected.Count == 2 && q.Spent == 4 && q.Remaining == 1 && !q.Overdraw
+					&& p.Pending[0].Count == 2;
+			});
+			Test("pool uniform redraw skips non-matching or over-budget entries", delegate
+			{
+				EliteWavesPoolEntry a = Entry(1, 0, 2);
+				EliteWavesPoolEntry b = Entry(2, 4, 1);
+				EliteWavesWavePlan p = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { a, b }, new int[] { 0, 0 }, 2, false, Seq(0.9, 0.1));
+				return p.Selected.Count == 1 && p.Selected[0].ArchetypeId == 1 && p.Spent == 2 && p.Remaining == 0;
+			});
+			Test("unlimited overdraw selects once, stops immediately and does not deduct remaining", delegate
+			{
+				EliteWavesPoolEntry a = Entry(1, 0, 5);
+				EliteWavesWavePlan p = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { a }, new int[] { 0, 0, 0, 0 }, 1, true, Seq(0.0));
+				EliteWavesWavePlan q = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { a }, new int[] { 0, 0, 0, 0 }, 1, false, Seq(0.0));
+				return p.Selected.Count == 1 && p.Spent == 5 && p.Remaining == 1 && p.Overdraw && p.Pending[0].Count == 1
+					&& q.Selected.Count == 0 && q.Spent == 0 && q.Remaining == 1 && !q.Overdraw;
+			});
+			Test("zero-point elites are free and repeat up to base plan count", delegate
+			{
+				EliteWavesPoolEntry z = Entry(1, 0, 0);
+				EliteWavesWavePlan p = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { z }, new int[] { 0, 0 }, 0, false, Seq(0.0));
+				return p.Selected.Count == 2 && p.Spent == 0 && p.Remaining == 0 && p.Pending[0].Count == 2;
+			});
+			Test("row balancing fills each lowest row evenly", delegate
+			{
+				EliteWavesPoolEntry a = Entry(1, 0, 1);
+				EliteWavesWavePlan p = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { a }, new int[] { 0, 0, 0, 0, 0 }, 5, false, Seq(0.0));
+				int[] rows = new int[5];
+				for (int r = 0; r < 5; r++)
+				{
+					EliteWavesPoolEntry e;
+					if (!EliteWavesSystem1.TryTakeForRow(p.Pending, 0, r, rows, out e)) return false;
+					rows[r] += e.ElitePoints;
+				}
+				return rows[0] == 1 && rows[1] == 1 && rows[2] == 1 && rows[3] == 1 && rows[4] == 1 && p.Pending.Count == 0;
+			});
+			Test("row balancing defers when only non-lowest rows spawn and discards leftovers", delegate
+			{
+				EliteWavesPoolEntry a = Entry(1, 0, 2);
+				EliteWavesWavePlan p = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { a }, new int[] { 0, 0, 0, 0 }, 4, false, Seq(0.0));
+				int[] rows = new int[5];
+				bool first = EliteWavesSystem1.TryTakeForRow(p.Pending, 0, 0, rows, out EliteWavesPoolEntry e1);
+				if (first) rows[0] += e1.ElitePoints;
+				bool second = EliteWavesSystem1.TryTakeForRow(p.Pending, 0, 0, rows, out EliteWavesPoolEntry e2);
+				bool third = EliteWavesSystem1.TryTakeForRow(p.Pending, 0, 0, rows, out EliteWavesPoolEntry e3);
+				int count, points;
+				EliteWavesSystem1.CountPending(p.Pending, out count, out points);
+				return first && !second && !third && rows[0] == 2 && count == 1 && points == 2;
+			});
+			Test("row balancing allows tied lowest rows", delegate
+			{
+				int[] rows = new int[] { 3, 1, 1, 4, 2 };
+				return EliteWavesSystem1.IsLowestRow(rows, 1) && EliteWavesSystem1.IsLowestRow(rows, 2)
+					&& !EliteWavesSystem1.IsLowestRow(rows, 0) && !EliteWavesSystem1.IsLowestRow(rows, 3)
+					&& !EliteWavesSystem1.IsLowestRow(rows, -1) && !EliteWavesSystem1.IsLowestRow(rows, 5);
+			});
+			Test("system2 chance threshold is exactly 1/N", delegate
+			{
+				return EliteWavesSystem2.RollElite(5, Seq(0.0)) && EliteWavesSystem2.RollElite(5, Seq(0.199999))
+					&& !EliteWavesSystem2.RollElite(5, Seq(0.2)) && !EliteWavesSystem2.RollElite(5, Seq(0.999999))
+					&& !EliteWavesSystem2.RollElite(0, Seq(0.0));
+			});
+			Test("system2 weighted pick uses 1/points weights", delegate
+			{
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { Entry(1, 0, 1), Entry(2, 0, 2), Entry(4, 0, 4) };
+				EliteWavesPoolEntry a = EliteWavesSystem2.PickWeighted(pool, Seq(0.0));
+				EliteWavesPoolEntry b = EliteWavesSystem2.PickWeighted(pool, Seq(0.6));
+				EliteWavesPoolEntry c = EliteWavesSystem2.PickWeighted(pool, Seq(0.9));
+				return a.ArchetypeId == 1 && b.ArchetypeId == 2 && c.ArchetypeId == 4;
+			});
+			Test("system2 zero-point weight is 1", delegate
+			{
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { Entry(0, 0, 0), Entry(1, 0, 1) };
+				EliteWavesPoolEntry first = EliteWavesSystem2.PickWeighted(pool, Seq(0.3));
+				EliteWavesPoolEntry second = EliteWavesSystem2.PickWeighted(pool, Seq(0.6));
+				return first.ArchetypeId == 0 && second.ArchetypeId == 1;
+			});
+			Test("system2 requires matching base and only rolls when candidates exist", delegate
+			{
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { Entry(1, 0, 1) };
+				EliteWavesPoolEntry hit;
+				bool matched = EliteWavesSystem2.TryPickForType(pool, 0, 5, Seq(0.1, 0.0), out hit);
+				EliteWavesPoolEntry miss;
+				bool wrongBase = EliteWavesSystem2.TryPickForType(pool, 4, 5, Seq(0.0, 0.0), out miss);
+				bool lowChance = EliteWavesSystem2.TryPickForType(pool, 0, 5, Seq(0.8, 0.0), out miss);
+				return matched && hit.ArchetypeId == 1 && !wrongBase && !lowChance;
+			});
+			Test("config matcher supports adventure/gamemode/custom AND and union", delegate
+			{
+				string json = "{\"defaultAllowed\":[\"d\"],\"rules\":[{\"adventure\":[1,2],\"allowed\":[\"a\",\"b\"]},{\"gamemode\":[\"GAMEMODE_SCARY_POTTER_1\"],\"allowed\":[\"b\",\"c\"]},{\"customLevelId\":\"my.level\",\"allowed\":[\"x\"]},{\"adventure\":[1],\"gamemode\":[\"GAMEMODE_ADVENTURE\"],\"allowed\":[\"both\"]}]}";
+				EliteWavesConfig cfg = EliteWavesConfig.Parse(json, out string err);
+				if (cfg == null) return false;
+				string[] a = cfg.MatchAllowedIds((int)GameMode.GAMEMODE_ADVENTURE, 1, "my.level");
+				string[] b = cfg.MatchAllowedIds((int)GameMode.GAMEMODE_ADVENTURE, 3, null);
+				string[] c = cfg.MatchAllowedIds((int)GameMode.GAMEMODE_SCARY_POTTER_1, 0, null);
+				string[] d = cfg.MatchAllowedIds((int)GameMode.GAMEMODE_QUICKPLAY_10, 2, null);
+				return a.Length == 4 && a[0] == "a" && a[1] == "b" && a[2] == "x" && a[3] == "both"
+					&& b.Length == 1 && b[0] == "d" && c.Length == 2 && c[0] == "b" && c[1] == "c"
+					&& d.Length == 2 && d[0] == "a" && d[1] == "b";
+			});
+			Test("invalid config is rejected as a whole", delegate
+			{
+				EliteWavesConfig c1 = EliteWavesConfig.Parse("{\"unknown\":1}", out string e1);
+				EliteWavesConfig c2 = EliteWavesConfig.Parse("{\"rules\":[{\"gamemode\":[\"NO_SUCH_MODE\"],\"allowed\":[]}]}", out string e2);
+				EliteWavesConfig c3 = EliteWavesConfig.Parse("{\"rules\":[{\"adventure\":[0],\"allowed\":[]}]}", out string e3);
+				EliteWavesConfig c4 = EliteWavesConfig.Parse("{\"rules\":[{\"allowed\":[]}]}", out string e4);
+				EliteWavesConfig c5 = EliteWavesConfig.Parse("{\"defaultAllowed\":\"x\"}", out string e5);
+				return c1 == null && c2 == null && c3 == null && c4 == null && c5 == null && e1 != null && e2 != null && e3 != null && e4 != null && e5 != null;
+			});
+			Test("effective system: IZ disabled, wave-less uses system2", delegate
+			{
+				return EliteWavesMod.ResolveEffectiveSystem((int)GameMode.GAMEMODE_PUZZLE_I_ZOMBIE_1, 20, 0) == EliteWavesEffective.Disabled
+					&& EliteWavesMod.ResolveEffectiveSystem((int)GameMode.GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS, 20, 0) == EliteWavesEffective.Disabled
+					&& EliteWavesMod.ResolveEffectiveSystem((int)GameMode.GAMEMODE_SCARY_POTTER_1, 0, 0) == EliteWavesEffective.System2
+					&& EliteWavesMod.ResolveEffectiveSystem((int)GameMode.GAMEMODE_ADVENTURE, 8, 0) == EliteWavesEffective.System1
+					&& EliteWavesMod.ResolveEffectiveSystem((int)GameMode.GAMEMODE_ADVENTURE, 8, 1) == EliteWavesEffective.System2;
+			});
+			EliteWavesLog.Info("算法自检结果: " + (sFailed == 0 ? "PASS" : "FAIL") + " (" + sPassed + " passed, " + sFailed + " failed)");
+		}
+
+		private static void Test(string theName, Func<bool> theTest)
+		{
+			try
+			{
+				if (theTest())
+				{
+					sPassed++;
+				}
+				else
+				{
+					sFailed++;
+					EliteWavesLog.Error("算法自检失败: " + theName);
+				}
+			}
+			catch (Exception ex)
+			{
+				sFailed++;
+				EliteWavesLog.Error("算法自检异常: " + theName + " -> " + ex.Message);
+			}
+		}
+
+		private static EliteWavesPoolEntry Entry(int id, int baseType, int points)
+		{
+			EliteWavesPoolEntry e = new EliteWavesPoolEntry();
+			e.Id = "test." + id;
+			e.ArchetypeId = id;
+			e.BaseZombieType = baseType;
+			e.ElitePoints = points;
+			return e;
+		}
+
+		private static Func<double> Seq(params double[] theValues)
+		{
+			int index = 0;
+			return delegate
+			{
+				if (theValues.Length == 0) return 0.0;
+				double v = theValues[index % theValues.Length];
+				index++;
+				return v;
+			};
+		}
+	}
+}
