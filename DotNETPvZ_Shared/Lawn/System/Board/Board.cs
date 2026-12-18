@@ -168,6 +168,8 @@ namespace Lawn
 					}
 				}
 				b.WriteLong(0x309);
+				// 原版校验数之后追加自描述的 MOD 数据段；内部自带 try/catch/体积上限，绝不影响原版存档。
+				Lawn.Modding.ModSavePersistence.WriteSection(b, this);
 			}
 			catch (Exception exception1)
 			{
@@ -956,6 +958,8 @@ namespace Lawn
 		
 		public void InitLevel()
 		{
+			if (this.mModData == null) this.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+			else this.mModData.Clear();
 			this.mMainCounter = 0;
 			this.mEnableGraveStones = false;
 			this.mSodPosition = 0;
@@ -10196,6 +10200,8 @@ namespace Lawn
 		public bool LoadFromFile(Sexy.Buffer b)
 		{
 			this.doAddGraveStones = false;
+			if (this.mModData == null) this.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+			else this.mModData.Clear();
 			this.mLevel = b.ReadLong();
 			if ((this.mApp.mGameMode == GameMode.GAMEMODE_ADVENTURE) && (this.mLevel != this.mApp.mPlayerInfo.mLevel))
 			{
@@ -10399,6 +10405,8 @@ namespace Lawn
 			{
 				throw new Exception("Check number mismatch while loading.");
 			}
+			// 读取追加的 MOD 数据段（旧档/损坏段安全降级为空，不抛出）。
+			Lawn.Modding.ModSaveLoadedData modSaveLoaded = Lawn.Modding.ModSavePersistence.ReadSection(b);
 			foreach (Zombie zombie2 in this.mZombies)
 			{
 				zombie2.LoadingComplete();
@@ -10423,6 +10431,10 @@ namespace Lawn
 			{
 				item2.LoadingComplete();
 			}
+			// 在 LoadingComplete 之后还原 MOD 数据/系统内置 mMod* 字段，修复 nextId，并广播读档完成信号。
+			Lawn.Modding.ModSavePersistence.ApplyLoaded(this, modSaveLoaded);
+			Lawn.Modding.ModSavePersistence.EnsureEntityNextIdAbove(this);
+			Lawn.Modding.ModEvents.RaiseLevelLoaded(this);
 			this.doAddGraveStones = true;
 			this.mApp.mSoundManager.StopAllSounds();
 			return true;
@@ -10627,6 +10639,8 @@ namespace Lawn
 
 		
 		public int mNumWaves;
+		/// <summary>关卡级 MOD 持久化数据存储：owner → key → value（InitLevel 清空）。</summary>
+		public Dictionary<string, Dictionary<string, string>> mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 		/// <summary>每波规划时实际用于随机出怪的僵尸点数预算（-1=未记录，旧存档按 ComputeWaveZombiePoints 懒重算）。</summary>
 		internal int[] mWaveZombiePoints;
 

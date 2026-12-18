@@ -194,6 +194,7 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 - [MOD 系统文档](Mods/README.md)
 - [AddAll API 介绍](Mods/ADD_ALL_API.md)
 - [精英出怪编排（elite_waves）介绍](Mods/ELITE_WAVES.md)
+- [MOD 自定义数据存档 API（ModSaveApi）](Mods/MOD_SAVE_API.md)
 
 ### 最小事件 MOD 示例
 
@@ -260,6 +261,7 @@ PlantsVsZombies.NET/
 │   ├── Samples/              示例与自检 MOD
 │   ├── ADD_ALL_API.md        AddAll API 介绍
 │   ├── ELITE_WAVES.md        精英出怪编排说明
+│   ├── MOD_SAVE_API.md       MOD 自定义数据存档 API 介绍
 │   └── README.md             MOD 使用/制作文档
 ├── tools/                    构建、预补丁、Hook 生成、MOD 脚手架与部署脚本
 ├── Assets.zip                游戏资源包（版权归原权利方，不属于 MIT 授权）
@@ -292,6 +294,7 @@ PlantsVsZombies.NET/
 
 - `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；当前共 **14 个 MOD**（含示例）成功加载。
 - `p0_selftest`：**73 项**断言，覆盖内容注册/句柄/构建器/生命周期/热重载清理、数据包校验、状态/子弹字段、图鉴条目、自定义入口等。
+- `--mod-verify` 内置「MOD 自定义存档自检」：**21 项**断言，覆盖存档段往返、全部实体类型、8 个 mMod* 字段还原、开放读取/写入隔离、64KB/256KB/1MB 上限、坏段降级、nextId 修复、卸载清理与 `LevelLoaded` 事件。
 - Android：已在 MuMu 模拟器与 Android 16 实体手机验证完整管线构建、安装启动、MOD 加载与主要 UI 修复。
 
 自行测试时请以实际日志为准：PC 日志位于 `LAWN.exe` 所在输出目录的 `mods_log.txt`、`mod_verify_report.txt` 及 `Mods/<modId>/*_log.txt`；Android 可用 `adb logcat` 查看 `PVZ-MOD` / `PVZ-IME` / `DOTNET` 标签。

@@ -67,6 +67,7 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "My Mod" -Depends add_a
 - [MOD system documentation (Chinese)](Mods/README.md)
 - [AddAll API introduction](Mods/ADD_ALL_API.md)
 - [Elite Waves guide (Chinese)](Mods/ELITE_WAVES.md)
+- [Mod custom save data API guide (Chinese)](Mods/MOD_SAVE_API.md)
 
 Official mods live under `Mods/Official` (`modMenu`, `addAll`, `addAllKit`, `extraLevels`, `elite_waves`, `cheatDebug`). Samples under `Mods/Samples` include `AddAllDemo`, `EliteFormsDemo`, `ContentPackDemo`, `SunflowerBoost`, hook examples and the 73-check `AddAllP0SelfTest`.
 

@@ -1,0 +1,625 @@
+// ============================================================================
+// MOD 自定义数据存档持久化（ModSaveApi 的底层实现）。
+// 原版存档 0x309 校验数之后追加自描述二进制段：原版字段与实体字节布局零改动。
+// 写入隔离（owner/key 归属）、读取全开放；所有异常/超限只记录日志并安全降级，绝不让原版存读档失败。
+// ============================================================================
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Sexy;
+
+namespace Lawn.Modding
+{
+	internal sealed class SavedBoardKv
+	{
+		public string Owner;
+		public string Key;
+		public string Value;
+	}
+
+	internal sealed class SavedEntityKv
+	{
+		public int EntityId;
+		public string Owner;
+		public string Key;
+		public string Value;
+	}
+
+	internal sealed class SavedSysInt
+	{
+		public int EntityId;
+		public int FieldIndex;
+		public int Value;
+	}
+
+	internal sealed class ModSaveLoadedData
+	{
+		public bool HadSection;
+		public readonly List<SavedBoardKv> BoardItems = new List<SavedBoardKv>();
+		public readonly List<SavedEntityKv> EntityItems = new List<SavedEntityKv>();
+		public readonly List<SavedSysInt> SysItems = new List<SavedSysInt>();
+	}
+
+	/// <summary>持久化实体引用：GameObject 用其持久化 id；LawnMower/GridItem 非 GameObject，以列表序号生成负数合成键（同一存档内稳定）。</summary>
+	internal sealed class ModSaveEntityRef
+	{
+		public object Target;
+		public int KeyId;
+		public Dictionary<string, Dictionary<string, string>> Data;
+		public GameObject AsGameObject { get { return this.Target as GameObject; } }
+	}
+
+	internal static class ModSavePersistence
+	{
+		internal const int SectionMagic = 0x3153444D; // 'MDS1' little-endian
+		internal const int SectionVersion = 1;
+		internal const int MaxValueBytes = 64 * 1024;
+		internal const int MaxOwnerCarrierBytes = 256 * 1024;
+		internal const int MaxSectionTotalBytes = 1024 * 1024;
+		internal const int MaxSectionPayloadBytes = MaxSectionTotalBytes - 12; // 去掉 12 字节段头
+		private const int SectionOverheadBytes = 24; // 段头12 + payload 的三个 count 共12
+		private const int MaxParsedRecords = 200000;
+		private const string LogFileName = "mod_save.log";
+		private static readonly UTF8Encoding sUtf8 = new UTF8Encoding(false);
+
+		// ================= 日志 =================
+		internal static void Log(string theMessage)
+		{
+			string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + theMessage;
+			try { Console.WriteLine("[mod_save] " + theMessage); } catch { }
+			try
+			{
+				string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+				if (!string.IsNullOrEmpty(docs))
+				{
+					string dir = Path.Combine(docs, "userdata");
+					Directory.CreateDirectory(dir);
+					File.AppendAllText(Path.Combine(dir, LogFileName), line + "\r\n", sUtf8);
+					return;
+				}
+			}
+			catch { }
+			try
+			{
+				string fallbackDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods");
+				Directory.CreateDirectory(fallbackDir);
+				File.AppendAllText(Path.Combine(fallbackDir, LogFileName), line + "\r\n", sUtf8);
+			}
+			catch { }
+		}
+
+		// ================= 写入校验辅助（ModSaveApi 复用） =================
+		internal static int Utf8Bytes(string theText)
+		{
+			if (string.IsNullOrEmpty(theText)) return 0;
+			return sUtf8.GetByteCount(theText);
+		}
+
+		internal static bool IsValidOwner(string theOwner, out string theReason)
+		{
+			theReason = null;
+			if (string.IsNullOrEmpty(theOwner)) { theReason = "owner 不能为空"; return false; }
+			if (theOwner[0] == '@') { theReason = "owner 不能以保留前缀 @ 开头"; return false; }
+			return true;
+		}
+
+		internal static bool IsValidKey(string theKey, out string theReason)
+		{
+			theReason = null;
+			if (string.IsNullOrEmpty(theKey)) { theReason = "key 不能为空"; return false; }
+			if (theKey[0] == '@') { theReason = "key 不能以保留前缀 @ 开头"; return false; }
+			return true;
+		}
+
+		internal static int OwnerCarrierBytes(Dictionary<string, string> theOwnerMap, string theExcludingKey)
+		{
+			if (theOwnerMap == null) return 0;
+			int total = 0;
+			foreach (KeyValuePair<string, string> kv in theOwnerMap)
+			{
+				if (theExcludingKey != null && string.Equals(kv.Key, theExcludingKey, StringComparison.Ordinal)) continue;
+				if (kv.Value == null) continue;
+				total += Utf8Bytes(kv.Key) + Utf8Bytes(kv.Value);
+			}
+			return total;
+		}
+
+		/// <summary>取得实体（GameObject 或 LawnMower/GridItem）的数据存储；create=false 不创建空字典。valid=false 表示不支持的对象类型。</summary>
+		internal static Dictionary<string, Dictionary<string, string>> GetEntityStore(object theEntity, bool theCreate, out bool theValid, out string theDescription)
+		{
+			theValid = true;
+			theDescription = null;
+			GameObject gameObject = theEntity as GameObject;
+			if (gameObject != null)
+			{
+				if (gameObject.mModData == null && theCreate) gameObject.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+				theDescription = "entityId=" + gameObject.ModSaveId;
+				return gameObject.mModData;
+			}
+			LawnMower mower = theEntity as LawnMower;
+			if (mower != null)
+			{
+				if (mower.mModData == null && theCreate) mower.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+				theDescription = "lawnmower";
+				return mower.mModData;
+			}
+			GridItem gridItem = theEntity as GridItem;
+			if (gridItem != null)
+			{
+				if (gridItem.mModData == null && theCreate) gridItem.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+				theDescription = "griditem";
+				return gridItem.mModData;
+			}
+			theValid = false;
+			return null;
+		}
+
+		/// <summary>写入/更新单条数据（调用方已确认 owner 隔离与载体有效）；超限返回 false 并写日志。</summary>
+		internal static bool TrySetValue(Dictionary<string, Dictionary<string, string>> theStore, string theOwner, string theKey, string theValue, string theCarrierDescription, out string theReason)
+		{
+			theReason = null;
+			string reason;
+			if (!IsValidOwner(theOwner, out reason) || !IsValidKey(theKey, out reason)) { theReason = reason; return false; }
+			if (theValue == null) { theReason = "value 为 null（删除请用 Remove）"; return false; }
+			int valueBytes = Utf8Bytes(theValue);
+			if (valueBytes > MaxValueBytes)
+			{
+				theReason = "单值 " + valueBytes + " 字节超过 64 KB 上限";
+				Log("超限跳过写入: owner=" + theOwner + " carrier=" + theCarrierDescription + " key=" + theKey + " reason=" + theReason);
+				return false;
+			}
+			Dictionary<string, string> ownerMap;
+			if (!theStore.TryGetValue(theOwner, out ownerMap) || ownerMap == null)
+			{
+				ownerMap = new Dictionary<string, string>(StringComparer.Ordinal);
+			}
+			int existingBytes = OwnerCarrierBytes(ownerMap, theKey);
+			int newBytes = existingBytes + Utf8Bytes(theKey) + valueBytes;
+			if (newBytes > MaxOwnerCarrierBytes)
+			{
+				theReason = "该 owner 在此载体累计 " + newBytes + " 字节超过 256 KB 上限";
+				Log("超限跳过写入: owner=" + theOwner + " carrier=" + theCarrierDescription + " key=" + theKey + " reason=" + theReason);
+				return false;
+			}
+			theStore[theOwner] = ownerMap;
+			ownerMap[theKey] = theValue;
+			return true;
+		}
+
+		// ================= 写入存档段 =================
+		internal static void WriteSection(Sexy.Buffer theBuffer, Board theBoard)
+		{
+			try
+			{
+				if (theBuffer == null || theBoard == null) return;
+				List<SavedBoardKv> boardItems = new List<SavedBoardKv>();
+				List<SavedEntityKv> entityItems = new List<SavedEntityKv>();
+				List<SavedSysInt> sysItems = new List<SavedSysInt>();
+				int payloadBytes = SectionOverheadBytes; // 12 字节段头 + 三个 count
+				// 1) Board 级数据
+				if (theBoard.mModData != null)
+				{
+					foreach (KeyValuePair<string, Dictionary<string, string>> ownerKv in theBoard.mModData)
+					{
+						string owner = ownerKv.Key;
+						Dictionary<string, string> map = ownerKv.Value;
+						string reason;
+						if (!IsValidOwner(owner, out reason)) { Log("保存时跳过 Board 数据: owner=" + (owner ?? "<null>") + " reason=" + reason); continue; }
+						if (map == null) continue;
+						int ownerBytes = 0;
+						foreach (KeyValuePair<string, string> kv in map)
+						{
+							string key = kv.Key, value = kv.Value;
+							if (!IsValidKey(key, out reason)) { Log("保存时跳过 Board 数据: owner=" + owner + " key=" + (key ?? "<null>") + " reason=" + reason); continue; }
+							if (value == null) continue;
+							int vb = Utf8Bytes(value), kb = Utf8Bytes(key), ob = Utf8Bytes(owner);
+							if (vb > MaxValueBytes) { Log("保存时跳过超限条目: board owner=" + owner + " key=" + key + " valueBytes=" + vb); continue; }
+							if (ownerBytes + kb + vb > MaxOwnerCarrierBytes) { Log("保存时跳过超限条目: board owner=" + owner + " key=" + key + " reason=owner 载体累计超过256KB"); continue; }
+							int recordBytes = 4 + ob + 4 + kb + 4 + vb;
+							if (payloadBytes + recordBytes > MaxSectionPayloadBytes) { Log("保存时跳过超限条目: board owner=" + owner + " key=" + key + " reason=MOD段总大小超过1MB"); continue; }
+							SavedBoardKv item = new SavedBoardKv(); item.Owner = owner; item.Key = key; item.Value = value;
+							boardItems.Add(item);
+							ownerBytes += kb + vb; payloadBytes += recordBytes;
+						}
+					}
+				}
+				// 2) 实体级数据 + 3) 系统内置 mMod* 字段（仅非默认值逐项写入）
+				List<ModSaveEntityRef> entities = CollectEntities(theBoard);
+				for (int e = 0; e < entities.Count; e++)
+				{
+					ModSaveEntityRef entityRef = entities[e];
+					if (entityRef == null || entityRef.Target == null) continue;
+					GameObject entity = entityRef.AsGameObject;
+					int eid = entityRef.KeyId;
+					if (entityRef.Data != null)
+					{
+						foreach (KeyValuePair<string, Dictionary<string, string>> ownerKv in entityRef.Data)
+						{
+							string owner = ownerKv.Key; Dictionary<string, string> map = ownerKv.Value; string reason;
+							if (!IsValidOwner(owner, out reason)) { Log("保存时跳过实体数据: entity=" + eid + " owner=" + (owner ?? "<null>") + " reason=" + reason); continue; }
+							if (map == null) continue;
+							int ownerBytes = 0;
+							foreach (KeyValuePair<string, string> kv in map)
+							{
+								string key = kv.Key, value = kv.Value;
+								if (!IsValidKey(key, out reason)) { Log("保存时跳过实体数据: entity=" + eid + " owner=" + owner + " key=" + (key ?? "<null>") + " reason=" + reason); continue; }
+								if (value == null) continue;
+								int vb = Utf8Bytes(value), kb = Utf8Bytes(key), ob = Utf8Bytes(owner);
+								if (vb > MaxValueBytes) { Log("保存时跳过超限条目: entity=" + eid + " owner=" + owner + " key=" + key + " valueBytes=" + vb); continue; }
+								if (ownerBytes + kb + vb > MaxOwnerCarrierBytes) { Log("保存时跳过超限条目: entity=" + eid + " owner=" + owner + " key=" + key + " reason=owner 载体累计超过256KB"); continue; }
+								int recordBytes = 4 + 4 + ob + 4 + kb + 4 + vb; // entityId + owner + key + value
+								if (payloadBytes + recordBytes > MaxSectionPayloadBytes) { Log("保存时跳过超限条目: entity=" + eid + " owner=" + owner + " key=" + key + " reason=MOD段总大小超过1MB"); continue; }
+								SavedEntityKv item = new SavedEntityKv(); item.EntityId = eid; item.Owner = owner; item.Key = key; item.Value = value;
+								entityItems.Add(item);
+								ownerBytes += kb + vb; payloadBytes += recordBytes;
+							}
+						}
+					}
+					Zombie zombie = entityRef.Target as Zombie;
+					if (zombie != null)
+					{
+						int[] values = new int[] { zombie.mModZombieDefId, zombie.mModShootInterval, zombie.mModShootCounter, zombie.mModProjectileType };
+						int[] defaults = new int[] { 0, 0, 0, -1 };
+						for (int f = 0; f < 4; f++)
+						{
+							if (values[f] == defaults[f]) continue;
+							if (payloadBytes + 12 > MaxSectionPayloadBytes) { Log("保存时跳过系统条目: zombie entity=" + eid + " field=" + f + " reason=MOD段总大小超过1MB"); continue; }
+							SavedSysInt s = new SavedSysInt(); s.EntityId = eid; s.FieldIndex = f; s.Value = values[f]; sysItems.Add(s); payloadBytes += 12;
+						}
+					}
+					Plant plant = entityRef.Target as Plant;
+					if (plant != null)
+					{
+						int[] values = new int[] { plant.mModFormIndex, plant.mModFormSwitchCooldown, plant.mModFormSunCounter, plant.mModFormAttackCounter };
+						for (int f = 0; f < 4; f++)
+						{
+							if (values[f] == 0) continue;
+							if (payloadBytes + 12 > MaxSectionPayloadBytes) { Log("保存时跳过系统条目: plant entity=" + eid + " field=" + (f + 4) + " reason=MOD段总大小超过1MB"); continue; }
+							SavedSysInt s = new SavedSysInt(); s.EntityId = eid; s.FieldIndex = f + 4; s.Value = values[f]; sysItems.Add(s); payloadBytes += 12;
+						}
+					}
+				}
+				if (boardItems.Count == 0 && entityItems.Count == 0 && sysItems.Count == 0) return;
+				byte[] payload;
+				using (MemoryStream ms = new MemoryStream())
+				using (BinaryWriter w = new BinaryWriter(ms, sUtf8, true))
+				{
+					w.Write(boardItems.Count);
+					for (int i = 0; i < boardItems.Count; i++) { WriteString(w, boardItems[i].Owner); WriteString(w, boardItems[i].Key); WriteString(w, boardItems[i].Value); }
+					w.Write(entityItems.Count);
+					for (int i = 0; i < entityItems.Count; i++) { w.Write(entityItems[i].EntityId); WriteString(w, entityItems[i].Owner); WriteString(w, entityItems[i].Key); WriteString(w, entityItems[i].Value); }
+					w.Write(sysItems.Count);
+					for (int i = 0; i < sysItems.Count; i++) { w.Write(sysItems[i].EntityId); w.Write(sysItems[i].FieldIndex); w.Write(sysItems[i].Value); }
+					w.Flush();
+					payload = ms.ToArray();
+				}
+				if (payload.Length > MaxSectionPayloadBytes) { Log("MOD 数据段超过 1MB 上限，已跳过写入，原版存档照常保存"); return; }
+				theBuffer.WriteLong(SectionMagic);
+				theBuffer.WriteLong(SectionVersion);
+				theBuffer.WriteLong(payload.Length);
+				theBuffer.mData.Write(payload, 0, payload.Length);
+			}
+			catch (Exception ex)
+			{
+				Log("写入 MOD 数据段异常（已忽略，原版存档继续）: " + ex.Message);
+			}
+		}
+
+		private static void WriteString(BinaryWriter theWriter, string theValue)
+		{
+			byte[] bytes = sUtf8.GetBytes(theValue ?? string.Empty);
+			theWriter.Write(bytes.Length);
+			theWriter.Write(bytes, 0, bytes.Length);
+		}
+
+		private static List<ModSaveEntityRef> CollectEntities(Board theBoard)
+		{
+			List<ModSaveEntityRef> list = new List<ModSaveEntityRef>();
+			Action<object> addRange = delegate(object theCollection)
+			{
+				System.Collections.IEnumerable enumerable = theCollection as System.Collections.IEnumerable;
+				if (enumerable == null) return;
+				foreach (object o in enumerable)
+				{
+					GameObject g = o as GameObject;
+					if (g == null) continue;
+					ModSaveEntityRef item = new ModSaveEntityRef();
+					item.Target = g; item.KeyId = g.ModSaveId; item.Data = g.mModData;
+					list.Add(item);
+				}
+			};
+			if (theBoard.mPlants != null) addRange(theBoard.mPlants);
+			if (theBoard.mZombies != null) addRange(theBoard.mZombies);
+			if (theBoard.mProjectiles != null) addRange(theBoard.mProjectiles);
+			if (theBoard.mCoins != null) addRange(theBoard.mCoins);
+			if (theBoard.mLawnMowers != null)
+			{
+				for (int i = 0; i < theBoard.mLawnMowers.Count; i++)
+				{
+					LawnMower mower = theBoard.mLawnMowers[i];
+					if (mower == null) continue;
+					ModSaveEntityRef item = new ModSaveEntityRef();
+					item.Target = mower; item.KeyId = -100000 - i; item.Data = mower.mModData;
+					list.Add(item);
+				}
+			}
+			if (theBoard.mGridItems != null)
+			{
+				for (int i = 0; i < theBoard.mGridItems.Count; i++)
+				{
+					GridItem grid = theBoard.mGridItems[i];
+					if (grid == null) continue;
+					ModSaveEntityRef item = new ModSaveEntityRef();
+					item.Target = grid; item.KeyId = -2000000 - i; item.Data = grid.mModData;
+					list.Add(item);
+				}
+			}
+			return list;
+		}
+
+		// ================= 读取存档段 =================
+		internal static ModSaveLoadedData ReadSection(Sexy.Buffer theBuffer)
+		{
+			ModSaveLoadedData result = new ModSaveLoadedData();
+			try
+			{
+				if (theBuffer == null || theBuffer.mData == null) return result;
+				long remaining = theBuffer.mData.Length - theBuffer.mData.Position;
+				if (remaining < 12) return result; // 旧档/无追加段
+				int magic = theBuffer.ReadLong();
+				if (magic == 0) return result; // 旧存档零填充尾巴
+				if (magic != SectionMagic)
+				{
+					Log("MOD 数据段魔数不匹配，整段丢弃: magic=0x" + magic.ToString("X8"));
+					return result;
+				}
+				int version = theBuffer.ReadLong();
+				int length = theBuffer.ReadLong();
+				long payloadRemaining = theBuffer.mData.Length - theBuffer.mData.Position;
+				if (length < 0 || length > payloadRemaining)
+				{
+					Log("MOD 数据段长度非法，整段丢弃: length=" + length + " remaining=" + payloadRemaining);
+					return result;
+				}
+				if (version != SectionVersion)
+				{
+					Log("MOD 数据段版本不识别，按长度跳过: version=" + version + " length=" + length);
+					theBuffer.mData.Seek(length, SeekOrigin.Current);
+					return result;
+				}
+				if (length > MaxSectionPayloadBytes + 1024 * 1024 * 8) { Log("MOD 数据段异常过大，整段丢弃: length=" + length); return result; }
+				byte[] payload = new byte[length];
+				int totalRead = 0;
+				while (totalRead < length)
+				{
+					int n = theBuffer.mData.Read(payload, totalRead, length - totalRead);
+					if (n <= 0) break;
+					totalRead += n;
+				}
+				if (totalRead != length) { Log("MOD 数据段读取不完整，整段丢弃: expected=" + length + " read=" + totalRead); return result; }
+				int boardCount, entityCount, sysCount;
+				using (MemoryStream ms = new MemoryStream(payload, false))
+				using (BinaryReader r = new BinaryReader(ms, sUtf8))
+				{
+					boardCount = r.ReadInt32();
+					ValidateCount(boardCount, "boardCount");
+					for (int i = 0; i < boardCount; i++)
+					{
+						SavedBoardKv item = new SavedBoardKv();
+						item.Owner = ReadString(r, ms); item.Key = ReadString(r, ms); item.Value = ReadString(r, ms);
+						result.BoardItems.Add(item);
+					}
+					entityCount = r.ReadInt32();
+					ValidateCount(entityCount, "entityCount");
+					for (int i = 0; i < entityCount; i++)
+					{
+						SavedEntityKv item = new SavedEntityKv();
+						item.EntityId = r.ReadInt32(); item.Owner = ReadString(r, ms); item.Key = ReadString(r, ms); item.Value = ReadString(r, ms);
+						result.EntityItems.Add(item);
+					}
+					sysCount = r.ReadInt32();
+					ValidateCount(sysCount, "sysCount");
+					for (int i = 0; i < sysCount; i++)
+					{
+						SavedSysInt item = new SavedSysInt();
+						item.EntityId = r.ReadInt32(); item.FieldIndex = r.ReadInt32(); item.Value = r.ReadInt32();
+						result.SysItems.Add(item);
+					}
+				}
+				result.HadSection = true;
+				return result;
+			}
+			catch (Exception ex)
+			{
+				Log("解析 MOD 数据段失败，整段丢弃（原版存档继续读取）: " + ex.Message);
+				return new ModSaveLoadedData();
+			}
+		}
+
+		private static void ValidateCount(int theCount, string theName)
+		{
+			if (theCount < 0 || theCount > MaxParsedRecords) throw new InvalidDataException("MOD 数据段 count 非法: " + theName + "=" + theCount);
+		}
+
+		private static string ReadString(BinaryReader theReader, MemoryStream theStream)
+		{
+			int length = theReader.ReadInt32();
+			long remaining = theStream.Length - theStream.Position;
+			if (length < 0 || length > remaining) throw new InvalidDataException("MOD 数据段字符串长度非法: " + length);
+			byte[] bytes = theReader.ReadBytes(length);
+			if (bytes.Length != length) throw new EndOfStreamException("MOD 数据段字符串被截断");
+			return sUtf8.GetString(bytes);
+		}
+
+		// ================= 读档后还原 =================
+		internal static void ApplyLoaded(Board theBoard, ModSaveLoadedData theData)
+		{
+			if (theBoard == null || theData == null) return;
+			try
+			{
+				Dictionary<int, ModSaveEntityRef> lookup = new Dictionary<int, ModSaveEntityRef>();
+				List<ModSaveEntityRef> entities = CollectEntities(theBoard);
+				for (int i = 0; i < entities.Count; i++)
+				{
+					ModSaveEntityRef g = entities[i];
+					if (g != null && !lookup.ContainsKey(g.KeyId)) lookup[g.KeyId] = g;
+				}
+				for (int i = 0; i < theData.BoardItems.Count; i++)
+				{
+					SavedBoardKv item = theData.BoardItems[i];
+					TryApplyKv(theBoard.mModData, item.Owner, item.Key, item.Value, "board");
+				}
+				for (int i = 0; i < theData.EntityItems.Count; i++)
+				{
+					SavedEntityKv item = theData.EntityItems[i];
+					ModSaveEntityRef target;
+					if (!lookup.TryGetValue(item.EntityId, out target))
+					{
+						Log("还原实体数据失败：找不到实体 entityId=" + item.EntityId + " owner=" + item.Owner + " key=" + item.Key + "（已跳过）");
+						continue;
+					}
+					TryApplyKv(target.Data, item.Owner, item.Key, item.Value, "entity(" + item.EntityId + ")");
+				}
+				for (int i = 0; i < theData.SysItems.Count; i++)
+				{
+					SavedSysInt item = theData.SysItems[i];
+					ModSaveEntityRef targetRef;
+					if (!lookup.TryGetValue(item.EntityId, out targetRef))
+					{
+						Log("还原系统条目失败：找不到实体 entityId=" + item.EntityId + " field=" + item.FieldIndex + "（已跳过）");
+						continue;
+					}
+					GameObject target = targetRef.AsGameObject;
+					if (target == null)
+					{
+						Log("系统条目仅支持 GameObject 实体: entityId=" + item.EntityId + " field=" + item.FieldIndex + "（已跳过）");
+						continue;
+					}
+					if (item.FieldIndex >= 0 && item.FieldIndex <= 3)
+					{
+						Zombie zombie = target as Zombie;
+						if (zombie == null) { Log("系统条目类型不符（期望 Zombie）: entityId=" + item.EntityId + " field=" + item.FieldIndex + "（已跳过）"); continue; }
+						switch (item.FieldIndex)
+						{
+							case 0: zombie.mModZombieDefId = item.Value; break;
+							case 1: zombie.mModShootInterval = item.Value; break;
+							case 2: zombie.mModShootCounter = item.Value; break;
+							case 3: zombie.mModProjectileType = item.Value; break;
+						}
+					}
+					else if (item.FieldIndex >= 4 && item.FieldIndex <= 7)
+					{
+						Plant plant = target as Plant;
+						if (plant == null) { Log("系统条目类型不符（期望 Plant）: entityId=" + item.EntityId + " field=" + item.FieldIndex + "（已跳过）"); continue; }
+						switch (item.FieldIndex)
+						{
+							case 4: plant.mModFormIndex = item.Value; break;
+							case 5: plant.mModFormSwitchCooldown = item.Value; break;
+							case 6: plant.mModFormSunCounter = item.Value; break;
+							case 7: plant.mModFormAttackCounter = item.Value; break;
+						}
+					}
+					else
+					{
+						Log("未知系统条目 fieldIndex=" + item.FieldIndex + " entityId=" + item.EntityId + "（已跳过）");
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				Log("还原 MOD 数据异常（已忽略，读档继续）: " + ex.Message);
+			}
+		}
+
+		private static void TryApplyKv(Dictionary<string, Dictionary<string, string>> theStore, string theOwner, string theKey, string theValue, string theContext)
+		{
+			if (theStore == null) return;
+			string reason = null;
+			if (!IsValidOwner(theOwner, out reason) || !IsValidKey(theKey, out reason))
+			{
+				Log("还原时跳过非法条目: " + theContext + " owner=" + (theOwner ?? "<null>") + " key=" + (theKey ?? "<null>") + " reason=" + reason);
+				return;
+			}
+			if (theValue == null) return;
+			int valueBytes = Utf8Bytes(theValue);
+			if (valueBytes > MaxValueBytes)
+			{
+				Log("还原时跳过超限条目: " + theContext + " owner=" + theOwner + " key=" + theKey + " valueBytes=" + valueBytes);
+				return;
+			}
+			Dictionary<string, string> ownerMap;
+			if (!theStore.TryGetValue(theOwner, out ownerMap) || ownerMap == null) ownerMap = new Dictionary<string, string>(StringComparer.Ordinal);
+			int existing = OwnerCarrierBytes(ownerMap, theKey);
+			int keyBytes = Utf8Bytes(theKey);
+			if (existing + keyBytes + valueBytes > MaxOwnerCarrierBytes)
+			{
+				Log("还原时跳过超限条目: " + theContext + " owner=" + theOwner + " key=" + theKey + " reason=owner 载体累计超过256KB");
+				return;
+			}
+			theStore[theOwner] = ownerMap;
+			ownerMap[theKey] = theValue;
+		}
+
+		internal static void EnsureEntityNextIdAbove(Board theBoard)
+		{
+			if (theBoard == null) return;
+			try
+			{
+				int maxId = -1;
+				List<ModSaveEntityRef> entities = CollectEntities(theBoard);
+				for (int i = 0; i < entities.Count; i++)
+				{
+					GameObject g = entities[i] != null ? entities[i].AsGameObject : null;
+					if (g != null && g.ModSaveId > maxId) maxId = g.ModSaveId;
+				}
+				GameObject.EnsureNextIdAbove(maxId);
+			}
+			catch (Exception ex)
+			{
+				Log("修复 nextId 异常（已忽略）: " + ex.Message);
+			}
+		}
+
+		// ================= 卸载清理（只清内存，不删存档文件） =================
+		internal static int PurgeOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return 0;
+			try
+			{
+				LawnApp app = Sexy.GlobalStaticVars.gLawnApp as LawnApp;
+				Board board = app != null ? app.mBoard : null;
+				return PurgeOwner(board, theOwnerId);
+			}
+			catch (Exception ex)
+			{
+				Log("清理 owner 内存数据异常（已忽略）: " + ex.Message);
+				return 0;
+			}
+		}
+
+		internal static int PurgeOwner(Board theBoard, string theOwnerId)
+		{
+			if (theBoard == null || string.IsNullOrEmpty(theOwnerId)) return 0;
+			try
+			{
+				Board board = theBoard;
+				int removed = 0;
+				if (board.mModData != null && board.mModData.Remove(theOwnerId)) removed++;
+				List<ModSaveEntityRef> entities = CollectEntities(board);
+				for (int i = 0; i < entities.Count; i++)
+				{
+					Dictionary<string, Dictionary<string, string>> data = entities[i] != null ? entities[i].Data : null;
+					if (data != null && data.Remove(theOwnerId)) removed++;
+				}
+				if (removed > 0) Log("MOD 卸载清理内存数据: owner=" + theOwnerId + " carriers=" + removed + "（存档文件中的历史数据保留）");
+				return removed;
+			}
+			catch (Exception ex)
+			{
+				Log("清理 owner 内存数据异常（已忽略）: " + ex.Message);
+				return 0;
+			}
+		}
+	}
+}

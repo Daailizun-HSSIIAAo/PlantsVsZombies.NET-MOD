@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text;
 using Lawn;
 using Lawn.Modding;
+using Newtonsoft.Json.Linq;
 
 namespace EliteWaves
 {
@@ -26,6 +27,7 @@ namespace EliteWaves
 		private const string EliteChanceId = "elite_waves.elite_chance";
 		private const string UnlimitedId = "elite_waves.unlimited";
 		private const string DemoElitesId = "elite_waves.demo_elites";
+		private const string StateKey = "elite_waves.system1_pending_v1";
 		private static readonly string[] sRatioLabels = new string[] { "1/10", "1/8", "1/5", "1/4", "1/3", "1/2", "1/1", "2/1" };
 		private static readonly int[] sRatioNum = new int[] { 1, 1, 1, 1, 1, 1, 1, 2 };
 		private static readonly int[] sRatioDen = new int[] { 10, 8, 5, 4, 3, 2, 1, 1 };
@@ -78,6 +80,7 @@ namespace EliteWaves
 			ModEvents.ZombieAdded += OnZombieAdded;
 			ModEvents.LevelWon += OnLevelEnded;
 			ModEvents.LevelLost += OnLevelEnded;
+			ModEvents.LevelLoaded += OnLevelLoaded;
 			ModMenuRegistry.RegisterItem("elite_waves.inspect", "查看本关精英允许池与最近一波结果", OnMenuInspect);
 			ModMenuRegistry.RegisterItem("elite_waves.reload", "重新加载精英配置文件", OnMenuReload);
 			EliteWavesSelfTests.RunAll();
@@ -92,6 +95,7 @@ namespace EliteWaves
 			ModEvents.ZombieAdded -= OnZombieAdded;
 			ModEvents.LevelWon -= OnLevelEnded;
 			ModEvents.LevelLost -= OnLevelEnded;
+			ModEvents.LevelLoaded -= OnLevelLoaded;
 			sBoard = null;
 			sEffective = EliteWavesEffective.Disabled;
 			sPool.Clear();
@@ -265,6 +269,7 @@ namespace EliteWaves
 			if (e == null || e.Board == null) return;
 			CleanupPending("新关卡开始清理旧状态");
 			sBoard = e.Board;
+			ModSaveApi.ClearOwnerBoardData(sBoard);
 			sCurrentWave = -1;
 			sRowPoints = new int[5];
 			int gm = ModSceneQuery.GameMode(sBoard);
@@ -317,6 +322,7 @@ namespace EliteWaves
 			sLastSummary = "wave=" + wave + " originalPoints=" + originalPoints + " ratio=" + sRatioLabels[ratioIdx] + " budget=" + budget + " planCount=" + plan.Length + " selected=" + result.Selected.Count + " spent=" + result.Spent + " remaining=" + result.Remaining + " overdraw=" + result.Overdraw;
 			EliteWavesLog.Info("[系统1 选怪] " + sLastSummary);
 			EliteWavesLog.Info("[系统1 波次详情] wave=" + wave + " plan=[" + countText.ToString().Trim() + "] selected=[" + selectedText + "] unlimited=" + unlimited + " safetyAborted=" + result.SafetyAborted);
+			SaveStateToBoard();
 		}
 
 		private static void OnZombieAdded(object sender, ModZombieEventArgs e)
@@ -364,6 +370,141 @@ namespace EliteWaves
 			{
 				EliteWavesLog.Warn("[系统1] TransformZombie 失败，保持普通且不重试: wave=" + sCurrentWave + " type=" + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + entry.Id);
 			}
+			SaveStateToBoard();
+		}
+
+		/// <summary>读档完成（ModSaveApi 数据段还原之后）：恢复系统1本波待转化队列与行点数，读档后继续按原计划转化。</summary>
+		private static void OnLevelLoaded(object sender, ModBoardEventArgs e)
+		{
+			if (e == null || e.Board == null) return;
+			CleanupPending("读档前清理旧棋盘状态");
+			sBoard = e.Board;
+			sCurrentWave = -1;
+			sRowPoints = new int[5];
+			sCurrentPlan = null;
+			sPoolRetryCooldown = 0;
+			int gm = ModSceneQuery.GameMode(sBoard);
+			int waves = ModWaveApi.GetNumWaves(sBoard);
+			sEffective = ResolveEffectiveSystem(gm, waves, GetConfiguredSystemIndex());
+			if (sEffective == EliteWavesEffective.Disabled)
+			{
+				sPool.Clear();
+				EliteWavesLog.Info("LevelLoaded: 我是僵尸模式，精英出怪保持禁用");
+				return;
+			}
+			ResolvePoolForBoard(gm, "LevelLoaded");
+			string saved = ModSaveApi.GetBoardData(sBoard, StateKey);
+			if (string.IsNullOrEmpty(saved))
+			{
+				EliteWavesLog.Info("LevelLoaded: mode=" + (GameMode)gm + " waves=" + waves + " effective=" + sEffective + " 无已保存的系统1待转化状态");
+				return;
+			}
+			if (!RestoreStateFromJson(saved))
+			{
+				ModSaveApi.RemoveBoardData(sBoard, StateKey);
+			}
+		}
+
+		/// <summary>把系统1当前波待转化队列 + 五行精英点数 + 最近摘要实时写入关卡级 MOD 数据（随后自动随存档持久化）。</summary>
+		private static void SaveStateToBoard()
+		{
+			if (sBoard == null) return;
+			if (sEffective != EliteWavesEffective.System1 || sCurrentPlan == null)
+			{
+				ModSaveApi.RemoveBoardData(sBoard, StateKey);
+				return;
+			}
+			try
+			{
+				JObject root = new JObject();
+				root["v"] = 1;
+				root["wave"] = sCurrentWave;
+				JArray rows = new JArray();
+				for (int i = 0; i < sRowPoints.Length; i++) rows.Add(sRowPoints[i]);
+				root["rowPoints"] = rows;
+				JArray pending = new JArray();
+				foreach (KeyValuePair<int, Queue<EliteWavesPoolEntry>> kv in sCurrentPlan.Pending)
+				{
+					if (kv.Value == null || kv.Value.Count == 0) continue;
+					JObject group = new JObject();
+					group["base"] = kv.Key;
+					JArray items = new JArray();
+					foreach (EliteWavesPoolEntry entry in kv.Value)
+					{
+						items.Add(new JObject { ["id"] = entry.Id, ["archetypeId"] = entry.ArchetypeId, ["points"] = entry.ElitePoints, ["base"] = entry.BaseZombieType });
+					}
+					group["items"] = items;
+					pending.Add(group);
+				}
+				root["pending"] = pending;
+				root["summary"] = sLastSummary ?? string.Empty;
+				string json = root.ToString(Newtonsoft.Json.Formatting.None);
+				ModSaveApi.SetBoardData(sBoard, StateKey, json);
+			}
+			catch (Exception ex)
+			{
+				EliteWavesLog.Warn("保存系统1待转化状态异常（已忽略）: " + ex.Message);
+			}
+		}
+
+		private static bool RestoreStateFromJson(string theJson)
+		{
+			try
+			{
+				JObject root = JObject.Parse(theJson);
+				int version = (int)(root["v"] ?? 1);
+				if (version != 1)
+				{
+					EliteWavesLog.Warn("LevelLoaded 状态版本不识别，忽略: v=" + version);
+					return false;
+				}
+				EliteWavesWavePlan plan = new EliteWavesWavePlan();
+				JArray rows = root["rowPoints"] as JArray;
+				int[] restoredRows = new int[5];
+				if (rows != null)
+				{
+					for (int i = 0; i < 5 && i < rows.Count; i++) restoredRows[i] = (int)rows[i];
+				}
+				JArray pending = root["pending"] as JArray;
+				int restoredCount = 0;
+				if (pending != null)
+				{
+					foreach (JToken groupToken in pending)
+					{
+						int baseType = (int)(groupToken["base"] ?? 0);
+						JArray items = groupToken["items"] as JArray;
+						if (items == null) continue;
+						Queue<EliteWavesPoolEntry> queue = new Queue<EliteWavesPoolEntry>();
+						foreach (JToken item in items)
+						{
+							string id = (string)item["id"];
+							if (string.IsNullOrEmpty(id)) continue;
+							int archetypeId = ModContentRegistry.GetZombieArchetypeId(id);
+							ModZombieArchetypeDefinition def = archetypeId >= 0 ? ModContentRegistry.GetZombieArchetype(archetypeId) : null;
+							if (def == null || !def.IsActive)
+							{
+								EliteWavesLog.Warn("LevelLoaded 恢复队列跳过未注册/未激活精英: " + id);
+								continue;
+							}
+							EliteWavesPoolEntry entry = new EliteWavesPoolEntry();
+							entry.Id = def.Id; entry.ArchetypeId = archetypeId; entry.BaseZombieType = def.BaseZombieType; entry.ElitePoints = def.ElitePoints;
+							queue.Enqueue(entry); plan.Selected.Add(entry); restoredCount++;
+						}
+						if (queue.Count > 0) plan.Pending[baseType] = queue;
+					}
+				}
+				sCurrentPlan = plan;
+				sCurrentWave = (int)(root["wave"] ?? -1);
+				sRowPoints = restoredRows;
+				sLastSummary = (string)(root["summary"] ?? string.Empty);
+				EliteWavesLog.Info("LevelLoaded 已恢复系统1待转化状态: wave=" + sCurrentWave + " pending=" + restoredCount + " rowPoints=[" + string.Join(",", sRowPoints) + "]");
+				return true;
+			}
+			catch (Exception ex)
+			{
+				EliteWavesLog.Warn("LevelLoaded 恢复系统1状态失败，已清空该状态: " + ex.Message);
+				return false;
+			}
 		}
 
 		private static void OnLevelEnded(object sender, ModBoardEventArgs e)
@@ -391,6 +532,7 @@ namespace EliteWaves
 				sCurrentPlan = null;
 			}
 			sRowPoints = new int[5];
+			if (sBoard != null) ModSaveApi.RemoveBoardData(sBoard, StateKey);
 		}
 
 		private static double NextUnit()

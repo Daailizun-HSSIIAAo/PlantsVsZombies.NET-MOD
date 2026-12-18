@@ -525,3 +525,7 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 ## 精英出怪编排（elite_waves）
 
 独立官方玩法 MOD `Mods/Official/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 按每波原版僵尸点数预算与最低行贪心配平选怪（可弃置余额、可无限制超支），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，内容 MOD 也可在代码中调用 `EliteWavesApi.RegisterAllowed / RegisterRule / RegisterDefaultAllowed` 直接为自己的精英声明出怪关卡（Owner 隔离、热重载自动清理）；MOD 菜单可切换系统、预算倍率（默认 1/5）、随机概率（默认 1/5）、无限制开关与内置演示精英；默认配置与完整说明见 [ELITE_WAVES.md](ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。
+
+## MOD 自定义数据存档（ModSaveApi）
+
+引擎公开 `Lawn.Modding.ModSaveApi`：Board 与全部实体（Zombie/Plant/Projectile/Coin 及非 GameObject 的 LawnMower/GridItem）可按 owner/key/value(string) 写入自定义数据，游戏在原版存档点把追加的 MOD 数据段自动写入存档，读档时按实体持久化 id 自动还原并触发 `ModEvents.LevelLoaded`。写入/删除/清空严格 owner 隔离，读取与枚举全开放（任何 MOD 可读任意 owner）；单值≤64KB、单 owner 单载体≤256KB、单存档段≤1MB，超限/坏段/异常只记日志不影响原版存档；旧档兼容，原版字段与实体布局零改动。系统内置条目同时修复 Zombie 4 个 mMod* 字段与 Plant 4 个 mMod* 字段（精英原型/射击状态/植物形态与计时器）读档丢失，且读档后修复 `nextId`；卸载清内存保留存档数据，池化实体回收清空。使用方法与边界见 [MOD_SAVE_API.md](MOD_SAVE_API.md)；`elite_waves` 系统1已接入，让本波待转化队列与五行点数随存档恢复。

@@ -1,4 +1,6 @@
-﻿using System;
+using System;
+using System;
+using System.Collections.Generic;
 using Sexy;
 
 namespace Lawn
@@ -22,6 +24,8 @@ namespace Lawn
 		protected virtual void Reset()
 		{
 			this.id = GameObject.nextId++;
+			if (this.mModData == null) this.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+			else this.mModData.Clear();
 			this.mX = 0;
 			this.mY = 0;
 			this.mWidth = 0;
@@ -192,6 +196,19 @@ namespace Lawn
 		protected int id;
 
 		
+		/// <summary>读档后把自增 id 抬到所有已还原实体最大 id 之上，避免新刷实体与恢复的旧 id 碰撞。</summary>
+		internal static void EnsureNextIdAbove(int theMaxId)
+		{
+			if (theMaxId < 0) return;
+			if (GameObject.nextId <= theMaxId) GameObject.nextId = theMaxId + 1;
+		}
+
+		/// <summary>MOD 持久化数据存储：owner → key → value。写入/删除由 ModSaveApi 按 owner 隔离，读取与枚举全开放。</summary>
+		public Dictionary<string, Dictionary<string, string>> mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+
+		/// <summary>供引擎存档/MOD API 读取的持久化实体 id（原版字段 protected）。</summary>
+		internal int ModSaveId { get { return this.id; } set { this.id = value; } }
+
 		private static int nextId;
 	}
 }

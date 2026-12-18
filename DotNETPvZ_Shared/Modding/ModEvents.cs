@@ -203,6 +203,9 @@ namespace Lawn.Modding
 		/// <summary>关卡开始（Board.StartLevel 入口）。</summary>
 		public static event EventHandler<ModBoardEventArgs> LevelStarted;
 
+		/// <summary>读档完成：Board.LoadFromFile 已还原实体、MOD 数据、系统内置 mMod* 字段并修复 nextId 后触发（不走 LevelStarted）。</summary>
+		public static event EventHandler<ModBoardEventArgs> LevelLoaded;
+
 		/// <summary>一波僵尸开始生成（Wave 为 mCurrentWave 快照）。</summary>
 		public static event EventHandler<ModBoardEventArgs> WaveStarted;
 
@@ -277,7 +280,7 @@ namespace Lawn.Modding
 			{
 				return UpdateFrame != null || KeyPressed != null || SunChanged != null || UIDraw != null || ModsLoaded != null
 					|| ModUnloading != null || ModReloaded != null
-					|| LevelStarted != null || WaveStarted != null || LevelWon != null || LevelLost != null
+					|| LevelStarted != null || LevelLoaded != null || WaveStarted != null || LevelWon != null || LevelLost != null
 					|| PlantAdded != null || PlantDied != null || PlantRemoved != null || PlantUpdated != null || PlantFormChanged != null || PlantProducedSun != null
 					|| ZombieAdded != null || ZombieDamaged != null || ZombieDied != null || ZombieRemoved != null || ZombieUpdated != null
 					|| ProjectileAdded != null || ProjectileHit != null || ProjectileRemoved != null || ProjectileUpdated != null
@@ -376,6 +379,7 @@ namespace Lawn.Modding
 			ModUnloading = WithoutAssembly(ModUnloading, theAssembly);
 			ModReloaded = WithoutAssembly(ModReloaded, theAssembly);
 			LevelStarted = WithoutAssembly(LevelStarted, theAssembly);
+			LevelLoaded = WithoutAssembly(LevelLoaded, theAssembly);
 			WaveStarted = WithoutAssembly(WaveStarted, theAssembly);
 			LevelWon = WithoutAssembly(LevelWon, theAssembly);
 			LevelLost = WithoutAssembly(LevelLost, theAssembly);
@@ -424,6 +428,17 @@ namespace Lawn.Modding
 		internal static void RaiseLevelStarted(Lawn.Board theBoard)
 		{
 			EventHandler<ModBoardEventArgs> handler = LevelStarted;
+			if (handler == null || theBoard == null)
+			{
+				return;
+			}
+			SafeInvoke(handler, null, new ModBoardEventArgs { Board = theBoard, Level = theBoard.mLevel });
+		}
+
+		/// <summary>读档数据还原完成后触发，供 MOD 重新初始化派生状态/清瞬态数据/重解析配置。</summary>
+		internal static void RaiseLevelLoaded(Lawn.Board theBoard)
+		{
+			EventHandler<ModBoardEventArgs> handler = LevelLoaded;
 			if (handler == null || theBoard == null)
 			{
 				return;

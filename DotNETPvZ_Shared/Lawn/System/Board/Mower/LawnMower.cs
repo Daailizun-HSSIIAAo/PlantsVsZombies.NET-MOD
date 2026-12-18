@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Sexy;
 using Sexy.TodLib;
@@ -34,6 +34,8 @@ namespace Lawn
 		
 		private void Reset()
 		{
+			if (this.mModData == null) this.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+			else this.mModData.Clear();
 			this.mApp = null;
 			this.mBoard = null;
 			this.mPosX = 0f;
@@ -53,6 +55,9 @@ namespace Lawn
 			this.mMowerHeight = MowerHeight.MOWER_HEIGHT_LAND;
 			this.mLastPortalX = 0;
 		}
+
+		/// <summary>MOD 持久化数据存储：owner → key → value（虽不继承 GameObject，也统一支持 ModSaveApi；池化回收时清空）。</summary>
+		public Dictionary<string, Dictionary<string, string>> mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 
 		
 		public void LawnMowerInitialize(int theRow)
