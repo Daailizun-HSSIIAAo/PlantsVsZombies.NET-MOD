@@ -180,10 +180,21 @@ namespace EliteWaves
 		/// <summary>返回本关命中的 allowed Id 列表（单条 AND、多条并集按 id 去重）；无规则命中时使用 defaultAllowed。</summary>
 		public string[] MatchAllowedIds(int theGameMode, int theLevel, string theCustomLevelId)
 		{
+			bool anyRuleMatched;
+			string[] matched = MatchRuleAllowedIds(theGameMode, theLevel, theCustomLevelId, out anyRuleMatched);
+			if (anyRuleMatched) return matched;
+			List<string> defaults = new List<string>();
+			for (int i = 0; i < this.DefaultAllowed.Length; i++) AddUnique(defaults, this.DefaultAllowed[i]);
+			return defaults.ToArray();
+		}
+
+		/// <summary>只汇总 JSON 中命中的规则（不含 defaultAllowed）；anyRuleMatched 表示是否至少命中一条规则。</summary>
+		public string[] MatchRuleAllowedIds(int theGameMode, int theLevel, string theCustomLevelId, out bool anyRuleMatched)
+		{
 			GameMode mode = (GameMode)theGameMode;
 			bool adventureLike = mode == GameMode.GAMEMODE_ADVENTURE || (mode >= GameMode.GAMEMODE_QUICKPLAY_1 && mode <= GameMode.GAMEMODE_QUICKPLAY_50);
 			List<string> result = new List<string>();
-			bool anyRuleMatched = false;
+			anyRuleMatched = false;
 			for (int i = 0; i < this.Rules.Length; i++)
 			{
 				EliteWavesRule r = this.Rules[i];
@@ -205,8 +216,6 @@ namespace EliteWaves
 				anyRuleMatched = true;
 				for (int a = 0; a < r.Allowed.Length; a++) AddUnique(result, r.Allowed[a]);
 			}
-			if (anyRuleMatched) return result.ToArray();
-			for (int i = 0; i < this.DefaultAllowed.Length; i++) AddUnique(result, this.DefaultAllowed[i]);
 			return result.ToArray();
 		}
 

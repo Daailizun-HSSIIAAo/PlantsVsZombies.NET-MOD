@@ -7,7 +7,9 @@
 - **源码**：[Mods/Official/elite_waves](Official/elite_waves/)
 - **默认配置**：[config.json](Official/elite_waves/config.json)
 
-> `elite_waves` 只负责**出怪编排**，不会注册新的玩法 API，也不并入 `add_all`。精英原型由内容 MOD（例如 `elite_forms`、`add_all` 兼容的原型注册）提供；同时内置了两个低点数演示精英方便独立试玩，可在 MOD 菜单关闭。
+> `elite_waves` 只负责**出怪编排**，不并入 `add_all`，也不向 `add_all` 添加任何 API。精英原型由内容 MOD（例如 `elite_forms`、`add_all` 兼容的原型注册）提供；同时内置了两个低点数演示精英方便独立试玩，可在 MOD 菜单关闭。
+
+> 内容 MOD 可以在自己的代码中直接声明精英出怪关卡，见下方「在代码中注册允许池」。
 
 ---
 
@@ -98,6 +100,72 @@
 
 ---
 
+## 在代码中注册允许池（开发者 API）
+
+内容 MOD 无需修改全局 `config.json`，可在自己的 `OnModLoaded` 中通过引擎公开 API `Lawn.Modding.EliteWavesApi` 声明**自己注册的精英**在哪些关卡出场。两种来源（`config.json` 与代码规则）会合并：只要任一规则命中，就将命中的全部允许 Id 取并集去重。
+
+### 声明单个精英
+
+```csharp
+using Lawn;
+using Lawn.Modding;
+
+public static class MyEliteMod
+{
+    public static void OnModLoaded(ModInfo info)
+    {
+        // 先用 ModContentRegistry.RegisterZombieArchetype 或 AddAll 构建器注册原型
+        // ...
+
+        // 冒险模式 / QuickPlay 的 1、2、3 关允许出现
+        EliteWavesApi.RegisterAllowed("my_mod.elite_guardian", adventure: new[] { 1, 2, 3 });
+
+        // 任意匹配此 GameMode 枚举名的关卡允许出现
+        EliteWavesApi.RegisterAllowed("my_mod.elite_guardian",
+            gameModes: new[] { "GAMEMODE_CHALLENGE_BEGHOULED" });
+
+        // 自己的自定义关卡（由 ModLevelRegistry 注册的关卡 id）允许出现
+        EliteWavesApi.RegisterAllowed("my_mod.elite_guardian",
+            customLevelIds: new[] { "my_mod.level_1", "my_mod.level_2" });
+    }
+}
+```
+
+### 一条规则多个精英 / 多条件 AND
+
+```csharp
+// 同一规则中 adventure + customLevelIds 同时满足才命中（AND）
+EliteWavesApi.RegisterRule(
+    "my_mod.final_pool",                         // 规则 id：同 MOD 内重复注册会覆盖旧规则
+    new[] { "my_mod.elite_a", "my_mod.elite_b" }, // 允许多个精英 Id
+    adventure: new[] { 5 },
+    customLevelIds: new[] { "my_mod.level_5" });
+```
+
+- 一条规则内同时写 `adventure`、`gameModes`、`customLevelIds` 时，各字段条件为 **AND**。
+- 多次调用 `RegisterAllowed` / 注册多条规则时，命中结果取 **并集并按 Id 去重**。
+- `EliteWavesApi.RegisterRule` 同一 Owner 内相同 `ruleId` 会覆盖旧规则；不同 MOD 的规则互不冲突。
+- `EliteWavesApi.RegisterAllowed(...)` 每次调用创建独立规则；自动按调用方程序集归属 Owner。
+
+### 全局兜底（可选）
+
+```csharp
+// 当没有任何 config/code 规则命中时，与 config.json 的 defaultAllowed 合并作为兜底池
+EliteWavesApi.RegisterDefaultAllowed("my_mod.elite_rookie");
+```
+
+### 归属与清理
+
+- Owner 自动取调用 API 的 MOD 程序集；MOD 热重载/卸载时引擎自动移除该 MOD 注册的全部代码规则与全局兜底项。
+- 原型可在注册规则之前或之后注册；允许池在 `LevelStarted`（以及每波/出怪时的空池重试）按当时已注册且活跃的原型解析。
+- `adventure` 值域 `1..50`；`gameModes` 必须是有效的 `Lawn.GameMode` 枚举名字符串；空 Id、未知枚举、越界关号会在调用时抛 `ArgumentException` / `ArgumentOutOfRangeException`，便于开发期尽早发现错误。
+- 代码规则只是贡献允许池；仍由 `elite_waves` 的系统1/系统2 规则决定如何选怪、概率与转化。如果 `elite_waves` 未加载，这些规则只被保存，不会产生实际出怪效果。
+- 并提供只读查询用于调试：`EliteWavesApi.GetRules()`、`EliteWavesApi.GetAllowedIdsForContext(gameMode, level, customLevelId, out bool anyRuleMatched)`、`EliteWavesApi.GetDefaultAllowedIds()`、`EliteWavesApi.RemoveRule(ruleId)`、`EliteWavesApi.RemoveByOwner(ownerId)`。
+
+> 示例：内容 MOD `my_mod` 注册精英 `my_mod.elite_guardian` 后调用 `EliteWavesApi.RegisterAllowed("my_mod.elite_guardian", adventure: new[] { 1, 2, 3 })`，进入冒险前 3 关时允许池即包含该精英；不需要用户改动 `Mods/elite_waves/config.json`。
+
+---
+
 ## MOD 菜单设置
 
 设置会自动保存到 `Mods/elite_waves/mod_config.ini`：
@@ -125,7 +193,7 @@
 - 系统 2 每次命中：原类型、行号、目标精英、基础原型与概率；
 - 无效配置与转化失败告警。
 
-MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量上限、无限制超支、0 点精英、五行配平与偏斜弃置、系统2概率与权重、基底匹配、配置匹配/非法回退、有效系统解析，结果写入同一日志。
+MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量上限、无限制超支、0 点精英、五行配平与偏斜弃置、系统2概率与权重、基底匹配、配置匹配/非法回退、有效系统解析、代码规则/全局兜底/按 Owner 清理，结果写入同一日志。
 
 ---
 

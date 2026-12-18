@@ -222,8 +222,26 @@ namespace EliteWaves
 		{
 			sPool.Clear();
 			if (sBoard == null) return;
-			string[] ids = sConfig.MatchAllowedIds(theGameMode, ModSceneQuery.Level(sBoard), ModLevelRegistry.CurrentLevelId);
-			List<EliteWavesPoolEntry> resolved = EliteWavesConfig.ResolvePool(ids);
+			int level = ModSceneQuery.Level(sBoard);
+			string customId = ModLevelRegistry.CurrentLevelId;
+			bool configMatched, codeMatched;
+			string[] configRuleIds = sConfig.MatchRuleAllowedIds(theGameMode, level, customId, out configMatched);
+			string[] codeRuleIds = EliteWavesApi.GetAllowedIdsForContext(theGameMode, level, customId, out codeMatched);
+			List<string> ids = new List<string>();
+			if (configMatched || codeMatched)
+			{
+				// 配置文件规则与各 MOD 代码注册的规则取并集并按 id 去重。
+				for (int i = 0; i < configRuleIds.Length; i++) AddIdUnique(ids, configRuleIds[i]);
+				for (int i = 0; i < codeRuleIds.Length; i++) AddIdUnique(ids, codeRuleIds[i]);
+			}
+			else
+			{
+				// 无任何规则命中：config.json defaultAllowed 与代码注册的全局兜底允许项合并。
+				for (int i = 0; i < sConfig.DefaultAllowed.Length; i++) AddIdUnique(ids, sConfig.DefaultAllowed[i]);
+				string[] codeDefaults = EliteWavesApi.GetDefaultAllowedIds();
+				for (int i = 0; i < codeDefaults.Length; i++) AddIdUnique(ids, codeDefaults[i]);
+			}
+			List<EliteWavesPoolEntry> resolved = EliteWavesConfig.ResolvePool(ids.ToArray());
 			sPool.AddRange(resolved);
 			StringBuilder sb = new StringBuilder();
 			for (int i = 0; i < sPool.Count; i++)
@@ -231,7 +249,14 @@ namespace EliteWaves
 				if (i > 0) sb.Append(", ");
 				sb.Append(sPool[i].Id).Append("(base=").Append(sPool[i].BaseZombieType).Append(",points=").Append(sPool[i].ElitePoints).Append(")");
 			}
-			EliteWavesLog.Info("[" + theStage + "] 允许池解析: mode=" + ((GameMode)theGameMode) + " level=" + ModSceneQuery.Level(sBoard) + " custom=" + (ModLevelRegistry.CurrentLevelId ?? "-") + " ids=" + ids.Length + " resolved=" + sPool.Count + (sb.Length > 0 ? " -> " + sb : ""));
+			EliteWavesLog.Info("[" + theStage + "] 允许池解析: mode=" + ((GameMode)theGameMode) + " level=" + level + " custom=" + (customId ?? "-") + " configMatched=" + configMatched + " codeMatched=" + codeMatched + " ids=" + ids.Count + " resolved=" + sPool.Count + (sb.Length > 0 ? " -> " + sb : ""));
+		}
+
+		private static void AddIdUnique(List<string> theIds, string theId)
+		{
+			for (int i = 0; i < theIds.Count; i++)
+				if (string.Equals(theIds[i], theId, StringComparison.OrdinalIgnoreCase)) return;
+			theIds.Add(theId);
 		}
 
 		// ================= 事件 =================

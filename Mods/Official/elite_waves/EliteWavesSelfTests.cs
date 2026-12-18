@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Lawn;
+using Lawn.Modding;
 
 namespace EliteWaves
 {
@@ -153,6 +154,31 @@ namespace EliteWaves
 					&& EliteWavesMod.ResolveEffectiveSystem((int)GameMode.GAMEMODE_SCARY_POTTER_1, 0, 0) == EliteWavesEffective.System2
 					&& EliteWavesMod.ResolveEffectiveSystem((int)GameMode.GAMEMODE_ADVENTURE, 8, 0) == EliteWavesEffective.System1
 					&& EliteWavesMod.ResolveEffectiveSystem((int)GameMode.GAMEMODE_ADVENTURE, 8, 1) == EliteWavesEffective.System2;
+			});
+			Test("code API registers contextual rules, defaults and cleans up by owner", delegate
+			{
+				EliteWaveSpawnRule rule = EliteWavesApi.RegisterRule("selftest.rule", new[] { "alpha", "beta", "alpha" },
+					adventure: new[] { 1, 2 }, customLevelIds: new[] { "my.level" });
+				EliteWavesApi.RegisterAllowed("gamma", gameModes: new[] { "GAMEMODE_CHALLENGE_BEGHOULED" });
+				EliteWavesApi.RegisterDefaultAllowed("fallback_a", "fallback_b");
+				bool matched;
+				string[] a = EliteWavesApi.GetAllowedIdsForContext((int)GameMode.GAMEMODE_ADVENTURE, 1, "my.level", out matched);
+				string[] b = EliteWavesApi.GetAllowedIdsForContext((int)GameMode.GAMEMODE_CHALLENGE_BEGHOULED, 9, null, out bool matchedB);
+				string[] c = EliteWavesApi.GetAllowedIdsForContext((int)GameMode.GAMEMODE_ADVENTURE, 3, "other.level", out bool matchedC);
+				string[] defaults = EliteWavesApi.GetDefaultAllowedIds();
+				bool threw = false;
+				try { EliteWavesApi.RegisterAllowed("bad_no_filter"); }
+				catch (ArgumentException) { threw = true; }
+				int removed = EliteWavesApi.RemoveByOwner(rule.OwnerId);
+				string[] after = EliteWavesApi.GetDefaultAllowedIds();
+				bool ruleGone = true;
+				foreach (EliteWaveSpawnRule remaining in EliteWavesApi.GetRules())
+					if (remaining.OwnerId == rule.OwnerId) ruleGone = false;
+				return matched && a.Length == 2 && a[0] == "alpha" && a[1] == "beta"
+					&& matchedB && b.Length == 1 && b[0] == "gamma"
+					&& !matchedC && c.Length == 0
+					&& Array.IndexOf(defaults, "fallback_a") >= 0 && Array.IndexOf(defaults, "fallback_b") >= 0
+					&& threw && removed == 4 && Array.IndexOf(after, "fallback_a") < 0 && Array.IndexOf(after, "fallback_b") < 0 && ruleGone;
 			});
 			EliteWavesLog.Info("算法自检结果: " + (sFailed == 0 ? "PASS" : "FAIL") + " (" + sPassed + " passed, " + sFailed + " failed)");
 		}
