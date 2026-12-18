@@ -13,7 +13,42 @@ namespace Lawn
 			this.mWidth = Constants.PlantGallerySize.X;
 			this.mHeight = Constants.PlantGallerySize.Y;
 			int extra = Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes().Length;
-			if (extra > 0) this.mHeight += ((extra + 3) / 4) * (Constants.SMALL_SEEDPACKET_HEIGHT + Constants.Almanac_SeedSpace.Y);
+			if (extra > 0)
+			{
+				// 原版把 48 号变身茄子从网格移到了居中位置，自定义植物必须从所有原版格（含居中茄子）下方开始。
+				int startY = this.GetCustomPlantsStartY();
+				int pitchY = Constants.SMALL_SEEDPACKET_HEIGHT + Constants.Almanac_SeedSpace.Y;
+				int rows = (extra + 3) / 4;
+				int lastBottom = startY + (rows - 1) * pitchY + Constants.SMALL_SEEDPACKET_HEIGHT;
+				this.mHeight = Math.Max(this.mHeight, lastBottom + 8);
+			}
+		}
+
+		/// <summary>返回自定义植物区域的起始 Y：位于普通植物网格与居中的变身茄子两者最低边之下。</summary>
+		private int GetCustomPlantsStartY()
+		{
+			int pitchY = Constants.SMALL_SEEDPACKET_HEIGHT + Constants.Almanac_SeedSpace.Y;
+			int maxBottom = 0;
+			for (int i = 0; i < GameConstants.NUM_ALMANAC_SEEDS; i++)
+			{
+				SeedType seedType = (SeedType)i;
+				if (seedType == SeedType.SEED_IMITATER) continue;
+				int rowY = (int)(Constants.Almanac_SeedOffset.X + (int)seedType / 4 * pitchY);
+				maxBottom = Math.Max(maxBottom, rowY + Constants.SMALL_SEEDPACKET_HEIGHT);
+			}
+			maxBottom = Math.Max(maxBottom, Constants.Almanac_ImitatorPosition.Y + Constants.SMALL_SEEDPACKET_HEIGHT);
+			int gap = Math.Max(2, Constants.Almanac_SeedSpace.Y);
+			int startY = (int)Constants.Almanac_SeedOffset.X;
+			while (startY < maxBottom + gap) startY += pitchY;
+			return startY;
+		}
+
+		private void GetCustomPlantPosition(int theCustomIndex, ref int x, ref int y)
+		{
+			int pitchY = Constants.SMALL_SEEDPACKET_HEIGHT + Constants.Almanac_SeedSpace.Y;
+			int startY = this.GetCustomPlantsStartY();
+			x = (int)(Constants.Almanac_SeedOffset.X + theCustomIndex % 4 * (Constants.SMALL_SEEDPACKET_WIDTH + Constants.Almanac_SeedSpace.X));
+			y = startY + theCustomIndex / 4 * pitchY;
 		}
 
 		
@@ -71,9 +106,7 @@ namespace Lawn
 			{
 				int idx = System.Array.IndexOf(Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes(), (int)theSeedType);
 				if (idx < 0) { x = -10000; y = -10000; return; }
-				int slot = GameConstants.NUM_ALMANAC_SEEDS + idx;
-				x = (int)(Constants.Almanac_SeedOffset.X + slot % 4 * (Constants.SMALL_SEEDPACKET_WIDTH + Constants.Almanac_SeedSpace.X));
-				y = (int)(Constants.Almanac_SeedOffset.X + slot / 4 * (Constants.SMALL_SEEDPACKET_HEIGHT + Constants.Almanac_SeedSpace.Y));
+				this.GetCustomPlantPosition(idx, ref x, ref y);
 				return;
 			}
 			x = (int)(Constants.Almanac_SeedOffset.X + (int)theSeedType % 4 * (Constants.SMALL_SEEDPACKET_WIDTH + Constants.Almanac_SeedSpace.X));

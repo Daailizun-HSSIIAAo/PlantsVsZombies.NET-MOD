@@ -13,7 +13,33 @@ namespace Lawn
 			this.mWidth = Constants.ZombieGallerySize.X;
 			this.mHeight = Constants.ZombieGallerySize.Y;
 			int extra = this.GetCustomZombies().Length;
-			if (extra > 0) this.mHeight += ((extra + 2) / 3) * Constants.Almanac_ZombieSpace.Y;
+			if (extra > 0)
+			{
+				// 原版把雪人/小鬼/僵王等放在特殊位置（Boss、小鬼在底行居中/偏左），
+				// 自定义僵尸必须从所有原版条目（含特殊位置）的最低边之下开始，避免与僵王/小鬼重叠。
+				int startY = this.GetCustomZombiesStartY();
+				int rows = (extra + 2) / 3;
+				int itemHeight = (int)Constants.InvertAndScale(76f);
+				int lastBottom = startY + (rows - 1) * Constants.Almanac_ZombieSpace.Y + itemHeight;
+				this.mHeight = Math.Max(this.mHeight, lastBottom + 8);
+			}
+		}
+
+		/// <summary>返回自定义僵尸区域的起始 Y：低于原版普通网格与小鬼/僵王等特殊定位条目的最低边。</summary>
+		private int GetCustomZombiesStartY()
+		{
+			int itemHeight = (int)Constants.InvertAndScale(76f);
+			int maxBottom = 0;
+			for (int i = 0; i < GameConstants.NUM_ALMANAC_ZOMBIES; i++)
+			{
+				ZombieType zombieType = (ZombieType)i;
+				if (zombieType == ZombieType.ZOMBIE_INVALID) continue;
+				int px = 0, py = 0;
+				this.GetZombiePosition(zombieType, ref px, ref py);
+				maxBottom = Math.Max(maxBottom, py + itemHeight);
+			}
+			int gap = Math.Max(4, (int)Constants.InvertAndScale(4f));
+			return maxBottom + gap;
 		}
 
 		
@@ -38,9 +64,8 @@ namespace Lawn
 
 		public void GetCustomZombiePosition(int theIndex, ref int x, ref int y)
 		{
-			int slot = GameConstants.NUM_ALMANAC_ZOMBIES + theIndex;
-			x = (int)(slot % 3 * Constants.Almanac_ZombieSpace.X);
-			y = (int)(5 + slot / 3 * Constants.Almanac_ZombieSpace.Y);
+			x = theIndex % 3 * Constants.Almanac_ZombieSpace.X;
+			y = this.GetCustomZombiesStartY() + theIndex / 3 * Constants.Almanac_ZombieSpace.Y;
 		}
 
 		public int CustomZombieHitTest(int x, int y)
