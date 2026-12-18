@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 //using Microsoft.Phone.Tasks;
@@ -172,6 +172,23 @@ namespace Lawn
         }
 
 
+        public bool KillModMenuDialog()
+        {
+            Lawn.Modding.ModMenuRegistry.IsOpen = false;
+            Lawn.Modding.ModMenuRegistry.ClearOpenRequest();
+            if (Lawn.Modding.ModMenuRegistry.CloseHandler != null)
+            {
+                Lawn.Modding.ModMenuRegistry.CloseHandler();
+            }
+            if (base.GetDialog(Dialogs.DIALOG_MODMENU) == null)
+            {
+                return false;
+            }
+            this.KillDialog(Dialogs.DIALOG_MODMENU);
+            return true;
+        }
+
+
         public bool KillLeaderboardDialog()
         {
             if ((LeaderboardDialog)base.GetDialog(Dialogs.DIALOG_LEADERBOARD) == null)
@@ -218,7 +235,7 @@ namespace Lawn
             {
                 this.mBoard.mBoardFadeOutCounter = 3;
             }
-            if (!this.mTodCheatKeys && this.CanPauseNow())
+            if (!Lawn.Modding.ModDebugApi.PreventPause && !this.mTodCheatKeys && this.CanPauseNow())
             {
                 if (this.mBoard != null)
                 {
@@ -1117,6 +1134,58 @@ namespace Lawn
         }
 
 
+        /// <summary>打开原版风格的 MOD 菜单（由原版选项菜单里的「MOD 菜单」按钮或 MOD 请求触发）。</summary>
+        public void DoModMenu()
+        {
+            if (base.GetDialog(Dialogs.DIALOG_MODMENU) != null)
+            {
+                return;
+            }
+            if (Lawn.Modding.ModMenuRegistry.OpenHandler != null)
+            {
+                Lawn.Modding.ModMenuRegistry.OpenHandler();
+            }
+        }
+
+
+
+        /// <summary>打开某个 MOD 的详情面板（MOD 菜单列表/搜索结果点击 MOD 时调用；theModId 为 MOD 的 Id）。</summary>
+        public void DoModDetailDialog(string theModId)
+        {
+            if (base.GetDialog(Dialogs.DIALOG_MODDETAIL) != null)
+            {
+                return;
+            }
+            if (Lawn.Modding.ModMenuRegistry.OpenDetailHandler != null)
+            {
+                Lawn.Modding.ModMenuRegistry.OpenDetailHandler(theModId);
+            }
+        }
+
+
+        public bool KillModDetailDialog()
+        {
+            if (base.GetDialog(Dialogs.DIALOG_MODDETAIL) == null)
+            {
+                return false;
+            }
+            this.KillDialog(Dialogs.DIALOG_MODDETAIL);
+            this.RestoreModPanelFocus();
+            return true;
+        }
+
+
+        /// <summary>关闭 MOD 详情面板后，把焦点交还给仍打开的 MOD 菜单。</summary>
+        private void RestoreModPanelFocus()
+        {
+            Dialog modMenu = base.GetDialog(Dialogs.DIALOG_MODMENU);
+            if (modMenu != null)
+            {
+                this.mWidgetManager.SetFocus(modMenu);
+            }
+        }
+
+
         public void ShowLeaderboardDialog(LeaderBoardType aType)
         {
             this.FinishModelessDialogs();
@@ -1549,6 +1618,17 @@ namespace Lawn
                             return;
                         }
                         return;
+                    case Dialogs.DIALOG_MODMENU:
+                        this.KillModMenuDialog();
+                        if (this.mBoard != null)
+                        {
+                            this.RestartLoopingSounds();
+                            return;
+                        }
+                        return;
+                    case Dialogs.DIALOG_MODDETAIL:
+                        this.KillModDetailDialog();
+                        return;
                     case Dialogs.DIALOG_PREGAME_NAG:
                         this.DoRegister();
                         return;
@@ -1751,6 +1831,12 @@ namespace Lawn
                 LoadingScreen.gLoadingScreen.Update();
                 return;
             }
+            // MOD 事件总线：每逻辑帧一次（加载屏期间不触发）
+            Lawn.Modding.ModEvents.RaiseUpdateFrame(this.mUpdateCount);
+            if (Lawn.Modding.ModMenuRegistry.ConsumeOpenRequest())
+            {
+                this.DoModMenu();
+            }
             this.UpdatePlayTimeStats();
             int num = 1;
             if (GlobalStaticVars.gSlowMo)
@@ -1768,6 +1854,10 @@ namespace Lawn
             else if (GlobalStaticVars.gFastMo)
             {
                 num = 20;
+            }
+            else if (Lawn.Modding.ModDebugApi.SpeedMultiplier > 1)
+            {
+                num = Lawn.Modding.ModDebugApi.SpeedMultiplier;
             }
             int numUpdates = (_drawGameFrameNumber + 1) * 100 / 60 - (_drawGameFrameNumber) * 100 / 60;
             for (int j = 0; j < numUpdates; j++)
@@ -2238,6 +2328,10 @@ namespace Lawn
 
         public bool HasSeedType(SeedType theSeedType)
         {
+            if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)theSeedType))
+            {
+                return Lawn.Modding.ModContentRegistry.IsPlantAlwaysAvailable((int)theSeedType);
+            }
             if (theSeedType == SeedType.SEED_GATLINGPEA)
             {
                 return this.mPlayerInfo.mPurchases[0] > 0;
@@ -2245,6 +2339,10 @@ namespace Lawn
             if (this.IsTrialStageLocked() && theSeedType >= SeedType.SEED_JALAPENO)
             {
                 return false;
+            }
+            if (Lawn.Modding.ModLevelRegistry.IsRewardSeedUnlocked(this.mPlayerInfo, theSeedType))
+            {
+                return true;
             }
             if (theSeedType == SeedType.SEED_TWINSUNFLOWER)
             {
@@ -2768,6 +2866,8 @@ namespace Lawn
             this.mWidgetManager.DrawScreen();
             if(_showDebugScreen)
                 DrawDebugInfo(gameTime);
+            // MOD 事件总线：绘制覆盖层（modMenu 等）在 Widget 之后、EndFrame 之前绘制
+            Lawn.Modding.ModEvents.RaiseUIDraw(GlobalStaticVars.g, gameTime);
             GlobalStaticVars.g.EndFrame();
         }
         public void DrawDebugInfo(GameTime gameTime)
@@ -3808,6 +3908,15 @@ namespace Lawn
         public override void UpdateKeys(List<string> keynames)
         {
             Debug.OutputDebug<string>(JsonConvert.SerializeObject(keynames));
+            // MOD 事件总线：PC 平台按键入口（主循环轮询 Keyboard.GetState 后以键名调用）
+            foreach (string keyName in keynames)
+            {
+                int keyCode = Lawn.Modding.ModKeyMap.FromKeyName(keyName);
+                if (keyCode >= 0)
+                {
+                    Lawn.Modding.ModEvents.RaiseKeyPressed(keyCode);
+                }
+            }
             if (keynames.Contains("F3")) 
             {
                 _showDebugScreen = !_showDebugScreen;
@@ -3827,7 +3936,7 @@ namespace Lawn
         private const string PLACEHOLDER_CRAZYDAVE_0 = "[CRAZY_DAVE_{0}]";
 
 
-        public static string AppVersionNumber = "0.0.7.21";
+        public static string AppVersionNumber = "1.0.0";
 
 
         public Board mBoard;

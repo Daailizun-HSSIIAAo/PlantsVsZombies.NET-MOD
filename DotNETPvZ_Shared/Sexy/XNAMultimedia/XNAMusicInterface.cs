@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Media;
 
@@ -37,8 +37,37 @@ namespace Sexy
 		
 		public override bool LoadMusic(int theSongId, string theFileName)
 		{
-			this.mSongs[theSongId] = this.mContent.Load<Song>(theFileName);
-			return true;
+			try
+			{
+				this.mSongs[theSongId] = this.mContent.Load<Song>(theFileName);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				// 音乐加载失败不应导致游戏崩溃(例如 Media Foundation 不支持 OGG 音频格式)。
+				// 回退:尝试加载由 OGG 转码而来的 WAV 兼容版本(Content/music_wav)。
+				try
+				{
+					string fallbackFileName = theFileName.Replace("music/", "music_wav/");
+					this.mSongs[theSongId] = this.mContent.Load<Song>(fallbackFileName);
+					return true;
+				}
+				catch (Exception ex2)
+				{
+					try
+					{
+						System.IO.File.AppendAllText(
+							System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "pvz_music.log"),
+							theFileName + " -> " + ex.GetType().Name + ": " + ex.Message
+							+ " ; fallback -> " + ex2.GetType().Name + ": " + ex2.Message + System.Environment.NewLine);
+					}
+					catch
+					{
+					}
+					this.mSongs[theSongId] = null;
+					return false;
+				}
+			}
 		}
 
 		

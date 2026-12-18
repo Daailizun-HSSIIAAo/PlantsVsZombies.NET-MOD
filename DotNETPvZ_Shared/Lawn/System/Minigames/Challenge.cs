@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Xna.Framework;
 using Sexy;
 using Sexy.TodLib;
@@ -277,7 +277,9 @@ namespace Lawn
 			}
 			if (this.mApp.mGameMode != GameMode.GAMEMODE_INTRO)
 			{
-				if (this.mApp.mGameMode == GameMode.GAMEMODE_ADVENTURE)
+				// 冒险模式与 QuickPlay 1..50 没有 gChallengeDefs 条目（其下标从 SURVIVAL_NORMAL_STAGE_1 起算），
+				// 原先只排除了 GAMEMODE_ADVENTURE，QuickPlay 模式进入 Challenge.Init 时会数组越界崩溃。
+				if (this.mApp.mGameMode == GameMode.GAMEMODE_ADVENTURE || this.mApp.IsQuickPlayMode())
 				{
 					return;
 				}
@@ -2566,6 +2568,7 @@ namespace Lawn
 			}
 			this.mBoard.mLevelAwardSpawned = true;
 			this.mApp.mBoardResult = BoardResult.BOARDRESULT_WON;
+			Lawn.Modding.ModEvents.RaiseLevelWon(this.mBoard);
 			this.mApp.PlayFoley(FoleyType.FOLEY_SPAWN_SUN);
 			this.mBoard.AddCoin((int)num, (int)num2, theCoinType, CoinMotion.COIN_MOTION_COIN);
 			this.mApp.AddTodParticle(400f, 300f, 400000, ParticleEffect.PARTICLE_SCREEN_FLASH);

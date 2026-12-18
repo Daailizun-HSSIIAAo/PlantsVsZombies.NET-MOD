@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 
 namespace Lawn
@@ -12,6 +12,8 @@ namespace Lawn
 			this.mDialog = theDialog;
 			this.mWidth = Constants.PlantGallerySize.X;
 			this.mHeight = Constants.PlantGallerySize.Y;
+			int extra = Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes().Length;
+			if (extra > 0) this.mHeight += ((extra + 3) / 4) * (Constants.SMALL_SEEDPACKET_HEIGHT + Constants.Almanac_SeedSpace.Y);
 		}
 
 		
@@ -43,6 +45,16 @@ namespace Lawn
 					}
 				}
 			}
+			int[] customSeeds = Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes();
+			for (int ci = 0; ci < customSeeds.Length; ci++)
+			{
+				SeedType customSeed = (SeedType)customSeeds[ci];
+				int cx = 0, cy = 0;
+				this.GetSeedPosition(customSeed, ref cx, ref cy);
+				int cw = Constants.SMALL_SEEDPACKET_WIDTH;
+				int ch = Constants.SMALL_SEEDPACKET_HEIGHT;
+				if (x >= cx && y >= cy && x < cx + cw && y < cy + ch) return customSeed;
+			}
 			return SeedType.SEED_NONE;
 		}
 
@@ -53,6 +65,15 @@ namespace Lawn
 			{
 				x = Constants.Almanac_ImitatorPosition.X;
 				y = Constants.Almanac_ImitatorPosition.Y;
+				return;
+			}
+			if ((int)theSeedType >= Lawn.Modding.ModContentLimits.SeedBase)
+			{
+				int idx = System.Array.IndexOf(Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes(), (int)theSeedType);
+				if (idx < 0) { x = -10000; y = -10000; return; }
+				int slot = GameConstants.NUM_ALMANAC_SEEDS + idx;
+				x = (int)(Constants.Almanac_SeedOffset.X + slot % 4 * (Constants.SMALL_SEEDPACKET_WIDTH + Constants.Almanac_SeedSpace.X));
+				y = (int)(Constants.Almanac_SeedOffset.X + slot / 4 * (Constants.SMALL_SEEDPACKET_HEIGHT + Constants.Almanac_SeedSpace.Y));
 				return;
 			}
 			x = (int)(Constants.Almanac_SeedOffset.X + (int)theSeedType % 4 * (Constants.SMALL_SEEDPACKET_WIDTH + Constants.Almanac_SeedSpace.X));
@@ -84,6 +105,14 @@ namespace Lawn
 				}
 				flag = true;
 				flag2 = false;
+			}
+			int[] customSeeds = Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes();
+			for (int ci = 0; ci < customSeeds.Length; ci++)
+			{
+				SeedType customSeed = (SeedType)customSeeds[ci];
+				int cx = 0, cy = 0;
+				this.GetSeedPosition(customSeed, ref cx, ref cy);
+				SeedPacket.DrawSmallSeedPacket(g, (float)cx, (float)cy, customSeed, SeedType.SEED_NONE, 0f, 255, true, false, true, true);
 			}
 			g.EndHardwareClip();
 		}

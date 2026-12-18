@@ -1,0 +1,8 @@
+{
+  "id": "sunflower_boost",
+  "name": "向日葵产量翻倍 (Sunflower Boost)",
+  "version": "0.1.0",
+  "assembly": "SunflowerBoost.dll",
+  "order": 10,
+  "enabled": true
+}

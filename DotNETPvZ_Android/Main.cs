@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.Diagnostics;
 using Lawn;
@@ -71,7 +71,7 @@ namespace Sexy
 			GraphicsState.mGraphicsDeviceManager.DeviceReset += new EventHandler<EventArgs>(this.graphics_DeviceReset);
 			GraphicsState.mGraphicsDeviceManager.PreparingDeviceSettings += new EventHandler<PreparingDeviceSettingsEventArgs>(this.mGraphicsDeviceManager_PreparingDeviceSettings);
 			base.TargetElapsedTime = TimeSpan.FromSeconds(1.0/60);
-			base.Exiting += new EventHandler<EventArgs>(this.Main_Exiting);
+			base.Exiting += new EventHandler<ExitingEventArgs>(this.Main_Exiting);
 
 			//base.Window.AllowUserResizing = true;
 			base.Window.ClientSizeChanged += new EventHandler<EventArgs>(this.OnResize);
@@ -167,7 +167,7 @@ namespace Sexy
 			base.GraphicsDevice.PresentationParameters.PresentationInterval = PresentInterval.Immediate;
 		}
 
-		private void Main_Exiting(object sender, EventArgs e)
+		private void Main_Exiting(object sender, ExitingEventArgs e)
 		{
 			GlobalStaticVars.gSexyAppBase.AppExit();
 		}
@@ -185,6 +185,7 @@ namespace Sexy
 			GlobalStaticVars.gSexyAppBase.mIMEHandler = new MonoGame.IMEHelper.AndroidIMEHandler(this);
 			GlobalStaticVars.gSexyAppBase.mIMEHandler.TextInput += (s, e) =>
 			{
+				Android.Util.Log.Info("PVZ-IME", "KeyChar: '" + e.Character + "'");
 				GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
 			};
 
@@ -241,6 +242,8 @@ namespace Sexy
 			}
 			this.HandleInput(gameTime);
 			GlobalStaticVars.gSexyAppBase.UpdateApp(gameTime);
+			// IMEHelper：每帧更新输入法状态（点击输入区之外时收起虚拟键盘）
+			GlobalStaticVars.gSexyAppBase.mIMEHandler?.Update(gameTime);
 			if (!Main.trialModeChecked)
 			{
 				Main.trialModeChecked = true;
@@ -387,7 +390,23 @@ namespace Sexy
 			
 
 			this.previousGamepadState = state;
-			
+
+			// 硬件键盘：轮询新按下的键交给 UpdateKeys（MOD 事件总线 KeyPressed / modMenu 等）
+			KeyboardState keyboardState = Keyboard.GetState();
+			List<string> keynames = new List<string>();
+			foreach (Keys it in keyboardState.GetPressedKeys())
+			{
+				if (this.previousKeyboardState.IsKeyUp(it))
+				{
+					keynames.Add(it.ToString());
+				}
+			}
+			if (keynames.Count > 0)
+			{
+				GlobalStaticVars.gSexyAppBase.UpdateKeys(keynames);
+			}
+			this.previousKeyboardState = keyboardState;
+
 		}
 		
 

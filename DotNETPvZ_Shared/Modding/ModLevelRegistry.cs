@@ -1,0 +1,331 @@
+// ============================================================================
+// 关卡新增 API（MOD 外置内容通过公开注册表扩展原版选关入口）
+// * 支持迷你游戏 / 我是僵尸(I, Zombie) / 砸罐子(Vasebreaker) / 冒险模式；
+// * 每个自定义关卡绑定一个原版模板 GameMode 启动（完整复用对应规则/资源），并在
+//   棋盘初始化后通过 OnReady(board) 回调注入自定义内容（阳光、植物、僵尸、状态等）；
+// * 入口布局可配置：默认接在原版卡片列表尾部；调用 SetEntryPageSize(category, n)
+//   后原版 MiniGamesWidget 切换为 n 张/页的翻页模式（上一页/下一页/页码）。
+// ============================================================================
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Lawn.Modding
+{
+	public enum ModLevelCategory
+	{
+		MiniGame = 0,
+		IZombie = 1,
+		Vasebreaker = 2,
+		Adventure = 3
+	}
+
+	public sealed class ModLevelDefinition
+	{
+		public string OwnerId = string.Empty;
+		public string Id = string.Empty;
+		public string Name = string.Empty;
+		public ModLevelCategory Category;
+		/// <summary>原版 GameMode 的 int 值（例如 16=第一张迷你游戏；60=我是僵尸第一关；50=砸罐子第一关）。</summary>
+		public int TemplateGameMode;
+		public string Description = string.Empty;
+		/// <summary>关卡棋盘 StartLevel 初始化完成后回调；参数为当前 Board（object），可调用公开 API 定制关卡内容。</summary>
+		public Action<object> OnReady;
+		/// <summary>冒险模式专用：复用的原版冒险关卡布局/波次模板编号（1~50，以原版 QuickPlay 模式独立运行，不污染主线进度）。</summary>
+		public int AdventureTemplateLevel = 1;
+		/// <summary>冒险模式通关奖励植物（SeedType int；原版基础植物或商店植物；-1=无奖励）。首次通关自动解锁并保存。</summary>
+		public int RewardPlantSeedType = -1;
+	}
+
+	/// <summary>自定义关卡入口：不依赖原版四类选关页，直接注册为指定 MOD 的功能项（标签/作用域/需作弊模式可配）。</summary>
+	public sealed class ModLevelEntryDefinition
+	{
+		public string OwnerId = string.Empty;
+		public string Id = string.Empty;
+		public string Label = string.Empty;
+		public string Description = string.Empty;
+		/// <summary>点击入口时启动的自定义关卡 Id；若 OnActivate 非空则优先调用 OnActivate。</summary>
+		public string LevelId = string.Empty;
+		/// <summary>完全自定义的入口动作（可打开自定义 UI/商店/大地图等）；为空时启动 LevelId。</summary>
+		public Action OnActivate;
+		public ModMenuScope Scope = ModMenuScope.Menu;
+		public bool RequiresCheatMode;
+	}
+
+	public static class ModLevelRegistry
+	{
+		private static readonly List<ModLevelDefinition> sLevels = new List<ModLevelDefinition>();
+		private static readonly List<ModLevelEntryDefinition> sEntries = new List<ModLevelEntryDefinition>();
+		private static readonly Dictionary<ModLevelCategory, int> sPageSizes = new Dictionary<ModLevelCategory, int>();
+		private static readonly Dictionary<ModLevelCategory, string> sPageOwners = new Dictionary<ModLevelCategory, string>();
+		private static readonly object sLock = new object();
+		private static ModLevelDefinition sPending;
+		private static ModLevelDefinition sActiveDef;
+		private static readonly HashSet<string> sAdventureCompleted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		private static bool sProgressLoaded;
+		/// <summary>为 true 且主线已通关时，原版冒险按钮优先进入下一个未通关的自定义冒险关卡；全通关后回退原版。</summary>
+		public static bool EnableAdventureEntry;
+		public static string CurrentLevelId;
+
+		private static string ProgressFile
+		{
+			get { return System.IO.Path.Combine("Mods", "custom_level_progress.txt"); }
+		}
+
+		private static void LoadProgress()
+		{
+			if (sProgressLoaded) return;
+			sProgressLoaded = true;
+			try
+			{
+				if (System.IO.File.Exists(ProgressFile))
+				{
+					foreach (string line in System.IO.File.ReadAllLines(ProgressFile))
+					{
+						string id = line.Trim();
+						if (id.Length > 0) sAdventureCompleted.Add(id);
+					}
+				}
+			}
+			catch { }
+		}
+
+		public static bool IsAdventureLevelCompleted(string theId)
+		{
+			if (string.IsNullOrEmpty(theId)) return false;
+			lock (sLock) { LoadProgress(); return sAdventureCompleted.Contains(theId); }
+		}
+
+		/// <summary>注册（或按 Id 覆盖）一个自定义关卡，返回定义。</summary>
+		public static ModLevelDefinition Register(ModLevelDefinition theDefinition)
+		{
+			if (theDefinition == null || string.IsNullOrEmpty(theDefinition.Id)) throw new ArgumentException("关卡定义与 Id 不能为空");
+			if (string.IsNullOrEmpty(theDefinition.Name)) theDefinition.Name = theDefinition.Id;
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			int[] vals = (int[])Enum.GetValues(typeof(GameMode));
+			int max = vals.Length > 0 ? vals.Max() : 0;
+			if (theDefinition.Category == ModLevelCategory.Adventure)
+			{
+				theDefinition.AdventureTemplateLevel = Math.Max(1, Math.Min(50, theDefinition.AdventureTemplateLevel));
+			}
+			else if (theDefinition.TemplateGameMode < 0 || theDefinition.TemplateGameMode > max)
+				throw new ArgumentException("无效的 TemplateGameMode: " + theDefinition.TemplateGameMode);
+			lock (sLock)
+			{
+				ModLevelDefinition existing = sLevels.FirstOrDefault(l => string.Equals(l.Id, theDefinition.Id, StringComparison.OrdinalIgnoreCase));
+				if (existing != null)
+				{
+					if (!string.IsNullOrEmpty(existing.OwnerId) && !string.Equals(existing.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+						throw new InvalidOperationException("关卡 Id 冲突: " + theDefinition.Id + " 已属于 MOD " + existing.OwnerId + "，拒绝 " + owner + " 覆盖");
+					existing.OwnerId = owner;
+					existing.Name = theDefinition.Name; existing.Category = theDefinition.Category; existing.TemplateGameMode = theDefinition.TemplateGameMode;
+					existing.Description = theDefinition.Description; existing.OnReady = theDefinition.OnReady;
+					existing.AdventureTemplateLevel = theDefinition.AdventureTemplateLevel;
+					existing.RewardPlantSeedType = theDefinition.RewardPlantSeedType;
+					return existing;
+				}
+				theDefinition.OwnerId = owner;
+				sLevels.Add(theDefinition);
+				Console.WriteLine("[mod_level] 注册自定义关卡 " + theDefinition.Id + " (" + theDefinition.Name + ") 类别=" + theDefinition.Category + " 模板模式=" + theDefinition.TemplateGameMode);
+				return theDefinition;
+			}
+		}
+
+		public static IReadOnlyList<ModLevelDefinition> AllLevels
+		{
+			get { lock (sLock) { return sLevels.ToArray(); } }
+		}
+
+		public static IReadOnlyList<ModLevelDefinition> GetLevels(ModLevelCategory theCategory)
+		{
+			lock (sLock) { return sLevels.Where(l => l.Category == theCategory).ToArray(); }
+		}
+
+		/// <summary>
+		/// 注册自定义关卡入口：自动在 MOD 菜单对应 MOD 功能页生成入口项；默认点击启动 LevelId，亦可提供 OnActivate 自定义行为。
+		/// 返回入口定义；同 owner 同 Id 覆盖更新，不同 owner 冲突拒绝。
+		/// </summary>
+		public static ModLevelEntryDefinition RegisterEntry(ModLevelEntryDefinition theEntry)
+		{
+			if (theEntry == null || string.IsNullOrEmpty(theEntry.Id)) throw new ArgumentException("入口定义与 Id 不能为空");
+			if (string.IsNullOrEmpty(theEntry.Label)) theEntry.Label = theEntry.Id;
+			if (theEntry.OnActivate == null && string.IsNullOrEmpty(theEntry.LevelId)) throw new ArgumentException("自定义关卡入口必须指定 LevelId 或 OnActivate");
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			ModLevelEntryDefinition stored;
+			lock (sLock)
+			{
+				ModLevelEntryDefinition existing = sEntries.FirstOrDefault(e => string.Equals(e.Id, theEntry.Id, StringComparison.OrdinalIgnoreCase));
+				if (existing != null)
+				{
+					if (!string.IsNullOrEmpty(existing.OwnerId) && !string.Equals(existing.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+						throw new InvalidOperationException("关卡入口 Id 冲突: " + theEntry.Id + " 已属于 MOD " + existing.OwnerId);
+					sEntries.Remove(existing);
+				}
+				theEntry.OwnerId = owner;
+				sEntries.Add(theEntry);
+				stored = theEntry;
+			}
+			// 通过 MOD 菜单的功能项提供自定义入口（owner 作用域确保归属真实 MOD）。
+			Action activate = delegate
+			{
+				try
+				{
+					if (stored.OnActivate != null) { stored.OnActivate(); return; }
+					if (!string.IsNullOrEmpty(stored.LevelId)) LaunchCustomLevel(stored.LevelId);
+				}
+				catch (Exception ex) { Console.WriteLine("[mod_level] 自定义入口 " + stored.Id + " 执行异常: " + ex.Message); }
+			};
+			using (ModContext.Activate(new ModOwner(owner, owner, System.Reflection.Assembly.GetCallingAssembly())))
+				ModMenuRegistry.RegisterItem("modlevel.entry." + theEntry.OwnerId + "." + theEntry.Id, theEntry.Label, activate, theEntry.Scope, theEntry.RequiresCheatMode);
+			Console.WriteLine("[mod_level] 注册自定义关卡入口 " + theEntry.Id + " (" + theEntry.Label + ") -> " + (theEntry.OnActivate != null ? "自定义动作" : theEntry.LevelId));
+			return stored;
+		}
+
+		public static IReadOnlyList<ModLevelEntryDefinition> Entries { get { lock (sLock) { return sEntries.ToArray(); } } }
+
+		/// <summary>配置某类原版入口的每页卡片数；0=保持原版平铺/横向滚动。设置 1~20 即启用原版选择器分页。</summary>
+		public static void SetEntryPageSize(ModLevelCategory theCategory, int thePageSize)
+		{
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock) { sPageSizes[theCategory] = Math.Max(0, thePageSize); sPageOwners[theCategory] = owner; }
+		}
+
+		/// <summary>注销某 MOD 注册的关卡并恢复它接管的分页设置（热重载/卸载清理）。</summary>
+		public static int UnregisterByOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return 0;
+			int n;
+			lock (sLock)
+			{
+				n = sLevels.RemoveAll(l => l != null && string.Equals(l.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase));
+				List<ModLevelEntryDefinition> ownedEntries = sEntries.Where(e => e != null && string.Equals(e.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)).ToList();
+				foreach (ModLevelEntryDefinition e in ownedEntries)
+				{
+					sEntries.Remove(e);
+					ModMenuRegistry.UnregisterItem("modlevel.entry." + e.OwnerId + "." + e.Id);
+				}
+				foreach (ModLevelCategory cat in new List<ModLevelCategory>(sPageOwners.Keys))
+				{
+					string po;
+					if (sPageOwners.TryGetValue(cat, out po) && string.Equals(po, theOwnerId, StringComparison.OrdinalIgnoreCase))
+					{
+						sPageOwners.Remove(cat);
+						sPageSizes.Remove(cat);
+					}
+				}
+				if (sPending != null && string.Equals(sPending.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) sPending = null;
+				if (sActiveDef != null && string.Equals(sActiveDef.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) sActiveDef = null;
+			}
+			if (n > 0) Console.WriteLine("[mod_level] 已注销 MOD " + theOwnerId + " 的自定义关卡 " + n + " 个");
+			return n;
+		}
+
+		public static int GetEntryPageSize(ModLevelCategory theCategory)
+		{
+			lock (sLock) { int n; return sPageSizes.TryGetValue(theCategory, out n) ? n : 0; }
+		}
+
+		/// <summary>直接启动指定 Id 的自定义关卡（使用其模板模式）。</summary>
+		public static bool LaunchCustomLevel(string theId)
+		{
+			ModLevelDefinition def;
+			lock (sLock) { def = sLevels.FirstOrDefault(l => string.Equals(l.Id, theId, StringComparison.OrdinalIgnoreCase)); }
+			LawnApp app = Sexy.GlobalStaticVars.gLawnApp as LawnApp;
+			if (def == null || app == null) return false;
+			app.KillGameSelector();
+			sPending = def;
+			sActiveDef = def;
+			CurrentLevelId = def.Id;
+			GameMode launchMode = def.Category == ModLevelCategory.Adventure
+				? (GameMode)((int)GameMode.GAMEMODE_QUICKPLAY_1 + Math.Max(1, Math.Min(50, def.AdventureTemplateLevel)) - 1)
+				: (GameMode)def.TemplateGameMode;
+			app.PreNewGame(launchMode, true);
+			return true;
+		}
+
+		/// <summary>原版冒险入口扩展：主线通关后进入下一个未通关的自定义冒险关卡；无可用关卡时返回 false 回退原版。</summary>
+		public static bool TryEnterNextAdventureLevel()
+		{
+			if (!EnableAdventureEntry) return false;
+			LawnApp app = Sexy.GlobalStaticVars.gLawnApp as LawnApp;
+			if (app == null || app.mPlayerInfo == null || !app.HasFinishedAdventure()) return false;
+			IReadOnlyList<ModLevelDefinition> levels = GetLevels(ModLevelCategory.Adventure);
+			for (int i = 0; i < levels.Count; i++)
+			{
+				if (!IsAdventureLevelCompleted(levels[i].Id)) return LaunchCustomLevel(levels[i].Id);
+			}
+			return false;
+		}
+
+		/// <summary>由 Board.StartLevel 在初始化完成后调用，执行当前自定义关卡的 OnReady 定制回调。</summary>
+		internal static void ApplyPendingLevel(Lawn.Board theBoard)
+		{
+			ModLevelDefinition def = sPending;
+			sPending = null;
+			sActiveDef = def;
+			if (def == null) return;
+			CurrentLevelId = def.Id;
+			Console.WriteLine("[mod_level] 进入自定义关卡：" + def.Name + " (" + def.Id + ") 类别=" + def.Category + " 模板=" + (int)theBoard.mApp.mGameMode);
+			if (def.OnReady != null)
+			{
+				try { def.OnReady(theBoard); }
+				catch (Exception ex) { Console.WriteLine("[mod_level] 自定义关卡 OnReady 异常（已隔离）: " + ex.Message); }
+			}
+		}
+
+		/// <summary>由 ModEvents.RaiseLevelWon 调用：自定义冒险关卡首次通关记录进度并发放奖励植物。</summary>
+		internal static void HandleLevelWon(Lawn.Board theBoard)
+		{
+			ModLevelDefinition def = sActiveDef;
+			if (def == null || def.Category != ModLevelCategory.Adventure) return;
+			sActiveDef = null;
+			bool first = false;
+			lock (sLock)
+			{
+				LoadProgress();
+				first = sAdventureCompleted.Add(def.Id);
+				if (first)
+				{
+					try { System.IO.Directory.CreateDirectory("Mods"); System.IO.File.AppendAllText(ProgressFile, def.Id + Environment.NewLine); }
+					catch { }
+				}
+			}
+			Console.WriteLine("[mod_level] 通关自定义冒险关卡：" + def.Id + (first ? "（首次通关）" : "（重复通关）"));
+			if (first && def.RewardPlantSeedType >= 0) GrantRewardPlant(def.RewardPlantSeedType, def.Name);
+		}
+
+		private static void GrantRewardPlant(int theSeedType, string theLevelName)
+		{
+			LawnApp app = Sexy.GlobalStaticVars.gLawnApp as LawnApp;
+			if (app == null || app.mPlayerInfo == null) return;
+			if (theSeedType < 0 || theSeedType > 48) return;
+			PlayerInfo pi = app.mPlayerInfo;
+			int shopIndex = -1;
+			switch ((SeedType)theSeedType)
+			{
+				case SeedType.SEED_GATLINGPEA: shopIndex = 0; break;
+				case SeedType.SEED_TWINSUNFLOWER: shopIndex = 1; break;
+				case SeedType.SEED_GLOOMSHROOM: shopIndex = 2; break;
+				case SeedType.SEED_CATTAIL: shopIndex = 3; break;
+				case SeedType.SEED_WINTERMELON: shopIndex = 4; break;
+				case SeedType.SEED_GOLD_MAGNET: shopIndex = 5; break;
+				case SeedType.SEED_SPIKEROCK: shopIndex = 6; break;
+				case SeedType.SEED_COBCANNON: shopIndex = 7; break;
+				case SeedType.SEED_IMITATER: shopIndex = 8; break;
+			}
+			if (shopIndex >= 0 && shopIndex < pi.mPurchases.Length) pi.mPurchases[shopIndex] = Math.Max(1, pi.mPurchases[shopIndex]);
+			else if (30 + theSeedType < pi.mPurchases.Length) pi.mPurchases[30 + theSeedType] = 1;
+			try { pi.SaveDetails(); } catch { }
+			Console.WriteLine("[mod_level] 关卡「" + theLevelName + "」奖励植物 seed=" + theSeedType + " 已解锁");
+		}
+
+		/// <summary>冒险关卡奖励给玩家的额外基础植物解锁检查。</summary>
+		internal static bool IsRewardSeedUnlocked(PlayerInfo thePlayer, SeedType theSeedType)
+		{
+			int seed = (int)theSeedType;
+			if (thePlayer == null || thePlayer.mPurchases == null || seed < 0 || seed > 48) return false;
+			int idx = 30 + seed;
+			return idx < thePlayer.mPurchases.Length && thePlayer.mPurchases[idx] != 0;
+		}
+	}
+}

@@ -1,35 +1,114 @@
-# PlantsVsZombies.net
+# PlantsVsZombies.NET — MOD Edition
 
-#### Description
-An opensource cross-platform Plants Vs Zombies remake, written in C#, originated from codes in an olde-mobile version.
+> **MOD Edition v1.0.0** · An independently maintained fork of [Mewnojs/PlantsVsZombies.NET](https://github.com/Mewnojs/PlantsVsZombies.NET)
+> Maintainer: [@HSSIIAAo](https://github.com/HSSIIAAo) · Repository: [Daailizun-HSSIIAAo/PlantsVsZombies.NET-MOD](https://github.com/Daailizun-HSSIIAAo/PlantsVsZombies.NET-MOD)
 
-#### Software Architecture
-The whole project comprises of three parts, which are *Lawn*, *Sexy*, and *Sexy.TodLib*.
-*Lawn* contains the very mechanic of the game system, including picking and spawning zombies, setting on the shooter plants, etc.
-*Sexy* works as the intermediate layer between the top-level of the game and XNA framework, providing several managers which help to control multimedia resources, and basic UI widgets.
-*Sexy.TodLib* controls of the rendering of graphic FXs.
+A C# / MonoGame remake of *Plants vs. Zombies* for Windows PC and Android. Built on the upstream codebase, this fork focuses on an **out-of-tree modding framework, developer API, in-game MOD menu, Android support, and gameplay/UI fixes**, packaged as a standalone **MOD Edition**.
 
-#### Installation
+> 中文文档见 [README.md](README.md)。
 
-1.  Clone into local;
-2.	Compile with VS2019;
-3.	Extract game contents (not included in this repo) into the path of the compiled executable;
-4.	Enjoy!
+## Highlights
 
-#### Instructions
+- **External mod loader** for PC (`Mods/<modId>/`) and Android (`/sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/<modId>/`).
+- **Event mods and patch mods**: public `ModEvents` subscriptions for cross-platform/event-driven mods; Harmony on PC and build-time Cecil prepatching on Android for patch mods.
+- **Hot reload**, owner-scoped cleanup, mod configuration, searchable/paginated **MOD menu** usable via touch screen.
+- **Runtime hooks**: fixed `ModHooks` plus generated `ModDynamicHooks` catalog for Android builds.
+- **`add_all` public API v2.2.0** and **`add_all_kit`** tooling: handles, builds, behavior recipes, logging, config, storage, validation and JSON content packs.
+- **Content extensions**: custom plants/projectiles/zombie archetypes/elite points, plant forms, status effects, splash/pierce/lifetime projectiles, zombie transformation, custom almanac entries and custom level entries.
+- **Data-driven content packs** (`schemaVersion: 1`) with validation, dry-run and rollback on failure.
 
-1.  This is an early yet unstable version of the project, things may have broken. If so, please report them as issues, which is very important for me. Thanks to all guys who contribute to this project!
-2.	Save files are storaged in %USERPROFILE%\AppData\Local\IsolatedStorage\RANDOM_STRING\RANDOM_CHARACTERS\YET_ANOTHER_RANDOM_STRING\AppFiles\docs\userdata
+Audio facade and custom art-asset registration are intentionally not implemented yet; they are left for collaborators.
 
-#### Contribution
+## MOD Edition identity
 
-1.  Fork the repository
-2.  Create Feat_xxx branch
-3.  Commit your code
-4.  Create Pull Request
+| Item | Value |
+|---|---|
+| Display name | 植物大战僵尸MOD版 |
+| Android package | `net.mnjs.pvzcsharp.mod` |
+| Android versionName / versionCode | `1.0.0` / `10000` |
+| PC version | `1.0.0` |
 
+The new package ID can coexist with the original `net.mnjs.pvzcsharp` app and keeps separate saves and mod directories.
 
-#### About Project
+## Build
 
-Porting Author: MnJS(2508)
-(OICQ)GroupID: 884792079
+Requirements: Windows, .NET SDK 9, PowerShell 7; for Android also `dotnet workload install android` and Android SDK. Prepare `DotNETPvZ_Android/Assets/` from `Assets.zip` first.
+
+```powershell
+# PC
+dotnet build DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj -c Release
+
+# Build and deploy mods
+pwsh -NoProfile -File tools\build_mod_samples.ps1
+
+# Verify PC mod loading/hot reload
+.\LAWN.exe --mod-verify
+
+# Full Android build with mod prepatching and dynamic-hook generation
+pwsh -NoProfile -File tools\build_android_patched.ps1 -Device <adb-serial>
+```
+
+Android APK output: `DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.mod-Signed.apk`.
+
+Deploy only mods to Android:
+
+```powershell
+pwsh -NoProfile -File tools\deploy_mods_android.ps1 -Device <adb-serial>
+```
+
+Create a new mod project:
+
+```powershell
+pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "My Mod" -Depends add_all -WithKit
+```
+
+## Modding documentation
+
+- [MOD system documentation (Chinese)](Mods/README.md)
+- [AddAll API introduction](Mods/ADD_ALL_API.md)
+
+Official mods live under `Mods/Official` (`modMenu`, `addAll`, `addAllKit`, `extraLevels`, `cheatDebug`). Samples under `Mods/Samples` include `AddAllDemo`, `EliteFormsDemo`, `ContentPackDemo`, `SunflowerBoost`, hook examples and the 73-check `AddAllP0SelfTest`.
+
+## Repository layout
+
+```text
+DotNETPvZ_DX_PC/       WindowsDX desktop project
+DotNETPvZ_GL_PC/       DesktopGL desktop project
+DotNETPvZ_Android/     .NET 9 Android project
+DotNETPvZ_Shared/      Shared Lawn game logic / Sexy / Sexy.TodLib / Modding
+Mods/                  Official mods, samples, docs
+tools/                 Build, prepatch, hook generator, deploy and scaffolding scripts
+Assets.zip             Game assets (subject to original rights holders; not MIT-licensed)
+LICENSE                MIT License
+```
+
+## Notable fixes in this fork
+
+- Android 16/API 36 startup crash: use `RECEIVER_NOT_EXPORTED` when registering the IME debug receiver on API 33+.
+- Sunflower production boost on Android: event-driven `PlantProducedSun`, no runtime Harmony dependency.
+- Duplicate vanilla projectile from modded plant forms: form-driven plants only finish presentation animation and never run vanilla `UpdateShooting` firing logic.
+- Seed slot paging button hit-testing and footer overlap fixed; page capacity adapts to screen height (7 cards/page).
+- Seed chooser selected-bank layout now matches in-game slots, supports cyclic page switching, and leaves dark placeholders for picked custom plants.
+- Conveyor-belt levels never show paging controls and keep the original staggered conveyor positions.
+- Adventure crash after the one-click completion cheat fixed (skip QuickPlay entries in `Challenge.Init` and use normal adventure templates).
+
+## Verification
+
+- PC `LAWN.exe --mod-verify`: **PASS**, 13 mods loaded, hot reload **13/13**.
+- `p0_selftest`: **PASS (73 checks)**.
+- Android MOD 1.0.0 tested on MuMu emulator and Android 16 physical phone: full prepatched pipeline, 13 mods loaded successfully.
+
+## Contributing
+
+1. Fork [Daailizun-HSSIIAAo/PlantsVsZombies.NET-MOD](https://github.com/Daailizun-HSSIIAAo/PlantsVsZombies.NET-MOD) for MOD Edition changes (fork [Mewnojs/PlantsVsZombies.NET](https://github.com/Mewnojs/PlantsVsZombies.NET) for upstream-only changes).
+2. Create a feature/fix branch.
+3. Prefer public hooks/APIs; only modify engine source for generic extension seams.
+4. Run `tools\build_mod_samples.ps1` and `LAWN.exe --mod-verify`; for Android run the full patched pipeline.
+5. Open a Pull Request with purpose, test steps and logs.
+
+## Credits & License
+
+- Upstream: [Mewnojs/PlantsVsZombies.NET](https://github.com/Mewnojs/PlantsVsZombies.NET), original port author **MnJS / 2508** and all upstream contributors.
+- Fork maintained by [@HSSIIAAo](https://github.com/HSSIIAAo).
+- Code is licensed under the [MIT License](LICENSE) (Copyright © 2021 MnJS). Keep the original copyright notice.
+- Game art, audio, trademarks and other original assets belong to their respective rights holders and are **not** covered by the MIT license. Do not redistribute them without authorization.

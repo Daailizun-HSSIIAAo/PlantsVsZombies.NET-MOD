@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Sexy;
 using Sexy.TodLib;
@@ -266,8 +266,18 @@ namespace Lawn
 			{
 				this.mAnimCounter = 0;
 			}
+			// 自定义植物阵营子弹默认对地面目标生效；植物发射时还会由 ModContentRegistry.TickPlant 写入精确的 GetDamageRangeFlags。
+			if (this.mDamageRangeFlags == 0)
+			{
+				Lawn.Modding.ModProjectileDefinition modProjInit = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+				if (modProjInit != null && !modProjInit.FromZombie)
+				{
+					this.mDamageRangeFlags = 1;
+				}
+			}
 			this.mX = (int)this.mPosX;
 			this.mY = (int)this.mPosY;
+			Lawn.Modding.ModContentRegistry.DispatchProjectileInitialize(this);
 		}
 
 		
@@ -280,6 +290,12 @@ namespace Lawn
 		public void Update()
 		{
 			this.mProjectileAge += 1;
+			Lawn.Modding.ModProjectileDefinition modLifetimeDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+			if (modLifetimeDef != null && modLifetimeDef.LifetimeTicks > 0 && this.mProjectileAge > modLifetimeDef.LifetimeTicks)
+			{
+				this.Die();
+				return;
+			}
 			if (this.mApp.mGameScene != GameScenes.SCENE_PLAYING && !this.mBoard.mCutScene.ShouldRunUpsellBoard())
 			{
 				return;
@@ -302,6 +318,7 @@ namespace Lawn
 				this.mClickBackoffCounter -= 1;
 			}
 			this.mRotation += this.mRotationSpeed;// * 3f;
+			Lawn.Modding.ModContentRegistry.DispatchProjectileUpdate(this);
 			this.UpdateMotion();
 			GlobalMembersAttachment.AttachmentUpdateAndMove(ref this.mAttachmentID, this.mPosX, this.mPosY + this.mPosZ);
 		}
@@ -313,7 +330,22 @@ namespace Lawn
 			g.SetDrawMode(Graphics.DrawMode.DRAWMODE_NORMAL);
 			Image image = null;
 			float num = 1f;
-			if (this.mProjectileType == ProjectileType.PROJECTILE_COBBIG)
+			Lawn.Modding.ModProjectileDefinition modProjDraw = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+			bool modTinted = false;
+			if (modProjDraw != null)
+			{
+				if (modProjDraw.VisualType == 1) image = AtlasResources.IMAGE_PROJECTILESNOWPEA;
+				else if (modProjDraw.VisualType == 7) image = AtlasResources.IMAGE_PROJECTILE_STAR;
+				else if (modProjDraw.VisualType == 8) image = AtlasResources.IMAGE_PROJECTILECACTUS;
+				else image = AtlasResources.IMAGE_PROJECTILEPEA;
+				if (modProjDraw.TintR != 255 || modProjDraw.TintG != 255 || modProjDraw.TintB != 255)
+				{
+					g.SetColorizeImages(true);
+					g.SetColor(new SexyColor(modProjDraw.TintR, modProjDraw.TintG, modProjDraw.TintB));
+					modTinted = true;
+				}
+			}
+			else if (this.mProjectileType == ProjectileType.PROJECTILE_COBBIG)
 			{
 				image = AtlasResources.IMAGE_REANIM_COBCANNON_COB;
 				num = 0.9f;
@@ -418,6 +450,10 @@ namespace Lawn
 			{
 				g.SetColorizeImages(false);
 			}
+			if (modTinted)
+			{
+				g.SetColorizeImages(false);
+			}
 		}
 
 		
@@ -494,6 +530,7 @@ namespace Lawn
 		public void Die()
 		{
 			this.mDead = true;
+			Lawn.Modding.ModContentRegistry.DispatchProjectileDie(this);
 			if (this.mProjectileType == ProjectileType.PROJECTILE_PUFF || this.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA)
 			{
 				GlobalMembersAttachment.AttachmentCrossFade(this.mAttachmentID, "FadeOut");
@@ -506,7 +543,12 @@ namespace Lawn
 		
 		public void DoImpact(Zombie theZombie)
 		{
+			if (theZombie != null && Lawn.Modding.ModContentRegistry.IsDuplicatePierceHit(this, theZombie))
+			{
+				return;
+			}
 			this.PlayImpactSound(theZombie);
+			Lawn.Modding.ModProjectileDefinition modImpactDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
 			if (this.IsSplashDamage(theZombie))
 			{
 				if (this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL && theZombie != null)
@@ -520,8 +562,29 @@ namespace Lawn
 				ProjectileDefinition projectileDef = this.GetProjectileDef();
 				uint damageFlags = this.GetDamageFlags(theZombie);
 				int mDamage = projectileDef.mDamage;
+				Lawn.Modding.ModContentRegistry.DispatchProjectileImpact(this, theZombie, ref mDamage);
 				ProjectileType projectileType = this.mProjectileType;
-				theZombie.TakeDamage(projectileDef.mDamage, damageFlags);
+				Lawn.Modding.ModZombieDamageApi.Damage(theZombie, mDamage, Lawn.Modding.ModZombieDamageKind.Projectile, this, damageFlags);
+			}
+			if (modImpactDef != null)
+			{
+				if (modImpactDef.StatusEffectId != null && theZombie != null && !theZombie.mDead)
+				{
+					Lawn.Modding.ModStatusRegistry.ApplyStatus(theZombie, modImpactDef.StatusEffectId, modImpactDef.StatusDurationTicks, 1, this);
+				}
+				if (modImpactDef.SplashRadius > 0f && this.mBoard != null)
+				{
+					int splashDamage = modImpactDef.SplashDamage > 0 ? modImpactDef.SplashDamage : Math.Max(1, modImpactDef.Damage / 2);
+					for (int si = 0; si < this.mBoard.mZombies.Count; si++)
+					{
+						Zombie other = this.mBoard.mZombies[si];
+						if (other == null || ReferenceEquals(other, theZombie) || other.mDead) continue;
+						if (Math.Abs(other.mPosX - this.mPosX) > modImpactDef.SplashRadius) continue;
+						if (Math.Abs(other.mPosY - this.mPosY) > 140f) continue;
+						Lawn.Modding.ModZombieDamageApi.Damage(other, splashDamage, Lawn.Modding.ModZombieDamageKind.Projectile, this, this.GetDamageFlags(other));
+						if (modImpactDef.StatusEffectId != null && !other.mDead) Lawn.Modding.ModStatusRegistry.ApplyStatus(other, modImpactDef.StatusEffectId, modImpactDef.StatusDurationTicks, 1, this);
+					}
+				}
 			}
 			int aRenderOrder = this.mRenderOrder + 1;
 			float num = this.mPosX - this.mVelX;
@@ -591,6 +654,12 @@ namespace Lawn
 					theZombie.ApplyButter();
 				}
 			}
+			else if (Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
+			{
+				Lawn.Modding.ModProjectileDefinition modProjHit = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+				num3 -= 15f;
+				particleEffect = modProjHit != null && modProjHit.Chill ? ParticleEffect.PARTICLE_SNOWPEA_SPLAT : ParticleEffect.PARTICLE_PEA_SPLAT;
+			}
 			if (particleEffect != ParticleEffect.PARTICLE_NONE)
 			{
 				if (theZombie != null)
@@ -612,10 +681,15 @@ namespace Lawn
 					num6 = TodCommon.ClampFloat(num6, 20f, 100f);
 					theZombie.AddAttachedParticle((int)num5, (int)num6, particleEffect);
 				}
-				else
-				{
-					this.mApp.AddTodParticle(num3, num4, aRenderOrder, particleEffect);
-				}
+			else
+			{
+				this.mApp.AddTodParticle(num3, num4, aRenderOrder, particleEffect);
+			}
+			}
+			Lawn.Modding.ModEvents.RaiseProjectileHit(this.mBoard, this, theZombie);
+			if (theZombie != null && Lawn.Modding.ModContentRegistry.ShouldProjectilePierce(this, theZombie))
+			{
+				return;
 			}
 			this.Die();
 		}
@@ -729,7 +803,7 @@ namespace Lawn
 				if (plant != null)
 				{
 					ProjectileDefinition projectileDef = this.GetProjectileDef();
-					plant.mPlantHealth -= projectileDef.mDamage;
+					Lawn.Modding.ModPlantDamageApi.Apply(plant, projectileDef.mDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
 					plant.mEatenFlashCountdown = Math.Max(plant.mEatenFlashCountdown, 25);
 					this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
 					this.mApp.AddTodParticle(this.mPosX - 3f, this.mPosY + 17f, this.mRenderOrder + 1, ParticleEffect.PARTICLE_PEA_SPLAT);
@@ -743,6 +817,24 @@ namespace Lawn
 						return;
 					}
 					this.DoImpact(zombie2);
+				}
+				return;
+			}
+			Lawn.Modding.ModProjectileDefinition modProjZombie = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+			if (modProjZombie != null && modProjZombie.FromZombie)
+			{
+				Plant plantTarget = this.FindCollisionTargetPlant();
+				if (plantTarget != null)
+				{
+					ProjectileDefinition modProjDefZ = this.GetProjectileDef();
+					int modProjDamage = modProjDefZ.mDamage;
+					Lawn.Modding.ModContentRegistry.DispatchProjectilePlantHit(this, plantTarget, ref modProjDamage);
+					int modPlantDealt = Lawn.Modding.ModPlantDamageApi.Apply(plantTarget, modProjDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
+					if (modPlantDealt > 0) Lawn.Modding.ModContentRegistry.NotifyZombieBulletHit(modPlantDealt, plantTarget.mPlantHealth);
+					plantTarget.mEatenFlashCountdown = Math.Max(plantTarget.mEatenFlashCountdown, 25);
+					this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
+					this.mApp.AddTodParticle(this.mPosX - 3f, this.mPosY + 17f, this.mRenderOrder + 1, ParticleEffect.PARTICLE_PEA_SPLAT);
+					this.Die();
 				}
 				return;
 			}
@@ -899,7 +991,7 @@ namespace Lawn
 				else
 				{
 					ProjectileDefinition projectileDef = this.GetProjectileDef();
-					plant.mPlantHealth -= projectileDef.mDamage;
+					Lawn.Modding.ModPlantDamageApi.Apply(plant, projectileDef.mDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
 					plant.mEatenFlashCountdown = Math.Max(plant.mEatenFlashCountdown, 25);
 					this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
 				}
@@ -1012,6 +1104,14 @@ namespace Lawn
 		
 		public ProjectileDefinition GetProjectileDef()
 		{
+			if (Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
+			{
+				ProjectileDefinition customDef = Lawn.Modding.ModContentRegistry.GetEngineProjectileDef((int)this.mProjectileType);
+				if (customDef != null)
+				{
+					return customDef;
+				}
+			}
 			ProjectileDefinition projectileDefinition = GameConstants.gProjectileDefinition[(int)this.mProjectileType];
 			Debug.ASSERT(projectileDefinition.mProjectileType == this.mProjectileType);
 			return projectileDefinition;
@@ -1037,12 +1137,24 @@ namespace Lawn
 			{
 				TodCommon.SetBit(ref result, 2, 1);
 			}
+			if (Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
+			{
+				Lawn.Modding.ModProjectileDefinition modProjFlags = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+				if (modProjFlags != null && modProjFlags.Chill)
+				{
+					TodCommon.SetBit(ref result, 2, 1);
+				}
+			}
 			return result;
 		}
 
 		
 		public TRect GetProjectileRect()
 		{
+			if (Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
+			{
+				return new TRect(this.mX - 15, this.mY, this.mWidth + 15, this.mHeight);
+			}
 			if (this.mProjectileType == ProjectileType.PROJECTILE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA || this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL)
 			{
 				return new TRect(this.mX - 15, this.mY, this.mWidth + 15, this.mHeight);
@@ -1143,7 +1255,15 @@ namespace Lawn
 			}
 			else
 			{
-				this.mPosX += 3.33f;
+				Lawn.Modding.ModProjectileDefinition modProjMove = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+				if (modProjMove != null && modProjMove.FromZombie)
+				{
+					this.mPosX -= 3.33f;
+				}
+				else
+				{
+					this.mPosX += 3.33f;
+				}
 			}
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_HIGH_GRAVITY)
 			{

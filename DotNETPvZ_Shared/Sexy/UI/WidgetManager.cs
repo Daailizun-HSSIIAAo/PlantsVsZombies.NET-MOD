@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -742,6 +742,11 @@ namespace Sexy
 		public bool KeyDown(KeyCode key)
 		{
 			this.mLastInputUpdateCnt = this.mUpdateCnt;
+			// MOD 事件总线：订阅者可消费按键（如 modMenu 打开面板时吞掉导航键）
+			if (Lawn.Modding.ModEvents.RaiseKeyPressed((int)key))
+			{
+				return true;
+			}
 			if (key >= KeyCode.KEYCODE_UNKNOWN && key < (KeyCode)255)
 			{
 				this.mKeyDown[(int)key] = true;

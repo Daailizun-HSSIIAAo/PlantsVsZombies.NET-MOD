@@ -1,0 +1,13 @@
+{
+  "id": "modmenu",
+  "name": "MOD Menu",
+  "version": "1.0.0",
+  "assembly": "modMenu.dll",
+  "order": 0,
+  "author": "PlantsVsZombies.NET 官方",
+  "description": "MOD 菜单桥接：注册官方菜单项并提供「热重载所有 MOD」入口。其它 MOD 通过 ModMenuRegistry.RegisterItem 注册自己的菜单项，统一显示在「MOD 功能」面板中。桌面端可用 F9 快捷键发出打开请求。",
+  "interactions": [
+    { "mod": "add_all", "desc": "其菜单项与配置项会一并显示在 MOD 功能 / 配置面板中" },
+    { "mod": "elite_forms", "desc": "其菜单项会一并显示在 MOD 功能面板中" }
+  ]
+}

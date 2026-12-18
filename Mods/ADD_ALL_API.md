@@ -1,0 +1,341 @@
+# AddAll API 介绍
+
+`add_all` 是 PvZ.NET MOD 版的官方公共开发者 API（当前 **v2.2.0**）。它只提供契约、句柄、构建器、委托适配器与薄门面，**不包含任何具体植物、僵尸、子弹、数值或玩法实现**；具体内容由各个 MOD 自己注册，行为工具与数据包加载由可选工具包 `add_all_kit` 提供。
+
+- API 源码：[addAll](Official/addAll/)
+- 工具包：[addAllKit](Official/addAllKit/)
+- 完整示例：[AddAllDemo](Samples/AddAllDemo/)、[EliteFormsDemo](Samples/EliteFormsDemo/)、[ContentPackDemo](Samples/ContentPackDemo/)、[extraLevels](Official/extraLevels/)
+- MOD 系统与清单说明：[Mods/README.md](README.md)
+
+> 范围说明：音频门面和自定义美术资源注册目前未实现（未提供 `ModAudioApi`、纹理/reanim 加载器）。
+
+---
+
+## 1. 在 MOD 中接入
+
+### 清单依赖
+
+在 MOD 的 `mod.json` 中声明依赖：
+
+```json
+{
+  "id": "my_mod",
+  "name": "我的 MOD",
+  "assembly": "MyMod.dll",
+  "dependencies": ["add_all"]
+}
+```
+
+### 引用工程与版本声明
+
+MOD 工程引用 `Mods/Official/addAll/addAll.csproj`（`Private=false`，编译期引用即可）。建议在入口文件声明最低 API 版本：
+
+```csharp
+using Lawn.Modding;
+using PvZ.Modding.AddAll;
+
+[assembly: AddAllRequiresApi(2, 2)]
+
+public static class MyMod
+{
+    public static void OnModLoaded(ModInfo info)
+    {
+        if (!AddAll.EnsureApi(2, 2)) return;
+        // 在这里注册内容、行为、关卡等
+    }
+}
+```
+
+`[AddAllRequiresApi]` 会在补丁/入口执行前预检；版本不满足时该 MOD 会被加载器拒绝，其它 MOD 不受影响。
+
+需要 `AddAllKit` 日志、配置、行为配方或数据包时，再引用 `Mods/Official/addAllKit/AddAllKit.csproj` 并设置 `Private=true`，构建脚本会把 `AddAllKit.dll` 随 MOD 目录一起部署。
+
+---
+
+## 2. 入口总览
+
+| 门面 | 用途 |
+|---|---|
+| `AddAll.Content` | 注册/查询自定义植物、子弹、僵尸原型、状态与形态 |
+| `AddAll.Levels` | 注册自定义关卡、入口、分页与直接启动 |
+| `AddAll.Scene` | 查询当前棋子上的植物/僵尸/子弹与基础对局信息 |
+| `AddAllApi` | 版本、能力列表、`EnsureApi` |
+| `ModEvents` | 全局事件总线（植物、僵尸、子弹、关卡、阳光、输入、绘制、热重载等） |
+| `ModZombieDamageApi` / `ModPlantDamageApi` | 统一伤害事件与受控伤害入口 |
+| `ModSpawnApi` | 僵尸生成前注入（改类型/行/波次或取消） |
+| `ModStatusRegistry` | 状态效果注册、施加、移除与查询 |
+| `ModAlmanacRegistry` | 自定义图鉴条目标题/描述 |
+| `ModHooks` / `ModDynamicHooks` | 运行时 Hook 与自动全量 Hook |
+
+所有注册内容都带有调用方 MOD 的 `OwnerId`；同 Owner 重复 Id 覆盖自己的旧注册，跨 Owner 冲突会被拒绝。MOD 卸载/热重载时框架自动清理其事件、内容、菜单、关卡、状态与配置。
+
+---
+
+## 3. 新增内容
+
+### 3.1 流式构建器 + 强类型句柄
+
+```csharp
+// 1) 先定义状态（可选）
+ModStatusDefinition frost = AddAll.Content.Status("my_mod.frost")
+    .Name("霜冻")
+    .Duration(120)
+    .Speed(0.5f)
+    .Chill()
+    .Tint(150, 210, 255)
+    .Register();
+
+// 2) 子弹：伤害、减速、溅射、穿透、寿命、命中附加状态
+ProjectileHandle bolt = AddAll.Content.Projectile("my_mod.bolt")
+    .Name("寒星弹")
+    .Visual(1)                 // 复用原版子弹视觉编号
+    .Damage(24)
+    .Chill()
+    .Splash(70f, 8)
+    .Pierce(1)
+    .Lifetime(320)
+    .AppliesStatus("my_mod.frost", 120)
+    .Register();
+
+// 3) 植物：产阳光 + 周期攻击，可单独或组合使用
+PlantHandle flower = AddAll.Content.Plant("my_mod.flower")
+    .Name("霜光花")
+    .Visual(1)
+    .Cost(125)
+    .Health(300)
+    .Refresh(750)
+    .Sun(50, 1800)             // 每 1800 tick 产出 50 阳光
+    .Attack(150, 1, bolt)      // 每 150 tick 攻击一次，每次 1 发
+    .Register();
+
+// 4) 僵尸原型：基础外观 + 数值缩放 + 周期投掷 + 可选自定义行为
+ZombieHandle thrower = AddAll.Content.Zombie("my_mod.thrower")
+    .Name("寒霜投手")
+    .Base(0)
+    .ElitePoints(1)
+    .HealthScale(1.15f)
+    .Speed(0.9f)
+    .BonusHealth(20)
+    .Tint(190, 225, 255)
+    .Description("周期性投掷寒星弹的精英僵尸")
+    .Throws(bolt, 220)
+    .Register();
+```
+
+句柄 `PlantHandle` / `ProjectileHandle` / `ZombieHandle` 可安全互引，避免手写数字 Id；也可用字符串内容 Id 互引，注册时解析。
+
+### 3.2 自定义行为
+
+```csharp
+ModPlantBehaviour logic = AddAllContentApi.PlantBehaviour(
+    onTick: ctx => { /* 每 tick 调用；ctx.Timer / ctx.Timer2 / ctx.Board 等 */ },
+    onInitialize: ctx => { },
+    onFire: ctx => { },
+    onDie: ctx => { },
+    onClick: ctx => { });
+
+PlantHandle p = AddAll.Content.Plant("my_mod.behaviour_plant")
+    .Name("行为植物").Visual(0).Health(300)
+    .Behaviour(logic)
+    .Register();
+```
+
+`add_all_kit` 提供现成行为配方（`AddAllKit.Behaviors`）：
+
+- `PeriodicFire`：使用 `ctx.Timer` 周期开火，可连发、可限定一行有僵尸时触发
+- `SunProducer`：使用 `ctx.Timer2` 产阳光，可与 `PeriodicFire` 通过 `ComposePlant` 组合
+- `Summoner`：周期召唤僵尸，支持数量上限
+- `DamageCap`：单次受伤封顶
+- `Deathrattle`：死亡回调
+- `PeriodicProjectile`：周期向指定方向发射子弹
+- `Compose` / `ComposePlant`：组合多个植物行为而不抢计时器
+
+### 3.3 形态（Form）
+
+```csharp
+// 为新手植物登记多形态；点击时按配置循环，冷却/阳光消耗可调
+ModPlantFormDefinition[] forms = FormBuilder.Array(
+    AddAll.Content.Form("暖阳").Sun(25, 1000).Tint(255, 220, 120),
+    AddAll.Content.Form("连珠").Attack(80, 3, bolt).Tint(255, 160, 60),
+    AddAll.Content.Form("霜华").Attack(120, 1, bolt).Tint(150, 210, 255).Switch(300, 50),
+    AddAll.Content.Form("磐石").Health(900).Tint(160, 170, 180));
+PlantFormApi.Register(p, forms);
+```
+
+也支持给**原版植物**登记形态（例如给豌豆射手增加不同子弹/间隔的形态）。可用 `ModContentRegistry.GetFormCount / GetFormNames` 查询，`SetPlantForm` / `ModContentRegistry.SetForm` 直接切换；切换会触发 `OnFormExit → OnFormEnter` 与 `ModEvents.PlantFormChanged`。
+
+### 3.4 僵尸变形与状态
+
+```csharp
+// 形态/状态查询
+bool hasFrost = ModStatusRegistry.HasStatus(zombie, "my_mod.frost");
+ModStatusRegistry.ApplyStatus(zombie, "my_mod.frost", 120, stacks: 1, source: projectile);
+
+// 变形为另一个已注册原型（默认保留当前生命百分比）
+ModContentRegistry.TransformZombie(zombie, thrower, preserveHealthPercent: true, clearStatuses: false);
+```
+
+状态支持 `Refresh / Extend / Stack` 叠层、速度倍率（加速/减速/眩晕）、周期伤害、冰冻兼容、临时着色；状态是单局临时数据，不写入原版存档。常用状态查询也通过 `ModZombieView` 提供（`ApplyStatus / RemoveStatus / HasStatus / GetStatusStacks / GetStatusRemainingTicks / ClearStatuses`）。
+
+### 3.5 图鉴条目（可选）
+
+自定义植物与僵尸原型会自动出现在原版图鉴对应画廊中；可覆盖标题与描述：
+
+```csharp
+AddAllContentApi.RegisterAlmanacEntry(new ModAlmanacEntry
+{
+    Id = "my_mod.almanac.flower",
+    Kind = "plant",                       // "plant" 或 "zombie"
+    TargetContentId = "my_mod.flower",
+    Title = "霜光花",
+    Description = "每轮产出 50 阳光，并发射带霜冻的寒星弹。"
+});
+```
+
+条目按 Owner 清理，不修改原版图鉴数据。
+
+---
+
+## 4. 只读场景视图与受控动作
+
+```csharp
+using Lawn.Modding;
+
+foreach (ModZombieView z in AddAll.Scene.Zombies())
+{
+    if (!z.IsAlive) continue;
+    // z.Row / z.X / z.Y / z.Health / z.MaxHealth / z.ArchetypeId / z.IsElite / z.ElitePoints ...
+    if (z.X < 200f)
+    {
+        ModStatusRegistry.ApplyStatus(z.Zombie, "my_mod.frost", 120);
+    }
+}
+```
+
+- `AddAll.Scene.Plants() / Zombies() / Projectiles()`：返回安全快照数组，默认过滤已死亡对象。
+- `PlantsInRow(row)`、`ZombiesInRow(row)`、`ZombiesNear(x, radius, row)`、`PlantAt(row, col)`。
+- `ForEachPlant / ForEachZombie / ForEachProjectile`：不分配列表的只读遍历。
+- 视图支持受控动作：`Damage / Heal / ApplyStatus / RemoveStatus / ClearStatuses / Kill`，`ModZombieView.Transform(...)` 等。
+
+`ModZombieDamageApi.ZombieTakingDamage` / `ModPlantDamageApi.PlantTakingDamage` 可观察伤害并修改数值、标志或取消；标准来源伤害统一走该管线。`ModSpawnApi.OnSpawning` 在僵尸实际加入棋盘前派发，可修改类型/行/波次或取消。
+
+---
+
+## 5. 关卡与自定义入口
+
+```csharp
+// 在原版迷你游戏选关追加自定义关卡（模板为有效 GameMode int；OnReady 可调整棋盘/预置植物）
+AddAll.Levels.RegisterMiniGame(
+    "my_mod.demo",
+    "我的试炼",
+    16,
+    board => {
+        ModDebugApi.SetSun(board, 300);
+        ModContentRegistry.PlacePlant(board, 0, 2, 1);
+    },
+    "通过 AddAll.Levels 注册的自定义关卡");
+
+// 自定义入口：不依赖原版选关页，直接在 MOD 菜单生成功能项
+AddAll.Levels.RegisterCustomEntry(
+    "my_mod.entry",
+    "进入我的试炼",
+    "my_mod.demo",
+    "从 MOD 菜单直达自定义关卡");
+
+// 也支持完全自定义点击行为
+AddAll.Levels.RegisterCustomEntry(
+    "my_mod.entry_action",
+    "自定义动作入口",
+    () => Console.WriteLine("由 MOD 自行决定做什么"));
+```
+
+其它能力：
+
+- `RegisterIZombie` / `RegisterVasebreaker`：扩展对应原版入口。
+- `RegisterAdventure`：冒险模板关卡（建议使用普通白天关卡模板，如 `1/2/3/4/6/7/8/9`；奖励植物首次通关自动解锁）。`EnableAdventureEntry = true` 后主线通关时原版冒险按钮依次进入未完成的自定义冒险。
+- `SetPageSize(category, pageSize)`：原版入口每页卡片数。
+- `Launch(id)`：直接启动已注册关卡；`All` / `Get(category)` / `IsAdventureCompleted(id)` / `Entries` 查询。
+- 入口与关卡归属真实 MOD，卸载时自动清理；菜单项位于「MOD 菜单」对应 MOD 页。
+
+完整示例见 [extraLevels](Official/extraLevels/ExtraLevelsMod.cs)。
+
+---
+
+## 6. 数据驱动内容包（add_all_kit）
+
+不编写 C# 行为时，可用 JSON 声明内容。最小示例：
+
+```json
+{
+  "schemaVersion": 1,
+  "projectiles": [
+    { "id": "my_mod.pack.bolt", "name": "数据弹", "visual": 1, "damage": 18, "chill": true, "tint": [170, 225, 255] }
+  ],
+  "plants": [
+    {
+      "id": "my_mod.pack.plant", "name": "霜莲", "visual": 1,
+      "cost": 125, "maxHealth": 300, "refreshTime": 600,
+      "sun": { "amount": 75, "every": 2000 },
+      "shoots": { "projectile": "my_mod.pack.bolt", "every": 140, "shots": 1, "behavior": "periodic_fire" }
+    }
+  ],
+  "zombies": [
+    {
+      "id": "my_mod.pack.zombie", "name": "投冰者", "base": 0,
+      "elitePoints": 2, "healthScale": 1.3, "speedScale": 0.9, "bonusHealth": 40,
+      "throws": { "projectile": "my_mod.pack.bolt", "every": 220 },
+      "damageCap": 30
+    }
+  ]
+}
+```
+
+```csharp
+ContentPackResult result = AddAllKit.ContentPacks.LoadFromFile(path, dryRun: false);
+if (!result.Ok)
+{
+    var log = AddAllKit.Log.Create("my_mod");
+    foreach (string error in result.Errors) log.Error(error);
+}
+```
+
+- `LoadFromString(json, dryRun, sourceName)` 与 `LoadFromFile(path, dryRun)`；`dryRun: true` 只校验不注册。
+- 校验未知字段、类型/范围、重复 Id、缺失引用、已存在活跃 Id、路径穿越、文件大小与 JSON 深度。
+- 实际注册按 子弹 → 植物 → 僵尸 执行；中途异常自动回滚已注册项。
+- 当前白名单配方：植物产阳光、周期射击（可组合）及 `periodic_fire`；僵尸周期投掷、可选受伤封顶。字段详见 [ContentPackDemo/content_pack.json](Samples/ContentPackDemo/content_pack.json)。
+
+---
+
+## 7. 工具包 `add_all_kit` 速览
+
+`AddAllKit` 是可选的编译期库，不单独作为 MOD 运行：
+
+| 模块 | 作用 |
+|---|---|
+| `AddAllKit.Log` | 按 MOD 命名的轮转日志，异常隔离 |
+| `AddAllKit.Config` | 绑定 `ModConfigRegistry` 的配置封装 |
+| `AddAllKit.Storage` | 按 Owner/玩家划分的 JSON 作用域存储，原子写与损坏回退 |
+| `AddAllKit.Lifecycle` | 接入引擎 `ModCleanupRegistry` 的清理钩子 |
+| `AddAllKit.Verify` | 校验本 MOD 的内容引用、行为、API 版本 |
+| `AddAllKit.Behaviors` | 上文的可组合行为配方 |
+| `AddAllKit.ContentPacks` | 数据驱动内容包加载器 |
+
+脚手架可直接生成带 Kit/API 的最小 MOD：
+
+```powershell
+pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends add_all -WithKit
+```
+
+---
+
+## 8. 约定与注意
+
+- **时间单位**：周期/持续时间均以逻辑 tick 计（通常 100 tick ≈ 1 秒，实际随对局速度倍率）。
+- **生命周期**：所有注册均绑定调用方程序集 Owner；热重载/卸载自动清理事件、菜单、内容与状态。对局内临时状态不入存档。
+- **内容定义归属**：`add_all` 不内置具体内容；`add_all_kit` 只提供通用配方/工具，内容数值由 MOD 传入。
+- **异常隔离**：事件订阅者、行为回调、自定义关卡 `OnReady` 等均有异常隔离，单个 MOD 出错不会拖垮游戏主循环；开发时请查看 `Mods/<modId>/*_log.txt` 或 logcat。
+- **平台差异**：Android 无运行时 Harmony，补丁型 MOD 需走完整 `tools\build_android_patched.ps1` 管线；`AddAll` API/事件型 MOD 在 PC 与 Android 行为一致。
+
+---
+
+需要可直接运行的完整内容示例，请从 [AddAllDemo](Samples/AddAllDemo/AddAllDemoMod.cs)、[EliteFormsDemo](Samples/EliteFormsDemo/EliteFormsMod.cs) 与 [ContentPackDemo](Samples/ContentPackDemo/) 开始阅读。

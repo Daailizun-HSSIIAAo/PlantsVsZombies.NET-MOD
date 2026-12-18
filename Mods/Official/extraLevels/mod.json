@@ -1,0 +1,10 @@
+{
+  "id": "extra_levels",
+  "name": "新增关卡与翻页",
+  "version": "1.0.0",
+  "assembly": "ExtraLevelsMod.dll",
+  "order": 8,
+  "author": "PlantsVsZombies.NET 官方",
+  "description": "通过 add_all 的 AddAll.Levels 门面在原版迷你游戏、我是僵尸、砸罐子入口追加自定义关卡，并把三类入口配置为每页 6 张的翻页模式；新增 2 个冒险模式关卡（QuickPlay 模板、不改主线进度，首通奖励寒冰射手/双发射手），主线通关后原版冒险按钮依次进入；另提供一个自定义入口（MOD 功能项直达阳光洪流，可自定义标签/作用域/需作弊模式/回调）；关卡内容通过公开上下文回调注入。",
+  "dependencies": ["add_all"]
+}

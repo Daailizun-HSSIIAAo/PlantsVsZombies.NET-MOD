@@ -1,0 +1,254 @@
+// ============================================================================
+// PvZ.NET 可扩展内容「行为类」——模仿原版 Plant / Zombie / Projectile 的生命周期方法
+//
+// 设计：数据定义（ModContentRegistry 的 *Definition）负责身份、数值、外观与形态；
+//       行为类负责代码逻辑。MOD 继承下列基类并重写需要的方法，Context 提供强类型封装：
+//         * 原版对象/棋盘以 object 暴露（原版类型 internal）；
+//         * 坐标、行、生命、子弹速度等常用字段可直接读写；
+//         * 每实例计时器/自定义数据（Timer/Timer2/CustomFloat/Data）由游戏侧按实例保存；
+//         * 辅助动作 SpawnZombieAt / SpawnZombieAtSelf / FireProjectile / ProduceSun / Heal；
+//         * 回调异常逐个隔离，不影响游戏主循环。
+//
+// 分发点（非枚举项）：ModZombieBehaviour 的 OnSpawn/OnUpdate/OnTakeDamage/OnDeath；
+//   ModPlantBehaviour 的 OnInitialize/OnTick/OnFire/OnFormEnter/OnFormExit/OnClick/OnDie；
+//   ModProjectileBehaviour 的 OnInitialize/OnUpdate/OnImpact/OnPlantHit/OnDie。
+// 未绑定行为对象时仅一次字典查找/判空，原版逻辑完全不变。
+// ============================================================================
+using System;
+using System.Collections.Generic;
+using Lawn;
+
+namespace Lawn.Modding
+{
+	/// <summary>僵尸行为上下文（每个僵尸实例复用）。</summary>
+	public sealed class ModZombieContext
+	{
+		internal Zombie mZombie;
+		public int Timer;
+		public int Timer2;
+		public float CustomFloat;
+		public object Data;
+
+		internal ModZombieContext(Zombie theZombie) { this.mZombie = theZombie; }
+
+		/// <summary>底层 Lawn.Zombie（internal 类型，以 object 暴露）。</summary>
+		public object Zombie { get { return this.mZombie; } }
+		public object Board { get { return this.mZombie != null ? this.mZombie.mBoard : null; } }
+		public int Row { get { return this.mZombie != null ? this.mZombie.mRow : -1; } }
+		public float X { get { return this.mZombie != null ? this.mZombie.mPosX : 0f; } set { if (this.mZombie != null) this.mZombie.mPosX = value; } }
+		public float Y { get { return this.mZombie != null ? this.mZombie.mPosY : 0f; } set { if (this.mZombie != null) this.mZombie.mPosY = value; } }
+		public int Health { get { return this.mZombie != null ? this.mZombie.mBodyHealth : 0; } set { if (this.mZombie != null) this.mZombie.mBodyHealth = value; } }
+		public int MaxHealth { get { return this.mZombie != null ? this.mZombie.mBodyMaxHealth : 0; } }
+		public bool IsDead { get { return this.mZombie == null || this.mZombie.mDead; } }
+		public int ArchetypeId { get { return this.mZombie != null ? this.mZombie.mModZombieDefId : 0; } }
+
+		/// <summary>统计棋盘上存活的指定僵尸原型数量（常用于限制召唤上限）。</summary>
+		public int CountZombiesByArchetype(int theArchetypeId)
+		{
+			if (this.mZombie == null || this.mZombie.mBoard == null) return 0;
+			int n = 0;
+			List<Zombie> list = this.mZombie.mBoard.mZombies;
+			for (int i = 0; i < list.Count; i++)
+			{
+				Zombie z = list[i];
+				if (z != null && !z.mDead && z.mModZombieDefId == theArchetypeId) n++;
+			}
+			return n;
+		}
+
+		/// <summary>在指定行/像素 X 生成指定原型的僵尸（真实加入棋盘）。</summary>
+		public object SpawnZombieAt(int theArchetypeId, int theRow, int thePixelX)
+		{
+			if (this.mZombie == null) return null;
+			return ModContentRegistry.SpawnZombieAt(this.mZombie.mBoard, theRow, thePixelX, theArchetypeId);
+		}
+
+		/// <summary>在当前僵尸所在位置（同 X、同行）召唤一只指定原型的僵尸。</summary>
+		public object SpawnZombieAtSelf(int theArchetypeId)
+		{
+			if (this.mZombie == null) return null;
+			return ModContentRegistry.SpawnZombieAt(this.mZombie.mBoard, this.mZombie.mRow, (int)this.mZombie.mPosX, theArchetypeId);
+		}
+
+		/// <summary>本行左侧（朝向房子方向）是否有存活植物，常用于判断远程僵尸是否开火。</summary>
+		public bool HasPlantToLeft()
+		{
+			if (this.mZombie == null || this.mZombie.mBoard == null) return false;
+			for (int i = 0; i < this.mZombie.mBoard.mPlants.Count; i++)
+			{
+				Plant p = this.mZombie.mBoard.mPlants[i];
+				if (p != null && !p.mDead && p.mRow == this.mZombie.mRow && p.mX < this.mZombie.mPosX) return true;
+			}
+			return false;
+		}
+
+		/// <summary>从本僵尸位置向左侧发射一枚指定子弹（用于僵尸阵营的远程攻击/自定义抛射物行为）。</summary>
+		public object FireProjectile(int theProjectileType, int theOffsetX, int theOffsetY)
+		{
+			if (this.mZombie == null || this.mZombie.mBoard == null) return null;
+			int ro = Lawn.Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_PROJECTILE, this.mZombie.mRow, 0);
+			return this.mZombie.mBoard.AddProjectile((int)this.mZombie.mPosX + theOffsetX, (int)this.mZombie.mPosY + theOffsetY, ro, this.mZombie.mRow, (ProjectileType)theProjectileType);
+		}
+	}
+
+	/// <summary>僵尸行为基类：模仿 Lawn.Zombie 生命周期方法。</summary>
+	public abstract class ModZombieBehaviour
+	{
+		/// <summary>原型初始化完成、属性/着色已套用之后调用一次。</summary>
+		public virtual void OnSpawn(ModZombieContext theCtx) { }
+		/// <summary>每逻辑帧调用（僵尸存活时；在子弹/原型内建远程攻击之前）。</summary>
+		public virtual void OnUpdate(ModZombieContext theCtx) { }
+		/// <summary>受到伤害时调用（在所有全局 Hook Prefix 之后、护甲/本体结算之前）。修改 damage/flags 生效；返回 true 取消本次伤害。</summary>
+		public virtual bool OnTakeDamage(ModZombieContext theCtx, ref int theDamage, ref uint theDamageFlags) { return false; }
+		/// <summary>僵尸被标记死亡时调用一次（可在此分裂/触发亡语）。</summary>
+		public virtual void OnDeath(ModZombieContext theCtx) { }
+	}
+
+	/// <summary>植物行为上下文（每个植物实例复用）。</summary>
+	public sealed class ModPlantContext
+	{
+		internal Plant mPlant;
+		public int Timer;
+		public int Timer2;
+		public float CustomFloat;
+		public object Data;
+		/// <summary>仅 OnTick 有效：默认 true。置 false 可跳过该形态内建的阳光生产/普通射击（完全自定义更新逻辑）。</summary>
+		public bool UseDefaultUpdate = true;
+
+		internal ModPlantContext(Plant thePlant) { this.mPlant = thePlant; }
+
+		public object Plant { get { return this.mPlant; } }
+		public object Board { get { return this.mPlant != null ? this.mPlant.mBoard : null; } }
+		public int Row { get { return this.mPlant != null ? this.mPlant.mRow : -1; } }
+		public int Col { get { return this.mPlant != null ? this.mPlant.mPlantCol : -1; } }
+		public int SeedId { get { return this.mPlant != null ? (int)this.mPlant.mSeedType : -1; } }
+		public int FormIndex { get { return this.mPlant != null ? this.mPlant.mModFormIndex : 0; } }
+		public int Health { get { return this.mPlant != null ? this.mPlant.mPlantHealth : 0; } set { if (this.mPlant != null) this.mPlant.mPlantHealth = value; } }
+		public int MaxHealth { get { return this.mPlant != null ? this.mPlant.mPlantMaxHealth : 0; } }
+		public bool IsDead { get { return this.mPlant == null || this.mPlant.mDead; } }
+
+		public void Heal(int theAmount)
+		{
+			if (this.mPlant == null || theAmount == 0) return;
+			int max = Math.Max(1, this.mPlant.mPlantMaxHealth);
+			this.mPlant.mPlantHealth = Math.Max(1, Math.Min(max, this.mPlant.mPlantHealth + theAmount));
+		}
+
+		/// <summary>在本植物位置产出阳光：每 50 产出一枚可收集阳光。</summary>
+		public object ProduceSun(int theSunAmount)
+		{
+			if (this.mPlant == null || this.mPlant.mBoard == null) return null;
+			int coins = Math.Max(1, Math.Abs(theSunAmount) / 50);
+			for (int i = 0; i < coins; i++)
+			{
+				this.mPlant.mBoard.AddCoin(this.mPlant.mX - i * 12, this.mPlant.mY + i * 6, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_FROM_PLANT);
+			}
+			return null;
+		}
+
+		/// <summary>本行前方是否有存活僵尸，常用于判断射手是否开火。</summary>
+		public bool HasZombieInRow()
+		{
+			if (this.mPlant == null || this.mPlant.mBoard == null) return false;
+			for (int i = 0; i < this.mPlant.mBoard.mZombies.Count; i++)
+			{
+				Zombie z = this.mPlant.mBoard.mZombies[i];
+				if (z != null && !z.mDead && z.mRow == this.mPlant.mRow && z.mX >= this.mPlant.mX - 20) return true;
+			}
+			return false;
+		}
+
+		/// <summary>从本植物位置发射一枚指定子弹（自动继承植物的伤害范围标志）。offset 相对于植物 mX/mY。</summary>
+		public object FireProjectile(int theProjectileType, int theOffsetX, int theOffsetY)
+		{
+			if (this.mPlant == null || this.mPlant.mBoard == null) return null;
+			int renderOrder = Lawn.Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_PROJECTILE, this.mPlant.mRow, 0);
+			Projectile p = this.mPlant.mBoard.AddProjectile(this.mPlant.mX + theOffsetX, this.mPlant.mY + theOffsetY, renderOrder, this.mPlant.mRow, (ProjectileType)theProjectileType);
+			if (p != null) p.mDamageRangeFlags = this.mPlant.GetDamageRangeFlags(PlantWeapon.WEAPON_PRIMARY);
+			return p;
+		}
+
+		/// <summary>播放与原版一致的射击动画（头/身 reanimation 的 anim_shooting；由原版 UpdateShooting 自动收尾）。</summary>
+		public void PlayShootAnimation()
+		{
+			if (this.mPlant != null) this.mPlant.PlayModShootingAnimation();
+		}
+
+		/// <summary>
+		/// 从植物嘴部发射子弹：按视觉基线自动计算原版嘴部/发射口偏移并播放原版射击动画。
+		/// 新植物射击请优先使用本方法，不再手写像素偏移。
+		/// </summary>
+		public object FireProjectileFromMouth(int theProjectileType)
+		{
+			if (this.mPlant == null || this.mPlant.mBoard == null) return null;
+			int mouthX, mouthY;
+			this.mPlant.GetModProjectileLaunchOffset(out mouthX, out mouthY);
+			this.mPlant.PlayModShootingAnimation();
+			return this.FireProjectile(theProjectileType, mouthX - this.mPlant.mX, mouthY - this.mPlant.mY);
+		}
+
+		/// <summary>在棋盘任意行/像素 X 生成指定原型的僵尸。</summary>
+		public object SpawnZombieAt(int theArchetypeId, int theRow, int thePixelX)
+		{
+			if (this.mPlant == null) return null;
+			return ModContentRegistry.SpawnZombieAt(this.mPlant.mBoard, theRow, thePixelX, theArchetypeId);
+		}
+	}
+
+	/// <summary>植物（含每个形态）行为基类：模仿 Lawn.Plant 生命周期与动作方法。</summary>
+	public abstract class ModPlantBehaviour
+	{
+		/// <summary>植物初始化并套用首形态后调用一次。</summary>
+		public virtual void OnInitialize(ModPlantContext theCtx) { }
+		/// <summary>每逻辑帧调用（早于内建的阳光/射击更新；可用 ctx.UseDefaultUpdate=false 完全接管）。</summary>
+		public virtual void OnTick(ModPlantContext theCtx) { }
+		/// <summary>内建射击触发时、生成子弹前调用；可改 projectileType/shots。</summary>
+		public virtual void OnFire(ModPlantContext theCtx, ref int theProjectileType, ref int theShots) { }
+		/// <summary>点击成功切换到新形态时调用。</summary>
+		public virtual void OnFormEnter(ModPlantContext theCtx, int theOldForm, int theNewForm) { }
+		/// <summary>形态即将离开（切换前）调用。</summary>
+		public virtual void OnFormExit(ModPlantContext theCtx, int theLeavingForm, int theNextForm) { }
+		/// <summary>点击且成功切换后调用（在 OnFormEnter 之后）。</summary>
+		public virtual void OnClick(ModPlantContext theCtx) { }
+		/// <summary>植物死亡时调用一次。</summary>
+		public virtual void OnDie(ModPlantContext theCtx) { }
+	}
+
+	/// <summary>子弹行为上下文（每个子弹实例复用）。</summary>
+	public sealed class ModProjectileContext
+	{
+		internal Projectile mProjectile;
+		public int Timer;
+		public int Timer2;
+		public float CustomFloat;
+		public object Data;
+
+		internal ModProjectileContext(Projectile theProjectile) { this.mProjectile = theProjectile; }
+
+		public object Projectile { get { return this.mProjectile; } }
+		public object Board { get { return this.mProjectile != null ? this.mProjectile.mBoard : null; } }
+		public int Row { get { return this.mProjectile != null ? this.mProjectile.mRow : -1; } }
+		public int Type { get { return this.mProjectile != null ? (int)this.mProjectile.mProjectileType : -1; } }
+		public int Age { get { return this.mProjectile != null ? this.mProjectile.mProjectileAge : 0; } }
+		public float X { get { return this.mProjectile != null ? this.mProjectile.mPosX : 0f; } set { if (this.mProjectile != null) this.mProjectile.mPosX = value; } }
+		public float Y { get { return this.mProjectile != null ? this.mProjectile.mPosY : 0f; } set { if (this.mProjectile != null) this.mProjectile.mPosY = value; } }
+		public float VelocityX { get { return this.mProjectile != null ? this.mProjectile.mVelX : 0f; } set { if (this.mProjectile != null) this.mProjectile.mVelX = value; } }
+		public float VelocityY { get { return this.mProjectile != null ? this.mProjectile.mVelY : 0f; } set { if (this.mProjectile != null) this.mProjectile.mVelY = value; } }
+		public bool IsDead { get { return this.mProjectile == null || this.mProjectile.mDead; } }
+	}
+
+	/// <summary>子弹行为基类：模仿 Lawn.Projectile 生命周期与命中方法。</summary>
+	public abstract class ModProjectileBehaviour
+	{
+		/// <summary>子弹初始化完成后调用一次。</summary>
+		public virtual void OnInitialize(ModProjectileContext theCtx) { }
+		/// <summary>每逻辑帧更新前调用（可修改坐标/速度等）。</summary>
+		public virtual void OnUpdate(ModProjectileContext theCtx) { }
+		/// <summary>子弹命中僵尸、原版伤害结算前调用；可修改 damage。目标可能为 null（例如纯粒子命中）。</summary>
+		public virtual void OnImpact(ModProjectileContext theCtx, ModZombieContext theTarget, ref int theDamage) { }
+		/// <summary>僵尸阵营自定义子弹命中植物、扣血前调用；可修改 damage。</summary>
+		public virtual void OnPlantHit(ModProjectileContext theCtx, ModPlantContext thePlant, ref int theDamage) { }
+		/// <summary>子弹销毁时调用一次。</summary>
+		public virtual void OnDie(ModProjectileContext theCtx) { }
+	}
+}

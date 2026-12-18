@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Xna.Framework;
 using Sexy;
 using Sexy.TodLib;
@@ -22,13 +22,27 @@ namespace Lawn
 		public void SwitchMode(MiniGameMode mode)
 		{
 			this.mMode = mode;
+			this.mModPage = 0;
 			this.SizeToFit();
+		}
+		public int mModPage;
+		private Lawn.Modding.ModLevelCategory GetCategory()
+		{
+			if (this.mMode == MiniGameMode.MINI_GAME_MODE_I_ZOMBIE) return Lawn.Modding.ModLevelCategory.IZombie;
+			if (this.mMode == MiniGameMode.MINI_GAME_MODE_VASEBREAKER) return Lawn.Modding.ModLevelCategory.Vasebreaker;
+			return Lawn.Modding.ModLevelCategory.MiniGame;
+		}
+		private System.Collections.Generic.IReadOnlyList<Lawn.Modding.ModLevelDefinition> GetCustomLevels()
+		{
+			return Lawn.Modding.ModLevelRegistry.GetLevels(this.GetCategory());
+		}
+		private int GetEntryPageSize()
+		{
+			return Lawn.Modding.ModLevelRegistry.GetEntryPageSize(this.GetCategory());
 		}
 
 		
-		public int GetModeLevelCount()
-		{
-			if (this.mApp.mPlayerInfo == null)
+		public int GetModeLevelCount() { return this.GetVanillaLevelCount() + this.GetCustomLevels().Count; } private int GetVanillaLevelCount() { if (this.mApp.mPlayerInfo == null)
 			{
 				return 0;
 			}
@@ -58,8 +72,7 @@ namespace Lawn
 		}
 
 		
-		public bool GetDrawPadlock()
-		{
+		public bool GetDrawPadlock() { if (this.GetCustomLevels().Count > 0) return false;
 			if (this.mApp.mPlayerInfo == null)
 			{
 				return false;
@@ -89,31 +102,43 @@ namespace Lawn
 		}
 
 		
-		public bool HasBeenBeaten(int index)
-		{
-			return this.mApp.HasBeatenChallenge((GameMode)this.GetGameMode(index + 1));
+		public bool HasBeenBeaten(int index) { if (index > this.GetVanillaLevelCount()) return false; return this.mApp.HasBeatenChallenge((GameMode)this.GetGameMode(index + 1));
 		}
 
 		
+		public int GetPageStart(out int theEnd)
+		{
+			int total = this.GetModeLevelCount();
+			int pageSize = this.GetEntryPageSize();
+			if (pageSize <= 0) { theEnd = total; return 0; }
+			int pageCount = Math.Max(1, (total + pageSize - 1) / pageSize);
+			if (this.mModPage >= pageCount) this.mModPage = pageCount - 1;
+			if (this.mModPage < 0) this.mModPage = 0;
+			int start = this.mModPage * pageSize;
+			theEnd = Math.Min(total, start + pageSize);
+			return start;
+		}
+
 		public override void Draw(Graphics g)
 		{
 			int num = 10;
 			int modeLevelCount = this.GetModeLevelCount();
+			int pageEnd;
+			int pageStart = this.GetPageStart(out pageEnd);
+			int visible = Math.Max(0, pageEnd - pageStart);
 			bool drawPadlock = this.GetDrawPadlock();
-			for (int i = 0; i < modeLevelCount; i++)
+			for (int i = 0; i < visible; i++)
 			{
-				this.DrawBackgroundThumbnailForLevel(g, num + Constants.QuickPlayWidget_Thumb_X, Constants.QuickPlayWidget_Thumb_Y, i + 1);
+				this.DrawBackgroundThumbnailForLevel(g, num + Constants.QuickPlayWidget_Thumb_X, Constants.QuickPlayWidget_Thumb_Y, pageStart + i + 1);
 				num += AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth + 10;
 			}
 			num = 10;
-			for (int j = 0; j < modeLevelCount; j++)
+			for (int j = 0; j < visible; j++)
 			{
+				int globalIndex = pageStart + j + 1;
 				g.DrawImage(AtlasResources.IMAGE_MINI_GAME_FRAME, num, 0);
-				if (this.HasBeenBeaten(j))
-				{
-					g.DrawImage(AtlasResources.IMAGE_MINIGAME_TROPHY, num + 3, 6);
-				}
-				string levelName = this.GetLevelName(j + 1);
+				if (this.HasBeenBeaten(pageStart + j)) g.DrawImage(AtlasResources.IMAGE_MINIGAME_TROPHY, num + 3, 6);
+				string levelName = this.GetLevelName(globalIndex);
 				g.SetFont(Resources.FONT_DWARVENTODCRAFT12);
 				g.SetColor(Color.White);
 				GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kArial);
@@ -129,31 +154,66 @@ namespace Lawn
 				g.DrawImage(AtlasResources.IMAGE_LOCK_BIG, num + 95 - AtlasResources.IMAGE_LOCK_BIG.mWidth / 2, 50);
 				g.DrawImage(AtlasResources.IMAGE_MINI_GAME_FRAME, num, 0);
 			}
+			int pageSize = this.GetEntryPageSize();
+			if (pageSize > 0 && modeLevelCount > pageSize)
+			{
+				int pageCount = (modeLevelCount + pageSize - 1) / pageSize;
+				int pageY = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight + 50;
+				g.SetFont(Resources.FONT_DWARVENTODCRAFT15);
+				g.SetColor(this.mModPage > 0 ? new SexyColor(130, 255, 150) : new SexyColor(120, 120, 120));
+				g.DrawString("<", 12, pageY);
+				string pageText = (this.mModPage + 1) + "/" + pageCount;
+				int pw = g.StringWidth(pageText);
+				g.SetColor(new SexyColor(245, 222, 120));
+				g.DrawString(pageText, (this.mWidth - pw) / 2, pageY);
+				g.SetColor(this.mModPage < pageCount - 1 ? new SexyColor(130, 255, 150) : new SexyColor(120, 120, 120));
+				string gt = ">";
+				g.DrawString(gt, this.mWidth - g.StringWidth(gt) - 12, pageY);
+			}
 		}
 
-		
-		public override void MouseUp(int x, int y, int theClickCount)
+				public override void MouseUp(int x, int y, int theClickCount)
 		{
-			if (y > AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight)
+			int pageEnd;
+			int pageStart = this.GetPageStart(out pageEnd);
+			int visible = Math.Max(0, pageEnd - pageStart);
+			int pageSize = this.GetEntryPageSize();
+			int total = this.GetModeLevelCount();
+			if (pageSize > 0 && total > pageSize)
+			{
+				int pageY = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight + 50;
+				if (y >= pageY)
+				{
+					int pageCount = (total + pageSize - 1) / pageSize;
+					if (x < 80 && this.mModPage > 0) { this.mModPage--; this.mApp.PlaySample(Resources.SOUND_TAP); }
+					else if (x > this.mWidth - 80 && this.mModPage < pageCount - 1) { this.mModPage++; this.mApp.PlaySample(Resources.SOUND_TAP); }
+					return;
+				}
+			}
+			else if (y > AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight)
 			{
 				return;
 			}
 			int num = x / (AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth + 10);
-			if (num == this.GetModeLevelCount())
+			if (num < 0 || num >= visible)
 			{
-				this.DisplayLockedMessage();
+				if (pageSize == 0 && num == visible) this.DisplayLockedMessage();
 				return;
 			}
-			if (num > this.GetModeLevelCount())
+			int globalIndex = pageStart + num + 1;
+			int vanillaCount = this.GetVanillaLevelCount();
+			if (globalIndex > vanillaCount)
 			{
+				System.Collections.Generic.IReadOnlyList<Lawn.Modding.ModLevelDefinition> customs = this.GetCustomLevels();
+				Lawn.Modding.ModLevelDefinition def = customs[globalIndex - vanillaCount - 1];
+				if (def != null) Lawn.Modding.ModLevelRegistry.LaunchCustomLevel(def.Id);
 				return;
 			}
-			int gameMode = this.GetGameMode(num + 1);
+			int gameMode = this.GetGameMode(globalIndex);
 			this.mListener.MiniGamesStageSelected(gameMode - 1);
 		}
 
-		
-		public void DisplayLockedMessage()
+				public void DisplayLockedMessage()
 		{
 			switch (this.mMode)
 			{
@@ -189,21 +249,16 @@ namespace Lawn
 		
 		public void SizeToFit()
 		{
-			if (this.GetDrawPadlock())
-			{
-				this.mWidth = (10 + AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth) * (this.GetModeLevelCount() + 1);
-			}
-			else
-			{
-				this.mWidth = (10 + AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth) * this.GetModeLevelCount();
-			}
-			this.mHeight = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight + 50;
+			int total = this.GetModeLevelCount();
+			int pageSize = this.GetEntryPageSize();
+			int slots;
+			if (pageSize > 0) slots = Math.Max(1, Math.Min(pageSize, total));
+			else slots = total + (this.GetDrawPadlock() ? 1 : 0);
+			this.mWidth = (10 + AtlasResources.IMAGE_MINI_GAME_FRAME.mWidth) * slots;
+			this.mHeight = AtlasResources.IMAGE_MINI_GAME_FRAME.mHeight + 50 + (pageSize > 0 && total > pageSize ? 40 : 0);
 		}
 
-		
-		public int GetGameMode(int index)
-		{
-			switch (this.mMode)
+				public int GetGameMode(int index) { int vanilla = this.GetVanillaLevelCount(); if (index > vanilla) { var cs = this.GetCustomLevels(); int ci = index - vanilla - 1; if (ci >= 0 && ci < cs.Count) return cs[ci].TemplateGameMode; return -1; } switch (this.mMode)
 			{
 			case MiniGameMode.MINI_GAME_MODE_GAMES:
 				return this.GetGameModeMiniGames(index);
@@ -217,9 +272,7 @@ namespace Lawn
 		}
 
 		
-		public string GetLevelName(int index)
-		{
-			switch (this.mMode)
+		public string GetLevelName(int index) { int vanilla = this.GetVanillaLevelCount(); if (index > vanilla) { var cs = this.GetCustomLevels(); int ci = index - vanilla - 1; if (ci >= 0 && ci < cs.Count) return cs[ci].Name; return string.Empty; } switch (this.mMode)
 			{
 			case MiniGameMode.MINI_GAME_MODE_GAMES:
 				return TodStringFile.TodStringTranslate(ChallengeScreen.gChallengeDefs[index + 14].mChallengeName);
@@ -241,9 +294,7 @@ namespace Lawn
 		}
 
 		
-		public Image GetImageForMode(int index)
-		{
-			switch (this.mMode)
+		public Image GetImageForMode(int index) { if (index > this.GetVanillaLevelCount()) { if (this.mMode == MiniGameMode.MINI_GAME_MODE_I_ZOMBIE) return this.GetImageForIZombie(1); if (this.mMode == MiniGameMode.MINI_GAME_MODE_VASEBREAKER) return this.GetImageForVasebreaker(1); return this.GetImageForGames(1); } switch (this.mMode)
 			{
 			case MiniGameMode.MINI_GAME_MODE_GAMES:
 				return this.GetImageForGames(index);
@@ -415,3 +466,4 @@ namespace Lawn
 		public MiniGameMode mMode;
 	}
 }
+

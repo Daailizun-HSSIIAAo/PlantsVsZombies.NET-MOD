@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -228,6 +228,10 @@ namespace Lawn
 			if (seedType == SeedType.SEED_LEFTPEATER)
 			{
 				seedType = SeedType.SEED_SPROUT;
+			}
+			if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)seedType))
+			{
+				seedType = (SeedType)Lawn.Modding.ModContentRegistry.GetVisualSeedType((int)seedType);
 			}
 			g.SetDrawMode(Graphics.DrawMode.DRAWMODE_NORMAL);
 			g.SetColor(new SexyColor(255, 255, 255, 255));
@@ -942,7 +946,7 @@ namespace Lawn
 		public int mTimesUsed;
 
 		
-		private TodWeightedArray[] aSeedWeightArray = new TodWeightedArray[(int)SeedType.NUM_SEED_TYPES];
+		private TodWeightedArray[] aSeedWeightArray = new TodWeightedArray[Lawn.Modding.ModContentLimits.SeedArraySize];
 
 		
 		private SeedType[] SLOT_SEED_TYPES = new SeedType[]

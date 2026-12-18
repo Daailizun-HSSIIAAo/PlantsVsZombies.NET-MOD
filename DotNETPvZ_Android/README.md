@@ -1,0 +1,70 @@
+# DotNETPvZ_Android — Android 适配说明
+
+本项目是《植物大战僵尸 .NET》的 Android 端，已从旧版 Xamarin.Android 工程
+（`monoandroid9.0` + `packages.config`）迁移为 **SDK 风格 .NET for Android 工程**
+（`net9.0-android`），可直接用 .NET 9 SDK 在命令行构建 APK。
+
+## 构建前置条件
+
+1. **.NET 9 SDK**（含 android 工作负载）：
+   ```
+   dotnet workload install android
+   ```
+2. **Android SDK**（含 platform-tools、platforms;android-35 或更高、build-tools）：
+   - 设置环境变量 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）指向 SDK 目录；
+   - 或保持默认：工程文件内置回退，若存在 `D:\AndroidSDK` 且未设置环境变量则自动使用
+     （见 `DotNETPvZ_Android.csproj` 中的条件属性，可在其他机器上安全忽略）。
+3. **游戏内容资产**（一次性准备，资产不入库）：
+   将仓库根目录的 `Assets.zip` 解压到本工程目录下，得到 `DotNETPvZ_Android\Assets\`
+   （`.gitignore` 已忽略该目录）：
+   ```powershell
+   Expand-Archive ..\Assets.zip -DestinationPath Assets -Force
+   ```
+
+## 构建
+
+```powershell
+# Release（产出经调试密钥签名的 APK）
+dotnet build DotNETPvZ_Android\DotNETPvZ_Android.csproj -c Release
+
+# 产物
+DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
+```
+
+- 应用名称：`植物大战僵尸MOD版`；应用标识：`net.mnjs.pvzcsharp.mod`；版本 1.0.0（versionCode 10000）；minSdk 21 / targetSdk 35。
+- MOD 版使用独立包名，可与原版 `net.mnjs.pvzcsharp` 共存；其外部 MOD 目录为 `/sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/`。
+- 包含 arm64-v8a 与 x86_64 两套原生库；托管程序集以 `libassemblies.<abi>.blob.so`
+  形式打包（.NET for Android 非 AOT 标准布局，运行时由 Mono JIT 执行）。
+- 正式发布签名请另行配置 keystore（当前为默认调试签名，仅供侧载测试）。
+
+## 安装运行
+
+```powershell
+# USB 调试开启后：
+adb install -r DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
+```
+
+或把 APK 传到手机上直接安装（需允许"未知来源"）。游戏竖/横屏随传感器旋转
+（`sensorLandscape`），启动后自动加载 `Assets\Content\**` 资源。
+
+## 与 PC 端的差异 / 已知限制
+
+| 项 | 说明 |
+| --- | --- |
+| **MOD 系统** | Android 端暂不启用：`Modding/ModLoader.cs` 在 `ANDROID` 符号下为空实现桩，游戏可正常游玩但不加载 `Mods\`。PC 端 P0 MOD 系统不受影响。 |
+| **输入法（IME）** | 官方 `MonoGame.IMEHelper.Android` 包只支持旧 monoandroid 运行时，与 net9.0-android 不兼容。工程内 `AndroidImeShim.cs` 提供了同命名空间的空实现保证编译与游玩；代价是游戏内文本编辑（作弊码输入框等）不会弹出系统键盘。 |
+| **存档路径** | 共享代码使用 `AppDomain.CurrentDomain.BaseDirectory`，Android 上对应用私有目录，读写权限正常。 |
+| **真机验证** | 当前环境无可用设备/完整模拟器镜像，适配以"构建产物完整、清单与打包校验通过"为准；首次真机运行如有问题请反馈日志（`adb logcat`）。 |
+
+## 迁移记录（旧 Xamarin → SDK 风格）
+
+- `DotNETPvZ_Android.csproj`：重写为 `Microsoft.NET.Sdk` + `net9.0-android`；
+  `MonoGame.Framework.Android` / `Newtonsoft.Json` 改为 PackageReference；
+  继续通过 `DotNETPvZ_Shared.projitems` 引入共享游戏代码（与 DX_PC / GL_PC 相同）。
+- `Properties\AndroidManifest.xml`：改为 manifest 合并模板，package/versionCode 等
+  由 csproj 属性与 `[Activity]` 特性自动注入。
+- `Resources\Drawable\Icon.png` → `icon.png`（aapt2 资源名区分大小写，
+  `[Activity(Icon="@drawable/icon")]` 引用小写名）。
+- `Main.cs`：`Game.Exiting` 事件适配 MonoGame 3.8 的 `ExitingEventArgs` 签名。
+- `Resources\Resource.Designer.cs`、`Properties\AssemblyInfo.cs`：旧时代手写生成文件，
+  已在 csproj 中排除编译（SDK 风格工程自动生成）。

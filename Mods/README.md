@@ -1,0 +1,523 @@
+# PvZ.NET MOD 系统（P0）
+
+> **最新架构（覆盖下文旧路径/旧职责说明）**：独立 `elite_forms_api` 已并入官方 `add_all`（`shared: true`，纯开发者 API/薄门面/委托适配器，不含任何具体内容）；原先写在 `add_all` 里的具体植物/子弹/僵尸/统计/卡槽配置已全部抽到示例 MOD `add_all_demo`（`Mods\Samples\AddAllDemo`，依赖 `add_all`），`elite_forms` 示例也改为依赖 `add_all`。详见文末「最新开发者 API 与系统扩展」。
+
+## 结构
+
+```
+Mods\
+├── README.md                  本文件
+├── Official\                  官方外置 MOD 源码
+│   ├── modMenu\               MOD 菜单面板（F9；纯事件驱动，不打补丁）
+│   ├── addAll\               官方 MOD「新增全集」（新增植物/子弹/僵尸原型 + 布局扩展；见下）
+│   └── eliteForms\           官方 MOD「精英与多形态」（精英怪注册 + 四形态植物；见下）
+└── Samples\                   示例 MOD 源码（开发用）
+    ├── SunflowerBoost\        向日葵产量翻倍（postfix 注入 Lawn.Plant.UpdateProductionPlant）
+    ├── ZombieDamageLog\       僵尸伤害日志（prefix 注入 Lawn.Zombie.TakeDamage）
+    ├── PrepatchProbe\         Android 构建期预补丁探针（postfix 注入 ModLoader.LoadMods）
+    └── HotHooksDemo\          方案 A 示例：仅用运行时 ModHooks 委托（无 Harmony、无专属预补丁，可热重载）
+```
+
+运行时 MOD 目录在**游戏执行目录**下：`<LAWN.exe 所在目录>\Mods\<modId>\`。
+用 `tools\build_mod_samples.ps1` 构建示例与官方 MOD（modmenu 最先构建，保证注册 API 先于其它 MOD 可用）并自动部署到该位置。
+
+Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/<modId>/`（MOD 版包名 `net.mnjs.pvzcsharp.mod`）
+（不可用时回落应用内部目录）。用 `tools\deploy_mods_android.ps1` 构建产物一键推送到设备并重启应用。
+
+## mod.json 清单
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `id` | 是 | 唯一标识，须与部署目录名一致 |
+| `name` | 否 | 显示名 |
+| `version` | 否 | 版本号 |
+| `assembly` | 否 | 入口 DLL，默认取目录内第一个非 Harmony 的 dll |
+| `order` | 否 | 加载顺序（小者优先），默认 0 |
+| `enabled` | 否 | 是否启用，默认 true |
+| `patchClasses` | 否 | 仅应用列出的补丁类（默认扫描全部 `[HarmonyPatch]`） |
+| `author` | 否 | 作者，显示在 MOD 详情页与列表标签 |
+| `description` | 否 | 具体描述，显示在 MOD 详情页（自动折行） |
+| `dependencies` | 否 | 依赖的 MOD id 列表：字符串数组 `["mod_id"]` 或对象数组 `[{"mod":"mod_id"}]` / `[{"id":"mod_id"}]`。仅用于详情页展示加载状态（未加载标红提示），不强制加载顺序 |
+| `interactions` | 否 | 联动 MOD 列表：字符串数组 `["mod_id"]` 或对象数组 `[{"mod":"mod_id","desc":"说明"}]`（`desc`/`description` 均可）。也接受别名键 `linkedMods`。显示在详情页「联动」行 |
+
+> `dependencies` 与 `interactions` 均只影响详情页展示，缺失/未加载不会阻断 MOD 启动；解析失败会被忽略。
+
+## 编写 MOD（Mixin 式注入）
+
+1. 新建 netcoreapp3.1 类库，引用 `Lib.Harmony 2.4.3`（**ExcludeAssets="runtime"**，Harmony 由游戏侧提供，MOD 目录内不得放 `Lib.Harmony.dll`）。
+2. 用 `Type.GetType("Lawn.XXX, LAWN")` 字符串解析 internal 目标类型；补丁方法 `__instance` 声明为 `object`。
+3. `[HarmonyPatch]` + `[HarmonyPrefix]/[HarmonyPostfix]/[HarmonyTranspiler]` 声明注入点；目标方法可用静态 `TargetMethod()` 提供。
+4. 产物 dll + mod.json 放入 `<游戏目录>\Mods\<id>\`。
+
+## 事件系统（Lawn.Modding.ModEvents）
+
+不打补丁的 MOD 可以通过游戏侧事件总线参与游戏循环。所有事件在 `Lawn.Modding.ModEvents` 上以 C# event 暴露，**逐个订阅者异常隔离**（异常计数写入 `mods_log.txt`，不影响其它订阅者与其它 MOD）；无订阅者时零开销。
+
+| 事件 | 参数 | 触发点 |
+|---|---|---|
+| `UpdateFrame` | `FrameCount` | 每逻辑帧（加载屏期间不触发） |
+| `KeyPressed` | `KeyCode`(int)、`Handled` | 按键按下；PC 主循环键名轮询经 `ModKeyMap` 映射。订阅者置 `Handled=true` 可消费该键 |
+| `SunChanged` | `OldSun`/`NewSun` | 阳光增减（AddSunMoney/TakeSunMoney） |
+| `UIDraw` | `Graphics`(object)、`GameTime` | 每帧 Widget 绘制之后、EndFrame 之前（覆盖层绘制窗口） |
+| `ModsLoaded` | `Mods`(ModInfo 只读列表) | 全部 MOD 加载流程结束（含早退路径） |
+| `ModUnloading` | `Mod`(旧 ModInfo) | 热重载：旧版本即将卸载（旧程序集仍可执行清理入口） |
+| `ModReloaded` | `Mod`、`Success`、`Error` | 热重载完成（成功或失败） |
+| `LevelStarted` | `Board`、`Level` | `Board.StartLevel` 入口 |
+| `WaveStarted` | `Board`、`Level`(=当前波次) | `Board.SpawnZombieWave` 入口 |
+| `LevelWon` | `Board`、`Level` | 关卡胜利结算（冒险/挑战奖励路径） |
+| `LevelLost` | `Board`、`Level` | 关卡失败（僵尸进屋，`ZombiesWon`） |
+| `PlantAdded` | `Board`、`Plant`、`SeedType`、`Row`、`Col` | `Board.AddPlant` 末尾 |
+| `PlantDied` | 同上 | `Plant.Die` 标记 `mDead` 后 |
+| `PlantRemoved` | 同上 | `ProcessDeleteQueue` 移除并回收植物对象前 |
+| `PlantUpdated` | 同上（位置/状态为更新后实时值） | `Board.UpdateGameObjects` 中每株存活植物 `Update()` 之后 |
+| `ZombieAdded` | `Board`、`Zombie`、`ZombieType`、`Row` | `Board.AddZombieInRow` 末尾 |
+| `ZombieDamaged` | 同上 + `Damage`、`DamageFlags` | `Zombie.TakeDamage` 结束（请求伤害值） |
+| `ZombieDied` | `Board`、`Zombie`、`ZombieType`、`Row` | `Zombie.DieNoLoot` 标记 `mDead` 后 |
+| `ZombieRemoved` | 同上 | `ProcessDeleteQueue` 移除并回收僵尸对象前 |
+| `ZombieUpdated` | 同上 | `Board.UpdateGameObjects` 中每个存活僵尸 `Update()` 之后 |
+| `ProjectileAdded` | `Board`、`Projectile`、`ProjectileType`、`Row` | `Board.AddProjectile` 末尾 |
+| `ProjectileHit` | 同上 + `TargetZombie`（可空） | `Projectile.DoImpact` 伤害结算后、`Die()` 前 |
+| `ProjectileRemoved` | `Board`、`Projectile`、`ProjectileType`、`Row` | `ProcessDeleteQueue` 移除并回收子弹前 |
+| `ProjectileUpdated` | 同上 | `Board.UpdateGameObjects` 中每个存活子弹 `Update()` 之后 |
+| `CoinAdded` | `Board`、`Coin`、`CoinType`、`CoinMotion` | `Board.AddCoin` 末尾（含向日葵产阳光与天上阳光） |
+| `CoinRemoved` | 同上 | `ProcessDeleteQueue` 移除金币/阳光前 |
+
+实体类型（`Lawn.Board`/`Plant`/`Zombie`/`Projectile`/`Coin`）在游戏程序集内是 `internal`，
+因此事件参数里的实体引用以 `object` 暴露（与 `ModDrawEventArgs.Graphics` 同一约定）；枚举与坐标
+在派发时已快照为 `int`/`uint`，回调里可直接安全使用。需要读写实体字段时请用反射
+（参考 `Mods\Official\addAll\AddAllMod.cs`）。所有事件共用同一 `SafeInvoke`：逐个订阅者
+独立 try/catch，异常只计入 `ModEvents.IsolatedExceptionCount` 并写入 `mods_log.txt`，
+后续订阅者与游戏主循环不受影响；无订阅者时仅一次判空。`ModEvents.HasSubscribers` 可廉价判断。
+
+> 每个实体每 tick 的 `*Updated` 事件在无订阅者时调用开销仅一次判空；若 MOD 订阅了它们，
+> 请保持回调轻量（不要做文件 IO 或反射查找），重活放到 `UpdateFrame` 或节流处理。
+
+### MOD 入口约定
+
+程序集内任意 public 类型上的 `public static void OnModLoaded(Lawn.Modding.ModInfo)` 会在该 MOD 加载成功后被调用一次（异常隔离）。事件订阅、菜单注册都放在这里。
+
+### 绘制门面（ModDrawApi）
+
+`Sexy.Graphics`/`Resources` 等为 internal，MOD 编译期不可见。覆盖层绘制请用 `Lawn.Modding.ModDrawApi`（仅 public 类型签名）：`FillRect` / `DrawRect` / `DrawText` / `ScreenWidth` / `ScreenHeight`。调用点须处于帧内（`UIDraw` 事件已保证）。
+
+### MOD 面板体系（菜单 → 详情 两级界面，页面解耦）
+
+MOD 内容按**两级界面**组织：一级 **MOD 菜单**只负责分类列表；二级 **MOD 详情**呈现该 MOD 的信息、配置与功能。
+两个面板均由公共基类 `Lawn.ModPanelDialog` 派生，共享「分页 + 整行按钮」交互骨架（详情面板无搜索），
+面板高度固定、不随内容增长。任何 MOD 在 `OnModLoaded` 里注册自己的菜单项与配置项：
+
+```csharp
+// 功能项（显示在该 MOD 详情面板的「功能」段）
+Lawn.Modding.ModMenuRegistry.RegisterItem("my_mod", "我的功能开关", () => { /* 回调 */ });
+Lawn.Modding.ModMenuRegistry.RegisterItem("my_mod.spawn", "召唤僵尸", () => { /* 游戏内功能 */ }, Lawn.Modding.ModMenuScope.InGame);
+// 配置项（显示在该 MOD 详情面板的「配置」段，自动持久化到 Mods/<modId>/mod_config.ini）
+Lawn.Modding.ModConfigRegistry.RegisterToggle("my_mod.flag", "我的开关", true);
+Lawn.Modding.ModConfigRegistry.RegisterChoice("my_mod.mode", "我的模式", new[] { "快", "慢" }, 0);
+```
+
+官方 MOD **modMenu**（`Mods\Official\modMenu`，order=0 最先加载）负责注册官方菜单项与快捷键桥接；面板本体都在游戏侧。
+
+**唯一入口按钮**（在游戏原版「选项/暂停菜单」`NewOptionsDialog` 中）：
+
+- **「MOD 菜单」**（`id=200`）→ 打开 `ModMenuDialog`（纯 MOD 分类列表，点击某个 MOD 打开二级详情面板）。
+
+原**「MOD 功能」**按钮（`id=201`）已删除：功能与配置不再是独立面板，统一由 MOD 菜单点击 MOD 名进入详情面板查看（见第 2 节）。
+
+#### 1. 一级界面：MOD 菜单 `ModMenuDialog`（纯 MOD 分类列表）
+
+- **列表页（纯分类页，自动分页）**：每个已加载 MOD 一个入口按钮（标签 `名称 | 作者`）。
+  每页最多 4 项，标题 `MOD 菜单 | 选择模组 1/2`，第一页附一行全局概览（MOD/功能/配置总数）。
+  **分类与内容严格分离**：列表页只放分类入口，翻页只在列表内进行，任何单个 MOD 的具体内容都不混入本面板。
+- **点击任一 MOD → 打开二级界面「MOD 详情」面板**（见第 2 节），不再占用本菜单的页面。
+- 搜索：按关键字过滤 MOD（匹配 id / 名称 / 作者 / 描述），结果**自动分页**（标题 `搜索: 关键字 1/2`，信息行显示匹配总数）；
+  搜索结果中点击某个 MOD 打开它的详情面板，**搜索状态保留**（关闭详情后面板仍显示搜索结果）。
+
+#### 2. 二级界面：MOD 详情 `ModDetailDialog`（单个 MOD 的信息 + 配置 + 功能）
+
+- 入口：MOD 菜单列表页/搜索结果中点击某个 MOD（`DoModDetailDialog(modId)`）——MOD 内容的**唯一入口路径**。
+- 面板内翻页分三段（仍属于同一 MOD 的二级界面，不跨 MOD）：
+  - **概览页**（标题为 MOD 名）：版本 / ID / 作者、`description` 具体描述（自动折行，最多 2 行）、
+    `dependencies` 依赖（逐项标注「已加载/未加载」）、`interactions` 联动（含说明）。
+  - **配置段**（标题 `MOD 名 | 配置 1/2`）：该 MOD 登记的配置项（`ModConfigRegistry`），按钮前缀 `(设)`，
+    点击即切换/循环并持久化到 `Mods/<modId>/mod_config.ini`，按钮标签实时刷新，底部显示「已切换」状态。
+  - **功能段**（标题 `MOD 名 | 功能 1/2`）：该 MOD 登记的功能项（`ModMenuRegistry`），点击执行回调（异常隔离并在底部提示）。
+    **作用域标记**：`ModMenuScope.InGame` 注册游戏内功能（前缀 `(内)`，如召唤僵尸/种植切换植物）；`ModMenuScope.Menu`（或不传）为全局/菜单功能（前缀 `(全)`，如热重载、日志统计）。
+- 无内容的段不生成页面（没有配置项就没有配置段页）；两者都为空时概览页提示「该 MOD 暂无配置项与功能项。」
+- 单个 MOD 的内容无需过滤，本面板**没有搜索按钮**（`ShowSearchButton=false`）；Esc / 关闭返回仍打开的 MOD 菜单。
+
+#### 通用交互（菜单 / 详情面板一致；详情面板无搜索）
+
+- **搜索**：仅 MOD 菜单有——每页顶部「Search: 点击输入」石头按钮（基类 `ShowSearchButton` 可关闭，详情面板即关闭），点击调起输入法（PC 直接键盘输入，Android 弹出软键盘），输入关键字实时过滤；回车完成输入，再点搜索按钮清除过滤。
+- **分页**：单列整行按钮，每页固定最多 4 项（保证中文标签/前缀/配置值空间充足），底部一行「上一页 / 关闭 当前页/总页数 / 下一页」，到首页/末页对应按钮置灰；翻页只改变显示，不改变回调绑定。
+- **按钮前缀不用方括号**：原版 `LawnStoneButton.SetLabel` 会把 `[xxx]` 当本地化 key，缺失时显示 `<Missing>`，故用 `(内)/(全)/(设)` 圆括号。
+- 桌面端仍可用 **F9** 发起打开请求（可选快捷键，仅调 `ModMenuRegistry.RequestOpen()`，不参与绘制）；Esc/关闭按钮退出。关闭 MOD 详情面板后焦点自动交还仍打开的 MOD 菜单。
+- 注册表 `ModMenuRegistry` 在游戏程序集内（默认上下文），跨 MOD 共享类型解析；modMenu.dll 只负责注册菜单项与快捷键桥接。
+- modMenu 本身是事件系统示范：纯事件驱动、零 Harmony 补丁。
+
+## MOD 配置（ModConfigRegistry）
+
+MOD 可在 `OnModLoaded` 中通过 `Lawn.Modding.ModConfigRegistry` 登记自己的配置项，游戏侧自动把它们放入该 MOD 详情面板的配置段（`(设)` 前缀）：
+
+```csharp
+ModConfigItem auto = ModConfigRegistry.RegisterToggle("add_all.auto_spawn_spore", "自动生成孢子僵尸", true,
+    value => { sAutoSpawn = value; });          // value 为变更后的值；按钮显示 “开/关”
+sAutoSpawn = auto.BoolValue;                    // 首次加载时读取已持久化/默认值
+
+ModConfigItem slots = ModConfigRegistry.RegisterChoice("add_all.extra_seed_slots", "额外卡槽数(下关生效)",
+    new[] { "0", "1", "2", "3", "4", "5", "6" }, 3, idx => { /* 应用选项 */ });
+sExtraSeedSlots = slots.IntValue;
+```
+
+- 点击 Toggle/Choice 按钮即切换并立即触发回调；值持久化到 `Mods\<modId>\mod_config.ini`，下次启动或热重载后自动沿用；
+- 当前已接入的配置：
+  - `add_all`：`自动生成孢子僵尸`（开/关，实时控制新僵尸原型的定时生成）；`额外卡槽数(下关生效)`（0~6，写入 `ModLayoutConfig.ExtraSeedSlots`，新棋盘生效）；
+  - `elite_forms`：`原版豌豆多形态`（开/关，实时切换原版豌豆射手是否启用三形态，关闭后回到原版豌豆逻辑）；`形态着色高亮`（开/关，关闭后形态显示原版白色）；
+- 配置只影响对应 MOD 的专属功能，不修改原版设置项。
+
+## 行为类（ModBehaviours，模仿原版 Plant / Zombie / Projectile 生命周期）
+
+数据定义只写数值/外观；需要复杂机制时，把行为对象赋给定义的 `Behaviour` 字段（热重载按 Id 覆盖注册时一并替换）：
+
+- **`ModZombieBehaviour`（Mixin/ModZombie）**：`OnSpawn(ctx)`、`OnUpdate(ctx)`、`OnTakeDamage(ctx, ref damage, ref flags)`（返回 true 取消受伤）、`OnDeath(ctx)`；
+- **`ModPlantBehaviour`**：`OnInitialize(ctx)`、`OnTick(ctx)`（可用 `ctx.UseDefaultUpdate=false` 接管全部更新，或保留内建阳光/射击并追加逻辑）、`OnFire(ctx, ref projectileType, ref shots)`、`OnFormEnter`、`OnFormExit`、`OnClick`、`OnDie`；
+- **`ModProjectileBehaviour`**：`OnInitialize(ctx)`、`OnUpdate(ctx)`、`OnImpact(ctx, targetZombie, ref damage)`、`OnPlantHit(ctx, plant, ref damage)`、`OnDie(ctx)`；
+- 上下文按实例复用（`ConditionalWeakTable`），提供 `Timer/Timer2/CustomFloat/Data`、坐标/行/生命/速度等读写，以及 `SpawnZombieAt` / `SpawnZombieAtSelf` / `FireProjectile` / `ProduceSun` / `Heal` / `CountZombiesByArchetype`；
+- 每个回调独立 try/catch 隔离，未绑定 `Behaviour` 时引擎仅判空走原路径；
+- 当前分发覆盖上述声明周期的核心方法；原版内部辅助方法（如任意私有绘制细节）仍按“设计阶段先覆盖核心生命周期，再按方法清单逐步补”推进。
+
+`elite_forms` 已加入首个行为类示例 **精英·唤尸者（4 点）**：`SummonerBehaviour : ModZombieBehaviour`
+- `OnSpawn`：初始化每实例计时器并写日志；
+- `OnUpdate`：每 240 tick 调 `ctx.SpawnZombieAtSelf(仆从原型)` 在**自己当前 X 同一行**召唤紫色「被召唤的孢子仆从」；按 `ctx.CountZombiesByArchetype` 限制同时最多 3 只，仆从原型独立注册（0 点、约 162 生命、速度 ×0.9）；
+- `OnTakeDamage`：单次受伤封顶 120（仍正常结算）；
+- `OnDeath`：写亡语日志。
+MOD 菜单 `elite_forms` 页提供「召唤4点唤尸者(会召唤)」按钮。
+
+## 热重载（ModHotReloader）
+
+补丁型 MOD 无需重启游戏即可更新（PC 端完整支持；Android 端见下方边界）：
+
+1. `ModLoader.LoadMods` 完成后自动启动 `ModHotReloader.StartWatching`，`FileSystemWatcher`
+   监听 `Mods\` 下 `*.dll` / `mod.json` 的变更，去抖 500ms 后在游戏主线程（`UpdateFrame`）重载；
+2. 也可调用 `ModHotReloader.ReloadMod("mod_id")`、`ModHotReloader.RequestReload("mod_id")`
+   （下一逻辑帧执行）或 `ReloadAllLoadedMods()`；modMenu 面板内置「热重载已修改的 MOD」菜单项；
+3. 卸载旧版本：派发 `ModUnloading` → 调用旧程序集可选的
+   `public static void OnModUnloading(Lawn.Modding.ModInfo)` → PC 端 `Harmony.UnpatchAll(id)`
+   → 自动移除该程序集订阅的全部 `ModEvents` 处理器与菜单项 → 注销状态并 `Unload` 可回收 ALC；
+4. 加载新版本：重新读取 `mod.json` → 从内存流加载 dll（不锁定文件，可直接覆盖）→
+   重新应用 Harmony 补丁 → 调用 `OnModLoaded` 入口 → GC 回收旧程序集 → 派发 `ModReloaded`。
+
+**Android 边界**：Android 无法在运行时生成新 IL，补丁 IL 仍是构建期 `ModPrepatch` 注入。
+注入的桥接调用按「程序集名｜类型名｜方法名」在运行时解析，因此热替换**保持补丁类型/方法名不变**
+的新版本（修改补丁逻辑/常量）时，`PrepatchBridge.InvalidateAssembly` 清缓存后即调用新程序集方法，
+实现补丁逻辑热更新；**新增或改名补丁目标仍需重跑 APK 管线**。事件型 MOD 两端均可完整热重载。
+
+## 方案 A：通用运行时 Hook 注册表（ModHooks）
+
+面向 Android 不能运行时生成 IL 的限制：在游戏源码的固定热扩展点预留通用 Prefix/Postfix 调用，
+外部 MOD 在 `OnModLoaded` 里用公开 API 注册委托即可在**运行时生效/替换/卸载**。委托保存在游戏侧
+`Lawn.Modding.ModHooks` 注册表，MOD 程序集不进入任何注入 IL 的编译期引用；新 MOD 只要使用已预留的
+Hook 点，**无需重新构建 APK，也不需要 `[HarmonyPatch]` 或 Harmony 引用**，PC/Android 共用同一份 dll。
+
+当前构建期固定 Hook 点（`Lawn.Modding.ModHookNames`）：
+
+| Hook 点常量 | 名称 | 参数类型 | Prefix 可修改 | Postfix 可读结果 |
+|---|---|---|---|---|
+| `AddPlant` | `Board.AddPlant` | `ModAddPlantArgs` | `GridX`/`GridY`/`SeedType`/`ImitaterType`，或 `Canceled=true` 跳过种植（返回 null） | `Plant` |
+| `AddCoin` | `Board.AddCoin` | `ModAddCoinArgs` | `X`/`Y`/`CoinType`/`CoinMotion`，或 `Canceled=true` 跳过生成（返回 null） | `Coin` |
+| `AddProjectile` | `Board.AddProjectile` | `ModAddProjectileArgs` | `X`/`Y`/`RenderOrder`/`Row`/`ProjectileType`，或 `Canceled=true`（返回 null） | `Projectile` |
+| `ZombieTakeDamage` | `Zombie.TakeDamage` | `ModTakeDamageArgs` | `Damage`/`DamageFlags`，或 `Canceled=true` 跳过本次伤害 | `Zombie`、`ZombieType` |
+| `UpdateGameObjects` | `Board.UpdateGameObjects` | `ModUpdateGameObjectsArgs` | `Canceled=true` 跳过本 tick 物体更新 | `Level`（整轮更新结束后） |
+
+所有参数类继承 `ModHookArgs`（`HookName`、`Instance`、`Canceled`），实体引用以 `object` 暴露。
+注册示例：
+
+```csharp
+using Lawn.Modding;
+
+public static class MyMod
+{
+    private static readonly List<IDisposable> sSubs = new List<IDisposable>();
+
+    public static void OnModLoaded(ModInfo info)
+    {
+        // Prefix：把僵尸受到的伤害翻倍（运行时热替换逻辑）
+        sSubs.Add(ModHooks.AddPrefix<ModTakeDamageArgs>(ModHookNames.ZombieTakeDamage, args =>
+        {
+            args.Damage *= 2;
+        }));
+        // Postfix：观察植物产出的阳光
+        sSubs.Add(ModHooks.AddPostfix<ModAddCoinArgs>(ModHookNames.AddCoin, args =>
+        {
+            if (args.CoinMotion == 2) { /* 植物产出，可基于 args.Coin 做附加逻辑 */ }
+        }));
+    }
+
+    public static void OnModUnloading(ModInfo info)
+    {
+        foreach (IDisposable sub in sSubs) sub.Dispose();
+        sSubs.Clear();
+    }
+}
+```
+
+语义与约束：
+- 多订阅者按注册顺序调用，互不覆盖；每个处理器独立 try/catch，异常计入 `ModHooks.IsolatedExceptionCount`
+  并写入 `mods_log.txt`，不影响其它处理器、原方法执行或游戏主循环；
+- 无订阅者时调用点仅一次静态数组长度判断、不分配参数对象；有订阅者时每次调用分配一个小参数对象
+  （热点路径请保持回调轻量）；
+- 热重载：`ModHotReloader` 卸载旧版本时自动 `ModHooks.RemoveHandlersFromAssembly(旧程序集)`，
+  新版本 `OnModLoaded` 重新注册即完成逻辑热替换；`IDisposable.Dispose()` 可随时主动注销；
+- `GetSupportedHooks()` / `GetHandlerCount(hookName, isPrefix)` 可查询当前注册表；
+- 边界：Hook 点集合是构建期固定的（当前 5 个），不能像 Harmony 那样事后给任意未预留方法注入 IL；
+  需要新 Hook 点时在对应源码方法加 `ModHooks.RunXxxPrefix/Postfix` 调用并登记即可（改一次游戏本体，
+  之后针对该点的所有 MOD 都能热加载）。若需要更强的语义（transpiler、任意方法、`__result` 引用回写），
+  仍走构建期 `ModPrepatch` 传统补丁路线。
+- 示例与回归：`Mods\Samples\HotHooksDemo` 使用 `ZombieTakeDamage` Prefix 把伤害乘以可配置倍率，并观察
+  `AddPlant`/`AddCoin`/`AddProjectile`/`UpdateGameObjects` Postfix；PC `--mod-verify` 新增
+  「通用 Hook(方案A) 自检」验证 Prefix 改参、异常隔离、Postfix 观察、Canceled 取消与 Dispose 注销。
+
+## 自动全量 Hook 注入（tools\ModHooksGen → ModDynamicHooks）
+
+在方案 A 的 5 个手写强类型 Hook 之外，Android 构建管线 `tools\build_android_patched.ps1` 会在 `ModPrepatch`
+之后自动运行 `tools\ModHooksGen`：用 Cecil 扫描 `LAWN.dll` 全部类型（含嵌套类型），为所有「安全可注入」的
+方法在入口注入动态 Prefix、每个正常 `ret` 前注入动态 Postfix（短分支自动加宽、原 ret 分支重定向到 Postfix 块），
+并生成完整目录 `artifacts\mod_hooks_catalog.json`。PC 端如需同一能力，可执行
+`dotnet tools\ModHooksGen\bin\Release\net9.0\ModHooksGen.dll <LAWN.dll> --in-place --catalog artifacts\mod_hooks_catalog.json`
+（PC 仍优先推荐 Harmony；动态桥在 PC 同样可用）。
+
+运行时 MOD 只需按目录中的签名 key 注册（无需 Harmony、无需改 APK、可热重载）：
+
+```csharp
+using Lawn.Modding;
+const string DamageKey = "Lawn.Zombie::TakeDamage(System.Int32,System.UInt32)";
+const string ProductionKey = "Lawn.Plant::UpdateProductionPlant()";
+ModDynamicHooks.AddPrefix(DamageKey, ctx => { ctx.Args[0] = System.Convert.ToInt32(ctx.Args[0]) * 2; });
+ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Instance 为 Lawn.Plant */ });
+```
+
+- `ctx.Instance`：实例方法的 `this`（静态方法为 null）；`ctx.Args`：按声明顺序装箱的参数，Prefix 可修改并回写参数；
+- `ctx.Canceled = true`（Prefix）：跳过原方法，返回类型默认值（引用 null、值类型 default(T)、void 直接 return）；
+- `ctx.Result`（Postfix）：返回值（void 为 null），可改写为新值（类型需兼容）；
+- 全部处理器逐个 try/catch 隔离（`ModDynamicHooks.IsolatedExceptionCount`）；热重载 `RemoveHandlersFromAssembly`
+  自动清理旧程序集注册；查询用 `GetActiveHookCount()` / `GetHandlerCount(key, isPrefix)`；
+- ID 由 key 的 FNV-1a 32bit 计算（`ModDynamicHooks.GetHookId(key)`），注入 IL 仅压入 int id；
+  注入 IL 采用三级分发：① `HasAny` 静态字段（无订阅者时 2 条指令短路）→ ② `HookGate[id & 0xFFFF]`
+  64KB 桶门表（`conv.u2 + ldelem.u1` 无调用短路，有订阅者时绝大多数方法在此返回）→ ③ `IsEnabled(id)`
+  字典精确检查（仅桶开放/确有注册时才付出调用开销）。门表只置位不清零，精确性由 `IsEnabled` 兜底；
+- **排除项**（自动跳过，catalog 不含）：构造器（含静态构造器）、泛型类型/泛型方法、接口/抽象/PInvoke/内部调用、
+  值类型实例方法、byref/out/指针/函数指针/修饰符/泛型实例参数或返回值、含异常处理区（try/catch/finally）的方法、
+  编译器生成类型/方法、async/迭代器状态机入口、`Lawn.Modding.*` 基础设施（避免桥递归）；
+- 边界：注入集合是构建期固定的（当前 Android 构建 4775 个方法中注入 3332 个，数字随源码变动），新增 APK
+  才包含新注入的方法；之后所有针对这些方法的 MOD 都可在运行时热加载/替换。含 try/catch 的关键方法仍可走
+  手写 Hook 或传统 `ModPrepatch`。注入给每次调用增加 2~7 条无调用指令的门检开销（无订阅者 2 条、
+  有订阅者且桶关闭 7 条）；仅当某方法确有处理器执行时才有装箱/参数数组分配开销。
+- 示例 `Mods\Samples\AutoHooksDemo`（id `auto_hooks_demo`）：对 `Zombie.TakeDamage` Prefix 伤害 ×2、
+  Postfix 观察 `Plant.UpdateProductionPlant` 每 tick 调用；PC `--mod-verify` 在检测到注入标记时执行
+  「自动全量 Hook(动态桥) 自检」验证注入 IL 真实生效（Prefix 取消返回 default、Postfix 改写返回值、Dispose 后恢复）。
+
+## 官方 MOD「新增全集」（add_all）
+
+源码 `Mods\Official\addAll`，产物部署到 `Mods\add_all`，纯事件驱动 + 公共 API，不打补丁，
+PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
+
+**已实现**
+- **卡槽数扩充**：`OnModLoaded` 中设置 `Lawn.Modding.ModLayoutConfig.ExtraSeedSlots = N`
+  （默认 +3，可在 `Mods\add_all\config.json` 写 `{ "extraSeedSlots": 3 }`，范围 0~6）。
+  游戏侧真实扩容：`SeedBank.EnsureCapacity` 把固定 9 格数组扩到 `9+N`、棋盘初始化全部槽位、
+  `GetNumSeedsInBank` 正常模式下追加 N、`GetSeedPacketPositionY` 对 >9 槽按屏幕高度自适应行距、
+  选卡上限与卡槽绘制循环自动跟随 `mNumPackets`。热重载时 `OnModUnloading` 恢复为 0。
+- **事件驱动对局统计/图鉴记录**：订阅植物新增/死亡/每 tick 更新、僵尸生成/受伤/死亡、
+  子弹发射/命中、金币/阳光、关卡开始/胜负等事件，按关卡累计并写 `Mods\add_all\add_all_log.txt`；
+  modMenu 中注册「新增全集：输出本关统计」菜单项。
+- **真新增植物（2 种）**：通过 `ModContentRegistry.RegisterPlant` 注册，获得独立 SeedType 数值（100/101），
+  直接出现在选卡界面并可种下：
+  - **棱彩射手**（`add_all.prism_shooter`）：225 阳光 / 750 tick 冷却 / 300 生命，每 120 tick 发射一枚 45 伤害的「棱彩弹」；
+  - **金辉阳光花**（`add_all.golden_bloom`）：75 阳光 / 500 tick 冷却 / 300 生命，每 1800 tick 产出 50 阳光（原版向日葵 2500 tick）。
+- **真新增子弹（2 种）**：通过 `ModContentRegistry.RegisterProjectile` 注册独立 ProjectileType 数值（200/201）：
+  - **棱彩弹**（植物阵营，星星视觉青色着色，45 伤害，命中僵尸结算伤害并触发命中事件）；
+  - **腐蚀孢子**（僵尸阵营，星星视觉酸绿色着色，32 伤害，向左飞行，命中本行植物真实扣除植物生命）。
+- **新僵尸原型「孢子投手僵尸」**：普通僵尸底子，生命 +60、速度 ×0.9，每 240 tick 向本行左侧存活植物投掷一枚腐蚀孢子；
+  每关自动在第 2/4 行各生成一只（大约第 13 秒与后 20 秒），也可在 MOD 菜单进入「新增全集」详情的「功能」段点击
+  「新增全集：召唤一只孢子投手僵尸」手动测试。
+
+**边界（如实说明）**
+- 新植物/子弹复用原版美术资源（通过 `VisualSeedType`/`VisualType`/着色区分），未新增独立图鉴条目与美术；
+- 新僵尸以原版僵尸类型为底子叠加原型修正（不新增 ZombieType 枚举值），因此不参与原版波次权重抽取，由本 MOD 自动/手动生成；
+- 地图格数扩展会牵涉绘制、寻路、出怪与存档格式，目前未改动；
+- 选卡界面已支持自定义植物的滚动展示与点击选择，但随机选卡权重与原版图鉴未纳入自定义植物。
+
+## 可扩展内容注册表（ModContentRegistry）
+
+`Lawn.Modding.ModContentRegistry`（游戏侧公开 API）提供真正新增内容的能力，无需改动枚举定义：
+
+| API | 说明 |
+|---|---|
+| `RegisterPlant(ModPlantDefinition)` | 注册新植物，返回自定义 SeedType 数值（>=100）；支持费用、冷却、生命、阳光产量/间隔、攻速/连发、子弹类型、选卡常驻 |
+| `RegisterProjectile(ModProjectileDefinition)` | 注册新子弹，返回自定义 ProjectileType 数值（>=200）；支持伤害、视觉基线、植物/僵尸阵营、冰冻减速、着色 |
+| `RegisterZombieArchetype(ModZombieArchetypeDefinition)` | 注册僵尸原型/精英怪，返回原型 Id；支持基础原版僵尸、精英点数、生命/速度修正、远程子弹与间隔、着色 |
+| `RegisterPlantForms(seedType, params ModPlantFormDefinition[])` | 为植物登记多形态（同一 SeedType 多套数值与机制） |
+| `SpawnZombie(board, row, archetypeId)` / `ApplyZombieArchetype(zombie, id)` | 生成/套用僵尸原型（可从事件参数里的 Board 对象调用） |
+| `GetZombieArchetypes()` / `GetPlantDefinition` / `GetProjectileDefinition` | 查询已注册内容 |
+
+引擎集成点：`Plant.GetPlantDefinition`/`DrawSeedType`、`LawnApp.HasSeedType`、选卡界面/种子包（按视觉基线绘制）、
+`Plant.UpdateAbilities`（自定义植物统一由 `ModContentRegistry.TickPlant` 驱动形态行为）、`Plant.MouseDown`（点击切换形态）、
+`Projectile.GetProjectileDef`/`Draw`/`GetDamageFlags`/`CheckForCollision`/`UpdateNormalMotion`、`Zombie.Update`（原型远程攻击）。未注册任何内容时各集成点开销近似零。
+
+> 子弹命中修复：自定义/形态子弹经 `Board.AddProjectile` 生成后必须有 `mDamageRangeFlags`（植物发射时继承
+> `Plant.GetDamageRangeFlags`；自定义植物阵营子弹默认 1）。此前该值为 0，`FindCollisionTarget` 中
+> `Zombie.EffectedByDamage(flags)` 全部拒绝，表现为“子弹穿过僵尸不掉血”；现已修复。
+
+## 官方 MOD「精英与多形态」（elite_forms）
+
+源码 `Mods\Samples\EliteFormsDemo`，产物部署到 `Mods\elite_forms`，纯公共 API，无 Harmony/预补丁。
+
+**精英怪注册（含精英点数）**
+- 通过 `RegisterZombieArchetype` 注册，`ElitePoints` 作为原版式「精英点数/威胁值」注册元数据，供后续出现机制按点数编排；
+  目前**不改变原版出怪波次**，出现机制留待后续设计；当前可在 MOD 菜单进入「精英与多形态」详情的「功能」段手动召唤测试，或由其它 MOD 按点数编排调用 `SpawnZombie`。
+- 本 MOD 注册 2 种：
+  - **精英·孢子统领**（3 点）：普通僵尸底子，生命 ×2.5 +200、速度 ×1.12，每 180 tick 发射 40 伤害「精英孢子弹」（紫色星星）；
+  - **精英·疾行铁桶**（2 点）：铁桶僵尸底子，生命 ×1.8、速度 ×1.55（橙色着色）。
+
+**植物多形态「百变星卉」**
+- 新植物 `elite_forms.versatile_bloom`（独立 SeedType，150 阳光 / 600 tick 冷却，复用双发射手系美术并按形态着色）；
+- 通过 `RegisterPlantForms` 登记 4 个可设计形态，**点击场上的百变星卉循环切换**（有切换冷却/阳光消耗时按键音提示不可切换）：
+
+| 形态 | 阳光 | 攻速/机制 | 生命 | 切换冷却 | 切换阳光消耗 | 着色 |
+|---|---|---|---|---|---|---|
+| 暖阳形态 | 每 1500 tick 产 50 | 不攻击 | 300 | 0 | 0 | 暖黄 |
+| 连珠形态 | — | 每 90 tick 三连发「星辉连弹」（24×3，专属子弹） | 300 | 300 tick | 0 | 亮绿 |
+| 霜华形态 | — | 每 150 tick 发「霜月冰弹」（45 伤害 + 冰冻减速） | 450 | 450 tick | 25 | 冰蓝 |
+| 磐石形态 | — | 不攻击 | 2000 | 600 tick | 50 | 岩灰 |
+
+- 形态字段：`SunProduction`/`SunInterval`（阳光产量与周期）、`AttackInterval`（攻速）、`ShotsPerAttack`（连发）、
+  `ProjectileType`、`MaxHealth`、`SwitchCooldown`（冷却）、`SwitchSunCost`（切换阳光消耗）、`TintR/G/B`、`Mechanic` 说明；
+- 切换时按新旧生命上限等比换算当前生命、刷新配色与计时器，并派发 `ModEvents.PlantFormChanged`（含旧/新形态序号、名称、机制说明），
+  MOD 可订阅它扩展额外机制；日志写 `Mods\elite_forms\elite_forms_log.txt` 并镜像到 logcat。
+- **原版植物多形态（示例：豌豆射手）**：`RegisterPlantForms(0, ...)` 直接为原版 SeedType 0（豌豆射手）登记 3 个形态，
+  不需要新 SeedType；场上所有原版豌豆射手都可通过点击循环切换，并用持久着色 + 不同子弹视觉区分：
+  · **青翠形态**（默认）：单发普通豌豆（150 tick），青绿色着色；
+  · **炎阳连珠形态**：每 90 tick 双发金色星辉连弹（24×2），金色着色，切换冷却 200 tick；
+  · **霜月射手形态**：每 150 tick 霜月冰弹（45 伤害并冰冻），冰蓝色着色，生命 350，切换消耗 25 阳光、冷却 300 tick。
+- **着色持久化**：原版 `Plant.UpdateReanimColor` 每帧会重置受击/升级闪光颜色；现已接入 `ModContentRegistry.ApplyPlantFormTint`，
+  在每帧末尾重新套用当前形态着色并 `PropogateColorToAttachments()` 同步到头部/附件，因此形态配色不会被原版逻辑刷回白色。
+- 真机验证辅助（均在 MOD 菜单对应模组详情的「功能」段内）：`测试:种植三种新植物` 直接在第 2 行第 1 列种棱彩射手、第 1 行第 1 列种金辉阳光花、
+  第 2 行第 2 列种百变星卉、第 2 行第 3 列种原版豌豆射手，并立即把两种多形态植物切到下一形态（走与点击相同的切换逻辑）；`查看注册表并切换形态` 输出已注册精英/点数/形态，
+  并把场上多形态植物切到下一形态（受冷却与阳光消耗校验）；`输出 Hook 注册统计` 为既有 HotHooksDemo 菜单项。
+
+## Android 端支持
+
+- MOD 加载管线与 PC 同一实现（`ModLoader` 全平台单实现）；MOD 根目录解析见上节。
+- 加载日志镜像到 logcat（tag `PVZ-MOD`），同时写设备侧 `Mods\mods_log.txt`。
+- 硬件键盘：Android 主循环轮询 `Keyboard.GetState()` 新按下键交给 `UpdateKeys`，
+  故 `KeyPressed` 事件与 modMenu 在接硬件键盘（或模拟器键盘同步）时可用；合成按键事件可能被模拟器丢弃。
+- **补丁型 MOD 在 Android 经构建期预补丁可用**：.NET for Android 无 `Reflection.Emit`，Harmony 运行时
+  方法体重写在 Android 抛 `NotImplementedException`，故改用**构建期 Cecil 预补丁**：
+  `tools\ModPrepatch`（Mono.Cecil）在构建 APK 前把补丁 IL 注入 `LAWN.dll`（bin/obj 两份），
+  注入的 IL 不直接 call 补丁方法（JIT 编译期按名解析 MOD 程序集会早于 MOD 登记而失败），
+  而是经游戏侧 `Lawn.Modding.PrepatchBridge` 在补丁真正执行的时刻反射调用；MOD 程序集由
+  `ModLoader` 的解析钩子/回落链按名从设备 MOD 目录加载（隔离 ALC）。
+  运行时 `ModLoader` 的 ANDROID 分支跳过 Harmony 阶段，仅在日志中标注"构建期预补丁"。
+- **补丁型 MOD 新增/修改后必须重跑 `tools\build_android_patched.ps1`**（构建 → 预补丁 → 重打包 → 安装 →
+  推送）才生效；**事件型 MOD（如 modMenu）不受此限制**，`tools\deploy_mods_android.ps1` 热推送即可。
+- 预补丁支持的补丁子集：`[HarmonyPatch]` 静态类 + 静态 `TargetMethod()`、`[HarmonyPrefix]`/`[HarmonyPostfix]`、
+  参数按名绑定、`__instance`（声明为 `object`）、prefix 返回 `bool` 跳过原方法；
+  不支持 `__state`/`__original`/transpiler/finalizer/`__result` 引用回写（工具会明确报错）。
+- 幂等：注入过的 `LAWN.dll` 带程序集级标记 `Lawn.Modding.PrepatchMarkerAttribute`，重复运行工具会跳过。
+- 验证证据：logcat `PVZ-MOD` 加载行 + 探针 MOD 的 `PREPATCH-PROBE` 行（补丁 IL 在真机执行成功）。
+
+## 自检与日志
+
+- `LAWN.exe --mod-verify`：只加载 MOD、应用补丁并输出报告（`mod_verify_report.txt`），不启动游戏。退出码 0=成功，2=有失败。
+- `mods_log.txt`（游戏目录）：每次启动的 MOD 加载明细（清单、补丁、错误）。
+- 单个 MOD 加载/运行失败被隔离，不会阻塞游戏启动。
+
+## 已知限制（P0）
+
+- Android 端补丁型 MOD 仅支持构建期预补丁子集（见上节），且新增补丁型 MOD 需重跑 APK 构建管线；
+  事件型 MOD 可热推送。
+- 热重载：PC 端补丁型/事件型 MOD 支持运行中卸载并重新加载；Android 端补丁逻辑热替换受上面的
+  「保持补丁类型/方法名不变」边界限制，新增补丁目标仍需重跑 APK 管线。卸载入口可选，未实现时
+  事件处理器与菜单项也会被游戏侧自动清理。
+- MOD 目录内禁止携带 `Lib.Harmony.dll`（Harmony 必须全局单实例）。
+
+
+## 深度解耦（外置官方 API / 真实依赖 / 共享契约）
+
+- **MOD 菜单 UI 全部位于外置 modMenu**：`ModPanelDialog.cs / ModMenuDialog.cs / ModDetailDialog.cs` 源代码已迁出 LAWN，位于 `Mods\Official\modMenu\`；LAWN 只保留注册表 `ModMenuRegistry` 与通用打开/关闭/详情回调 `OpenHandler/CloseHandler/OpenDetailHandler`，`NewOptionsDialog` 按钮仅发打开请求。通过 `InternalsVisibleTo("modMenu")` 复用原版 UI 内部原语，不向普通 MOD 暴露 internal 类型。不加载 modMenu 时，游戏没有面板类型、绘制与交互代码。
+- **真实 MOD 依赖（mod.json）**：`dependencies: ["mod_id"]` 不再是只展示的元数据。`ModLoader.ResolveLoadOrder` 按依赖拓扑排序；缺失/禁用的依赖使依赖方直接失败并记录错误；循环依赖标记失败；依赖失败时下游不会加载。
+- **共享契约程序集**：mod.json `"shared": true` 的 MOD（官方 API）由 `AssemblyLoadContext.Default` 加载一次；依赖它的 MOD 在自己 ALC 中请求同名程序集时，按已允许的依赖白名单解析到默认上下文的**同一个 Assembly 实例**，公共类型身份一致。不声明依赖的 MOD 拿不到该共享程序集。
+- **外置官方 API MOD**：`Mods\Official\eliteFormsApi`（id `elite_forms_api`，`shared: true`）仅提供 `EliteZombieApi`（创建/注册精英原型）与 `PlantFormApi`（多形态注册/定义）两个薄门面；API 程序集不含任何具体精英/形态/数值/美术，也不含任何行为实现（无召唤、默认产阳光、自动射击等）。
+- **示例内容 MOD 改为普通依赖方**：`elite_forms` 已迁到 `Mods\Samples\EliteFormsDemo`，mod.json 声明 `dependencies: ["elite_forms_api"]`，csproj 通过 `ProjectReference` 编译期引用 API；示例内的 `EliteFormsBehaviours.cs` 自行实现 `PeriodicSummonBehaviour`、`AutoPlantFormBehaviour`、`PeriodicProjectileBehaviour` 等具体行为，API 只提供注册门面。其它第三方 MOD 同样可引用 API，或仅安装 API 而不安装示例内容。
+- **联动**：mod.json `interactions` / 详情页联动展示保留；MOD 间运行时协作通过共享契约 API + 各自注册的内容/菜单/配置项完成，不需要互相硬引用实现 DLL。
+- **边界**：`shared: true` 程序集进入默认上下文，当前不支持热卸载该共享 API 本身；修改 API 需重启游戏。普通依赖方事件型 MOD 仍按既有热重载机制处理。
+
+
+### AddAll 与引擎默认行为彻底解耦
+
+- LAWN 的 `TickPlant / TickZombie` 已**移除所有内置阳光生产、植物射击、僵尸远程投弹逻辑**：只负责冷却递减与调用 MOD 绑定的 `Behaviour.OnTick / OnUpdate`；未绑定行为的形态/原型不执行任何游戏机制。公开上下文补充 `HasZombieInRow / HasPlantToLeft / FireProjectile` 等通用查询与动作。
+- `add_all` 的专有机制全部在 AddAllMod.dll 内实现：`PrismShooterBehaviour`（120 tick 单发棱彩弹）、`GoldenBloomBehaviour`（每 1800 tick 产 50 阳光）、`SporeThrowerBehaviour`（每 240 tick 向本行左侧植物投掷腐蚀孢子）；LAWN 不知道这些数值/规则，仅调用行为基类虚方法。
+- API 程序集保持纯契约/薄门面，不包含任何具体行为；`EliteFormsDemo` 在自己的程序集内实现 `AutoPlantFormBehaviour`（按形态数据驱动阳光/射击）与 `PeriodicProjectileBehaviour`（周期远程 Zombie 行为），孢子统领、百变星卉四形态、原版豌豆三形态均绑定示例自己的行为对象，不再依赖 LAWN 内建默认更新。
+
+## 扩展 API 与官方工具 MOD（卡槽/关卡/调试/作弊开关）
+
+### 无上限卡槽与 UI 分页
+- `ModLayoutConfig.ExtraSeedSlots` 取消 6 槽上限，可设任意非负整数（`MaxExtraSeedSlots=int.MaxValue`，仅受进程内存限制）；`add_all` 的配置项「额外卡槽数」可循环 0~30（`config.json` 可写入更大值，MOD 会按值扩展选项）；回调实时调用 `ModContentRegistry.ResizeSeedBankForLayout(board)` 同步当前棋盘。
+- `SeedBank` 真实扩容 `mSeedPackets`，并在槽位超过 9 时**分页显示**：每页 9 个原尺寸卡包，底栏绘制 `< 当前页/总页数 >`，触屏点击左右半区翻页（由 `Board.MouseDown` 消费，不会误种植）；`SeedPacket.mIndex` 保持全局索引，卡片拾取/冷却逻辑不变。
+- 选卡界面：扩展槽位数超过可用植物种类时，不再要求选满不可能的唯一植物数；选完所有可用植物即可开始，`CloseSeedChooser` 会把剩余槽位自动填充为已选种子的重复包，确保新增槽位真正装填可玩。随机选卡同样受有效选择数限制，不会死循环。
+
+### 关卡新增 API（ModLevelRegistry）
+- `Lawn.Modding.ModLevelRegistry.Register(ModLevelDefinition)`：`Id/Name/Category/TemplateGameMode/OnReady`；`Category` = `MiniGame / IZombie / Vasebreaker`，`TemplateGameMode` 复用对应原版模式规则，棋盘 `StartLevel` 完成后回调 `OnReady(object board)` 注入自定义内容（阳光、植物、僵尸等）。
+- 原版 `MiniGamesWidget` 已接入自定义关卡：原版解锁卡片之后追加自定义卡片；`SetEntryPageSize(category, n)` 可把对应原版选关入口配置为每页 n 张的翻页模式（`0` 保持原版横向滚动），绘制页码与上一页/下一页点击区，`GameSelector` 同步滚动区高度。
+- 官方 MOD `Mods\Official\extraLevels`（id `extra_levels`）：注册 3 个迷你游戏 + 2 个我是僵尸 + 2 个砸罐子自定义关卡，并把三类入口设为每页 6 张翻页；关卡定制全部在 MOD 内通过 `OnReady` + 公开 API 实现。
+
+### 作弊调试 API / 作弊模式开关
+- `ModDebugApi`：`IsCheatModeEnabled / SetCheatMode`（对应原版选项「作弊模式」`mPlayerInfo.mHasUsedCheatKeys`）、`GetCoins/SetCoins`、`GetSun/SetSun`、`WinLevel`、`KillAllZombies`、`UnlockAllShopItems`、`CurrentBoard`。
+- `ModMenuRegistry.RegisterItem(id,label,callback, scope, requiresCheatMode)` 与 `ModConfigRegistry.RegisterToggle/RegisterChoice(..., requiresCheatMode)` 增加可选开关：为 true 时按钮前缀显示 `(需作弊)`，执行/切换前校验作弊模式已勾选，否则拒绝并提示「需要先在原版选项中勾选作弊模式」。
+- 官方调试 MOD `Mods\Official\cheatDebug`（id `cheat_debug`）：功能含开启作弊模式、一键通关、清空全场僵尸、金币拉满、解锁全部商店物品与迷你游戏/解谜入口；配置含无限金币、无限阳光（开启时持续保持，均要求作弊模式）。
+
+
+## 最新开发者 API 与系统扩展
+
+### add_all 官方开发者 API（纯契约）与 add_all_demo 示例内容
+- `Mods\Official\addAll`（id `add_all`，`shared=true`，`AddAllMod.dll`）合并原 `elite_forms_api`；只含 `PvZ.Modding.AddAll` 命名空间下的纯 API：`EliteZombieApi`、`PlantFormApi`、`AddAllContentApi`（植物/子弹/僵尸定义与注册快捷门面、`PlantBehaviour/ZombieBehaviour/ProjectileBehaviour` 委托适配器、统一植物伤害与受伤事件包装）。API 内不含任何具体棱彩射手/金辉阳光花/孢子投手等内容或行为实现。
+- `Mods\Samples\AddAllDemo`（id `add_all_demo`，依赖 `add_all`）承载原 add_all 的全部具体内容：棱彩射手、金辉阳光花、棱彩弹、腐蚀孢子、孢子投手僵尸、周期召唤/射击行为、额外卡槽配置、对局统计日志；全部通过公开 API 注册，不依赖其它 MOD 的私有实现。
+- `Mods\Samples\EliteFormsDemo` 的 `dependencies` 与 ProjectReference 改为 `add_all`，使用 `PvZ.Modding.AddAll` API。
+- 构建脚本与部署目录已移除旧的 `elite_forms_api`；原 `Mods\Official\eliteFormsApi` 源目录已删除。
+
+### 统一植物受伤函数
+- `Lawn.Modding.ModPlantDamageApi.Damage(object plant, int amount[, ModPlantDamageKind kind, object source, uint flags])`：所有植物受伤的统一入口。公开事件 `PlantTakingDamage` 接收 `ModPlantDamageContext`（`Plant/Source/Kind/Amount/DamageFlags/Before/After/Cancelled`），订阅者可改伤害、改标志或 `Cancel()`；逐订阅者异常隔离。
+- LAWN 内部所有 `mPlantHealth` 扣减（僵尸啃食两处、植物子弹命中、僵尸阵营自定义子弹、孢子/普通子弹、钢刺地雷自伤等）已全部改为走该函数，不再有绕过统一管线的直接扣血。
+- AddAll API 还提供 `AddAllContentApi.DamagePlant`、`OnPlantTakingDamage`、`RemovePlantTakingDamageHandler` 快捷入口。
+
+### 新植物射击系统向原版看齐
+- `ModPlantContext.FireProjectileFromMouth(int projectileType)`：按植物视觉基线自动计算与原版 `Plant.Fire` 一致的嘴部/发射口绝对偏移（动态读取豌豆头动画 `GetPeaHeadOffset`，也覆盖卷心菜/西瓜/香蒲/玉米/仙人掌等）并播放原版射击动画；不再让 MOD 手写像素偏移。
+- `Plant.GetModProjectileLaunchOffset`、`Plant.PlayModShootingAnimation` 与 `ModPlantContext.PlayShootAnimation` 提供底层通用能力；自定义植物 `TickPlant` 返回后仍先执行原版 `UpdateShooting` 递减并恢复 idle，保证射击动画完整播放。
+- `add_all_demo` 的 PrismShooterBehaviour 与 `elite_forms` 的 AutoPlantFormBehaviour 已改用 `FireProjectileFromMouth`，子弹高度与嘴部一致并带动画。
+
+### 作弊调试 MOD 新功能（cheat_debug）
+- 菜单新增「一键通关冒险模式(获得银向日葵)」：设置首通状态（`mFinishedAdventure=1` 银向日葵阶段）、解锁小游戏/解谜/生存模式入口并保存档案。
+- 菜单新增「一键通过全部小游戏模式」：将全部 `GAMEMODE_CHALLENGE_*` 模式挑战记录设为通关并解锁入口。
+- 配置新增（均要求先勾选作弊模式）：`后台运行(禁止暂停)`（`ModDebugApi.PreventPause` 拦截失焦自动暂停与 `Board.Pause(true)`）、`自动收集(阳光/金币)`（每逻辑帧调用 `CollectAllCoins`）、`关卡加速`（1x/2x/4x/8x/20x，`ModDebugApi.SpeedMultiplier` 驱动 LawnApp 逻辑帧倍速）。
+
+### 冒险模式关卡新增与奖励植物
+- `ModLevelCategory.Adventure`：`ModLevelDefinition.AdventureTemplateLevel`（1~50，以原版 QuickPlay 对应关卡运行，复用原版布局/波次/美术且不污染主线进度），`RewardPlantSeedType`（SeedType int，首次通关自动解锁并持久化；支持商店植物与基础植物奖励位）。
+- `ModLevelRegistry.EnableAdventureEntry = true` 后，主线通关时原版冒险按钮依次进入未通关的自定义冒险关卡，全部完成后回退原版；也可用菜单项直接 `LaunchCustomLevel(id)`。通关进度写入 `Mods/custom_level_progress.txt`，奖励通过 `LawnApp.HasSeedType` 的奖励解锁检查生效。
+- `extra_levels` 示例新增 2 个冒险关卡（寒冰试炼奖励寒冰射手、连发试炼奖励双发射手）及对应菜单直达入口。
+
+## P0 开发者 API 简化落地（add_all v2.1 + add_all_kit）
+
+- API 使用介绍：[ADD_ALL_API.md](ADD_ALL_API.md)。
+- `add_all`（`shared=true`，v2.1.0）仍是纯 API；新增：`AddAll.Content / AddAll.Levels / AddAll.Scene` 统一入口、`PlantHandle/ProjectileHandle/ZombieHandle` 类型化句柄、`PlantBuilder/ProjectileBuilder/ZombieBuilder/FormBuilder` 流式构建器（支持字符串 Id 互引）、引擎公开 Id 解析/查询/状态/摘要、完整委托适配器（含 ref 回调）、`AddAllApi.Version/Capabilities/EnsureApi` 与 `[assembly: AddAllRequiresApi(2,1)]` 加载前预检。
+- `Mods\Official\addAllKit`（`AddAllKit.dll`，独立非 shared 工具包，随使用它的内容 MOD 部署并热重载）：`AddAllKit.Log / Config / Storage / Lifecycle / Verify / Behaviors`。行为配方含 `PeriodicFire/SunProducer/Summoner/DamageCap/Deathrattle/PeriodicProjectile/Compose`；Storage 按 owner（可选按玩家）JSON 原子存储；Config 薄封装复用 `ModConfigRegistry`；Logger 自带轮转/异常隔离；Lifecycle 接入引擎 `ModCleanupRegistry`；Verify 校验自有内容定义/引用与 API 能力。
+- 所有权/生命周期：`ModContext` 在 OnModLoaded/OnModUnloading 压入作用域；门面/工具包保持真实调用方归属；内容注册记录 `OwnerId`，跨 owner 同 Id 直接拒绝；热重载按 owner 清空行为/委托与配置/菜单/关卡注册并软停用内容，数字 Id 保留供同 Id 重载复用；配置持久化文件保留。
+- 示例：`add_all_demo` 已迁移到构建器/配方/Kit（日志 `AddAllKit.Verify: PASS`）；`elite_forms` 依赖 add_all 并使用 API；`extra_levels` 迁移至 `AddAll.Levels` 并声明依赖 add_all；`Mods\Samples\AddAllP0SelfTest`（`p0_selftest`，order 30）每次加载/热重载执行 39~40 项 P0 契约断言且不留下常驻内容。
+- 脚手架：`pwsh -File tools\New-Mod.ps1 -Id my_mod -Name "我的模组" -WithKit` 生成可编译最小工程（csproj / mod.json / 带版本声明与 Lifecycle 骨架的入口 + 工具包引用/部署）。
+- 构建脚本 `tools\build_mod_samples.ps1` 会把消费者输出目录里的额外库（如 `AddAllKit.dll`）随 MOD 目录一起部署。
+
+## P1/P2 扩展落地（add_all v2.2 + add_all_kit，音频/美术注册除外）
+
+按设计文档 §10：`add_all` API v2.2.0 新增统一僵尸伤害 `ModZombieDamageApi.Damage/ZombieTakingDamage`、公开只读实体视图 `ModSceneApi/ModPlantView/ModZombieView/ModProjectileView`（含 ForEach 零列表遍历与受控动作）、形态查询与 `SetForm`、出怪注入 `ModSpawnApi.OnSpawning`（可改类型/行/波次或取消）、`ModAlmanacRegistry` + 原版植物/僵尸图鉴画廊自动收录活跃自定义内容并显示自定义标题/描述、状态效果定义与构建器（`ModStatusRegistry` / `AddAll.Content.Status(...)`）、子弹数据字段 `SplashRadius/SplashDamage/PierceCount/LifetimeTicks/StatusEffectId`、僵尸变形 `TransformZombie`、关卡自定义入口 `ModLevelRegistry.RegisterEntry` / `AddAll.Levels.RegisterCustomEntry`（自动生成 MOD 菜单功能项，可配置 LevelId 或 OnActivate 自定义行为/作用域/需作弊模式）。`extra_levels` 已示范「自定义入口：直接进入阳光洪流」。
+
+`add_all_kit` 新增 `AddAllKit.ContentPacks.LoadFromString / LoadFromFile(path,dryRun)` 数据包加载器（schemaVersion=1、白名单配方、完整校验、dry-run、异常回滚）；新增官方示例 MOD `Mods\Samples\ContentPackDemo`（`content_pack_demo`，数据文件 `content_pack.json`：1 子弹 / 2 植物 / 1 僵尸原型），实际 PC/Android 日志均 `PASS (projectiles=1, plants=2, zombies=1)`。
+
+**按要求未实现：** 音频门面（`ModAudioApi` / 音频调用）与自定义美术资源注册（纹理/reanim/图鉴资源加载），留给合作方。`p0_selftest` 扩展为 73 项契约断言，PC/Android 最新结果均为 PASS；当前共 13 个 MOD 加载成功。API 用法详见 [ADD_ALL_API.md](ADD_ALL_API.md)。

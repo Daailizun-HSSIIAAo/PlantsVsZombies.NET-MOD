@@ -449,6 +449,26 @@ namespace Sexy
 			}
 			g.EndDrawImageTransformed();
 			SpriteFont font = GlobalStaticVars.mGlobalContent.GetLocalizedFont();
+			SpriteFont fallbackFont = GlobalStaticVars.mGlobalContent.GetLocalizedFallbackFont();
+			bool useFallback = false;
+			if (fallbackFont != null)
+			{
+				for (int i = 0; i < theString.Length; i++)
+				{
+					if (!font.Characters.Contains(theString[i]) && fallbackFont.Characters.Contains(theString[i]))
+					{
+						useFallback = true;
+						break;
+					}
+				}
+			}
+			if (useFallback)
+			{
+				g.HardwareClip();
+				this.DrawStringWithFallback(font, fallbackFont, theX, theY, theString, theColor);
+				g.EndHardwareClip();
+				return;
+			}
 			StringBuilder theSB = new StringBuilder(theString);
 			for (int i = 0; i < theString.Length; i++)
 			{
@@ -460,6 +480,52 @@ namespace Sexy
 				g.HardwareClip();
 			Graphics.spriteBatch.DrawString(font, theSB, new Vector2((float)theX, (float)theY), theColor, 0f, new Vector2(0f, 0f), GlobalStaticVars.mGlobalContent.GetLocalizedFontScale(), SpriteEffects.None, 0f);
 				g.EndHardwareClip();
+		}
+
+		// 扩展字库与原版 Yahei 字库由同一字体、同一像素大小生成，但行高/裁剪顶部略有差异；
+		// 回退字符稍微上移以与主字库基线对齐。
+		private const float FallbackBaselineOffset = -4f;
+
+		/// <summary>主字库缺失的字符改用扩展字库（YaheiExt）逐段绘制，字形、缩放、颜色与原版保持一致。</summary>
+		private void DrawStringWithFallback(SpriteFont theFont, SpriteFont theFallbackFont, int theX, int theY, string theString, Color theColor)
+		{
+			float scale = GlobalStaticVars.mGlobalContent.GetLocalizedFontScale();
+			float penX = theX;
+			float penY = theY;
+			int i = 0;
+			while (i < theString.Length)
+			{
+				char c = theString[i];
+				if (theFont.Characters.Contains(c))
+				{
+					int runStart = i;
+					while (i < theString.Length && theFont.Characters.Contains(theString[i]))
+					{
+						i++;
+					}
+					string run = theString.Substring(runStart, i - runStart);
+					Graphics.spriteBatch.DrawString(theFont, run, new Vector2(penX, penY), theColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+					penX += theFont.MeasureString(run).X * scale;
+				}
+				else if (theFallbackFont.Characters.Contains(c))
+				{
+					string glyph = c.ToString();
+					Graphics.spriteBatch.DrawString(theFallbackFont, glyph, new Vector2(penX, penY + FallbackBaselineOffset * scale), theColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+					penX += theFallbackFont.MeasureString(glyph).X * scale;
+					i++;
+				}
+				else
+				{
+					// 两个字体都没有该字符时保持旧的占位行为。
+					string placeholder = theFont.Characters.Contains('口') ? "口" : string.Empty;
+					if (placeholder.Length > 0)
+					{
+						Graphics.spriteBatch.DrawString(theFont, placeholder, new Vector2(penX, penY), theColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+						penX += theFont.MeasureString(placeholder).X * scale;
+					}
+					i++;
+				}
+			}
 		}
 
         //public void DrawString(Graphics g, int theX, int theY, StringBuilder theString, Color theColor)
@@ -480,6 +546,10 @@ namespace Sexy
                 if (this.enabledLayers[i])
                 {
                     Vector2 vector = value + this.mOffsets[i] * this.mScaleX * FrameworkConstants.Font_Scale;
+                    SpriteFont localizedFont = GlobalStaticVars.mGlobalContent.GetLocalizedFont();
+                    SpriteFont fallbackFont = GlobalStaticVars.mGlobalContent.GetLocalizedFallbackFont();
+                    float localizedFontScale = GlobalStaticVars.mGlobalContent.GetLocalizedFontScale();
+                    int localizedFontSize = GlobalStaticVars.mGlobalContent.GetLocalizedFontSize();
                     for (int j = 0; j < theString.Length; j++)
                     {
                         if (char.IsWhiteSpace(theString[j]))
@@ -489,8 +559,6 @@ namespace Sexy
                         else
                         {
                             this.drawStringBuilder[0] = theString[j];
-                            SpriteFont localizedFont = GlobalStaticVars.mGlobalContent.GetLocalizedFont();
-                            int localizedFontSize = GlobalStaticVars.mGlobalContent.GetLocalizedFontSize();
                             char c = theString[j];
                             if (localizedFont.Characters.Contains(c))
                             {
@@ -517,6 +585,13 @@ namespace Sexy
                                         vector.X -= 5f;
                                     }
                                 }
+                            }
+                            else if (fallbackFont != null && fallbackFont.Characters.Contains(c))
+                            {
+                                Vector2 position = vector + new Vector2((float)localizedFontSize, (float)localizedFontSize) * this.mScaleX * FrameworkConstants.Font_Scale;
+                                position.Y += FallbackBaselineOffset * localizedFontScale;
+                                Graphics.spriteBatch.DrawString(fallbackFont, this.drawStringBuilder, position, theColor, 0f, Vector2.Zero, localizedFontScale, SpriteEffects.None, 0f);
+                                vector.X += (float)(localizedFontSize - this.characterOffsetMagic);
                             }
                             else
                             {

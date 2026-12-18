@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Sexy;
@@ -146,6 +146,10 @@ namespace Lawn
             this.mSummonedDancers = false;
             this.mUsesClipping = false;
             this.mSurprised = false;
+            this.mModZombieDefId = 0;
+            this.mModShootInterval = 0;
+            this.mModShootCounter = 0;
+            this.mModProjectileType = -1;
             this.mGroundTrackIndex = -1;
             this.mHasArm = true;
             this.mHasHead = true;
@@ -1050,11 +1054,11 @@ namespace Lawn
                     this.mBoard.AddCoin(thePlant.mX, thePlant.mY, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_FROM_PLANT);
                 }
             }
-            thePlant.mPlantHealth -= GameConstants.TICKS_BETWEEN_EATS; // 3 * 
+			Lawn.Modding.ModPlantDamageApi.Apply(thePlant, GameConstants.TICKS_BETWEEN_EATS, Lawn.Modding.ModPlantDamageKind.ZombieBite, this, 0U);
             thePlant.mRecentlyEatenCountdown = 50;
             if (this.mApp.IsIZombieLevel() && this.mJustGotShotCounter < -500 && (thePlant.mSeedType == SeedType.SEED_WALLNUT || thePlant.mSeedType == SeedType.SEED_TALLNUT || thePlant.mSeedType == SeedType.SEED_PUMPKINSHELL))
             {
-                thePlant.mPlantHealth -= GameConstants.TICKS_BETWEEN_EATS; //3 * 
+				Lawn.Modding.ModPlantDamageApi.Apply(thePlant, GameConstants.TICKS_BETWEEN_EATS, Lawn.Modding.ModPlantDamageKind.ZombieBite, this, 0U);
             }
             if (thePlant.mPlantHealth <= 0)
             {
@@ -1397,6 +1401,7 @@ namespace Lawn
                 {
                     this.UpdatePlaying();
                 }
+                Lawn.Modding.ModContentRegistry.TickZombie(this);
                 if (this.mZombieType == ZombieType.ZOMBIE_BUNGEE)
                 {
                     this.UpdateZombieBungee();
@@ -1439,6 +1444,11 @@ namespace Lawn
             this.mApp.RemoveReanimation(ref this.mMoweredReanimID);
             this.mApp.RemoveReanimation(ref this.mSpecialHeadReanimID);
             this.mDead = true;
+            Lawn.Modding.ModContentRegistry.DispatchZombieDeath(this);
+            if (this.mBoard != null)
+            {
+                Lawn.Modding.ModEvents.RaiseZombieDied(this.mBoard, this);
+            }
             this.TrySpawnLevelAward();
             if (this.mApp.mPlayerInfo != null && this.mFromWave != GameConstants.ZOMBIE_WAVE_UI && giveAchievements)
             {
@@ -1758,11 +1768,39 @@ namespace Lawn
 
         public void TakeDamage(int theDamage, uint theDamageFlags)
         {
+            // 固定 Hook 点（方案 A）：Prefix 可改伤害/标志或取消本次伤害；Postfix 在结算后观察。
+            Lawn.Modding.ModTakeDamageArgs hookArgs = null;
+            if (Lawn.Modding.ModHooks.HasTakeDamagePrefix)
+            {
+                hookArgs = new Lawn.Modding.ModTakeDamageArgs();
+                hookArgs.HookName = Lawn.Modding.ModHookNames.ZombieTakeDamage;
+                hookArgs.Instance = this;
+                hookArgs.Zombie = this;
+                hookArgs.ZombieType = (int)this.mZombieType;
+                hookArgs.Damage = theDamage;
+                hookArgs.DamageFlags = theDamageFlags;
+                Lawn.Modding.ModHooks.RunTakeDamagePrefix(hookArgs);
+                if (hookArgs.Canceled)
+                {
+                    return;
+                }
+                theDamage = hookArgs.Damage;
+                theDamageFlags = hookArgs.DamageFlags;
+            }
             if (this.mZombiePhase == ZombiePhase.PHASE_JACK_IN_THE_BOX_POPPING)
             {
                 return;
             }
             if (this.IsDeadOrDying())
+            {
+                return;
+            }
+            if (Lawn.Modding.ModZombieDamageApi.ApplyModifiers(this, ref theDamage, ref theDamageFlags))
+            {
+                if (hookArgs != null) hookArgs.Damage = theDamage;
+                return;
+            }
+            if (Lawn.Modding.ModContentRegistry.DispatchZombieTakeDamage(this, ref theDamage, ref theDamageFlags))
             {
                 return;
             }
@@ -1786,6 +1824,21 @@ namespace Lawn
             if (num > 0)
             {
                 this.TakeBodyDamage(num, theDamageFlags);
+            }
+            Lawn.Modding.ModEvents.RaiseZombieDamaged(this.mBoard, this, theDamage, theDamageFlags);
+            if (Lawn.Modding.ModHooks.HasTakeDamagePostfix)
+            {
+                if (hookArgs == null)
+                {
+                    hookArgs = new Lawn.Modding.ModTakeDamageArgs();
+                    hookArgs.HookName = Lawn.Modding.ModHookNames.ZombieTakeDamage;
+                    hookArgs.Instance = this;
+                    hookArgs.Zombie = this;
+                    hookArgs.ZombieType = (int)this.mZombieType;
+                    hookArgs.Damage = theDamage;
+                    hookArgs.DamageFlags = theDamageFlags;
+                }
+                Lawn.Modding.ModHooks.RunTakeDamagePostfix(hookArgs);
             }
         }
 
@@ -3079,6 +3132,7 @@ namespace Lawn
             }
             this.mBoard.mLevelAwardSpawned = true;
             this.mApp.mBoardResult = BoardResult.BOARDRESULT_WON;
+            Lawn.Modding.ModEvents.RaiseLevelWon(this.mBoard);
             TRect zombieRect = this.GetZombieRect();
             int num = zombieRect.mX + zombieRect.mWidth / 2;
             int theY = zombieRect.mY + zombieRect.mHeight / 2;
@@ -11080,6 +11134,12 @@ namespace Lawn
 
 
         public int mBodyHealth;
+
+        // MOD 自定义僵尸原型 / 精英怪运行时状态
+        public int mModZombieDefId;
+        public int mModShootInterval;
+        public int mModShootCounter;
+        public int mModProjectileType;
 
 
         public int mBodyMaxHealth;

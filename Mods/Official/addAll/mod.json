@@ -1,0 +1,10 @@
+{
+  "id": "add_all",
+  "name": "AddAll 官方开发者 API",
+  "version": "2.2.0",
+  "assembly": "AddAllMod.dll",
+  "order": 4,
+  "shared": true,
+  "author": "PlantsVsZombies.NET 官方",
+  "description": "外置官方开发者 API v2.2（shared=true，纯契约/薄门面/委托适配器/类型化句柄/流式构建器/内容 Id 解析与摘要/关卡与可自定义入口/场景只读实体视图/统一僵尸伤害/状态效果定义/子弹数据字段扩展/僵尸变形/API 版本预检）。不包含任何具体植物、僵尸、子弹、数值、美术或玩法行为实现；行为配方、数据包加载、日志、配置绑定、存储、生命周期与校验位于独立工具包 add_all_kit。"
+}

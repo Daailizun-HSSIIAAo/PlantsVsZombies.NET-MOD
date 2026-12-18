@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 
 namespace Lawn
@@ -12,16 +12,34 @@ namespace Lawn
 			this.mApp = theApp;
 			this.mListener = theListener;
 			this.mImitaters = theIsImitaters;
-			this.mRows = theNumberOfRows;
-			this.mWidth = 4 * Constants.SMALL_SEEDPACKET_WIDTH + 3 * Constants.SEED_PACKET_HORIZ_GAP;
+this.mRows = theNumberOfRows;
+int[] customSeeds = Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes();
+if (customSeeds.Length > 0)
+{
+// 自定义植物使用连续槽位（紧接原版 0..47 后），不按全局 SeedType 100+ 直接算行号，
+// 否则会留下几十行空白并让滚动/定位异常。
+int neededRows = (48 + customSeeds.Length + 3) / 4;
+if (neededRows > this.mRows)
+{
+this.mRows = neededRows;
+}
+}
+this.mWidth = 4 * Constants.SMALL_SEEDPACKET_WIDTH + 3 * Constants.SEED_PACKET_HORIZ_GAP;
 			this.mHeight = Constants.SMALL_SEEDPACKET_HEIGHT * this.mRows + (this.mRows - 1) * Constants.SEED_PACKET_VERT_GAP;
 		}
 
 		
 		public void GetSeedPosition(SeedType theSeedType, ref int theX, ref int theY)
 		{
-			theX = (int)((int)theSeedType % 4 * (Constants.SMALL_SEEDPACKET_WIDTH + Constants.SEED_PACKET_HORIZ_GAP));
-			theY = (int)((int)theSeedType / 4 * (Constants.SMALL_SEEDPACKET_HEIGHT + Constants.SEED_PACKET_VERT_GAP));
+			int slot = (int)theSeedType;
+			if (slot >= Lawn.Modding.ModContentLimits.SeedBase)
+			{
+				int idx = System.Array.IndexOf(Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes(), slot);
+				if (idx < 0) { theX = -10000; theY = -10000; return; }
+				slot = 48 + idx;
+			}
+			theX = (int)(slot % 4 * (Constants.SMALL_SEEDPACKET_WIDTH + Constants.SEED_PACKET_HORIZ_GAP));
+			theY = (int)(slot / 4 * (Constants.SMALL_SEEDPACKET_HEIGHT + Constants.SEED_PACKET_VERT_GAP));
 		}
 
 		
@@ -50,15 +68,28 @@ namespace Lawn
 				num = 0;
 			}
 			int num2 = y / (Constants.SMALL_SEEDPACKET_HEIGHT + Constants.SEED_PACKET_VERT_GAP);
-			SeedType unnamedParameter = (SeedType)(num2 * 4 + num);
-			this.mListener.SeedSelected(unnamedParameter);
+			int slot = num2 * 4 + num;
+			SeedType clickedSeed;
+			if (slot >= 48)
+			{
+				// 自定义植物在网格中紧跟原版 0..47 使用连续槽位绘制；点击时反查真实 SeedType，不能把槽位 48 当成原版模仿者。
+				int[] customSeeds = Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes();
+				int customIndex = slot - 48;
+				if (customIndex < 0 || customIndex >= customSeeds.Length) return;
+				clickedSeed = (SeedType)customSeeds[customIndex];
+			}
+			else
+			{
+				clickedSeed = (SeedType)slot;
+			}
+			this.mListener.SeedSelected(clickedSeed);
 		}
 
 		
 		public void DrawPackets(Graphics g, bool theDrawCost, bool theDrawBackground)
 		{
 			int num = 44;
-			if (this.mRows == 12)
+			if (this.mRows >= 12)
 			{
 				num = 48;
 			}
@@ -91,8 +122,31 @@ namespace Lawn
 					}
 				}
 			}
-			for (int j = 0; j < 49; j++)
+			// 自定义植物被选中/飞行后也要像原版植物一样留在原位置显示暗色占位格，
+			// 而不是直接从选卡网格消失。此处第一遍绘制占位，下面 selectable 循环绘制可选中的亮色卡牌。
+			foreach (int customSeedValue in Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes())
 			{
+				SeedType customSeed = (SeedType)customSeedValue;
+				int customX = 0, customY = 0;
+				this.GetSeedPosition(customSeed, ref customX, ref customY);
+				if (!this.mApp.HasSeedType(customSeed))
+				{
+					g.DrawImage(AtlasResources.IMAGE_SEEDPACKETSILHOUETTE, customX, customY);
+					continue;
+				}
+				ChosenSeed customChosen = this.mApp.mSeedChooserScreen.mChosenSeeds[customSeedValue];
+				if (customChosen.mSeedState == ChosenSeedState.SEED_IN_CHOOSER) continue;
+				if (this.mImitaters)
+				{
+					SeedPacket.DrawSmallSeedPacket(g, (float)customX, (float)customY, SeedType.SEED_IMITATER, customSeed, 0f, 255, theDrawCost, false, theDrawBackground, theDrawBackground);
+				}
+				else
+				{
+					SeedPacket.DrawSmallSeedPacket(g, (float)customX, (float)customY, customSeed, SeedType.SEED_NONE, 0f, 55, theDrawCost, false, theDrawBackground, theDrawBackground);
+				}
+			}
+foreach (int j in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
+{
 				SeedType theSeedType = (SeedType)j;
 				if (this.mApp.HasSeedType(theSeedType))
 				{
@@ -124,8 +178,8 @@ namespace Lawn
 						else
 						{
 							SeedPacket.DrawSmallSeedPacket(g, (float)num5, (float)num6, chosenSeed2.mSeedType, chosenSeed2.mImitaterType, 0f, (int)num7, theDrawCost, false, theDrawBackground, theDrawBackground);
-						}
-					}
+}
+}
 				}
 			}
 		}

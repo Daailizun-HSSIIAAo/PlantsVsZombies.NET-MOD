@@ -1,0 +1,64 @@
+# ============================================================================
+# 部署已构建 MOD 到 Android 设备（MuMu 等）：推送到应用外部文件目录。
+#
+# 用法（仓库根目录执行）：
+#   pwsh -File tools\deploy_mods_android.ps1 [-Device 127.0.0.1:16384]
+#
+# 前置：
+#   * 先运行 tools\build_mod_samples.ps1 构建 MOD（产物取自 PC 游戏目录 Mods\）；
+#   * 设备已 adb connect（MuMu 12 默认 127.0.0.1:16384）。
+#
+# 设备侧 MOD 目录：
+#   /sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/<modId>/
+#   （游戏侧 Activity1 以 ExternalFilesDir 为 MOD 根目录，回落内部目录）
+#
+# 适用性：
+#   * 事件型 MOD（如 modMenu）：本脚本热推送即可生效。
+#   * 补丁型 MOD（Harmony 补丁）：Android 经构建期 Cecil 预补丁注入 LAWN.dll（见
+#     tools\build_android_patched.ps1 与 Mods\README.md）；新增/修改补丁型 MOD 后
+#     必须重跑该管线，本脚本只负责把产物推送到设备。
+#   * adb push 直写应用目录在 Android 12+ 会因 fchown 被拒，脚本经 /data/local/tmp staging 中转。
+#
+# 部署后自动重启应用生效；加载日志见 logcat（tag: PVZ-MOD）与
+#   设备侧 Mods\mods_log.txt。
+# ============================================================================
+param(
+    [string]$Device = '127.0.0.1:16384',
+    [string]$Adb = 'D:\AndroidSDK\platform-tools\adb.exe'
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$pkg = 'net.mnjs.pvzcsharp.mod'
+$srcMods = Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\Mods'
+$remoteRoot = "/sdcard/Android/data/$pkg/files/Mods"
+
+if (-not (Test-Path $srcMods)) {
+    throw "未找到 MOD 产物，请先运行 tools\build_mod_samples.ps1：$srcMods"
+}
+& $Adb -s $Device get-state | Out-Null
+
+$dirs = Get-ChildItem $srcMods -Directory
+if (-not $dirs) {
+    throw "MOD 产物目录为空：$srcMods"
+}
+foreach ($dir in $dirs) {
+    $remote = "$remoteRoot/$($dir.Name)"
+    & $Adb -s $Device shell "mkdir -p '$remote'"
+    Get-ChildItem $dir.FullName -File | Where-Object { $_.Name -notmatch '_log\.txt$' } | ForEach-Object {
+        # adb push 直接写应用目录会因 fchown 被拒（Android 12+ 限制）：
+        # 先推 /data/local/tmp staging，再 shell cp 到目标（umask 宽松环境）
+        $staged = "/data/local/tmp/pvzmods_deploy/$($_.Name)"
+        & $Adb -s $Device shell "mkdir -p '/data/local/tmp/pvzmods_deploy'" | Out-Null
+        & $Adb -s $Device push $_.FullName "$staged" | Out-Null
+        & $Adb -s $Device shell "cp '$staged' '$remote/' && rm -f '$staged'" | Out-Null
+        Write-Host "已推送 $($_.Name) -> $remote" -ForegroundColor Green
+    }
+}
+
+# adb(shell) 创建的目录/文件权限受 umask 影响可能过严，应用进程读不到；统一放开
+& $Adb -s $Device shell "chmod -R 777 '$remoteRoot'" 2>&1 | Out-Null
+
+Write-Host "`n重启应用使 MOD 生效..." -ForegroundColor Cyan
+& $Adb -s $Device shell am force-stop $pkg
+& $Adb -s $Device shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 | Out-Null
+Write-Host "完成。验证加载日志：`n  & $Adb -s $Device logcat -d | Select-String PVZ-MOD" -ForegroundColor Cyan

@@ -1,0 +1,10 @@
+{
+  "id": "p0_selftest",
+  "name": "AddAll P0 契约自检",
+  "version": "1.0.0",
+  "assembly": "P0SelfTestMod.dll",
+  "order": 30,
+  "author": "PlantsVsZombies.NET 官方",
+  "description": "开发期自检示例：验证 add_all P0 API（句柄/构建器/Id 解析/所有权与注销数稳定性/版本属性/委托适配器/工具包日志配置存储生命周期校验）。不注册任何常驻游戏内容。",
+  "dependencies": ["add_all"]
+}

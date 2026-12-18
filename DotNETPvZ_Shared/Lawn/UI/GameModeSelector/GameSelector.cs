@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Xna.Framework;
 using Sexy;
 using Sexy.TodLib;
@@ -903,6 +903,10 @@ namespace Lawn
                 this.mApp.mZenGarden.SetupForZenTutorial();
                 return;
             }
+            if (Lawn.Modding.ModLevelRegistry.TryEnterNextAdventureLevel())
+            {
+                return;
+            }
             this.mApp.PreNewGame(GameMode.GAMEMODE_ADVENTURE, true);
         }
 
@@ -1022,6 +1026,7 @@ namespace Lawn
                     break;
             }
             this.mMiniGamesWidget.SwitchMode(mode);
+            this.mMiniGamesScrollWidget.Resize(this.mMiniGamesScrollWidget.mX, 10, Constants.BOARD_WIDTH, this.mMiniGamesWidget.mHeight + 10);
         }
 
 

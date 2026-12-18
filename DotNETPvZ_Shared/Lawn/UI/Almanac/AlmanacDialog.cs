@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -26,6 +26,7 @@ namespace Lawn
 			this.mOpenPage = AlmanacPage.ALMANAC_PAGE_INDEX;
 			this.mSelectedSeed = SeedType.SEED_PEASHOOTER;
 			this.mSelectedZombie = ZombieType.ZOMBIE_NORMAL;
+			this.mSelectedCustomArchetypeId = 0;
 			this.mZombie = null;
 			this.mPlant = null;
 			this.mDrawStandardBack = false;
@@ -394,7 +395,8 @@ namespace Lawn
 			}
 			else
 			{
-				theText = Common.StrFormat_("[{0}]", zombieDefinition.mZombieName);
+			if (this.mSelectedCustomArchetypeId > 0) theText = Lawn.Modding.ModAlmanacRegistry.GetZombieTitle(this.mSelectedCustomArchetypeId);
+			else theText = Common.StrFormat_("[{0}]", zombieDefinition.mZombieName);
 			}
 			GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kYahei);
 			TodCommon.TodDrawString(g, theText, Constants.Almanac_NamePosition.X, Constants.Almanac_NamePosition.Y + 14, Resources.FONT_DWARVENTODCRAFT15, new SexyColor(0, 196, 0), Constants.Almanac_ItemName_MaxWidth, DrawStringJustification.DS_ALIGN_CENTER);
@@ -482,6 +484,18 @@ namespace Lawn
 			this.mPlant.mY = (int)num2;
 			PlantDefinition plantDefinition = Plant.GetPlantDefinition(this.mSelectedSeed);
 			string text = "";
+			if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)this.mSelectedSeed))
+			{
+				string customText = Lawn.Modding.ModAlmanacRegistry.GetPlantDescription((int)this.mSelectedSeed);
+				string customCost = "{KEYWORD}{COST}:{STAT} " + plantDefinition.mSeedCost.ToString();
+				customCost = TodCommon.TodReplaceString(customCost, "{COST}", "[COST]");
+				Lawn.Modding.ModPlantDefinition customPlantInfo = Lawn.Modding.ModContentRegistry.GetPlantDefinition((int)this.mSelectedSeed);
+				customText += "\n" + customCost + "\n{KEYWORD}生命上限:{STAT} " + (customPlantInfo != null ? customPlantInfo.MaxHealth : 300);
+				this.mDescriptionWidget.SetText(ref customText);
+				this.mDescriptionScrollWidget.ClientSizeChanged();
+				this.mDescriptionScrollWidget.ScrollToMin(false);
+				return;
+			}
 			if (TodStringFile.TodStringListExists("[" + plantDefinition.mPlantName + "_DESCRIPTION_HEADER]"))
 			{
 				text = TodStringFile.TodStringTranslate("[" + plantDefinition.mPlantName + "_DESCRIPTION_HEADER]");
@@ -562,6 +576,24 @@ namespace Lawn
 			}
 			this.mZombie = Zombie.GetNewZombie();
 			this.mZombie.mBoard = null;
+			if (this.mSelectedCustomArchetypeId > 0)
+			{
+				Lawn.Modding.ModZombieArchetypeDefinition customDef = Lawn.Modding.ModContentRegistry.GetZombieArchetype(this.mSelectedCustomArchetypeId);
+				if (customDef == null || !customDef.IsActive) { this.mSelectedCustomArchetypeId = 0; customDef = null; }
+				ZombieType visualBase = customDef != null ? (ZombieType)Math.Max(0, Math.Min((int)ZombieType.ZOMBIE_BOSS, customDef.BaseZombieType)) : this.mSelectedZombie;
+				this.mZombie.ZombieInitialize(0, visualBase, false, null, GameConstants.ZOMBIE_WAVE_UI);
+				if (customDef != null)
+				{
+					this.mZombie.mScaleZombie = 1f;
+					this.mZombie.mPosX = (float)Constants.Almanac_ZombiePosition.X;
+					this.mZombie.mPosY = (float)Constants.Almanac_ZombiePosition.Y;
+					string customText = Lawn.Modding.ModAlmanacRegistry.GetZombieDescription(this.mSelectedCustomArchetypeId);
+					this.mDescriptionWidget.SetText(ref customText);
+					this.mDescriptionScrollWidget.ClientSizeChanged();
+					this.mDescriptionScrollWidget.ScrollToMin(false);
+					return;
+				}
+			}
 			this.mZombie.ZombieInitialize(0, this.mSelectedZombie, false, null, GameConstants.ZOMBIE_WAVE_UI);
 			this.mZombie.mScaleZombie = 1f;
 			this.mZombie.mPosX = (float)Constants.Almanac_ZombiePosition.X;
@@ -697,12 +729,23 @@ namespace Lawn
 		
 		public void ZombieSelected(ZombieType theZombieType)
 		{
+			this.mSelectedCustomArchetypeId = 0;
 			if (this.mSelectedZombie != theZombieType)
 			{
 				this.mSelectedZombie = theZombieType;
 				this.SetupZombie();
 				this.mApp.PlaySample(Resources.SOUND_TAP);
 			}
+		}
+
+		/// <summary>图鉴选中自定义僵尸原型：以基础原版僵尸外观展示并显示该原型名称/描述。</summary>
+		public void CustomZombieSelected(int theArchetypeId)
+		{
+			Lawn.Modding.ModZombieArchetypeDefinition def = Lawn.Modding.ModContentRegistry.GetZombieArchetype(theArchetypeId);
+			if (def == null || !def.IsActive) return;
+			this.mSelectedCustomArchetypeId = theArchetypeId;
+			this.SetupZombie();
+			this.mApp.PlaySample(Resources.SOUND_TAP);
 		}
 
 		
@@ -780,6 +823,7 @@ namespace Lawn
 
 		
 		public SeedType mSelectedSeed;
+		public int mSelectedCustomArchetypeId;
 
 		
 		public ZombieType mSelectedZombie;

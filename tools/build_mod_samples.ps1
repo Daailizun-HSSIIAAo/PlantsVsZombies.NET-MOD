@@ -1,0 +1,70 @@
+# ============================================================================
+# 构建示例 MOD 并部署到游戏执行目录的 Mods\ 下。
+#
+# 用法（仓库根目录执行）：
+#   pwsh -File tools\build_mod_samples.ps1
+#
+# 部署目标（存在才部署）：
+#   DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\Mods\<modId>\{<dll>, mod.json}
+#   DotNETPvZ_GL_PC\bin\Release\netcoreapp3.1\Mods\<modId>\{<dll>, mod.json}
+#
+# 部署后自检：
+#   .\DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\LAWN.exe --mod-verify
+#   报告见同目录 mod_verify_report.txt / mods_log.txt
+# ============================================================================
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+
+$mods = @(
+    @{ Id = 'modmenu';            Proj = 'Mods\Official\modMenu\modMenu.csproj';            Dll = 'modMenu.dll' },
+    @{ Id = 'add_all';            Proj = 'Mods\Official\addAll\addAll.csproj';            Dll = 'AddAllMod.dll' },
+    @{ Id = 'sunflower_boost';   Proj = 'Mods\Samples\SunflowerBoost\SunflowerBoost.csproj';   Dll = 'SunflowerBoost.dll' },
+    @{ Id = 'zombie_damage_log'; Proj = 'Mods\Samples\ZombieDamageLog\ZombieDamageLog.csproj'; Dll = 'ZombieDamageLog.dll' },
+    @{ Id = 'prepatch_probe';    Proj = 'Mods\Samples\PrepatchProbe\PrepatchProbe.csproj';    Dll = 'PrepatchProbe.dll' },
+    @{ Id = 'hot_hooks_demo';    Proj = 'Mods\Samples\HotHooksDemo\HotHooksDemo.csproj';    Dll = 'HotHooksDemo.dll' },
+    @{ Id = 'auto_hooks_demo';   Proj = 'Mods\Samples\AutoHooksDemo\AutoHooksDemo.csproj';   Dll = 'AutoHooksDemo.dll' },
+    @{ Id = 'add_all_demo';      Proj = 'Mods\Samples\AddAllDemo\AddAllDemoMod.csproj';      Dll = 'AddAllDemoMod.dll' },
+    @{ Id = 'elite_forms';       Proj = 'Mods\Samples\EliteFormsDemo\EliteFormsMod.csproj';     Dll = 'EliteFormsMod.dll' },
+    @{ Id = 'cheat_debug';       Proj = 'Mods\Official\cheatDebug\CheatDebugMod.csproj';       Dll = 'CheatDebugMod.dll' },
+    @{ Id = 'extra_levels';      Proj = 'Mods\Official\extraLevels\ExtraLevelsMod.csproj';    Dll = 'ExtraLevelsMod.dll' },
+    @{ Id = 'p0_selftest';       Proj = 'Mods\Samples\AddAllP0SelfTest\P0SelfTestMod.csproj'; Dll = 'P0SelfTestMod.dll' },
+    @{ Id = 'content_pack_demo'; Proj = 'Mods\Samples\ContentPackDemo\ContentPackDemo.csproj'; Dll = 'ContentPackDemoMod.dll' }
+)
+
+$targets = @(
+    (Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1'),
+    (Join-Path $root 'DotNETPvZ_GL_PC\bin\Release\netcoreapp3.1')
+) | Where-Object { Test-Path $_ }
+if (-not $targets) {
+    $targets = @((Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1'))
+}
+
+foreach ($m in $mods) {
+    Write-Host "=== 构建 $($m.Proj) ===" -ForegroundColor Cyan
+    dotnet build (Join-Path $root $m.Proj) -c Release -v q
+    if ($LASTEXITCODE -ne 0) { throw "构建失败: $($m.Proj)" }
+
+    $projDir = Split-Path (Join-Path $root $m.Proj) -Parent
+    $srcDll = Join-Path (Join-Path $projDir 'bin\Release') $m.Dll
+    $srcJson = Join-Path $projDir 'mod.json'
+    if (-not (Test-Path $srcDll)) { throw "未找到产物: $srcDll" }
+
+    foreach ($t in $targets) {
+        $dest = Join-Path $t ('Mods\' + $m.Id)
+        New-Item -ItemType Directory -Path $dest -Force | Out-Null
+        Copy-Item $srcDll $dest -Force
+        Copy-Item $srcJson $dest -Force
+        # 非 shared 的编译期工具库（如 add_all_kit）：随依赖它的 MOD 目录一起部署。
+        Get-ChildItem (Join-Path $projDir 'bin\Release') -Filter '*.dll' -File | Where-Object { $_.Name -ne $m.Dll -and $_.Name -notmatch '^LAWN\.dll$' } | ForEach-Object {
+            Copy-Item $_.FullName $dest -Force
+        }
+        # 数据驱动内容包（例如 content_pack.json）属于内容 MOD 自身，随 mod.json 一同部署。
+        Get-ChildItem $projDir -Filter '*.json' -File | Where-Object { $_.Name -ne 'mod.json' } | ForEach-Object {
+            Copy-Item $_.FullName $dest -Force
+        }
+        Write-Host "已部署 -> $dest" -ForegroundColor Green
+    }
+}
+
+Write-Host "`n全部示例 MOD 构建部署完成。自检命令：" -ForegroundColor Cyan
+Write-Host "  .\DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\LAWN.exe --mod-verify"

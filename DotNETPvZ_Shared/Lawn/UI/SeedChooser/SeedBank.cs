@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -16,6 +16,7 @@ namespace Lawn
 			this.mCutSceneDarken = 255;
 			this.mConveyorBeltCounter = 0;
 			this.mPosScaled = false;
+			this.mModPageIndex = 0;
 			for (int i = 0; i < this.mSeedPackets.Length; i++)
 			{
 				this.mSeedPackets[i] = new SeedPacket();
@@ -47,7 +48,8 @@ namespace Lawn
 				g.DrawImage(Resources.IMAGE_CONVEYORBELT_BACKDROP, 0, 0);
 				g.SetClipRect(ref Constants.ConveyorBeltClipRect);
 			}
-			for (int j = 0; j < this.mNumPackets; j++)
+			this.GetVisibleRange(out int pageStart, out int pageEnd);
+			for (int j = pageStart; j < pageEnd; j++)
 			{
 				SeedPacket seedPacket = this.mSeedPackets[j];
 				if (seedPacket.mPacketType != SeedType.SEED_NONE && seedPacket.BeginDraw(g))
@@ -56,7 +58,7 @@ namespace Lawn
 					seedPacket.EndDraw(g);
 				}
 			}
-			for (int k = 0; k < this.mNumPackets; k++)
+			for (int k = pageStart; k < pageEnd; k++)
 			{
 				SeedPacket seedPacket2 = this.mSeedPackets[k];
 				if (seedPacket2.mPacketType != SeedType.SEED_NONE && seedPacket2.BeginDraw(g))
@@ -65,7 +67,7 @@ namespace Lawn
 					seedPacket2.EndDraw(g);
 				}
 			}
-			for (int l = 0; l < this.mNumPackets; l++)
+			for (int l = pageStart; l < pageEnd; l++)
 			{
 				SeedPacket seedPacket3 = this.mSeedPackets[l];
 				if (seedPacket3.mPacketType != SeedType.SEED_NONE && seedPacket3.BeginDraw(g))
@@ -75,6 +77,23 @@ namespace Lawn
 				}
 			}
 			g.ClearClipRect();
+			if (this.mModPageCount > 1)
+			{
+				int footerH = (int)Constants.InvertAndScale(24f);
+				int footerY = this.mHeight - footerH;
+				g.SetColor(new SexyColor(38, 28, 18, 220));
+				g.FillRect(0, footerY, this.mWidth, footerH);
+				g.SetFont(Resources.FONT_DWARVENTODCRAFT15);
+				g.SetColor(new SexyColor(245, 222, 120));
+				string pageText = (this.mModPageIndex + 1) + "/" + this.mModPageCount;
+				int tw = g.StringWidth(pageText);
+				g.DrawString(pageText, (this.mWidth - tw) / 2, footerY + (int)Constants.InvertAndScale(2f));
+				g.SetColor(this.mModPageIndex > 0 ? new SexyColor(120, 255, 140) : new SexyColor(110, 110, 110));
+				g.DrawString("<", (int)Constants.InvertAndScale(5f), footerY + (int)Constants.InvertAndScale(2f));
+				g.SetColor(this.mModPageIndex < this.mModPageCount - 1 ? new SexyColor(120, 255, 140) : new SexyColor(110, 110, 110));
+				string gt = ">";
+				g.DrawString(gt, this.mWidth - g.StringWidth(gt) - (int)Constants.InvertAndScale(5f), footerY + (int)Constants.InvertAndScale(2f));
+			}
 			this.mApp.IsSlotMachineLevel();
 			if (this.mApp.mGameScene != GameScenes.SCENE_PLAYING)
 			{
@@ -168,13 +187,35 @@ namespace Lawn
 		public bool MouseHitTest(int x, int y, out HitResult theHitResult)
 		{
 			theHitResult = default(HitResult);
-			if ((float)x > (float)this.mWidth * Constants.S - 50f)
+			// 鼠标坐标是 Board 局部坐标（板 mX 偏移可能为 80 或 0）；换算为与 Draw 一致的卡槽栏本地 X。
+			int localX = x + this.mBoard.mX;
+			if (localX < -2 || localX > this.mWidth + 4)
 			{
 				return false;
 			}
 			SeedPacket seedPacket = null;
 			int num = Constants.SMALL_SEEDPACKET_HEIGHT * 2;
-			for (int i = 0; i < this.mNumPackets; i++)
+			this.GetVisibleRange(out int pageStart, out int pageEnd);
+			int footerH = (int)Constants.InvertAndScale(24f);
+			int footerY = this.mHeight - footerH;
+			if (this.mModPageCount > 1 && y >= footerY && y <= this.mHeight)
+			{
+				// 整条底栏都消费点击，防止翻页时误选/误种；箭头区域按卡片栏本地宽度分左右半区。
+				this.mPageClickHandled = true;
+				bool leftHalf = localX < this.mWidth / 2;
+				if (leftHalf && this.mModPageIndex > 0)
+				{
+					this.mModPageIndex--;
+					this.mApp.PlaySample(Resources.SOUND_TAP);
+				}
+				else if (!leftHalf && this.mModPageIndex < this.mModPageCount - 1)
+				{
+					this.mModPageIndex++;
+					this.mApp.PlaySample(Resources.SOUND_TAP);
+				}
+				return false;
+			}
+			for (int i = pageStart; i < pageEnd; i++)
 			{
 				SeedPacket seedPacket2 = this.mSeedPackets[i];
 				if (seedPacket2.mPacketType != SeedType.SEED_NONE)
@@ -323,11 +364,102 @@ namespace Lawn
 		{
 			this.mNumPackets = this.mBoard.GetNumSeedsInBank();
 			this.mHeight = this.mApp.mHeight;
-			for (int i = 0; i < this.mNumPackets; i++)
+			if (this.mBoard.HasConveyorBeltSeedBank())
+			{
+				// 传送带关卡不使用选卡/卡槽分页：所有当前传送带卡牌始终可见、可点击，不显示翻页底栏。
+				this.mModPageSize = Math.Max(1, this.mNumPackets);
+				this.mModPageCount = 1;
+				this.mModPageIndex = 0;
+				this.mPageClickHandled = false;
+				this.RefreshPagePositions();
+				return;
+			}
+			this.mModPageSize = Math.Max(1, this.ComputeFittingPageSize());
+			this.mModPageCount = Math.Max(1, (this.mNumPackets + this.mModPageSize - 1) / this.mModPageSize);
+			if (this.mModPageIndex >= this.mModPageCount) this.mModPageIndex = this.mModPageCount - 1;
+			if (this.mModPageIndex < 0) this.mModPageIndex = 0;
+			this.RefreshPagePositions();
+		}
+
+		/// <summary>每页可见槽位数（默认 9，保持原版卡槽可读大小；超过即分页而不是无限压缩）。</summary>
+		public const int ModSeedSlotPageSize = 9;
+		public int mModPageIndex;
+		public int mModPageCount = 1;
+		public int mModPageSize = 9;
+		private bool mPageClickHandled;
+
+		/// <summary>
+		/// 按当前屏幕高度计算一页可完整容纳的卡槽数：底部为翻页码预留 footer 高度，
+		/// 使用与绘制完全相同的原版槽位间距公式，保证最后一张卡不压到翻页条。
+		/// </summary>
+		private int ComputeFittingPageSize()
+		{
+			int footerH = (int)Constants.InvertAndScale(24f);
+			int bottomLimit = this.mHeight - footerH - (int)Constants.InvertAndScale(2f);
+			for (int n = 9; n >= 1; n--)
+			{
+				int lastBottom = this.mBoard.GetSeedPacketPositionYForCount(n - 1, n) + Constants.SMALL_SEEDPACKET_HEIGHT;
+				if (lastBottom <= bottomLimit) return n;
+			}
+			return 1;
+		}
+
+		private void GetVisibleRange(out int theStart, out int theEnd)
+		{
+			int size = Math.Max(1, this.mModPageSize);
+			theStart = Math.Max(0, this.mModPageIndex * size);
+			theEnd = Math.Min(this.mNumPackets, theStart + size);
+		}
+
+		public void RefreshPagePositions()
+		{
+			if (this.mBoard != null && this.mBoard.HasConveyorBeltSeedBank())
+			{
+				// 传送带卡牌仍需原版的纵向槽位基准 mY（各卡槽依次排列），
+				// mOffsetY 只是在此基础上叠加入场下滑动画。把所有 mY 清 0 会让滑入结束后全部堆到同一位置。
+				for (int i = 0; i < this.mNumPackets && i < this.mSeedPackets.Length; i++)
+				{
+					if (this.mSeedPackets[i] != null) this.mSeedPackets[i].mY = this.mBoard.GetSeedPacketPositionY(i);
+				}
+				return;
+			}
+			int visibleCount = Math.Max(1, Math.Min(this.mNumPackets, Math.Max(1, this.mModPageSize)));
+			int size = Math.Max(1, this.mModPageSize);
+			for (int i = 0; i < this.mNumPackets && i < this.mSeedPackets.Length; i++)
 			{
 				SeedPacket seedPacket = this.mSeedPackets[i];
-				seedPacket.mY = this.mBoard.GetSeedPacketPositionY(i);
+				if (seedPacket == null) continue;
+				seedPacket.mY = this.mBoard.GetSeedPacketPositionYForCount(i % size, visibleCount);
 			}
+		}
+
+		public bool ConsumePageClick()
+		{
+			bool hit = this.mPageClickHandled;
+			this.mPageClickHandled = false;
+			return hit;
+		}
+
+		/// <summary>MOD 扩展卡槽：把固定 9 格的卡槽数组扩容到指定容量（新增槽位创建空的 SeedPacket）。</summary>
+		public void EnsureCapacity(int theCount)
+		{
+			if (theCount <= this.mSeedPackets.Length)
+			{
+				return;
+			}
+			SeedPacket[] larger = new SeedPacket[theCount];
+			for (int i = 0; i < theCount; i++)
+			{
+				if (i < this.mSeedPackets.Length && this.mSeedPackets[i] != null)
+				{
+					larger[i] = this.mSeedPackets[i];
+				}
+				else
+				{
+					larger[i] = new SeedPacket();
+				}
+			}
+			this.mSeedPackets = larger;
 		}
 
 		

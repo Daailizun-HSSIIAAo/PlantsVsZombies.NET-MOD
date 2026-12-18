@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "projectiles": [
+    { "id": "content_pack_demo.ice_spark", "name": "冰晶火花", "visual": 1, "damage": 18, "chill": true, "tint": [170, 225, 255] }
+  ],
+  "plants": [
+    {
+      "id": "content_pack_demo.frost_lotus", "name": "霜莲", "visual": 1, "cost": 125, "maxHealth": 300, "refreshTime": 600,
+      "sun": { "amount": 75, "every": 2000 }
+    },
+    {
+      "id": "content_pack_demo.frost_pea", "name": "寒霜豌豆", "visual": 5, "cost": 150, "maxHealth": 300, "refreshTime": 750,
+      "shoots": { "projectile": "content_pack_demo.ice_spark", "every": 140, "shots": 1, "behavior": "periodic_fire" }
+    }
+  ],
+  "zombies": [
+    {
+      "id": "content_pack_demo.ice_thrower", "name": "数据包投冰者", "base": 0, "elitePoints": 2, "healthScale": 1.3, "speedScale": 0.9,
+      "bonusHealth": 40, "tint": [190, 220, 255], "description": "每 220 tick 投掷冰晶火花；单次最多受 30 伤害",
+      "throws": { "projectile": "content_pack_demo.ice_spark", "every": 220 }, "damageCap": 30
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "id": "auto_hooks_demo",
+  "name": "Auto Hooks Demo (generated full hooks)",
+  "version": "1.0.0",
+  "assembly": "AutoHooksDemo.dll",
+  "order": 21
+}

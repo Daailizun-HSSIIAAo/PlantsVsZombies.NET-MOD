@@ -1,0 +1,8 @@
+{
+  "id": "zombie_damage_log",
+  "name": "僵尸伤害日志 (Zombie Damage Log)",
+  "version": "0.1.0",
+  "assembly": "ZombieDamageLog.dll",
+  "order": 20,
+  "enabled": true
+}

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <MSBuildAllProjects Condition="'$(MSBuildVersion)' == '' Or '$(MSBuildVersion)' &lt; '16.0'">$(MSBuildAllProjects);$(MSBuildThisFileFullPath)</MSBuildAllProjects>
@@ -14,6 +14,31 @@
     <Compile Include="$(MSBuildThisFileDirectory)AtlasResources_480x800.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)DataArray.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)DataArrayFlags.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLoader.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHotReloader.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModEvents.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDrawApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModMenuRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModContentRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModConfigRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModBehaviours.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDebugApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModTextInputApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantDamageApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModContext.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSceneQuery.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModZombieDamageApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSceneApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSpawnApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAlmanacRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLayoutConfig.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHooks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDynamicHooks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModKeyMap.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\PrepatchBridge.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\PrepatchMarkerAttribute.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GlobalMembersDialogButton.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)GlobalMembersSexyMath.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\Input\CursorObject.cs" />

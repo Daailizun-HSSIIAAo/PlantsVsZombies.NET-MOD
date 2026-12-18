@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Sexy;
 using Sexy.TodLib;
@@ -262,6 +262,8 @@ namespace Lawn
 			this.mCursorObject = new CursorObject();
 			this.mCursorPreview = new CursorPreview();
 			this.mSeedBank = new SeedBank();
+			long desiredCap = 9L + Lawn.Modding.ModLayoutConfig.ExtraSeedSlots;
+			this.mSeedBank.EnsureCapacity(desiredCap > int.MaxValue ? int.MaxValue : (int)desiredCap);
 			this.mCutScene = new CutScene();
 			this.mSpecialGraveStoneX = -1;
 			this.mSpecialGraveStoneY = -1;
@@ -1026,14 +1028,15 @@ namespace Lawn
 			}
 			this.mSeedBank.mNumPackets = this.GetNumSeedsInBank();
 			this.mSeedBank.UpdateHeight();
-			for (int l = 0; l < 9; l++)
+			for (int l = 0; l < this.mSeedBank.mSeedPackets.Length; l++)
 			{
 				SeedPacket seedPacket = this.mSeedBank.mSeedPackets[l];
 				seedPacket.mIndex = l;
-				seedPacket.mY = this.GetSeedPacketPositionY(l);
 				seedPacket.mX = 0;
 				seedPacket.mPacketType = SeedType.SEED_NONE;
 			}
+			this.mSeedBank.UpdateHeight();
+			this.mSeedBank.RefreshPagePositions();
 			if (this.mApp.IsSlotMachineLevel())
 			{
 				Debug.ASSERT(this.mSeedBank.mNumPackets == 3);
@@ -1216,10 +1219,12 @@ namespace Lawn
 		
 		public void StartLevel()
 		{
+			Lawn.Modding.ModEvents.RaiseLevelStarted(this);
 			this.mCoinBankFadeCount = 0;
 			this.mLevelFadeCount = 1000;
 			this.mApp.mLastLevelStats.Reset();
 			this.mChallenge.StartLevel();
+			Lawn.Modding.ModLevelRegistry.ApplyPendingLevel(this);
 			if (this.mApp.IsSurvivalMode() && this.mChallenge.mSurvivalStage > 0)
 			{
 				string savedGameName = LawnCommon.GetSavedGameName(this.mApp.mGameMode, (int)this.mApp.mPlayerInfo.mId);
@@ -1247,6 +1252,27 @@ namespace Lawn
 		
 		public Plant AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType)
 		{
+			// 固定 Hook 点（方案 A）：Prefix 可改参数/取消，Postfix 在末尾拿结果。
+			Lawn.Modding.ModAddPlantArgs hookArgs = null;
+			if (Lawn.Modding.ModHooks.HasAddPlantPrefix)
+			{
+				hookArgs = new Lawn.Modding.ModAddPlantArgs();
+				hookArgs.HookName = Lawn.Modding.ModHookNames.AddPlant;
+				hookArgs.Instance = this;
+				hookArgs.GridX = theGridX;
+				hookArgs.GridY = theGridY;
+				hookArgs.SeedType = (int)theSeedType;
+				hookArgs.ImitaterType = (int)theImitaterType;
+				Lawn.Modding.ModHooks.RunAddPlantPrefix(hookArgs);
+				if (hookArgs.Canceled)
+				{
+					return null;
+				}
+				theGridX = hookArgs.GridX;
+				theGridY = hookArgs.GridY;
+				theSeedType = (SeedType)hookArgs.SeedType;
+				theImitaterType = (SeedType)hookArgs.ImitaterType;
+			}
 			Plant plant = this.NewPlant(theGridX, theGridY, theSeedType, theImitaterType);
 			this.DoPlantingEffects(theGridX, theGridY, plant, false);
 			this.mChallenge.PlantAdded(plant);
@@ -1305,6 +1331,22 @@ namespace Lawn
 			{
 				this.mMushroomsUsed = true;
 			}
+			Lawn.Modding.ModEvents.RaisePlantAdded(this, plant);
+			if (Lawn.Modding.ModHooks.HasAddPlantPostfix)
+			{
+				if (hookArgs == null)
+				{
+					hookArgs = new Lawn.Modding.ModAddPlantArgs();
+					hookArgs.HookName = Lawn.Modding.ModHookNames.AddPlant;
+					hookArgs.Instance = this;
+					hookArgs.GridX = theGridX;
+					hookArgs.GridY = theGridY;
+					hookArgs.SeedType = (int)theSeedType;
+					hookArgs.ImitaterType = (int)theImitaterType;
+				}
+				hookArgs.Plant = plant;
+				Lawn.Modding.ModHooks.RunAddPlantPostfix(hookArgs);
+			}
 			return plant;
 		}
 
@@ -1317,21 +1359,98 @@ namespace Lawn
 		
 		public Projectile AddProjectile(int theX, int theY, int aRenderOrder, int theRow, ProjectileType projectileType)
 		{
+			Lawn.Modding.ModAddProjectileArgs hookArgs = null;
+			if (Lawn.Modding.ModHooks.HasAddProjectilePrefix)
+			{
+				hookArgs = new Lawn.Modding.ModAddProjectileArgs();
+				hookArgs.HookName = Lawn.Modding.ModHookNames.AddProjectile;
+				hookArgs.Instance = this;
+				hookArgs.X = theX;
+				hookArgs.Y = theY;
+				hookArgs.RenderOrder = aRenderOrder;
+				hookArgs.Row = theRow;
+				hookArgs.ProjectileType = (int)projectileType;
+				Lawn.Modding.ModHooks.RunAddProjectilePrefix(hookArgs);
+				if (hookArgs.Canceled)
+				{
+					return null;
+				}
+				theX = hookArgs.X;
+				theY = hookArgs.Y;
+				aRenderOrder = hookArgs.RenderOrder;
+				theRow = hookArgs.Row;
+				projectileType = (ProjectileType)hookArgs.ProjectileType;
+			}
 			Projectile newProjectile = Projectile.GetNewProjectile();
 			newProjectile.ProjectileInitialize(theX, theY, aRenderOrder, theRow, projectileType);
 			this.mProjectiles.Add(newProjectile);
+			Lawn.Modding.ModEvents.RaiseProjectileAdded(this, newProjectile);
+			if (Lawn.Modding.ModHooks.HasAddProjectilePostfix)
+			{
+				if (hookArgs == null)
+				{
+					hookArgs = new Lawn.Modding.ModAddProjectileArgs();
+					hookArgs.HookName = Lawn.Modding.ModHookNames.AddProjectile;
+					hookArgs.Instance = this;
+					hookArgs.X = theX;
+					hookArgs.Y = theY;
+					hookArgs.RenderOrder = aRenderOrder;
+					hookArgs.Row = theRow;
+					hookArgs.ProjectileType = (int)projectileType;
+				}
+				hookArgs.Projectile = newProjectile;
+				Lawn.Modding.ModHooks.RunAddProjectilePostfix(hookArgs);
+			}
 			return newProjectile;
 		}
 
 		
 		public Coin AddCoin(int theX, int theY, CoinType theCoinType, CoinMotion theCoinMotion)
 		{
+			// 固定 Hook 点（方案 A）：Prefix 可改坐标/类型/动作或取消，Postfix 可拿 Coin。
+			Lawn.Modding.ModAddCoinArgs hookArgs = null;
+			if (Lawn.Modding.ModHooks.HasAddCoinPrefix)
+			{
+				hookArgs = new Lawn.Modding.ModAddCoinArgs();
+				hookArgs.HookName = Lawn.Modding.ModHookNames.AddCoin;
+				hookArgs.Instance = this;
+				hookArgs.X = theX;
+				hookArgs.Y = theY;
+				hookArgs.CoinType = (int)theCoinType;
+				hookArgs.CoinMotion = (int)theCoinMotion;
+				Lawn.Modding.ModHooks.RunAddCoinPrefix(hookArgs);
+				if (hookArgs.Canceled)
+				{
+					return null;
+				}
+				theX = hookArgs.X;
+				theY = hookArgs.Y;
+				theCoinType = (CoinType)hookArgs.CoinType;
+				theCoinMotion = (CoinMotion)hookArgs.CoinMotion;
+			}
 			Coin coin = new Coin();
 			coin.CoinInitialize(theX, theY, theCoinType, theCoinMotion);
 			this.mCoins.Add(coin);
-			if (this.mApp.IsFirstTimeAdventureMode() && this.mLevel == 1)
+			Lawn.Modding.ModEvents.RaiseCoinAdded(this, coin);
+			bool firstTime = this.mApp.IsFirstTimeAdventureMode();
+			if (firstTime && this.mLevel == 1)
 			{
 				this.DisplayAdvice("[ADVICE_CLICK_ON_SUN]", MessageStyle.MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType.ADVICE_CLICK_ON_SUN);
+			}
+			if (Lawn.Modding.ModHooks.HasAddCoinPostfix)
+			{
+				if (hookArgs == null)
+				{
+					hookArgs = new Lawn.Modding.ModAddCoinArgs();
+					hookArgs.HookName = Lawn.Modding.ModHookNames.AddCoin;
+					hookArgs.Instance = this;
+					hookArgs.X = theX;
+					hookArgs.Y = theY;
+					hookArgs.CoinType = (int)theCoinType;
+					hookArgs.CoinMotion = (int)theCoinMotion;
+				}
+				hookArgs.Coin = coin;
+				Lawn.Modding.ModHooks.RunAddCoinPostfix(hookArgs);
 			}
 			return coin;
 		}
@@ -1548,6 +1667,7 @@ namespace Lawn
 		
 		public void SpawnZombieWave()
 		{
+			Lawn.Modding.ModEvents.RaiseWaveStarted(this, this.mCurrentWave);
 			this.mChallenge.SpawnZombieWave();
 			if (this.mApp.IsBungeeBlitzLevel())
 			{
@@ -1937,6 +2057,10 @@ namespace Lawn
 			}
 			HitResult theHitResult;
 			this.MouseHitTest(x, y, out theHitResult, false);
+			if (this.mSeedBank.ConsumePageClick())
+			{
+				return;
+			}
 			if (this.mChallenge.MouseDown(x, y, theClickCount, theHitResult))
 			{
 				return;
@@ -3308,10 +3432,15 @@ namespace Lawn
 		
 		public void AddSunMoney(int theAmount)
 		{
+			int oldSun = this.mSunMoney;
 			this.mSunMoney += theAmount;
 			if (this.mSunMoney > 9990)
 			{
 				this.mSunMoney = 9990;
+			}
+			if (oldSun != this.mSunMoney)
+			{
+				Lawn.Modding.ModEvents.RaiseSunChanged(oldSun, this.mSunMoney);
 			}
 		}
 
@@ -3320,7 +3449,9 @@ namespace Lawn
 		{
 			if (theAmount <= this.mSunMoney + this.CountSunBeingCollected())
 			{
+				int oldSun = this.mSunMoney;
 				this.mSunMoney -= theAmount;
+				Lawn.Modding.ModEvents.RaiseSunChanged(oldSun, this.mSunMoney);
 				return true;
 			}
 			this.mApp.PlaySample(Resources.SOUND_BUZZER);
@@ -3337,6 +3468,7 @@ namespace Lawn
 		
 		public void Pause(bool thePause)
 		{
+			if (thePause && Lawn.Modding.ModDebugApi.PreventPause) return;
 			if (this.mPaused == thePause)
 			{
 				return;
@@ -3402,6 +3534,7 @@ namespace Lawn
 			{
 				if (this.mPlants[i].mDead)
 				{
+					Lawn.Modding.ModEvents.RaisePlantRemoved(this, this.mPlants[i]);
 					this.mPlants[i].PrepareForReuse();
 					this.mPlants.RemoveAt(i);
 				}
@@ -3423,6 +3556,7 @@ namespace Lawn
 						List<Zombie> zombiesInRow2 = this.GetZombiesInRow(this.mZombies[j].mRow);
 						zombiesInRow2.Remove(this.mZombies[j]);
 					}
+					Lawn.Modding.ModEvents.RaiseZombieRemoved(this, this.mZombies[j]);
 					this.mZombies[j].PrepareForReuse();
 					this.mZombies.RemoveAt(j);
 				}
@@ -3431,6 +3565,7 @@ namespace Lawn
 			{
 				if (this.mProjectiles[l].mDead)
 				{
+					Lawn.Modding.ModEvents.RaiseProjectileRemoved(this, this.mProjectiles[l]);
 					this.mProjectiles[l].PrepareForReuse();
 					this.mProjectiles.RemoveAt(l);
 				}
@@ -3439,6 +3574,7 @@ namespace Lawn
 			{
 				if (this.mCoins[m].mDead)
 				{
+					Lawn.Modding.ModEvents.RaiseCoinRemoved(this, this.mCoins[m]);
 					this.mCoins.RemoveAt(m);
 				}
 			}
@@ -3527,7 +3663,7 @@ namespace Lawn
 			{
 				num = seedsAvailable;
 			}
-			return num;
+			return num + Lawn.Modding.ModLayoutConfig.ExtraSeedSlots;
 		}
 
 		
@@ -3671,6 +3807,19 @@ namespace Lawn
 		
 		public void UpdateGameObjects()
 		{
+			Lawn.Modding.ModUpdateGameObjectsArgs hookArgs = null;
+			if (Lawn.Modding.ModHooks.HasUpdateGameObjectsHooks)
+			{
+				hookArgs = new Lawn.Modding.ModUpdateGameObjectsArgs();
+				hookArgs.HookName = Lawn.Modding.ModHookNames.UpdateGameObjects;
+				hookArgs.Instance = this;
+				hookArgs.Level = this.mLevel;
+				Lawn.Modding.ModHooks.RunUpdateGameObjectsPrefix(hookArgs);
+				if (hookArgs.Canceled)
+				{
+					return;
+				}
+			}
 			int count = this.mPlants.Count;
 			for (int i = 0; i < count; i++)
 			{
@@ -3678,6 +3827,7 @@ namespace Lawn
 				if (!plant.mDead)
 				{
 					plant.Update();
+					Lawn.Modding.ModEvents.RaisePlantUpdated(this, plant);
 				}
 			}
 			count = this.mZombies.Count;
@@ -3686,7 +3836,12 @@ namespace Lawn
 				Zombie zombie = this.mZombies[j];
 				if (!zombie.mDead)
 				{
-					zombie.Update();
+					int modUpdateCount = Lawn.Modding.ModStatusRegistry.BeforeZombieUpdate(zombie);
+					for (int modU = 0; modU < modUpdateCount && !zombie.mDead; modU++)
+					{
+						zombie.Update();
+					}
+					Lawn.Modding.ModEvents.RaiseZombieUpdated(this, zombie);
 				}
 			}
 			count = this.mProjectiles.Count;
@@ -3696,6 +3851,7 @@ namespace Lawn
 				if (!projectile.mDead)
 				{
 					projectile.Update();
+					Lawn.Modding.ModEvents.RaiseProjectileUpdated(this, projectile);
 				}
 			}
 			Coin coin = null;
@@ -3714,6 +3870,10 @@ namespace Lawn
 			{
 				SeedPacket seedPacket = this.mSeedBank.mSeedPackets[l];
 				seedPacket.Update();
+			}
+			if (hookArgs != null)
+			{
+				Lawn.Modding.ModHooks.RunUpdateGameObjectsPostfix(hookArgs);
 			}
 		}
 
@@ -4627,7 +4787,13 @@ namespace Lawn
 		
 		public int GetSeedPacketPositionY(int theIndex)
 		{
-			int mNumPackets = this.mSeedBank.mNumPackets;
+			return this.GetSeedPacketPositionYForCount(theIndex, this.mSeedBank.mNumPackets);
+		}
+
+		/// <summary>按指定可见槽位数计算槽位 Y（供卡槽分页时计算单页布局，不改变全局槽位计数）。</summary>
+		public int GetSeedPacketPositionYForCount(int theIndex, int theCount)
+		{
+			int mNumPackets = theCount;
 			int num = Constants.SMALL_SEEDPACKET_HEIGHT;
 			if (mNumPackets <= 7)
 			{
@@ -4637,7 +4803,35 @@ namespace Lawn
 			{
 				num += (int)Constants.InvertAndScale(5f);
 			}
+			else if (mNumPackets > 9)
+			{
+				// MOD 扩展卡槽：槽位超过原生 9 个时按屏幕高度自适应行距，保证全部槽位仍在可见区域内。
+				int fitted = (this.mApp.mHeight - (int)Constants.InvertAndScale(8f)) / mNumPackets;
+				if (fitted < num)
+				{
+					num = fitted;
+				}
+			}
 			return theIndex * num;
+		}
+
+		/// <summary>布局配置变化时实时同步当前棋盘卡槽容量/分页（不丢弃已有卡槽内容）。</summary>
+		public void ResizeSeedBankForLayout()
+		{
+			if (this.mSeedBank == null) return;
+			long desiredCap = 9L + Lawn.Modding.ModLayoutConfig.ExtraSeedSlots;
+			int cap = desiredCap > int.MaxValue ? int.MaxValue : (int)desiredCap;
+			this.mSeedBank.EnsureCapacity(cap);
+			for (int i = 0; i < this.mSeedBank.mSeedPackets.Length; i++)
+			{
+				SeedPacket p = this.mSeedBank.mSeedPackets[i];
+				if (p == null) { p = new SeedPacket(); this.mSeedBank.mSeedPackets[i] = p; }
+				p.mIndex = i;
+				if (i >= 9) p.mX = 0;
+			}
+			this.mSeedBank.UpdateHeight();
+			this.mSeedBank.mModPageIndex = Math.Max(0, Math.Min(this.mSeedBank.mModPageIndex, this.mSeedBank.mModPageCount - 1));
+			this.mSeedBank.RefreshPagePositions();
 		}
 
 		
@@ -4690,6 +4884,7 @@ namespace Lawn
 				this.mNextSurvivalStageCounter = 0;
 			}
 			this.mApp.mBoardResult = BoardResult.BOARDRESULT_LOST;
+			Lawn.Modding.ModEvents.RaiseLevelLost(this);
 			int count = this.mZombies.Count;
 			for (int i = 0; i < count; i++)
 			{
@@ -5846,6 +6041,10 @@ namespace Lawn
 			{
 				return null;
 			}
+			if (Lawn.Modding.ModSpawnApi.RaiseBeforeSpawning(this, ref theZombieType, ref theRow, ref theFromWave))
+			{
+				return null;
+			}
 			bool theVariant = false;
 			if (RandomNumbers.NextNumber(5) == 0)
 			{
@@ -5866,6 +6065,7 @@ namespace Lawn
 				newZombie3.ZombieInitialize(theRow, ZombieType.ZOMBIE_BOBSLED, false, newZombie, theFromWave);
 				newZombie4.ZombieInitialize(theRow, ZombieType.ZOMBIE_BOBSLED, false, newZombie, theFromWave);
 			}
+			Lawn.Modding.ModEvents.RaiseZombieAdded(this, newZombie);
 			return newZombie;
 		}
 

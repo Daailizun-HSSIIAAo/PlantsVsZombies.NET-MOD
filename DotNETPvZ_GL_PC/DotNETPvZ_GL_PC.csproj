@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
+<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>netcoreapp3.1</TargetFramework>
@@ -10,6 +10,7 @@
     <AssemblyName>LAWN</AssemblyName>
     <StartupObject>DotNETPvZ.Program</StartupObject>
     <RootNamespace>DotNETPvZ_GL_PC</RootNamespace>
+    <Version>1.0.0</Version>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
     <DefineConstants>TRACE</DefineConstants>
@@ -24,6 +25,7 @@
 		<PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.0.1641" />
 		<PackageReference Include="MonoGame.IMEHelper.DesktopGL" Version="0.10.0" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
+  <PackageReference Include="Lib.Harmony" Version="2.4.3" />
 	</ItemGroup>
   <ItemGroup>
     <MonoGameContentReference Include="Content\Content.mgcb" />

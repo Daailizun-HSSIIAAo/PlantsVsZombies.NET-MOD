@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -28,6 +28,7 @@ namespace Lawn
 			this.mLastMouseY = -1;
 			this.mChooseState = SeedChooserState.CHOOSE_NORMAL;
 			this.mViewLawnTime = 0;
+			this.mModChooserPageIndex = 0;
 			this.mDoStartButton = false;
 			this.mSeedPacketsWidget = new SeedPacketsWidget(this.mApp, this.Has12Rows() ? 12 : 11, false, this);
 			this.mScrollWidget = new ScrollWidget();
@@ -131,7 +132,7 @@ namespace Lawn
 				this.mStoreButton.mBtnNoDraw = true;
 				this.mStoreButton.mDisabled = true;
 			}
-			for (int i = 0; i < 49; i++)
+			foreach (int i in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 			{
 				SeedType mSeedType = (SeedType)i;
 				ChosenSeed chosenSeed = new ChosenSeed();
@@ -170,8 +171,10 @@ namespace Lawn
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_SEEING_STARS)
 			{
 				ChosenSeed chosenSeed3 = this.mChosenSeeds[29];
-				chosenSeed3.mY = this.mBoard.GetSeedPacketPositionY(0);
-				chosenSeed3.mX = 0;
+				int seeStarsX = 0, seeStarsY = 0;
+				this.GetSeedPositionInBank(0, ref seeStarsX, ref seeStarsY);
+				chosenSeed3.mY = seeStarsY;
+				chosenSeed3.mX = seeStarsX;
 				chosenSeed3.mEndX = chosenSeed3.mX;
 				chosenSeed3.mEndY = chosenSeed3.mY;
 				chosenSeed3.mStartX = chosenSeed3.mX;
@@ -189,6 +192,8 @@ namespace Lawn
 			{
 				this.mPickWarningsWaved[k] = false;
 			}
+			this.ClampChooserBankPage();
+			this.SyncChosenSeedBankPositions();
 		}
 
 		
@@ -211,7 +216,7 @@ namespace Lawn
 			this.mLastMouseX = this.mApp.mWidgetManager.mLastMouseX;
 			this.mLastMouseY = this.mApp.mWidgetManager.mLastMouseY;
 			this.mSeedChooserAge += 1;
-			for (int i = 0; i < 49; i++)
+			foreach (int i in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 			{
 				SeedType theSeedType = (SeedType)i;
 				if (this.mApp.HasSeedType(theSeedType))
@@ -276,7 +281,12 @@ namespace Lawn
 				}
 			}
 			int mNumPackets = this.mBoard.mSeedBank.mNumPackets;
-			for (int i = 0; i < mNumPackets; i++)
+			int bankPageSize = Math.Max(1, this.mBoard.mSeedBank.mModPageSize);
+			int bankPageCount = Math.Max(1, (mNumPackets + bankPageSize - 1) / bankPageSize);
+			this.ClampChooserBankPage();
+			int bankPageStart = this.mModChooserPageIndex * bankPageSize;
+			int bankPageEnd = Math.Min(mNumPackets, bankPageStart + bankPageSize);
+			for (int i = bankPageStart; i < bankPageEnd; i++)
 			{
 				SeedType seedType = this.FindSeedInBank(i);
 				int num = 0;
@@ -295,6 +305,10 @@ namespace Lawn
 				{
 					g.DrawImage(AtlasResources.IMAGE_SEEDPACKETSILHOUETTE, num, num2);
 				}
+			}
+			if (bankPageCount > 1)
+			{
+				this.DrawBankPageFooter(g, bankPageCount);
 			}
 			base.DeferOverlay();
 			this.mStartButton.Draw(g);
@@ -324,7 +338,7 @@ namespace Lawn
 			}
 			g.SetColorizeImages(false);
 			bool flag = false;
-			for (int i = 0; i < 49; i++)
+			foreach (int i in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 			{
 				SeedType theSeedType = (SeedType)i;
 				if (this.mApp.HasSeedType(theSeedType))
@@ -426,7 +440,7 @@ namespace Lawn
 			base.MouseDown(x, y, theClickCount);
 			if (this.mSeedsInFlight > 0)
 			{
-				for (int i = 0; i < 49; i++)
+				foreach (int i in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 				{
 					ChosenSeed chosenSeed = this.mChosenSeeds[i];
 					this.LandFlyingSeed(ref chosenSeed);
@@ -435,6 +449,10 @@ namespace Lawn
 			if (this.mChooseState == SeedChooserState.CHOOSE_VIEW_LAWN)
 			{
 				this.CancelLawnView();
+				return;
+			}
+			if (this.HandleBankPageFooterClick(x, y))
+			{
 				return;
 			}
 			this.mStartButton.Update();
@@ -474,10 +492,13 @@ namespace Lawn
 			}
 			if (!this.mImitaterButton.IsMouseOver())
 			{
-				for (int j = 0; j < 49; j++)
+				foreach (int j in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 				{
 					ChosenSeed chosenSeed2 = this.mApp.mSeedChooserScreen.mChosenSeeds[j];
-					if (chosenSeed2.mSeedState == ChosenSeedState.SEED_IN_BANK && x >= chosenSeed2.mX && y >= chosenSeed2.mY && x < chosenSeed2.mX + Constants.SMALL_SEEDPACKET_WIDTH && y < chosenSeed2.mY + Constants.SMALL_SEEDPACKET_HEIGHT)
+					if (chosenSeed2.mSeedState != ChosenSeedState.SEED_IN_BANK) continue;
+					int bankX = chosenSeed2.mX, bankY = chosenSeed2.mY;
+					this.GetSeedPositionInBank(chosenSeed2.mSeedIndexInBank, ref bankX, ref bankY);
+					if (x >= bankX && y >= bankY && x < bankX + Constants.SMALL_SEEDPACKET_WIDTH && y < bankY + Constants.SMALL_SEEDPACKET_HEIGHT)
 					{
 						this.ClickedSeedInBank(ref chosenSeed2);
 						return;
@@ -485,7 +506,7 @@ namespace Lawn
 				}
 				return;
 			}
-			if (this.mSeedsInBank == this.mBoard.mSeedBank.mNumPackets)
+			if (this.mSeedsInBank >= this.GetEffectivePickTarget())
 			{
 				return;
 			}
@@ -571,14 +592,102 @@ namespace Lawn
 		
 		public void GetSeedPositionInBank(int theIndex, ref int x, ref int y)
 		{
-			y = this.mBoard.mSeedBank.mY + this.mBoard.GetSeedPacketPositionY(theIndex) - this.mY;
-			x = this.mBoard.mSeedBank.mX;
+			SeedBank bank = this.mBoard.mSeedBank;
+			int pageSize = Math.Max(1, bank.mModPageSize);
+			int total = bank.mNumPackets;
+			int pageCount = Math.Max(1, (total + pageSize - 1) / pageSize);
+			if (this.mModChooserPageIndex >= pageCount) this.mModChooserPageIndex = pageCount - 1;
+			if (this.mModChooserPageIndex < 0) this.mModChooserPageIndex = 0;
+			int localIndex = theIndex - this.mModChooserPageIndex * pageSize;
+			x = bank.mX;
+			if (localIndex < 0 || localIndex >= pageSize || theIndex < 0 || theIndex >= total)
+			{
+				// 不在当前页：返回可见区外的位置，绘制/动画目标不会叠到当前页卡片上。
+				y = bank.mY + bank.mHeight + (int)Constants.InvertAndScale(40f) - this.mY;
+				return;
+			}
+			int visibleCount = Math.Max(1, Math.Min(total, pageSize));
+			y = bank.mY + this.mBoard.GetSeedPacketPositionYForCount(localIndex, visibleCount) - this.mY;
+		}
+
+		private void ClampChooserBankPage()
+		{
+			SeedBank bank = this.mBoard != null ? this.mBoard.mSeedBank : null;
+			if (bank == null) return;
+			int pageSize = Math.Max(1, bank.mModPageSize);
+			int pageCount = Math.Max(1, (bank.mNumPackets + pageSize - 1) / pageSize);
+			if (this.mModChooserPageIndex >= pageCount) this.mModChooserPageIndex = pageCount - 1;
+			if (this.mModChooserPageIndex < 0) this.mModChooserPageIndex = 0;
+		}
+
+		private void SyncChosenSeedBankPositions()
+		{
+			if (this.mBoard == null || this.mBoard.mSeedBank == null) return;
+			foreach (int j in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
+			{
+				ChosenSeed cs = this.mChosenSeeds[j];
+				if (cs.mSeedState != ChosenSeedState.SEED_IN_BANK) continue;
+				int bx = 0, by = 0;
+				this.GetSeedPositionInBank(cs.mSeedIndexInBank, ref bx, ref by);
+				cs.mX = bx; cs.mY = by; cs.mStartX = bx; cs.mStartY = by; cs.mEndX = bx; cs.mEndY = by;
+			}
+		}
+
+		private bool HandleBankPageFooterClick(int x, int y)
+		{
+			SeedBank bank = this.mBoard != null ? this.mBoard.mSeedBank : null;
+			if (bank == null) return false;
+			int pageSize = Math.Max(1, bank.mModPageSize);
+			int pageCount = Math.Max(1, (bank.mNumPackets + pageSize - 1) / pageSize);
+			if (pageCount <= 1) return false;
+			int footerH = (int)Constants.InvertAndScale(24f);
+			int footerY = bank.mY + bank.mHeight - footerH - this.mY;
+			if (x < bank.mX || x > bank.mX + bank.mWidth || y < footerY || y > footerY + footerH) return false;
+			int oldPage = this.mModChooserPageIndex;
+			if (x < bank.mX + bank.mWidth / 2)
+			{
+				// 选卡界面页码循环切换：第一页再点上一页回到最后一页。
+				this.mModChooserPageIndex = (this.mModChooserPageIndex - 1 + pageCount) % pageCount;
+			}
+			else
+			{
+				// 最后一页再点下一页回到第一页。
+				this.mModChooserPageIndex = (this.mModChooserPageIndex + 1) % pageCount;
+			}
+			this.ClampChooserBankPage();
+			if (oldPage != this.mModChooserPageIndex)
+			{
+				this.SyncChosenSeedBankPositions();
+				this.mApp.PlaySample(Resources.SOUND_TAP);
+			}
+			return true;
+		}
+
+		private void DrawBankPageFooter(Graphics g, int thePageCount)
+		{
+			SeedBank bank = this.mBoard.mSeedBank;
+			int footerH = (int)Constants.InvertAndScale(24f);
+			int footerY = bank.mY + bank.mHeight - footerH - this.mY;
+			int footerX = bank.mX;
+			int footerW = bank.mWidth;
+			g.SetColor(new SexyColor(38, 28, 18, 220));
+			g.FillRect(footerX, footerY, footerW, footerH);
+			g.SetFont(Resources.FONT_DWARVENTODCRAFT15);
+			g.SetColor(new SexyColor(245, 222, 120));
+			string pageText = (this.mModChooserPageIndex + 1) + "/" + thePageCount;
+			int tw = g.StringWidth(pageText);
+			g.DrawString(pageText, footerX + (footerW - tw) / 2, footerY + (int)Constants.InvertAndScale(2f));
+			g.SetColor(new SexyColor(120, 255, 140));
+			g.DrawString("<", footerX + (int)Constants.InvertAndScale(5f), footerY + (int)Constants.InvertAndScale(2f));
+			g.SetColor(new SexyColor(120, 255, 140));
+			string gt = ">";
+			g.DrawString(gt, footerX + footerW - g.StringWidth(gt) - (int)Constants.InvertAndScale(5f), footerY + (int)Constants.InvertAndScale(2f));
 		}
 
 		
 		public void ClickedSeedInChooser(ref ChosenSeed theChosenSeed)
 		{
-			if (this.mSeedsInBank == this.mBoard.mSeedBank.mNumPackets || !this.mApp.HasSeedType(theChosenSeed.mSeedType))
+			if (this.mSeedsInBank >= this.GetEffectivePickTarget() || !this.mApp.HasSeedType(theChosenSeed.mSeedType))
 			{
 				return;
 			}
@@ -599,13 +708,21 @@ namespace Lawn
 			{
 				theChosenSeed.mStartY += this.mSeedPacketsWidget.mY;
 			}
-			this.GetSeedPositionInBank(this.mSeedsInBank, ref theChosenSeed.mEndX, ref theChosenSeed.mEndY);
+			int targetBankIndex = this.mSeedsInBank;
+			int chooserPageSize = Math.Max(1, this.mBoard.mSeedBank.mModPageSize);
+			int targetBankPage = targetBankIndex / chooserPageSize;
+			if (targetBankPage != this.mModChooserPageIndex)
+			{
+				this.mModChooserPageIndex = targetBankPage;
+				this.SyncChosenSeedBankPositions();
+			}
+			this.GetSeedPositionInBank(targetBankIndex, ref theChosenSeed.mEndX, ref theChosenSeed.mEndY);
 			theChosenSeed.mSeedState = ChosenSeedState.SEED_FLYING_TO_BANK;
 			theChosenSeed.mSeedIndexInBank = this.mSeedsInBank;
 			this.mSeedsInFlight++;
 			this.mSeedsInBank++;
 			this.mApp.PlaySample(Resources.SOUND_TAP);
-			if (this.mSeedsInBank == this.mBoard.mSeedBank.mNumPackets)
+			if (this.mSeedsInBank >= this.GetEffectivePickTarget())
 			{
 				this.EnableStartButton(true);
 			}
@@ -649,13 +766,15 @@ namespace Lawn
 			this.mSeedsInFlight++;
 			this.mSeedsInBank--;
 			this.EnableStartButton(false);
+			this.ClampChooserBankPage();
+			this.SyncChosenSeedBankPositions();
 			this.mApp.PlaySample(Resources.SOUND_TAP);
 		}
 
 		
 		public SeedType FindSeedInBank(int theIndexInBank)
 		{
-			for (int i = 0; i < 49; i++)
+			foreach (int i in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 			{
 				SeedType seedType = (SeedType)i;
 				if (this.mApp.HasSeedType(seedType))
@@ -699,13 +818,45 @@ namespace Lawn
 			return this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_LAST_STAND && (theSeedType == SeedType.SEED_SUNFLOWER || theSeedType == SeedType.SEED_SUNSHROOM || theSeedType == SeedType.SEED_TWINSUNFLOWER || theSeedType == SeedType.SEED_SEASHROOM || theSeedType == SeedType.SEED_PUFFSHROOM);
 		}
 
+		/// <summary>
+		/// 选卡完成所需的“唯一选择”数量：正常槽位数小于可用植物数时与原版一致；当扩展槽位数超过可用植物数时，
+		/// 只需选完所有可用植物，CloseSeedChooser 会把剩余槽位自动填充为已选种子的重复包（真正占满全部新增槽）。
+		/// </summary>
+		public int GetEffectivePickTarget()
+		{
+			int target = this.mBoard != null && this.mBoard.mSeedBank != null ? this.mBoard.mSeedBank.mNumPackets : 0;
+			if (target <= 0) return 0;
+			int available = 0;
+			foreach (int id in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
+			{
+				SeedType s = (SeedType)id;
+				if (s != SeedType.SEED_IMITATER && this.mApp.HasSeedType(s)) available++;
+			}
+			if (available <= 0) return target;
+			return Math.Min(target, available);
+		}
+
 		
 		public void CloseSeedChooser()
 		{
 			Debug.ASSERT(this.mBoard.mSeedBank.mNumPackets == this.mBoard.GetNumSeedsInBank());
+			// 进入关卡后从第一页开始显示，和选卡时页布局完全一致。
+			this.mBoard.mSeedBank.mModPageIndex = 0;
+			this.mModChooserPageIndex = 0;
+			System.Collections.Generic.List<SeedType> pickedTypes = new System.Collections.Generic.List<SeedType>();
+			for (int p = 0; p < this.mBoard.mSeedBank.mNumPackets; p++)
+			{
+				SeedType pt = this.FindSeedInBank(p);
+				if (pt != SeedType.SEED_NONE) pickedTypes.Add(pt);
+			}
 			for (int i = 0; i < this.mBoard.mSeedBank.mNumPackets; i++)
 			{
 				SeedType seedType = this.FindSeedInBank(i);
+				if (seedType == SeedType.SEED_NONE)
+				{
+					if (pickedTypes.Count == 0) break;
+					seedType = pickedTypes[i % pickedTypes.Count];
+				}
 				ChosenSeed chosenSeed = this.mChosenSeeds[(int)seedType];
 				SeedPacket seedPacket = this.mBoard.mSeedBank.mSeedPackets[i];
 				seedPacket.SetPacketType(seedType, chosenSeed.mImitaterType);
@@ -723,7 +874,7 @@ namespace Lawn
 		
 		public bool PickedPlantType(SeedType theSeedType)
 		{
-			for (int i = 0; i < 49; i++)
+			foreach (int i in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 			{
 				ChosenSeed chosenSeed = this.mChosenSeeds[i];
 				if (chosenSeed.mSeedState == ChosenSeedState.SEED_IN_BANK)
@@ -946,7 +1097,7 @@ namespace Lawn
 		
 		public void UpdateAfterPurchase()
 		{
-			for (int i = 0; i < 49; i++)
+			foreach (int i in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 			{
 				ChosenSeed chosenSeed = this.mChosenSeeds[i];
 				if (chosenSeed.mSeedState == ChosenSeedState.SEED_IN_BANK)
@@ -966,7 +1117,7 @@ namespace Lawn
 					chosenSeed.mEndY = chosenSeed.mY;
 				}
 			}
-			if (this.mSeedsInBank == this.mBoard.mSeedBank.mNumPackets)
+			if (this.mSeedsInBank >= this.GetEffectivePickTarget())
 			{
 				this.EnableStartButton(true);
 			}
@@ -1003,7 +1154,7 @@ namespace Lawn
 			{
 				SeedChooserScreen.aSeedArray[i].Reset();
 			}
-			for (int j = 0; j < 49; j++)
+			foreach (int j in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 			{
 				SeedType seedType = (SeedType)j;
 				SeedChooserScreen.aSeedArray[j].mItem = (int)seedType;
@@ -1036,8 +1187,10 @@ namespace Lawn
 				SeedType seedType2 = (SeedType)this.PickFromWeightedArrayUsingSpecialRandSeed(SeedChooserScreen.aSeedArray, 49);
 				SeedChooserScreen.aSeedArray[(int)seedType2].mWeight = 0;
 				ChosenSeed chosenSeed = this.mChosenSeeds[(int)seedType2];
-				chosenSeed.mY = this.mBoard.GetSeedPacketPositionY(k);
-				chosenSeed.mX = 0;
+				int daveX = 0, daveY = 0;
+				this.GetSeedPositionInBank(k, ref daveX, ref daveY);
+				chosenSeed.mY = daveY;
+				chosenSeed.mX = daveX;
 				chosenSeed.mEndX = chosenSeed.mX;
 				chosenSeed.mEndY = chosenSeed.mY;
 				chosenSeed.mStartX = chosenSeed.mX;
@@ -1097,7 +1250,7 @@ namespace Lawn
 		
 		public void PickRandomSeeds()
 		{
-			for (int i = this.mSeedsInBank; i < this.mBoard.mSeedBank.mNumPackets; i++)
+			for (int i = this.mSeedsInBank; i < this.GetEffectivePickTarget(); i++)
 			{
 				int num;
 				SeedType seedType;
@@ -1117,7 +1270,7 @@ namespace Lawn
 				chosenSeed.mSeedIndexInBank = i;
 				this.mSeedsInBank++;
 			}
-			for (int j = 0; j < 49; j++)
+			foreach (int j in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 			{
 				ChosenSeed chosenSeed2 = this.mChosenSeeds[j];
 				this.LandFlyingSeed(ref chosenSeed2);
@@ -1210,8 +1363,11 @@ namespace Lawn
 		
 		public ScrollWidget mScrollWidget;
 
+		/// <summary>选卡界面左侧已选卡槽当前页（与游戏内 SeedBank 使用同一分页容量/槽位布局）。</summary>
+		public int mModChooserPageIndex;
+
 		
-		public ChosenSeed[] mChosenSeeds = new ChosenSeed[(int)SeedType.NUM_SEED_TYPES];
+		public ChosenSeed[] mChosenSeeds = new ChosenSeed[Lawn.Modding.ModContentLimits.SeedArraySize];
 
 		
 		public LawnApp mApp;
@@ -1253,6 +1409,6 @@ namespace Lawn
 		public int mPendingWarningId;
 
 		
-		private static TodWeightedArray[] aSeedArray = new TodWeightedArray[(int)SeedType.NUM_SEED_TYPES];
+		private static TodWeightedArray[] aSeedArray = new TodWeightedArray[Lawn.Modding.ModContentLimits.SeedArraySize];
 	}
 }

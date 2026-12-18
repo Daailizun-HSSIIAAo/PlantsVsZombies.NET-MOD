@@ -1,0 +1,1159 @@
+// ============================================================================
+// PvZ.NET 可扩展内容注册表（游戏侧公开 API）
+//
+// 供外部 MOD 在不重编译游戏的前提下，真正新增：
+//   * 新植物（新的 SeedType 数值、独立费用/冷却/生命、专属行为，可出现在选卡界面）
+//   * 新子弹（新 ProjectileType 数值、独立伤害/视觉/阵营，僵尸子弹可真实伤害植物）
+//   * 新僵尸原型 / 精英怪（基于原版僵尸战斗逻辑，可叠加精英点数、生命/速度修正、远程投掷子弹）
+//   * 植物多形态（同一株植物拥有多套可设计的数值与机制：阳光产量/间隔、攻速、连发数、
+//     切换冷却、切换阳光消耗、生命上限、形态配色等；点击植物循环切换）
+//
+// 设计原则：
+//   1. 自定义种子使用独立的数值区间（100+），不改变原版枚举与任何原版数组索引；
+//   2. 未注册任何内容时，游戏各集成点仅做一次静态字典判空，几乎零开销；
+//   3. 热重载：按 Id 重复注册会覆盖原定义并复用同一个数值，不会导致数值膨胀。
+// ============================================================================
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using Sexy;
+using Sexy.TodLib;
+
+namespace Lawn.Modding
+{
+	/// <summary>自定义内容容量常量。</summary>
+	public static class ModContentLimits
+	{
+		public const int SeedBase = 100;
+		public const int SeedArraySize = 128;
+		public const int ProjectileBase = 200;
+		public const int MaxShotsPerAttack = 8;
+	}
+
+	/// <summary>自定义子弹定义。</summary>
+	public sealed class ModProjectileDefinition
+	{
+		/// <summary>注册时解析出的所属 MOD Id（由注册表写入）。</summary>
+		public string OwnerId = string.Empty;
+		/// <summary>是否仍处于启用状态（注销后为 false；同 Id 重新注册复用数字 Id 并恢复启用）。</summary>
+		public bool IsActive { get; internal set; }
+		/// <summary>唯一标识（重复注册覆盖）。</summary>
+		public string Id = string.Empty;
+		public string Name = string.Empty;
+		/// <summary>视觉基线：原版 ProjectileType 的 int 值（0=豌豆,1=冰豌豆,7=星星,2=卷心菜,3=西瓜等）。</summary>
+		public int VisualType = 0;
+		public int Damage = 20;
+		/// <summary>true=僵尸阵营子弹（向左飞行并伤害植物）；false=植物阵营子弹。</summary>
+		public bool FromZombie;
+		/// <summary>植物阵营子弹命中后是否附带冰冻减速。</summary>
+		public bool Chill;
+		/// <summary>着色（255,255,255 为原色）。</summary>
+		public int TintR = 255;
+		public int TintG = 255;
+		public int TintB = 255;
+		// ---- P2-16 子弹数据字段扩展（通用机制，默认值保持原版行为） ----
+		/// <summary>命中时对主目标周围僵尸造成溅射伤害的横向半径（像素，&lt;=0 关闭）。</summary>
+		public float SplashRadius;
+		/// <summary>溅射伤害值（&lt;=0 且 SplashRadius&gt;0 时使用基础 Damage 的一半，至少 1）。</summary>
+		public int SplashDamage;
+		/// <summary>额外穿透目标数（0=命中即销毁；1=可穿过第一个目标再命中第二个）。</summary>
+		public int PierceCount;
+		/// <summary>最大存活 tick 寿命（&lt;=0 不限）。</summary>
+		public int LifetimeTicks;
+		/// <summary>命中时施加的已注册状态 Id（空/未注册则不施加）。</summary>
+		public string StatusEffectId;
+		/// <summary>状态持续时间覆盖（&lt;=0 用状态定义默认值）。</summary>
+		public int StatusDurationTicks;
+		/// <summary>可选的行为对象（模仿 Lawn.Projectile 生命周期方法）；为 null 时使用纯数据驱动。</summary>
+		public ModProjectileBehaviour Behaviour;
+	}
+
+	/// <summary>自定义植物定义。</summary>
+	public sealed class ModPlantDefinition
+	{
+		public string OwnerId = string.Empty;
+		public bool IsActive { get; internal set; }
+		public string Id = string.Empty;
+		public string Name = string.Empty;
+		/// <summary>外观/动画复用的原版植物 SeedType int 值（0~52）。</summary>
+		public int VisualSeedType = 0;
+		public int Cost = 100;
+		public int RefreshTime = 750;
+		public int MaxHealth = 300;
+		/// <summary>默认形态是否产阳光，以及每周期产量与间隔（tick，60=1 秒）。</summary>
+		public bool ProducesSun;
+		public int SunPerCycle = 50;
+		public int SunInterval = 1500;
+		/// <summary>默认形态的攻击间隔（tick；0=不攻击）、每次发射数与使用的子弹类型（自定义 id 或原版 ProjectileType int）。</summary>
+		public int AttackInterval;
+		public int ShotsPerAttack = 1;
+		public int ProjectileType = -1;
+		/// <summary>为 true 时无视玩家进度始终出现在选卡界面。</summary>
+		public bool AlwaysAvailable = true;
+		/// <summary>可选的行为对象（同时作为默认形态的行为）；RegisterPlantForms 可用各形态自己的 Behaviour 覆盖。</summary>
+		public ModPlantBehaviour Behaviour;
+	}
+
+	/// <summary>植物形态定义：可独立设计原版风格的各项数值与机制。</summary>
+	public sealed class ModPlantFormDefinition
+	{
+		public string OwnerId = string.Empty;
+		public string Name = string.Empty;
+		public string Mechanic = string.Empty;
+		/// <summary>每周期产出阳光数量（0=不产阳光，50=普通阳光，100=双阳光）。</summary>
+		public int SunProduction;
+		/// <summary>阳光产出间隔（tick）。</summary>
+		public int SunInterval = 1500;
+		/// <summary>攻击间隔（tick；0=不攻击），越小攻速越快。</summary>
+		public int AttackInterval;
+		/// <summary>每次攻击连发数（1~8）。</summary>
+		public int ShotsPerAttack = 1;
+		/// <summary>使用的子弹类型（自定义 id 或原版 ProjectileType int），-1 表示无攻击。</summary>
+		public int ProjectileType = -1;
+		/// <summary>该形态的生命上限（<=0 时沿用植物基础生命）。</summary>
+		public int MaxHealth;
+		/// <summary>切换到该形态后的再次切换冷却（tick）。</summary>
+		public int SwitchCooldown;
+		/// <summary>切换到该形态需要消耗的阳光（0=免费）。</summary>
+		public int SwitchSunCost;
+		public int TintR = 255;
+		public int TintG = 255;
+		public int TintB = 255;
+		/// <summary>该形态专属行为对象；OnFire 可改子弹/连发，OnTick 可写任意机制（阳光雨/召唤/治疗等）。</summary>
+		public ModPlantBehaviour Behaviour;
+	}
+
+	/// <summary>自定义僵尸原型 / 精英怪定义。</summary>
+	public sealed class ModZombieArchetypeDefinition
+	{
+		public string OwnerId = string.Empty;
+		public bool IsActive { get; internal set; }
+		public string Id = string.Empty;
+		public string Name = string.Empty;
+		/// <summary>基础战斗逻辑与原版 ZombieType int 值（默认 0=普通僵尸）。</summary>
+		public int BaseZombieType = 0;
+		/// <summary>精英点数：模仿原版“精英点数/威胁值”的注册元数据，供后续出现机制按点数编排。</summary>
+		public int ElitePoints = 1;
+		public float HealthScale = 1f;
+		public int BonusHealth;
+		public float SpeedScale = 1f;
+		/// <summary>远程攻击子弹类型（自定义 id 或原版 int；-1=不远程攻击）。</summary>
+		public int ProjectileType = -1;
+		/// <summary>远程攻击间隔（tick）。</summary>
+		public int ShootInterval = 300;
+		/// <summary>精英外观着色（255,255,255 表示不改变）。</summary>
+		public int TintR = 255;
+		public int TintG = 255;
+		public int TintB = 255;
+		public string Description = string.Empty;
+		/// <summary>行为对象（模仿 Lawn.Zombie 生命周期方法）；可实现定时召唤、受伤上限、亡语等复杂机制。</summary>
+		public ModZombieBehaviour Behaviour;
+	}
+
+	/// <summary>植物形态切换事件参数。</summary>
+	public class ModPlantFormChangedEventArgs : EventArgs
+	{
+		public object Plant;
+		public int SeedType;
+		public int OldFormIndex;
+		public int NewFormIndex;
+		public string FormName;
+		public string Mechanic;
+	}
+
+	/// <summary>可扩展内容注册表与运行时驱动（游戏侧单例）。</summary>
+	public static class ModContentRegistry
+	{
+		private static readonly object sLock = new object();
+		private static readonly Dictionary<string, int> sPlantIds = new Dictionary<string, int>(StringComparer.Ordinal);
+		private static readonly Dictionary<int, ModPlantDefinition> sPlants = new Dictionary<int, ModPlantDefinition>();
+		private static readonly Dictionary<int, PlantDefinition> sEnginePlantDefs = new Dictionary<int, PlantDefinition>();
+		private static readonly Dictionary<int, ModPlantFormDefinition[]> sForms = new Dictionary<int, ModPlantFormDefinition[]>();
+		private static readonly Dictionary<int, string> sFormOwners = new Dictionary<int, string>();
+
+		private static readonly Dictionary<string, int> sProjectileIds = new Dictionary<string, int>(StringComparer.Ordinal);
+		private static readonly Dictionary<int, ModProjectileDefinition> sProjectiles = new Dictionary<int, ModProjectileDefinition>();
+		private static readonly Dictionary<int, ProjectileDefinition> sEngineProjectileDefs = new Dictionary<int, ProjectileDefinition>();
+
+		private static readonly Dictionary<string, int> sZombieIds = new Dictionary<string, int>(StringComparer.Ordinal);
+		private static readonly Dictionary<int, ModZombieArchetypeDefinition> sZombies = new Dictionary<int, ModZombieArchetypeDefinition>();
+		private static int sZombieBulletHits;
+		private static readonly HashSet<int> sDisabledFormSeeds = new HashSet<int>();
+		private static bool sFormTintEnabled = true;
+		private static readonly ConditionalWeakTable<Zombie, ModZombieContext> sZombieCtx = new ConditionalWeakTable<Zombie, ModZombieContext>();
+		private static readonly ConditionalWeakTable<Plant, ModPlantContext> sPlantCtx = new ConditionalWeakTable<Plant, ModPlantContext>();
+		private static readonly ConditionalWeakTable<Projectile, ModProjectileContext> sProjectileCtx = new ConditionalWeakTable<Projectile, ModProjectileContext>();
+		private sealed class ProjectileModState
+		{
+			internal readonly HashSet<Zombie> HitZombies = new HashSet<Zombie>();
+		}
+		private static readonly ConditionalWeakTable<Projectile, ProjectileModState> sProjectileModState = new ConditionalWeakTable<Projectile, ProjectileModState>();
+
+		private static int sNextPlantSeed = ModContentLimits.SeedBase;
+		private static int sNextProjectileType = ModContentLimits.ProjectileBase;
+		private static int sNextZombieId = 1;
+		private static int[] sSelectableCache;
+
+		// ================= 注册 API =================
+
+		/// <summary>注册新植物，返回分配给它的自定义 SeedType 数值（>=100）。</summary>
+		public static int RegisterPlant(ModPlantDefinition theDef)
+		{
+			if (theDef == null || string.IsNullOrEmpty(theDef.Id))
+			{
+				throw new ArgumentException("植物定义与 Id 不能为空");
+			}
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				int existing;
+				if (sPlantIds.TryGetValue(theDef.Id, out existing))
+				{
+					ModPlantDefinition old;
+					if (sPlants.TryGetValue(existing, out old) && old != null && !string.IsNullOrEmpty(old.OwnerId) && !string.Equals(old.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+						throw new InvalidOperationException("植物 Id 冲突: " + theDef.Id + " 已属于 MOD " + old.OwnerId + "，拒绝 " + owner + " 覆盖");
+				}
+			}
+			lock (sLock)
+			{
+				int existing;
+				if (sPlantIds.TryGetValue(theDef.Id, out existing))
+				{
+					theDef.OwnerId = owner; theDef.IsActive = true;
+					sPlants[existing] = theDef;
+					ModPlantFormDefinition form = FromPlantDefinition(theDef); form.OwnerId = owner;
+					sForms[existing] = new ModPlantFormDefinition[] { form };
+					sFormOwners[existing] = owner;
+					sEnginePlantDefs[existing] = BuildEnginePlantDef(existing, theDef);
+					sDisabledFormSeeds.Remove(existing);
+					sSelectableCache = null;
+					return existing;
+				}
+				if (sNextPlantSeed >= ModContentLimits.SeedArraySize)
+				{
+					throw new InvalidOperationException("自定义植物数量已达上限");
+				}
+				int seedId = sNextPlantSeed++;
+				theDef.OwnerId = owner; theDef.IsActive = true;
+				sPlantIds[theDef.Id] = seedId;
+				sPlants[seedId] = theDef;
+				ModPlantFormDefinition firstForm = FromPlantDefinition(theDef); firstForm.OwnerId = owner;
+				sForms[seedId] = new ModPlantFormDefinition[] { firstForm };
+				sFormOwners[seedId] = owner;
+				sEnginePlantDefs[seedId] = BuildEnginePlantDef(seedId, theDef);
+				sSelectableCache = null;
+				Console.WriteLine("[mod_content] 注册新植物 " + theDef.Id + " -> seedId=" + seedId + " (" + theDef.Name + ")");
+				return seedId;
+			}
+		}
+
+		/// <summary>注册或覆盖某植物的多形态列表。</summary>
+		public static void RegisterPlantForms(int theSeedType, params ModPlantFormDefinition[] theForms)
+		{
+			if (theForms == null || theForms.Length == 0)
+			{
+				throw new ArgumentException("至少需要一个形态");
+			}
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				string oldOwner;
+				if (sFormOwners.TryGetValue(theSeedType, out oldOwner) && !string.IsNullOrEmpty(oldOwner) && !string.Equals(oldOwner, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase)
+					&& sForms.ContainsKey(theSeedType) && sForms[theSeedType] != null && sForms[theSeedType].Length > 0)
+				{
+					throw new InvalidOperationException("植物形态槽位冲突: seed=" + theSeedType + " 已由 MOD " + oldOwner + " 接管，拒绝 " + owner + " 覆盖");
+				}
+				for (int i = 0; i < theForms.Length; i++)
+				{
+					if (theForms[i] == null) throw new ArgumentException("形态列表不能包含 null");
+					theForms[i].OwnerId = owner;
+				}
+				sForms[theSeedType] = theForms;
+				sFormOwners[theSeedType] = owner;
+				sDisabledFormSeeds.Remove(theSeedType);
+				ModPlantDefinition plantDef;
+				if (sPlants.TryGetValue(theSeedType, out plantDef))
+				{
+					plantDef.MaxHealth = Math.Max(1, FirstFormMaxHealth(theForms, plantDef.MaxHealth));
+				}
+			}
+		}
+
+		/// <summary>注册新子弹，返回分配给它的自定义 ProjectileType 数值（>=200）。</summary>
+		public static int RegisterProjectile(ModProjectileDefinition theDef)
+		{
+			if (theDef == null || string.IsNullOrEmpty(theDef.Id))
+			{
+				throw new ArgumentException("子弹定义与 Id 不能为空");
+			}
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				int existing;
+				if (sProjectileIds.TryGetValue(theDef.Id, out existing))
+				{
+					ModProjectileDefinition old;
+					if (sProjectiles.TryGetValue(existing, out old) && old != null && !string.IsNullOrEmpty(old.OwnerId) && !string.Equals(old.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+						throw new InvalidOperationException("子弹 Id 冲突: " + theDef.Id + " 已属于 MOD " + old.OwnerId + "，拒绝 " + owner + " 覆盖");
+					theDef.OwnerId = owner; theDef.IsActive = true;
+					sProjectiles[existing] = theDef;
+					sEngineProjectileDefs[existing] = new ProjectileDefinition((ProjectileType)existing, 0, theDef.Damage);
+					return existing;
+				}
+				int typeId = sNextProjectileType++;
+				theDef.OwnerId = owner; theDef.IsActive = true;
+				sProjectileIds[theDef.Id] = typeId;
+				sProjectiles[typeId] = theDef;
+				sEngineProjectileDefs[typeId] = new ProjectileDefinition((ProjectileType)typeId, 0, theDef.Damage);
+				Console.WriteLine("[mod_content] 注册新子弹 " + theDef.Id + " -> projectileType=" + typeId + " (" + theDef.Name + ", damage=" + theDef.Damage + ", fromZombie=" + theDef.FromZombie + ")");
+				return typeId;
+			}
+		}
+
+		/// <summary>注册僵尸原型/精英怪，返回原型 Id（>=1）。</summary>
+		public static int RegisterZombieArchetype(ModZombieArchetypeDefinition theDef)
+		{
+			if (theDef == null || string.IsNullOrEmpty(theDef.Id))
+			{
+				throw new ArgumentException("僵尸原型定义与 Id 不能为空");
+			}
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				int existing;
+				if (sZombieIds.TryGetValue(theDef.Id, out existing))
+				{
+					ModZombieArchetypeDefinition old;
+					if (sZombies.TryGetValue(existing, out old) && old != null && !string.IsNullOrEmpty(old.OwnerId) && !string.Equals(old.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+						throw new InvalidOperationException("僵尸原型 Id 冲突: " + theDef.Id + " 已属于 MOD " + old.OwnerId + "，拒绝 " + owner + " 覆盖");
+					theDef.OwnerId = owner; theDef.IsActive = true;
+					sZombies[existing] = theDef;
+					return existing;
+				}
+				int id = sNextZombieId++;
+				theDef.OwnerId = owner; theDef.IsActive = true;
+				sZombieIds[theDef.Id] = id;
+				sZombies[id] = theDef;
+				Console.WriteLine("[mod_content] 注册僵尸原型 " + theDef.Id + " -> archetypeId=" + id + " (" + theDef.Name + ", 精英点数=" + theDef.ElitePoints + ")");
+				return id;
+			}
+		}
+
+		// ================= 查询 API（公开） =================
+
+		public static bool IsCustomPlant(int theSeedType)
+		{
+			if (sPlants.Count == 0) return false;
+			return sPlants.ContainsKey(theSeedType);
+		}
+
+		public static bool IsCustomProjectile(int theProjectileType)
+		{
+			if (sProjectiles.Count == 0) return false;
+			return sProjectiles.ContainsKey(theProjectileType);
+		}
+
+		public static bool IsPlantAlwaysAvailable(int theSeedType)
+		{
+			ModPlantDefinition def;
+			return sPlants.TryGetValue(theSeedType, out def) && def != null && def.IsActive && def.AlwaysAvailable;
+		}
+
+		public static string GetPlantName(int theSeedType)
+		{
+			ModPlantDefinition def;
+			return sPlants.TryGetValue(theSeedType, out def) ? def.Name : null;
+		}
+
+		/// <summary>已注册自定义植物的 SeedType 数值列表。</summary>
+		public static int[] GetCustomPlantSeedTypes()
+		{
+			lock (sLock) { return sPlants.Where(kv => kv.Value != null && kv.Value.IsActive).Select(kv => kv.Key).OrderBy(k => k).ToArray(); }
+		}
+
+		/// <summary>选卡界面应展示的种子列表：原版 0~48 + 全部自定义植物。</summary>
+		public static int[] GetSelectableSeedTypes()
+		{
+			lock (sLock)
+			{
+				if (sSelectableCache == null)
+				{
+					List<int> list = new List<int>(49 + sPlants.Count);
+					for (int i = 0; i < 49; i++) list.Add(i);
+					foreach (int id in sPlants.Where(kv => kv.Value != null && kv.Value.IsActive).Select(kv => kv.Key).OrderBy(k => k)) list.Add(id);
+					sSelectableCache = list.ToArray();
+				}
+				return sSelectableCache;
+			}
+		}
+
+		public static ModPlantDefinition GetPlantDefinition(int theSeedType)
+		{
+			ModPlantDefinition def;
+			return sPlants.TryGetValue(theSeedType, out def) ? def : null;
+		}
+
+		/// <summary>查询植物当前注册的形态数组（定义对象只读使用；无则返回空数组）。</summary>
+		public static ModPlantFormDefinition[] GetPlantForms(int theSeedType)
+		{
+			ModPlantFormDefinition[] forms;
+			return sForms.TryGetValue(theSeedType, out forms) && forms != null ? (ModPlantFormDefinition[])forms.Clone() : new ModPlantFormDefinition[0];
+		}
+
+		// ================= P1-11：形态查询与直接设置 =================
+
+		public static int GetFormCount(object thePlant) { Plant p = thePlant as Plant; return p != null ? GetFormCount((int)p.mSeedType) : 0; }
+		public static int GetFormCount(int theSeedType)
+		{
+			if (!IsPlantFormsEnabled(theSeedType)) return 0;
+			ModPlantFormDefinition[] forms;
+			return sForms.TryGetValue(theSeedType, out forms) && forms != null ? forms.Length : 0;
+		}
+
+		public static string[] GetFormNames(object thePlant) { Plant p = thePlant as Plant; return p != null ? GetFormNames((int)p.mSeedType) : new string[0]; }
+		public static string[] GetFormNames(int theSeedType)
+		{
+			ModPlantFormDefinition[] forms = GetPlantForms(theSeedType);
+			string[] names = new string[forms.Length];
+			for (int i = 0; i < forms.Length; i++) names[i] = forms[i] != null ? forms[i].Name : null;
+			return names;
+		}
+
+		public static int GetForm(object thePlant) { Plant p = thePlant as Plant; return p != null ? p.mModFormIndex : -1; }
+
+		/// <summary>直接设置植物形态（默认强制：绕过切换冷却且不扣阳光；仍触发 OnFormExit/OnFormEnter 与 PlantFormChanged 事件）。</summary>
+		public static bool SetForm(object thePlant, int theIndex)
+		{
+			return SetForm(thePlant, theIndex, true, false, false);
+		}
+
+		/// <summary>
+		/// 直接设置植物形态。bypassCooldown=false 时遵守剩余切换冷却；paySun=true 时按目标形态 SwitchSunCost 扣阳光（不足失败）。
+		/// 触发旧形态 OnFormExit、重置形态计数/生命上限比例/着色、触发新形态 OnFormEnter 与 PlantFormChanged；不触发 OnClick。
+		/// </summary>
+		public static bool SetForm(object thePlant, int theIndex, bool bypassCooldown, bool paySun, bool playSound = false)
+		{
+			Plant p = thePlant as Plant;
+			if (p == null || p.mDead || p.mBoard == null) return false;
+			if (!IsPlantFormsEnabled((int)p.mSeedType)) return false;
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue((int)p.mSeedType, out forms) || forms == null || forms.Length == 0) return false;
+			if (theIndex < 0 || theIndex >= forms.Length) return false;
+			int oldIndex = p.mModFormIndex;
+			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
+			if (oldIndex == theIndex) return false;
+			if (!bypassCooldown && p.mModFormSwitchCooldown > 0) return false;
+			ModPlantFormDefinition oldForm = forms[oldIndex];
+			ModPlantFormDefinition target = forms[theIndex];
+			if (target == null) return false;
+			if (paySun && target.SwitchSunCost > 0)
+			{
+				if (!p.mBoard.TakeSunMoney(target.SwitchSunCost)) return false;
+				ModEvents.RaiseSunChanged(p.mBoard.mSunMoney + target.SwitchSunCost, p.mBoard.mSunMoney);
+			}
+			if (oldForm != null && oldForm.Behaviour != null)
+			{
+				try { oldForm.Behaviour.OnFormExit(GetPlantContext(p), oldIndex, theIndex); }
+				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnFormExit", ex); }
+			}
+			p.mModFormIndex = theIndex;
+			p.mModFormSwitchCooldown = Math.Max(0, target.SwitchCooldown);
+			p.mModFormSunCounter = target.SunProduction > 0 ? Math.Min(300, Math.Max(1, target.SunInterval / 2)) : 0;
+			p.mModFormAttackCounter = 0;
+			ApplyFormHealth(p, target, 1f);
+			ApplyFormTint(p, target);
+			if (target.Behaviour != null)
+			{
+				ModPlantContext nctx = GetPlantContext(p);
+				try { target.Behaviour.OnFormEnter(nctx, oldIndex, theIndex); }
+				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnFormEnter", ex); }
+			}
+			if (playSound) p.mApp.PlaySample(Resources.SOUND_TAP);
+			Console.WriteLine("[mod_forms] SetForm " + p.mSeedType + " (" + p.mPlantCol + "," + p.mRow + ") 形态 " + oldIndex + " -> " + theIndex + " 「" + target.Name + "」");
+			ModEvents.RaisePlantFormChanged(p.mBoard, p, oldIndex, theIndex, target.Name, target.Mechanic);
+			return true;
+		}
+
+		public static ModProjectileDefinition GetProjectileDefinition(int theProjectileType)
+		{
+			ModProjectileDefinition def;
+			return sProjectiles.TryGetValue(theProjectileType, out def) ? def : null;
+		}
+
+		public static ModZombieArchetypeDefinition GetZombieArchetype(int theArchetypeId)
+		{
+			ModZombieArchetypeDefinition def;
+			return sZombies.TryGetValue(theArchetypeId, out def) ? def : null;
+		}
+
+		/// <summary>已注册的僵尸原型（精英怪）列表。</summary>
+		public static ModZombieArchetypeDefinition[] GetZombieArchetypes()
+		{
+			lock (sLock) { return sZombies.Values.Where(z => z != null && z.IsActive).OrderBy(z => z.ElitePoints).ThenBy(z => z.Id).ToArray(); }
+		}
+
+		// ================= P0：公开 Id 解析、启用状态与注销 =================
+
+		public static bool TryGetPlantSeedTypeById(string theId, out int theSeedType)
+		{
+			theSeedType = -1;
+			if (string.IsNullOrEmpty(theId)) return false;
+			lock (sLock) { return sPlantIds.TryGetValue(theId, out theSeedType); }
+		}
+
+		public static int GetPlantSeedTypeById(string theId) { int id; return TryGetPlantSeedTypeById(theId, out id) ? id : -1; }
+
+		public static bool TryGetProjectileTypeById(string theId, out int theProjectileType)
+		{
+			theProjectileType = -1;
+			if (string.IsNullOrEmpty(theId)) return false;
+			lock (sLock) { return sProjectileIds.TryGetValue(theId, out theProjectileType); }
+		}
+
+		public static int GetProjectileTypeById(string theId) { int id; return TryGetProjectileTypeById(theId, out id) ? id : -1; }
+
+		public static bool TryGetZombieArchetypeId(string theId, out int theArchetypeId)
+		{
+			theArchetypeId = -1;
+			if (string.IsNullOrEmpty(theId)) return false;
+			lock (sLock) { return sZombieIds.TryGetValue(theId, out theArchetypeId); }
+		}
+
+		public static int GetZombieArchetypeId(string theId) { int id; return TryGetZombieArchetypeId(theId, out id) ? id : -1; }
+
+		public static bool IsPlantActive(int theSeedType) { ModPlantDefinition d; return sPlants.TryGetValue(theSeedType, out d) && d != null && d.IsActive; }
+		public static bool IsProjectileActive(int theProjectileType) { ModProjectileDefinition d; return sProjectiles.TryGetValue(theProjectileType, out d) && d != null && d.IsActive; }
+		public static bool IsZombieArchetypeActive(int theArchetypeId) { ModZombieArchetypeDefinition d; return sZombies.TryGetValue(theArchetypeId, out d) && d != null && d.IsActive; }
+		public static string GetPlantOwner(int theSeedType) { ModPlantDefinition d; return sPlants.TryGetValue(theSeedType, out d) && d != null ? d.OwnerId : null; }
+		public static string GetProjectileOwner(int theProjectileType) { ModProjectileDefinition d; return sProjectiles.TryGetValue(theProjectileType, out d) && d != null ? d.OwnerId : null; }
+		public static string GetZombieArchetypeOwner(int theArchetypeId) { ModZombieArchetypeDefinition d; return sZombies.TryGetValue(theArchetypeId, out d) && d != null ? d.OwnerId : null; }
+		public static ModPlantDefinition[] GetAllPlantDefinitions() { lock (sLock) { return sPlants.Values.Where(d => d != null).OrderBy(d => d.Id).ToArray(); } }
+		public static ModProjectileDefinition[] GetAllProjectileDefinitions() { lock (sLock) { return sProjectiles.Values.Where(d => d != null).OrderBy(d => d.Id).ToArray(); } }
+		public static ModZombieArchetypeDefinition[] GetAllZombieDefinitions() { lock (sLock) { return sZombies.Values.Where(d => d != null).OrderBy(d => d.Id).ToArray(); } }
+
+		/// <summary>软停用植物：从选卡/新关卡移除并清空行为引用；数字 Id 与定义保留给已有植株收尾，同 Id 重注册复用原数字 Id。</summary>
+		public static bool UnregisterPlant(string theId)
+		{
+			lock (sLock)
+			{
+				int seed;
+				if (!sPlantIds.TryGetValue(theId, out seed)) return false;
+				ModPlantDefinition def;
+				if (sPlants.TryGetValue(seed, out def) && def != null) { def.IsActive = false; def.Behaviour = null; }
+				ModPlantFormDefinition[] forms;
+				if (sForms.TryGetValue(seed, out forms) && forms != null)
+				{
+					for (int i = 0; i < forms.Length; i++) if (forms[i] != null) forms[i].Behaviour = null;
+				}
+				sDisabledFormSeeds.Add(seed);
+				sSelectableCache = null;
+				Console.WriteLine("[mod_content] 软停用植物 " + theId + " -> seed=" + seed + "（数字 Id 保留）");
+				return true;
+			}
+		}
+
+		public static bool UnregisterProjectile(string theId)
+		{
+			lock (sLock)
+			{
+				int type;
+				if (!sProjectileIds.TryGetValue(theId, out type)) return false;
+				ModProjectileDefinition def;
+				if (sProjectiles.TryGetValue(type, out def) && def != null) { def.IsActive = false; def.Behaviour = null; }
+				Console.WriteLine("[mod_content] 软停用子弹 " + theId + " -> projectileType=" + type + "（数字 Id 保留）");
+				return true;
+			}
+		}
+
+		public static bool UnregisterZombieArchetype(string theId)
+		{
+			lock (sLock)
+			{
+				int id;
+				if (!sZombieIds.TryGetValue(theId, out id)) return false;
+				ModZombieArchetypeDefinition def;
+				if (sZombies.TryGetValue(id, out def) && def != null) { def.IsActive = false; def.Behaviour = null; }
+				Console.WriteLine("[mod_content] 软停用僵尸原型 " + theId + " -> archetypeId=" + id + "（数字 Id 保留）");
+				return true;
+			}
+		}
+
+		/// <summary>按 owner 停用其内容并清空委托引用；数字 Id 保留用于稳定重载。</summary>
+		public static int UnregisterByOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return 0;
+			int n = 0;
+			List<string> plantIds, projIds, zombieIds;
+			List<int> ownedFormSeeds;
+			lock (sLock)
+			{
+				plantIds = sPlants.Where(kv => kv.Value != null && string.Equals(kv.Value.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value.Id).ToList();
+				projIds = sProjectiles.Where(kv => kv.Value != null && string.Equals(kv.Value.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value.Id).ToList();
+				zombieIds = sZombies.Where(kv => kv.Value != null && string.Equals(kv.Value.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value.Id).ToList();
+				ownedFormSeeds = sFormOwners.Where(kv => string.Equals(kv.Value, theOwnerId, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
+			}
+			foreach (string id in plantIds) if (UnregisterPlant(id)) n++;
+			foreach (string id in projIds) if (UnregisterProjectile(id)) n++;
+			foreach (string id in zombieIds) if (UnregisterZombieArchetype(id)) n++;
+			lock (sLock)
+			{
+				foreach (int seed in ownedFormSeeds)
+				{
+					ModPlantDefinition p;
+					if (sPlants.TryGetValue(seed, out p) && p != null) continue;
+					if (sFormOwners.Remove(seed))
+					{
+						sForms.Remove(seed);
+						sDisabledFormSeeds.Remove(seed);
+						n++;
+					}
+				}
+				sSelectableCache = null;
+			}
+			if (n > 0) Console.WriteLine("[mod_content] 已清理 MOD " + theOwnerId + " 的内容注册 " + n + " 项（软停用/保留 Id）");
+			return n;
+		}
+
+		/// <summary>启停某个 SeedType 的多形态行为（关闭后该植物恢复原版逻辑，例如原版豌豆射手）。</summary>
+		public static void SetPlantFormsEnabled(int theSeedType, bool theEnabled)
+		{
+			lock (sLock)
+			{
+				if (theEnabled) sDisabledFormSeeds.Remove(theSeedType);
+				else sDisabledFormSeeds.Add(theSeedType);
+			}
+		}
+
+		public static bool IsPlantFormsEnabled(int theSeedType)
+		{
+			return !sDisabledFormSeeds.Contains(theSeedType);
+		}
+
+		/// <summary>是否启用形态的持久着色高亮（关闭后所有形态显示原版颜色）。</summary>
+		public static void SetFormTintEnabled(bool theEnabled)
+		{
+			sFormTintEnabled = theEnabled;
+		}
+
+		public static bool IsFormTintEnabled()
+		{
+			return sFormTintEnabled;
+		}
+
+		// ================= 引擎内部使用 =================
+
+		internal static PlantDefinition GetEnginePlantDef(int theSeedType)
+		{
+			PlantDefinition def;
+			return sEnginePlantDefs.TryGetValue(theSeedType, out def) ? def : null;
+		}
+
+		internal static ProjectileDefinition GetEngineProjectileDef(int theProjectileType)
+		{
+			ProjectileDefinition def;
+			return sEngineProjectileDefs.TryGetValue(theProjectileType, out def) ? def : null;
+		}
+
+		internal static int GetVisualSeedType(int theSeedType)
+		{
+			ModPlantDefinition def;
+			if (sPlants.TryGetValue(theSeedType, out def) && def.VisualSeedType >= 0 && def.VisualSeedType <= 52)
+			{
+				return def.VisualSeedType;
+			}
+			return theSeedType;
+		}
+
+		internal static ModPlantFormDefinition[] GetForms(int theSeedType)
+		{
+			ModPlantFormDefinition[] forms;
+			return sForms.TryGetValue(theSeedType, out forms) ? forms : null;
+		}
+
+		private static ModPlantFormDefinition FromPlantDefinition(ModPlantDefinition theDef)
+		{
+			ModPlantFormDefinition form = new ModPlantFormDefinition();
+			form.Name = theDef.Name;
+			form.SunProduction = theDef.ProducesSun ? theDef.SunPerCycle : 0;
+			form.SunInterval = theDef.SunInterval > 0 ? theDef.SunInterval : 1500;
+			form.AttackInterval = theDef.AttackInterval;
+			form.ShotsPerAttack = Math.Max(1, Math.Min(ModContentLimits.MaxShotsPerAttack, theDef.ShotsPerAttack));
+			form.ProjectileType = theDef.ProjectileType;
+			form.MaxHealth = theDef.MaxHealth;
+			form.Behaviour = theDef.Behaviour;
+			form.Mechanic = theDef.ProducesSun ? "阳光生产" : (theDef.AttackInterval > 0 ? "射手" : "基础");
+			return form;
+		}
+
+		private static int FirstFormMaxHealth(ModPlantFormDefinition[] theForms, int theFallback)
+		{
+			return theForms[0] != null && theForms[0].MaxHealth > 0 ? theForms[0].MaxHealth : theFallback;
+		}
+
+		private static PlantDefinition BuildEnginePlantDef(int theSeedId, ModPlantDefinition theDef)
+		{
+			int visual = Math.Max(0, Math.Min((int)SeedType.SEED_LEFTPEATER, theDef.VisualSeedType));
+			PlantDefinition vd = GameConstants.gPlantDefs[visual];
+			return new PlantDefinition((SeedType)theSeedId, null, vd.mReanimationType, vd.mPacketIndex,
+				Math.Max(0, theDef.Cost), Math.Max(0, theDef.RefreshTime), PlantSubClass.SUBCLASS_NORMAL, 0, theDef.Name);
+		}
+
+		// ================= 植物运行时 =================
+
+		/// <summary>植物初始化时调用：套用首个形态的生命/计数/配色。</summary>
+		internal static void InitPlant(Plant thePlant)
+		{
+			if (thePlant == null || sForms.Count == 0) return;
+			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return;
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return;
+			ModPlantFormDefinition form = forms[0];
+			thePlant.mModFormIndex = 0;
+			thePlant.mModFormSwitchCooldown = 0;
+			thePlant.mModFormSunCounter = form.SunProduction > 0 ? TodCommon.RandRangeInt(Math.Min(300, Math.Max(1, form.SunInterval / 2)), Math.Max(1, form.SunInterval / 2)) : 0;
+			thePlant.mModFormAttackCounter = form.AttackInterval > 0 ? form.AttackInterval / 2 : 0;
+			thePlant.mState = PlantState.STATE_READY;
+			ApplyFormHealth(thePlant, form, 1f);
+			ApplyFormTint(thePlant, form);
+			if (form.Behaviour != null)
+			{
+				try { form.Behaviour.OnInitialize(GetPlantContext(thePlant)); }
+				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnInitialize", ex); }
+			}
+		}
+
+		/// <summary>植物每 tick 驱动自定义形态行为；返回 true 表示该植物由本系统全权驱动（跳过原版分支）。</summary>
+internal static bool TickPlant(Plant thePlant)
+		{
+			if (thePlant == null || sForms.Count == 0) return false;
+			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return false;
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return false;
+			int idx = thePlant.mModFormIndex;
+			if (idx < 0 || idx >= forms.Length) idx = 0;
+			ModPlantFormDefinition form = forms[idx];
+			if (form == null) return false;
+			if (thePlant.mModFormSwitchCooldown > 0) thePlant.mModFormSwitchCooldown--;
+			// 引擎不再内置任何阳光/射击/僵尸行为；具体机制全部由 MOD 绑定的 Behaviour 在公开上下文上实现。
+			if (form.Behaviour != null)
+			{
+				try { form.Behaviour.OnTick(GetPlantContext(thePlant)); }
+				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnTick", ex); }
+			}
+			return true;
+		}
+
+
+				/// <summary>点击植物：循环切换形态。返回 true 表示由形态系统消费了该点击。</summary>
+		internal static bool HandlePlantClick(Plant thePlant)
+		{
+			if (thePlant == null || sForms.Count == 0) return false;
+			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return false;
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length <= 1) return false;
+			if (thePlant.mModFormSwitchCooldown > 0)
+			{
+				thePlant.mApp.PlaySample(Resources.SOUND_BUZZER);
+				return true;
+			}
+			int oldIndex = thePlant.mModFormIndex;
+			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
+			int newIndex = (oldIndex + 1) % forms.Length;
+			ModPlantFormDefinition oldForm = forms[oldIndex];
+			ModPlantFormDefinition target = forms[newIndex];
+			if (target == null) return false;
+			if (target.SwitchSunCost > 0)
+			{
+				if (!thePlant.mBoard.TakeSunMoney(target.SwitchSunCost))
+				{
+					thePlant.mApp.PlaySample(Resources.SOUND_BUZZER);
+					return true;
+				}
+				ModEvents.RaiseSunChanged(thePlant.mBoard.mSunMoney + target.SwitchSunCost, thePlant.mBoard.mSunMoney);
+			}
+			if (oldForm != null && oldForm.Behaviour != null)
+			{
+				try { oldForm.Behaviour.OnFormExit(GetPlantContext(thePlant), oldIndex, newIndex); }
+				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnFormExit", ex); }
+			}
+			thePlant.mModFormIndex = newIndex;
+			thePlant.mModFormSwitchCooldown = Math.Max(0, target.SwitchCooldown);
+			thePlant.mModFormSunCounter = target.SunProduction > 0 ? Math.Min(300, Math.Max(1, target.SunInterval / 2)) : 0;
+			thePlant.mModFormAttackCounter = 0;
+			ApplyFormHealth(thePlant, target, 1f);
+			ApplyFormTint(thePlant, target);
+			if (target.Behaviour != null)
+			{
+				ModPlantContext nctx = GetPlantContext(thePlant);
+				try { target.Behaviour.OnFormEnter(nctx, oldIndex, newIndex); }
+				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnFormEnter", ex); }
+				try { target.Behaviour.OnClick(nctx); }
+				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnClick", ex); }
+			}
+			thePlant.mApp.PlaySample(Resources.SOUND_TAP);
+			Console.WriteLine("[mod_forms] " + thePlant.mSeedType + " (" + thePlant.mPlantCol + "," + thePlant.mRow + ") 形态 " + oldIndex + " -> " + newIndex + " 「" + target.Name + "」" + (string.IsNullOrEmpty(target.Mechanic) ? string.Empty : " [" + target.Mechanic + "]"));
+			ModEvents.RaisePlantFormChanged(thePlant.mBoard, thePlant, oldIndex, newIndex, target.Name, target.Mechanic);
+			// 兼容原版玉米加农炮等点击特殊逻辑：形态植物已消费点击，不再进入原版分支。
+			return true;
+		}
+
+		private static void ApplyFormHealth(Plant thePlant, ModPlantFormDefinition theForm, float theFactor)
+		{
+			int newMax = theForm.MaxHealth > 0 ? theForm.MaxHealth : thePlant.mPlantMaxHealth;
+			if (newMax <= 0) newMax = 300;
+			int oldMax = Math.Max(1, thePlant.mPlantMaxHealth);
+			int newHealth = (int)((long)Math.Max(1, thePlant.mPlantHealth) * newMax / oldMax);
+			if (newHealth > newMax) newHealth = newMax;
+			if (newHealth < 1) newHealth = 1;
+			thePlant.mPlantMaxHealth = newMax;
+			thePlant.mPlantHealth = newHealth;
+		}
+
+		private static void ApplyFormTint(Plant thePlant, ModPlantFormDefinition theForm)
+		{
+			if (!sFormTintEnabled) return;
+			SexyColor color = new SexyColor(Math.Max(0, Math.Min(255, theForm.TintR)), Math.Max(0, Math.Min(255, theForm.TintG)), Math.Max(0, Math.Min(255, theForm.TintB)));
+			Reanimation[] reanims = new Reanimation[]
+			{
+				thePlant.mApp.ReanimationTryToGet(thePlant.mBodyReanimID),
+				thePlant.mApp.ReanimationTryToGet(thePlant.mHeadReanimID),
+				thePlant.mApp.ReanimationTryToGet(thePlant.mHeadReanimID2),
+				thePlant.mApp.ReanimationTryToGet(thePlant.mHeadReanimID3)
+			};
+			for (int i = 0; i < reanims.Length; i++)
+			{
+				if (reanims[i] != null)
+				{
+					reanims[i].mColorOverride = color;
+				}
+			}
+		}
+
+		/// <summary>每帧由 Plant.UpdateReanimColor 调用：原版受击/升级闪光逻辑会重置组件颜色，这里重新套用当前形态的持久着色并同步到头部等附件。</summary>
+		internal static bool ApplyPlantFormTint(Plant thePlant, Reanimation theBody)
+		{
+			if (!sFormTintEnabled) return false;
+			if (thePlant == null || theBody == null || sForms.Count == 0) return false;
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return false;
+			int idx = thePlant.mModFormIndex;
+			if (idx < 0 || idx >= forms.Length) idx = 0;
+			ModPlantFormDefinition form = forms[idx];
+			if (form == null) return false;
+			SexyColor color = new SexyColor(Math.Max(0, Math.Min(255, form.TintR)), Math.Max(0, Math.Min(255, form.TintG)), Math.Max(0, Math.Min(255, form.TintB)));
+			if (theBody.mColorOverride != color)
+			{
+				theBody.mColorOverride = color;
+				return true;
+			}
+			return false;
+		}
+
+		// ================= 僵尸原型 / 精英怪运行时 =================
+
+		/// <summary>按原型 Id 在指定行生成一只僵尸（真实加入棋盘）。</summary>
+		public static object SpawnZombie(object theBoard, int theRow, int theArchetypeId)
+		{
+			Board board = theBoard as Board;
+			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
+			if (board == null || def == null || !def.IsActive) return null;
+			int row = Math.Max(0, Math.Min(4, theRow));
+			Zombie zombie = board.AddZombieInRow((ZombieType)def.BaseZombieType, row, board.mCurrentWave);
+			if (zombie != null)
+			{
+				ApplyZombieArchetype(zombie, theArchetypeId);
+			}
+			return zombie;
+		}
+
+		/// <summary>把原型/精英修正套用到指定僵尸实例上。</summary>
+		public static bool ApplyZombieArchetype(object theZombie, int theArchetypeId)
+		{
+			Zombie zombie = theZombie as Zombie;
+			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
+			if (zombie == null || def == null) return false;
+			zombie.mModZombieDefId = theArchetypeId;
+			zombie.mModShootInterval = def.ProjectileType >= 0 ? Math.Max(1, def.ShootInterval) : 0;
+			zombie.mModShootCounter = zombie.mModShootInterval > 0 ? zombie.mModShootInterval / 2 : 0;
+			zombie.mModProjectileType = def.ProjectileType;
+			float scale = def.HealthScale > 0f ? def.HealthScale : 1f;
+			zombie.mBodyHealth = Math.Max(1, (int)(zombie.mBodyHealth * scale) + def.BonusHealth);
+			zombie.mBodyMaxHealth = zombie.mBodyHealth;
+			float speed = def.SpeedScale > 0f ? def.SpeedScale : 1f;
+			zombie.mVelX *= speed;
+			if (def.TintR != 255 || def.TintG != 255 || def.TintB != 255)
+			{
+				Reanimation reanim = zombie.mApp.ReanimationTryToGet(zombie.mBodyReanimID);
+				if (reanim != null)
+				{
+					reanim.mColorOverride = new SexyColor(Math.Max(0, Math.Min(255, def.TintR)), Math.Max(0, Math.Min(255, def.TintG)), Math.Max(0, Math.Min(255, def.TintB)));
+				}
+			}
+			Console.WriteLine("[mod_content] 僵尸原型应用: " + def.Name + " 精英点数=" + def.ElitePoints + " 生命=" + zombie.mBodyHealth + " 远程子弹=" + def.ProjectileType + " 间隔=" + zombie.mModShootInterval);
+			if (def.Behaviour != null)
+			{
+				try
+				{
+					ModZombieContext zctx = GetZombieContext(zombie);
+					zctx.Timer = 0;
+					zctx.Timer2 = 0;
+					zctx.Data = null;
+					def.Behaviour.OnSpawn(zctx);
+				}
+				catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnSpawn", ex); }
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// P2-19 僵尸变形：把存活僵尸转换为另一个已注册原型（多阶段 Boss 正式支持）。
+		/// 保留位置/行/状态；默认按旧生命百分比映射到新原型生命上限；清除旧着色，重新触发新原型的 OnSpawn；旧原型行为不再驱动。
+		/// </summary>
+		public static bool TransformZombie(object theZombie, int theArchetypeId, bool preserveHealthPercent = true, bool clearStatuses = false)
+		{
+			Zombie z = theZombie as Zombie;
+			ModZombieArchetypeDefinition def;
+			if (z == null || z.mDead || z.IsDeadOrDying() || z.mModZombieDefId == theArchetypeId) return false;
+			if (!sZombies.TryGetValue(theArchetypeId, out def) || def == null || !def.IsActive) return false;
+			int oldHealth = Math.Max(1, z.mBodyHealth);
+			int oldMax = Math.Max(1, z.mBodyMaxHealth);
+			if (clearStatuses) ModStatusRegistry.ClearStatuses(z);
+			// 清掉旧原型的着色覆盖，再让 ApplyZombieArchetype 按新定义重新着色。
+			if (z.mApp != null)
+			{
+				Reanimation b = z.mApp.ReanimationTryToGet(z.mBodyReanimID);
+				Reanimation h = z.mApp.ReanimationTryToGet(z.mSpecialHeadReanimID);
+				if (b != null) b.mColorOverride = new SexyColor(255, 255, 255);
+				if (h != null) h.mColorOverride = new SexyColor(255, 255, 255);
+			}
+			// ApplyZombieArchetype 会对旧生命再缩放；先归一化到 100% 由本方法统一结算目标生命，避免重复叠乘。
+			float prevScale = def.HealthScale > 0f ? def.HealthScale : 1f;
+			z.mBodyHealth = Math.Max(1, oldMax);
+			ApplyZombieArchetype(z, theArchetypeId);
+			int newMax = Math.Max(1, (int)((long)oldMax * (double)prevScale) + Math.Max(0, def.BonusHealth));
+			z.mBodyMaxHealth = newMax;
+			int newHealth = preserveHealthPercent ? (int)((long)oldHealth * newMax / oldMax) : newMax;
+			z.mBodyHealth = Math.Max(1, Math.Min(newMax, newHealth));
+			Console.WriteLine("[mod_content] 僵尸变形 " + z.mZombieType + " -> 原型 " + def.Name + " (#" + theArchetypeId + ") 生命 " + oldHealth + "/" + oldMax + " -> " + z.mBodyHealth + "/" + newMax);
+			return true;
+		}
+
+		/// <summary>穿透子弹：同一目标重复重叠帧返回 true，表示跳过本次命中结算。</summary>
+		internal static bool IsDuplicatePierceHit(Projectile theProjectile, Zombie theZombie)
+		{
+			if (theProjectile == null || theZombie == null) return false;
+			ModProjectileDefinition def;
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.PierceCount <= 0) return false;
+			ProjectileModState state = sProjectileModState.GetOrCreateValue(theProjectile);
+			return state.HitZombies.Contains(theZombie);
+		}
+
+		/// <summary>穿透子弹：记录本次命中目标；返回 true 表示穿透尚有余额应继续飞行，false 表示应销毁。</summary>
+		internal static bool ShouldProjectilePierce(Projectile theProjectile, Zombie theZombie)
+		{
+			if (theProjectile == null || theZombie == null) return false;
+			ModProjectileDefinition def;
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.PierceCount <= 0) return false;
+			ProjectileModState state = sProjectileModState.GetOrCreateValue(theProjectile);
+			if (!state.HitZombies.Add(theZombie)) return true;
+			return state.HitZombies.Count <= def.PierceCount;
+		}
+
+		/// <summary>在指定行 / 像素 X 生成僵尸原型（用于“原地/指定位置召唤”类机制）。</summary>
+		public static object SpawnZombieAt(object theBoard, int theRow, int thePixelX, int theArchetypeId)
+		{
+			Board board = theBoard as Board;
+			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
+			if (board == null || def == null || !def.IsActive) return null;
+			int row = Math.Max(0, Math.Min(4, theRow));
+			Zombie z = board.AddZombieInRow((ZombieType)def.BaseZombieType, row, board.mCurrentWave);
+			if (z == null) return null;
+			float x = Math.Max(-100f, Math.Min(1000f, (float)thePixelX));
+			z.mPosX = x;
+			z.mX = (int)x;
+			ApplyZombieArchetype(z, theArchetypeId);
+			return z;
+		}
+
+		/// <summary>僵尸每 tick 驱动（仅已套用原型的僵尸执行）。</summary>
+internal static void TickZombie(Zombie theZombie)
+		{
+			if (theZombie == null || theZombie.mModZombieDefId <= 0) return;
+			if (theZombie.mDead || theZombie.mBoard == null || !theZombie.IsOnBoard()) return;
+			ModZombieArchetypeDefinition archetype;
+			sZombies.TryGetValue(theZombie.mModZombieDefId, out archetype);
+			if (archetype != null && archetype.Behaviour != null)
+			{
+				try { archetype.Behaviour.OnUpdate(GetZombieContext(theZombie)); }
+				catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnUpdate", ex); }
+			}
+		}
+
+				/// <summary>供 MOD 测试或脚本使用：直接在棋盘指定行列种下一株植物（含自定义植物），返回植物对象。</summary>
+		public static object PlacePlant(object theBoard, int theSeedType, int theRow, int theCol)
+		{
+			Board board = theBoard as Board;
+			if (board == null) return null;
+			int row = Math.Max(0, Math.Min(4, theRow));
+			int col = Math.Max(0, Math.Min(8, theCol));
+			return board.AddPlant(col, row, (SeedType)theSeedType, SeedType.SEED_NONE);
+		}
+
+		/// <summary>让当前棋盘的卡槽栏立即按 ModLayoutConfig.ExtraSeedSlots 扩容并重排分页（已有卡槽保留）。</summary>
+		public static void ResizeSeedBankForLayout(object theBoard)
+		{
+			Board board = theBoard as Board;
+			if (board != null) board.ResizeSeedBankForLayout();
+		}
+
+		/// <summary>依次触发棋盘上所有多形态植物的下一次形态切换（与点击植物走同一逻辑，含冷却/阳光消耗校验）。返回发生切换的植物株数。</summary>
+		public static int CycleFormPlants(object theBoard)
+		{
+			Board board = theBoard as Board;
+			if (board == null) return 0;
+			int switched = 0;
+			for (int i = 0; i < board.mPlants.Count; i++)
+			{
+				Plant p = board.mPlants[i];
+				if (p == null || p.mDead) continue;
+				ModPlantFormDefinition[] forms;
+				if (!sForms.TryGetValue((int)p.mSeedType, out forms) || forms == null || forms.Length <= 1) continue;
+				int before = p.mModFormIndex;
+				if (HandlePlantClick(p) && p.mModFormIndex != before) switched++;
+			}
+			return switched;
+		}
+
+		/// <summary>僵尸阵营自定义子弹命中植物时的累计次数（调试/验证用）。</summary>
+		public static int ZombieBulletHitCount
+		{
+			get { return sZombieBulletHits; }
+		}
+
+		internal static void NotifyZombieBulletHit(int theDamage, int theRemainingHealth)
+		{
+			int count = System.Threading.Interlocked.Increment(ref sZombieBulletHits);
+			if (count <= 8 || count % 25 == 0)
+			{
+				Console.WriteLine("[mod_content] 僵尸子弹命中植物：伤害=" + theDamage + " 植物剩余生命=" + theRemainingHealth + "（累计 " + count + " 次）");
+			}
+		}
+
+		// ================= 行为类运行时：上下文缓存与生命周期分发 =================
+		private static int sBehaviourErrors;
+
+		private static void LogBehaviourError(string theWhere, Exception theException)
+		{
+			int n = System.Threading.Interlocked.Increment(ref sBehaviourErrors);
+			if (n <= 20)
+			{
+				Console.WriteLine("[mod_behaviour] " + theWhere + " 异常（已隔离）: " + theException.Message);
+			}
+		}
+
+		internal static ModZombieContext GetZombieContext(Zombie theZombie)
+		{
+			return sZombieCtx.GetValue(theZombie, delegate(Zombie z) { return new ModZombieContext(z); });
+		}
+
+		internal static ModPlantContext GetPlantContext(Plant thePlant)
+		{
+			return sPlantCtx.GetValue(thePlant, delegate(Plant p) { return new ModPlantContext(p); });
+		}
+
+		internal static ModProjectileContext GetProjectileContext(Projectile theProjectile)
+		{
+			return sProjectileCtx.GetValue(theProjectile, delegate(Projectile p) { return new ModProjectileContext(p); });
+		}
+
+		/// <summary>僵尸受伤前分发：行为可改伤害/标志；返回 true 取消整次受伤。</summary>
+		internal static bool DispatchZombieTakeDamage(Zombie theZombie, ref int theDamage, ref uint theDamageFlags)
+		{
+			if (theZombie == null || theZombie.mModZombieDefId <= 0) return false;
+			ModZombieArchetypeDefinition def;
+			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || def.Behaviour == null) return false;
+			try
+			{
+				return def.Behaviour.OnTakeDamage(GetZombieContext(theZombie), ref theDamage, ref theDamageFlags);
+			}
+			catch (Exception ex)
+			{
+				LogBehaviourError("ZombieBehaviour.OnTakeDamage", ex);
+				return false;
+			}
+		}
+
+		internal static void DispatchZombieDeath(Zombie theZombie)
+		{
+			if (theZombie == null || theZombie.mModZombieDefId <= 0) return;
+			ModZombieArchetypeDefinition def;
+			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || def.Behaviour == null) return;
+			try { def.Behaviour.OnDeath(GetZombieContext(theZombie)); }
+			catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnDeath", ex); }
+		}
+
+		internal static void DispatchPlantDie(Plant thePlant)
+		{
+			if (thePlant == null || sForms.Count == 0) return;
+			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return;
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return;
+			int idx = thePlant.mModFormIndex;
+			if (idx < 0 || idx >= forms.Length) idx = 0;
+			ModPlantFormDefinition form = forms[idx];
+			if (form == null || form.Behaviour == null) return;
+			try { form.Behaviour.OnDie(GetPlantContext(thePlant)); }
+			catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnDie", ex); }
+		}
+
+		internal static void DispatchProjectileInitialize(Projectile theProjectile)
+		{
+			if (theProjectile == null) return;
+			ModProjectileDefinition def;
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.Behaviour == null) return;
+			try { def.Behaviour.OnInitialize(GetProjectileContext(theProjectile)); }
+			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnInitialize", ex); }
+		}
+
+		internal static void DispatchProjectileUpdate(Projectile theProjectile)
+		{
+			if (theProjectile == null) return;
+			ModProjectileDefinition def;
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.Behaviour == null) return;
+			try { def.Behaviour.OnUpdate(GetProjectileContext(theProjectile)); }
+			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnUpdate", ex); }
+		}
+
+		internal static void DispatchProjectileImpact(Projectile theProjectile, Zombie theTarget, ref int theDamage)
+		{
+			if (theProjectile == null) return;
+			ModProjectileDefinition def;
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.Behaviour == null) return;
+			try
+			{
+				ModZombieContext targetCtx = theTarget != null ? GetZombieContext(theTarget) : null;
+				def.Behaviour.OnImpact(GetProjectileContext(theProjectile), targetCtx, ref theDamage);
+			}
+			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnImpact", ex); }
+		}
+
+		internal static void DispatchProjectilePlantHit(Projectile theProjectile, Plant thePlant, ref int theDamage)
+		{
+			if (theProjectile == null || thePlant == null) return;
+			ModProjectileDefinition def;
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.Behaviour == null) return;
+			try { def.Behaviour.OnPlantHit(GetProjectileContext(theProjectile), GetPlantContext(thePlant), ref theDamage); }
+			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnPlantHit", ex); }
+		}
+
+		internal static void DispatchProjectileDie(Projectile theProjectile)
+		{
+			if (theProjectile == null) return;
+			ModProjectileDefinition def;
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.Behaviour == null) return;
+			try { def.Behaviour.OnDie(GetProjectileContext(theProjectile)); }
+			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnDie", ex); }
+		}
+	}
+}

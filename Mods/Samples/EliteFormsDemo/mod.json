@@ -1,0 +1,12 @@
+{
+  "id": "elite_forms",
+  "name": "精英与多形态",
+  "version": "1.0.0",
+  "assembly": "EliteFormsMod.dll",
+  "order": 6,
+  "author": "PlantsVsZombies.NET 官方",
+  "dependencies": [
+    "add_all"
+  ],
+  "description": "注册带「精英点数」的僵尸原型（精英·孢子统领 / 精英·疾行铁桶，可手动召唤测试），并注册拥有 4 种形态的植物「百变星卉」（暖阳 / 连珠 / 霜华 / 磐石），点击场上植株即可循环切换形态。"
+}

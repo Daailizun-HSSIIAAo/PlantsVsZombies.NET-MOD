@@ -1,0 +1,97 @@
+// ============================================================================
+// 统一植物受伤入口（游戏内部与所有 MOD 共用同一条伤害管线）
+// * 游戏内僵尸啃食、子弹命中、特殊伤害全部走本 API，不再各自直接减 mPlantHealth；
+// * 开发者可直接调用 ModPlantDamageApi.Damage(plantObject, amount, ...)；
+// * 通过事件 PlantTakingDamage 统一修改伤害值、追加标志或取消本次伤害（异常隔离）。
+// ============================================================================
+using System;
+using Lawn;
+
+namespace Lawn.Modding
+{
+	public enum ModPlantDamageKind
+	{
+		Generic = 0,
+		Projectile = 1,
+		ZombieBite = 2,
+		Special = 3
+	}
+
+	/// <summary>一次植物受伤的上下文；可在 PlantTakingDamage 订阅中修改 Amount / Cancelled。</summary>
+	public sealed class ModPlantDamageContext
+	{
+		public object Plant;
+		public object Source;
+		public ModPlantDamageKind Kind;
+		private int mAmount;
+		private uint mDamageFlags;
+		public bool Cancelled;
+		public int HealthBefore;
+		public int HealthAfter;
+		public bool IsDead { get { return this.HealthBefore <= 0; } }
+
+		public int Amount
+		{
+			get { return this.mAmount; }
+			set { this.mAmount = Math.Max(0, value); }
+		}
+
+		public uint DamageFlags
+		{
+			get { return this.mDamageFlags; }
+			set { this.mDamageFlags = value; }
+		}
+
+		public void Cancel() { this.Cancelled = true; }
+	}
+
+	public static class ModPlantDamageApi
+	{
+		/// <summary>任意植物将受到伤害前触发；可修改 ctx.Amount / ctx.Cancel()。逐订阅者异常隔离。</summary>
+		public static event Action<ModPlantDamageContext> PlantTakingDamage;
+
+		/// <summary>统一植物受伤函数（公开便捷入口）。返回最终实际扣除的伤害值（被取消时为 0）。</summary>
+		public static int Damage(object thePlant, int theDamage)
+		{
+			return Apply(thePlant as Plant, theDamage, ModPlantDamageKind.Generic, null, 0U);
+		}
+
+		public static int Damage(object thePlant, int theDamage, ModPlantDamageKind theKind, object theSource = null, uint theDamageFlags = 0U)
+		{
+			return Apply(thePlant as Plant, theDamage, theKind, theSource, theDamageFlags);
+		}
+
+		/// <summary>查询植物当前能否作为有效伤害目标。</summary>
+		public static bool CanDamage(object thePlant)
+		{
+			Plant p = thePlant as Plant;
+			return p != null && !p.mDead && p.mPlantHealth > 0;
+		}
+
+		internal static int Apply(Plant thePlant, int theDamage, ModPlantDamageKind theKind, object theSource, uint theDamageFlags)
+		{
+			if (thePlant == null || thePlant.mDead || thePlant.mPlantHealth <= 0 || theDamage <= 0) return 0;
+			ModPlantDamageContext ctx = new ModPlantDamageContext();
+			ctx.Plant = thePlant;
+			ctx.Source = theSource;
+			ctx.Kind = theKind;
+			ctx.Amount = theDamage;
+			ctx.DamageFlags = theDamageFlags;
+			ctx.HealthBefore = thePlant.mPlantHealth;
+			Action<ModPlantDamageContext> handler = PlantTakingDamage;
+			if (handler != null)
+			{
+				Delegate[] list = handler.GetInvocationList();
+				for (int i = 0; i < list.Length; i++)
+				{
+					try { ((Action<ModPlantDamageContext>)list[i])(ctx); }
+					catch (Exception ex) { Console.WriteLine("[mod_damage] PlantTakingDamage 订阅者异常（已隔离）: " + ex.Message); }
+				}
+			}
+			if (ctx.Cancelled || ctx.Amount <= 0) return 0;
+			thePlant.mPlantHealth -= ctx.Amount;
+			ctx.HealthAfter = thePlant.mPlantHealth;
+			return ctx.Amount;
+		}
+	}
+}

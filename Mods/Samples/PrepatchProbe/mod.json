@@ -1,0 +1,8 @@
+{
+  "id": "prepatch_probe",
+  "name": "预补丁探针 (Prepatch Probe)",
+  "version": "0.1.0",
+  "assembly": "PrepatchProbe.dll",
+  "order": 20,
+  "enabled": true
+}

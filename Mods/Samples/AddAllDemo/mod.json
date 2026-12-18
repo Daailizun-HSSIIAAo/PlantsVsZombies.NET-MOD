@@ -1,0 +1,12 @@
+{
+  "id": "add_all_demo",
+  "name": "新增全集示例",
+  "version": "1.0.0",
+  "assembly": "AddAllDemoMod.dll",
+  "order": 6,
+  "author": "PlantsVsZombies.NET 官方",
+  "description": "add_all 官方开发者 API 的示例内容 MOD：注册新植物「棱彩射手 / 金辉阳光花」、子弹「棱彩弹 / 腐蚀孢子」与「孢子投手僵尸」，提供额外卡槽配置、周期召唤与对局统计日志。具体内容与行为全部在本示例 MOD 内，不在 add_all API 中。",
+  "dependencies": [
+    "add_all"
+  ]
+}

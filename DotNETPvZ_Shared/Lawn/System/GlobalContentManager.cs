@@ -46,6 +46,16 @@ namespace Lawn
 		{
 			this.YaheiFont = this.content.Load<SpriteFont>("fonts\\Yahei");
 			this.ArialFont = this.content.Load<SpriteFont>("fonts\\Arial");
+			// 原版 Yahei 字库只包含固定 1500 个字符；新增中文界面文案/用户输入可能落在字库之外。
+			// 扩展字库（fonts\YaheiExt）在绘制时按字符回退；旧资源包没有该文件时保持原有行为。
+			try
+			{
+				this.YaheiExtFont = this.content.Load<SpriteFont>("fonts\\YaheiExt");
+			}
+			catch (Exception)
+			{
+				this.YaheiExtFont = null;
+			}
 		}
 
 		
@@ -82,6 +92,12 @@ namespace Lawn
 			default:
 				return this.YaheiFont;
 			}
+		}
+
+		/// <summary>本地化主字库缺失字符时使用的扩展回退字库；资源包未提供时为 null。</summary>
+		public SpriteFont GetLocalizedFallbackFont()
+		{
+			return this.YaheiExtFont;
 		}
 
 		
@@ -164,6 +180,9 @@ namespace Lawn
 
 		
 		public SpriteFont ArialFont;
+
+		/// <summary>扩展中文字库（fonts\YaheiExt），仅用于补充主字库缺失的字符。</summary>
+		public SpriteFont YaheiExtFont;
 
 		
 		private Loc_Font mSelFont;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace Sexy
 {
@@ -125,6 +125,10 @@ namespace Sexy
 		DIALOG_SKIP_TUTORIAL,
 		
 		DIALOG_LEADERBOARD,
+
+		DIALOG_MODMENU,
+
+		DIALOG_MODDETAIL,
 		
 		NUM_DIALOGS
 	}

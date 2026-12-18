@@ -1,0 +1,10 @@
+{
+  "id": "content_pack_demo",
+  "name": "数据包示例",
+  "version": "1.0.0",
+  "assembly": "ContentPackDemoMod.dll",
+  "order": 9,
+  "author": "PlantsVsZombies.NET 官方",
+  "description": "通过 add_all_kit 的 ContentPacks 加载纯 JSON 数据包：声明冰晶火花子弹、霜莲（产阳光）与寒霜豌豆（发射冰晶火花）两种植物、以及投掷冰晶火花的孢子投手原型（带单次受伤封顶），演示数据驱动新增内容与 schema 校验；不含任何代码硬编码内容。",
+  "dependencies": ["add_all"]
+}

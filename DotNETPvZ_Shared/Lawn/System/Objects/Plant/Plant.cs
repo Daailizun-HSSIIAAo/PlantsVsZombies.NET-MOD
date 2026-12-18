@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Sexy;
@@ -95,6 +95,10 @@ namespace Lawn
             this.mIsOnBoard = false;
             this.mHighlighted = false;
             this.mInFlowerPot = false;
+            this.mModFormIndex = 0;
+            this.mModFormSwitchCooldown = 0;
+            this.mModFormSunCounter = 0;
+            this.mModFormAttackCounter = 0;
         }
 
 
@@ -232,7 +236,8 @@ namespace Lawn
                     reanimation.mAnimRate = 10f;
                 }
             }
-            else if (theSeedType == SeedType.SEED_PEASHOOTER || theSeedType == SeedType.SEED_SNOWPEA || theSeedType == SeedType.SEED_REPEATER || theSeedType == SeedType.SEED_LEFTPEATER || theSeedType == SeedType.SEED_GATLINGPEA)
+            else if (theSeedType == SeedType.SEED_PEASHOOTER || theSeedType == SeedType.SEED_SNOWPEA || theSeedType == SeedType.SEED_REPEATER || theSeedType == SeedType.SEED_LEFTPEATER || theSeedType == SeedType.SEED_GATLINGPEA
+                || (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)theSeedType) && (plantDefinition.mReanimationType == ReanimationType.REANIM_PEASHOOTER || plantDefinition.mReanimationType == ReanimationType.REANIM_SNOWPEA || plantDefinition.mReanimationType == ReanimationType.REANIM_REPEATER || plantDefinition.mReanimationType == ReanimationType.REANIM_GATLINGPEA || plantDefinition.mReanimationType == ReanimationType.REANIM_SPLITPEA)))
             {
                 if (reanimation != null)
                 {
@@ -516,6 +521,7 @@ namespace Lawn
                 }
             }
             this.checkForPlantAchievements();
+            Lawn.Modding.ModContentRegistry.InitPlant(this);
             this.UpdateReanim();
         }
 
@@ -797,6 +803,10 @@ namespace Lawn
         public void MouseDown(int x, int y, int theClickCount)
         {
             if (theClickCount < 0)
+            {
+                return;
+            }
+            if (Lawn.Modding.ModContentRegistry.HandlePlantClick(this))
             {
                 return;
             }
@@ -1383,6 +1393,11 @@ namespace Lawn
                 }
             }
             this.mDead = true;
+            Lawn.Modding.ModContentRegistry.DispatchPlantDie(this);
+            if (this.mBoard != null)
+            {
+                Lawn.Modding.ModEvents.RaisePlantDied(this.mBoard, this);
+            }
             this.RemoveEffects();
             if (!Plant.IsFlying(this.mSeedType) && this.IsOnBoard())
             {
@@ -1465,17 +1480,22 @@ namespace Lawn
                     this.mBoard.AddCoin(this.mX, this.mY, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_FROM_PLANT);
                     this.mBoard.AddCoin(this.mX, this.mY, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_FROM_PLANT);
                 }
-                else if (this.mSeedType == SeedType.SEED_MARIGOLD)
-                {
+				else if (this.mSeedType == SeedType.SEED_MARIGOLD)
+				{
                     int num2 = RandomNumbers.NextNumber(100);
                     CoinType theCoinType = CoinType.COIN_SILVER;
                     if (num2 < 10)
                     {
                         theCoinType = CoinType.COIN_GOLD;
                     }
-                    this.mBoard.AddCoin(this.mX, this.mY, theCoinType, CoinMotion.COIN_MOTION_COIN);
-                }
-                if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_BIG_TIME)
+					this.mBoard.AddCoin(this.mX, this.mY, theCoinType, CoinMotion.COIN_MOTION_COIN);
+				}
+				int modBonusSun = Lawn.Modding.ModEvents.RaisePlantProducedSun(this.mBoard, this);
+				for (int modSunIndex = 0; modSunIndex < modBonusSun; modSunIndex++)
+				{
+					this.mBoard.AddCoin(this.mX, this.mY, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_FROM_PLANT);
+				}
+				if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_BIG_TIME)
                 {
                     if (this.mSeedType == SeedType.SEED_SUNFLOWER)
                     {
@@ -1793,6 +1813,11 @@ namespace Lawn
 
         public static string GetNameString(SeedType theSeedtype, SeedType theImitaterType)
         {
+            if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)theSeedtype))
+            {
+                Lawn.Modding.ModPlantDefinition customNameDef = Lawn.Modding.ModContentRegistry.GetPlantDefinition((int)theSeedtype);
+                if (customNameDef != null && !string.IsNullOrEmpty(customNameDef.Name)) return customNameDef.Name;
+            }
             PlantDefinition plantDefinition = Plant.GetPlantDefinition(theSeedtype);
             string theString = Common.StrFormat_("[{0}]", plantDefinition.mPlantName);
             string result = TodStringFile.TodStringTranslate(theString);
@@ -1884,6 +1909,14 @@ namespace Lawn
             }
             if (this.mIsAsleep || this.mSquished || this.mOnBungeeState != PlantOnBungeeState.PLANT_NOT_ON_BUNGEE)
             {
+                return;
+            }
+            bool customPlant = Lawn.Modding.ModContentRegistry.TickPlant(this);
+            if (customPlant)
+            {
+                // 形态驱动的植物（包括给原版豌豆/寒冰射手的多形态）只播放/收尾射击动画，
+                // 绝不进入原版 UpdateShooting 的 Fire() 逻辑，避免多发射一枚原版子弹。
+                this.UpdateModFormShootingPresentation();
                 return;
             }
             this.UpdateShooting();
@@ -2604,6 +2637,97 @@ namespace Lawn
         }
 
 
+        /// <summary>自定义植物通用：按视觉基线（VisualSeedType）计算与原版 Fire 规则一致的嘴部/发射口绝对坐标。</summary>
+        public void GetModProjectileLaunchOffset(out int theX, out int theY)
+        {
+            SeedType visual = this.mSeedType;
+            if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)visual))
+                visual = (SeedType)Lawn.Modding.ModContentRegistry.GetVisualSeedType((int)visual);
+            int ox = 0, oy = 0;
+            int x, y;
+            switch (visual)
+            {
+                case SeedType.SEED_PEASHOOTER:
+                case SeedType.SEED_SNOWPEA:
+                case SeedType.SEED_REPEATER:
+                    this.GetPeaHeadOffset(ref ox, ref oy);
+                    x = this.mX + ox + 24; y = this.mY + oy - 33;
+                    break;
+                case SeedType.SEED_GATLINGPEA:
+                    this.GetPeaHeadOffset(ref ox, ref oy);
+                    x = this.mX + ox + 34; y = this.mY + oy - 33;
+                    break;
+                case SeedType.SEED_LEFTPEATER:
+                    this.GetPeaHeadOffset(ref ox, ref oy);
+                    x = this.mX - ox + 27; y = this.mY + oy - 33;
+                    break;
+                case SeedType.SEED_SPLITPEA:
+                    this.GetPeaHeadOffset(ref ox, ref oy);
+                    x = this.mX + ox + 24; y = this.mY + oy - 33;
+                    break;
+                case SeedType.SEED_THREEPEATER:
+                    x = this.mX + 45; y = this.mY + 10;
+                    break;
+                case SeedType.SEED_CABBAGEPULT:
+                    x = this.mX + 5; y = this.mY - 12;
+                    break;
+                case SeedType.SEED_MELONPULT:
+                case SeedType.SEED_WINTERMELON:
+                    x = this.mX + 25; y = this.mY - 46;
+                    break;
+                case SeedType.SEED_CATTAIL:
+                    x = this.mX + 20; y = this.mY - 3;
+                    break;
+                case SeedType.SEED_KERNELPULT:
+                    x = this.mX + 19; y = this.mY - 37;
+                    break;
+                case SeedType.SEED_SCAREDYSHROOM:
+                    x = this.mX + 29; y = this.mY + 21;
+                    break;
+                case SeedType.SEED_CACTUS:
+                    x = this.mX + 93; y = this.mY - 50;
+                    break;
+                default:
+                    x = this.mX + 10; y = this.mY + 5;
+                    break;
+            }
+            Plant flowerPotAt = this.mBoard != null ? this.mBoard.GetFlowerPotAt(this.mPlantCol, this.mRow) : null;
+            if (flowerPotAt != null) y -= 5;
+            theX = x; theY = y;
+        }
+
+        /// <summary>自定义植物通用：触发与原版一致的头部/身体 anim_shooting 射击动画并设置 mShootingCounter；由原版 UpdateShooting 自动递减并恢复 idle。</summary>
+        public void PlayModShootingAnimation(float theAnimRate = 35f, int theDuration = 33)
+        {
+            SeedType visual = this.mSeedType;
+            if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)visual))
+                visual = (SeedType)Lawn.Modding.ModContentRegistry.GetVisualSeedType((int)visual);
+            Reanimation body = this.mApp.ReanimationTryToGet(this.mBodyReanimID);
+            Reanimation head = this.mApp.ReanimationTryToGet(this.mHeadReanimID);
+            if (head != null && head.TrackExists(GlobalMembersReanimIds.ReanimTrackId_anim_shooting))
+            {
+                head.StartBlend(20);
+                head.mLoopType = ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD;
+                head.mAnimRate = theAnimRate;
+                head.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_shooting);
+                this.mShootingCounter = theDuration;
+                if (visual == SeedType.SEED_REPEATER || visual == SeedType.SEED_SPLITPEA || visual == SeedType.SEED_LEFTPEATER)
+                {
+                    head.mAnimRate = 45f; this.mShootingCounter = 26;
+                }
+                else if (visual == SeedType.SEED_GATLINGPEA)
+                {
+                    head.mAnimRate = 38f; this.mShootingCounter = 100;
+                }
+                return;
+            }
+            if (body != null && body.TrackExists(GlobalMembersReanimIds.ReanimTrackId_anim_shooting))
+            {
+                this.PlayBodyReanim(GlobalMembersReanimIds.ReanimTrackId_anim_shooting, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 20, theAnimRate);
+                this.mShootingCounter = visual == SeedType.SEED_CABBAGEPULT ? 32 : (visual == SeedType.SEED_MELONPULT || visual == SeedType.SEED_WINTERMELON ? 36 : (visual == SeedType.SEED_KERNELPULT ? 30 : (visual == SeedType.SEED_CACTUS ? 35 : 29)));
+            }
+        }
+
         public bool MakesSun()
         {
             return this.mSeedType == SeedType.SEED_SUNFLOWER || this.mSeedType == SeedType.SEED_TWINSUNFLOWER || this.mSeedType == SeedType.SEED_SUNSHROOM;
@@ -2616,6 +2740,10 @@ namespace Lawn
             if (theSeedType == SeedType.SEED_IMITATER && theImitaterType != SeedType.SEED_NONE)
             {
                 theSeedType2 = theImitaterType;
+            }
+            if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)theSeedType2))
+            {
+                theSeedType2 = (SeedType)Lawn.Modding.ModContentRegistry.GetVisualSeedType((int)theSeedType2);
             }
             if (Challenge.IsZombieSeedType(theSeedType2))
             {
@@ -3483,6 +3611,39 @@ namespace Lawn
             }
         }
 
+
+        /// <summary>
+        /// 仅推进 MOD 形态射击动画的 mShootingCounter 并恢复 idle 轨道，
+        /// 不触发任何原版 Fire/Attack 行为（子弹完全由 MOD Behaviour 通过 FireProjectileFromMouth 发射）。
+        /// </summary>
+        public void UpdateModFormShootingPresentation()
+        {
+            if (this.NotOnGround() || this.mShootingCounter == 0) return;
+            this.mShootingCounter--;
+            if (this.mShootingCounter > 0) return;
+            Reanimation body = this.mApp.ReanimationTryToGet(this.mBodyReanimID);
+            Reanimation head = this.mApp.ReanimationTryToGet(this.mHeadReanimID);
+            Reanimation head2 = this.mApp.ReanimationTryToGet(this.mHeadReanimID2);
+            if (head != null && head.mLoopType == ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD)
+            {
+                head.StartBlend(20);
+                head.mLoopType = ReanimLoopType.REANIM_LOOP;
+                head.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_head_idle);
+                if (body != null) { head.mAnimRate = body.mAnimRate; head.mAnimTime = body.mAnimTime; }
+            }
+            if (head2 != null && head2.mLoopType == ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD)
+            {
+                head2.StartBlend(20);
+                head2.mLoopType = ReanimLoopType.REANIM_LOOP;
+                head2.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_splitpea_idle);
+                if (body != null) { head2.mAnimRate = body.mAnimRate; head2.mAnimTime = body.mAnimTime; }
+            }
+            if (body != null && body.mLoopType == ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD)
+            {
+                this.PlayIdleAnim(body.mDefinition.mFPS);
+            }
+            this.mShootingCounter = 0;
+        }
 
         public void UpdateShooting()
         {
@@ -4711,6 +4872,10 @@ namespace Lawn
                 flag = true;
                 reanimation.mEnableExtraAdditiveDraw = false;
             }
+            if (Lawn.Modding.ModContentRegistry.ApplyPlantFormTint(this, reanimation))
+            {
+                flag = true;
+            }
             if (flag)
             {
                 reanimation.PropogateColorToAttachments();
@@ -5238,7 +5403,7 @@ namespace Lawn
         {
             Reanimation reanimation = this.mApp.ReanimationGet(this.mBodyReanimID);
             this.SpikeweedAttack();
-            this.mPlantHealth -= 50;
+			Lawn.Modding.ModPlantDamageApi.Apply(this, 50, Lawn.Modding.ModPlantDamageKind.Special, this, 0U);
             if (this.mPlantHealth <= 300)
             {
                 reanimation.AssignRenderGroupToTrack(GlobalMembersReanimIds.ReanimTrackId_bigspike3, -1);
@@ -5475,6 +5640,14 @@ namespace Lawn
 
         public static PlantDefinition GetPlantDefinition(SeedType theSeedtype)
         {
+            if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)theSeedtype))
+            {
+                PlantDefinition customDef = Lawn.Modding.ModContentRegistry.GetEnginePlantDef((int)theSeedtype);
+                if (customDef != null)
+                {
+                    return customDef;
+                }
+            }
             Debug.ASSERT(theSeedtype >= SeedType.SEED_PEASHOOTER && theSeedtype < SeedType.NUM_SEED_TYPES);
             Debug.ASSERT(GameConstants.gPlantDefs[(int)theSeedtype].mSeedType == theSeedtype);
             return GameConstants.gPlantDefs[(int)theSeedtype];
@@ -5858,6 +6031,12 @@ namespace Lawn
 
 
         public int mSubclass;
+
+        // MOD 多形态运行时状态
+        public int mModFormIndex;
+        public int mModFormSwitchCooldown;
+        public int mModFormSunCounter;
+        public int mModFormAttackCounter;
 
 
         public int mDisappearCountdown;

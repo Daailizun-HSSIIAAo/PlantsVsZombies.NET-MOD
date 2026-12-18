@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 
 namespace Lawn
@@ -12,6 +12,8 @@ namespace Lawn
 			this.mDialog = theDialog;
 			this.mWidth = Constants.ZombieGallerySize.X;
 			this.mHeight = Constants.ZombieGallerySize.Y;
+			int extra = this.GetCustomZombies().Length;
+			if (extra > 0) this.mHeight += ((extra + 2) / 3) * Constants.Almanac_ZombieSpace.Y;
 		}
 
 		
@@ -21,7 +23,35 @@ namespace Lawn
 			if (zombieType != ZombieType.ZOMBIE_INVALID)
 			{
 				this.mDialog.ZombieSelected(zombieType);
+				return;
 			}
+			int customId = this.CustomZombieHitTest(x, y);
+			if (customId > 0) this.mDialog.CustomZombieSelected(customId);
+		}
+
+		public Lawn.Modding.ModZombieArchetypeDefinition[] GetCustomZombies()
+		{
+			System.Collections.Generic.List<Lawn.Modding.ModZombieArchetypeDefinition> list = new System.Collections.Generic.List<Lawn.Modding.ModZombieArchetypeDefinition>();
+			foreach (Lawn.Modding.ModZombieArchetypeDefinition d in Lawn.Modding.ModContentRegistry.GetZombieArchetypes()) if (d != null && d.IsActive) list.Add(d);
+			return list.ToArray();
+		}
+
+		public void GetCustomZombiePosition(int theIndex, ref int x, ref int y)
+		{
+			int slot = GameConstants.NUM_ALMANAC_ZOMBIES + theIndex;
+			x = (int)(slot % 3 * Constants.Almanac_ZombieSpace.X);
+			y = (int)(5 + slot / 3 * Constants.Almanac_ZombieSpace.Y);
+		}
+
+		public int CustomZombieHitTest(int x, int y)
+		{
+			Lawn.Modding.ModZombieArchetypeDefinition[] customs = this.GetCustomZombies();
+			for (int i = 0; i < customs.Length; i++)
+			{
+				int cx = 0, cy = 0; this.GetCustomZombiePosition(i, ref cx, ref cy);
+				if (x >= cx && y >= cy && (float)x < (float)cx + Constants.InvertAndScale(76f) && (float)y < (float)cy + Constants.InvertAndScale(76f)) return Lawn.Modding.ModContentRegistry.GetZombieArchetypeId(customs[i].Id);
+			}
+			return 0;
 		}
 
 		
@@ -126,6 +156,18 @@ namespace Lawn
 						@new.PrepareForReuse();
 					}
 				}
+			}
+			Lawn.Modding.ModZombieArchetypeDefinition[] customs = this.GetCustomZombies();
+			for (int ci = 0; ci < customs.Length; ci++)
+			{
+				int cx = 0, cy = 0; this.GetCustomZombiePosition(ci, ref cx, ref cy);
+				int visualType = Math.Max(0, Math.Min((int)ZombieType.ZOMBIE_BOSS, customs[ci].BaseZombieType));
+				g.DrawImage(AtlasResources.IMAGE_ALMANAC_ZOMBIEWINDOW, cx + (int)Constants.InvertAndScale(5f), cy + (int)Constants.InvertAndScale(6f));
+				Graphics customG = Graphics.GetNew(g);
+				customG.ClipRect(new TRect(cx + Constants.ZombieGalleryWidget_Window_Clip.X, cy + Constants.ZombieGalleryWidget_Window_Clip.Y, Constants.ZombieGalleryWidget_Window_Clip.Width, Constants.ZombieGalleryWidget_Window_Clip.Height));
+				this.mDialog.mApp.mReanimatorCache.DrawCachedZombie(customG, (float)(cx + (int)Constants.InvertAndScale((float)AlmanacDialog.ZombieOffsets[visualType].mX)), (float)(cy + (int)Constants.InvertAndScale((float)AlmanacDialog.ZombieOffsets[visualType].mY)), (ZombieType)visualType);
+				g.DrawImage(AtlasResources.IMAGE_ALMANAC_ZOMBIEWINDOW2, cx + Constants.ZombieGalleryWidget_Window_Offset.X, cy + Constants.ZombieGalleryWidget_Window_Offset.Y);
+				customG.PrepareForReuse();
 			}
 		}
 

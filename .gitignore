@@ -365,3 +365,9 @@ FodyWeavers.xsd
 
 Contents/
 Assets/
+
+# Local authoring notes (not distributed)
+Mods/MOD_AUTHORING_RULES.md
+
+# Internal API design / implementation notes (not distributed)
+Mods/ADD_ALL_API_DESIGN.md

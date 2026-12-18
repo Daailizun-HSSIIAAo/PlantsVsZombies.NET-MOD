@@ -1,0 +1,7 @@
+{
+  "id": "hot_hooks_demo",
+  "name": "Hot Hooks Demo (Plan A)",
+  "version": "1.0.0",
+  "assembly": "HotHooksDemo.dll",
+  "order": 20
+}
