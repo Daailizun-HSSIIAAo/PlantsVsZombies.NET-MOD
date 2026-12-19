@@ -41,5 +41,12 @@ namespace Lawn.Modding
 			for (int i = 0; i < length; i++) result[i] = (int)board.mZombiesInWave[theWaveIndex, i];
 			return result;
 		}
+
+		/// <summary>该僵尸是否由波次开始时的初始 mZombiesInWave 计划直接出场；false 表示关卡进行中动态出现的僵尸（召唤、墓碑、空投、额外追加等）。</summary>
+		public static bool IsPredeterminedWaveSpawn(object theZombie)
+		{
+			Zombie z = theZombie as Zombie;
+			return z != null && z.mModFromInitialWavePlan;
+		}
 	}
 }

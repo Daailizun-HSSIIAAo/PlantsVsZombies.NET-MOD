@@ -84,6 +84,68 @@ Plant.mModEntryFormIndex ──PlantInitialize / InitPlant 消费一次──▶
 
 ---
 
+## 2.5 通用 FormPool 切换池配置（分级形态）
+
+未配置 FormPool 时保持旧版行为：三种官方方式共用整个形态数组顺序循环。
+通过 `ModContentRegistry.RegisterPlantFormPool(int seedType, ModPlantFormPoolDefinition pool)` 可分别定义三层形态池，支持“主形态 → 选卡带入；次形态 → 关卡卡槽；分支形态 → 点击植物”的树形结构。
+
+```csharp
+var pool = new ModPlantFormPoolDefinition
+{
+    // 选卡界面长按只循环主形态 形态1 / 形态2（索引 0 / 1）
+    LoadoutForms = new[] { 0, 1 },
+    // 主形态 → 该主形态下关卡内卡槽可选的次形态顺序
+    SeedBankChildren = new Dictionary<int, int[]>
+    {
+        { 0, new[] { 2, 3 } }, // 形态1 → 次形态1(2)、次形态2(3)
+        { 1, new[] { 4, 5 } }, // 形态2 → 次形态1(4)、次形态2(5)
+    },
+    // 植物点击：每个次形态所属的循环组（包含该次形态自身 + 它的分支形态）
+    ClickGroups = new[]
+    {
+        new[] { 2, 6, 7, 8 },       // 次11 → 分支A/B/C → 回到次11
+        new[] { 3, 9, 10, 11 },     // 次12 → 分支A/B/C → 回到次12
+        new[] { 4, 12, 13, 14 },    // 次21 → ...
+        new[] { 5, 15, 16, 17 },    // 次22 → ...
+    }
+};
+ModContentRegistry.RegisterPlantFormPool(seedType, pool);
+```
+
+对应你描述的植物 A：
+
+| 阶段 / 方式 | 可到达形态池 |
+|---|---|
+| 选卡界面长按 | 只循环 `形态1(0) ↔ 形态2(1)` |
+| 选卡选形态1 → 进入关卡卡槽 | 卡槽默认有效形态为 `形态1的次形态1(2)`；长按卡槽只在 `次形态1(2) ↔ 次形态2(3)` 循环，不会跑到形态2的次形态 |
+| 选卡选形态2 → 进入关卡卡槽 | 默认有效形态为 `形态2的次形态1(4)`；长按只在 `次形态1(4) ↔ 次形态2(5)` 循环 |
+| 种下后点击植物 | 当前次形态在其 `ClickGroups` 循环组内切换：`次11(2)→分11A(6)→分11B(7)→分11C(8)→次11(2)`；其他次形态同理走自己的分支 |
+| 已种下植物长按 | 没有官方路径，不产生任何切换（仍只保留点击切换） |
+
+### 配置语义
+
+- `LoadoutForms`：选卡长按的循环顺序。为空/未配置按整个形态数组。
+- `SeedBankChildren`：键为主形态/锚点形态索引，值为该主形态下关卡内卡槽的次形态列表。为空/未配置时关卡内卡槽仍按整个形态数组旧循环。
+- 当卡槽配置值是某个主形态键时，**实际显示与将种下的有效形态是该主形态列表的第一个次形态**；首次长按切到第二个次形态，之后在列表内循环。
+- 卡槽一旦保存/循环为某个次形态，后续通过它属于哪个 `SeedBankChildren` 列表反查其主形态锚点，继续只在该列表循环；读档/生存模式重新选卡也能正确恢复主形态。
+- `ClickGroups`：每个子数组是一组可相互循环的形态索引；点击时在当前形态所属组内循环到下一个。配置了 `ClickGroups` 但当前形态不在任何组时，点击被消费但不切换。为空/未配置时点击循环整个形态数组（旧行为）。
+- `RegisterPlantFormPool` 会深拷贝配置并按调用方 Owner 归属；同一植物种子形态池冲突（不同 Owner）会抛 `InvalidOperationException`；非法索引 `ArgumentOutOfRangeException`。可用 `GetPlantFormPool` 查询、`ClearPlantFormPool` 清除本 Owner 配置恢复扁平循环。
+- 配置可先于或后于 `RegisterPlantForms`；未注册形态时只能在运行时约束索引，注册后校验。切换池只在玩家官方三路径中限制；第三方 `RequestSwitch` 仍可指定任意合法目标形态（第三方可自行查询 `GetClickNextFormIndex/GetEffectiveSeedBankEntryForm/CycleSeedBankEntryForm/GetLoadoutRootForm` 遵循同一池规则）。
+- 选卡/卡槽持久化：`SeedPacket.mModEntryFormIndex` 保存实际配置值（可能仍是主形态键或已经循环到的次形态）；种子包 SBK3 尾字段原样保存/读回，无需增加存档版本；旧 SBK2/旧档默认值 0 仍兼容。
+
+新增查询辅助：
+
+```csharp
+ModContentRegistry.GetPlantFormPool(int seedType);
+ModContentRegistry.CycleLoadoutEntryForm(int seedType, int current);
+ModContentRegistry.GetEffectiveSeedBankEntryForm(int seedType, int configured);
+ModContentRegistry.CycleSeedBankEntryForm(int seedType, int configured);
+ModContentRegistry.GetLoadoutRootForm(int seedType, int currentForm);
+ModContentRegistry.GetClickNextFormIndex(int seedType, int currentForm);
+```
+
+---
+
 ## 3. 第三方扩展 API
 
 第三方不需要改引擎源码，也不需要注册“触发器类型”；直接在自己的 `OnTick`、`ModEvents` 回调、自定义手势 Hook 或辅助 MOD 中调用统一请求：
@@ -140,7 +202,7 @@ RequestSwitch(object thePlant, int theTargetFormIndex, string theTriggerId,
 
 ## 5. 自检
 
-PC `LAWN.exe --mod-verify` 含「多形态切换体系自检」（9 项）：
+PC `LAWN.exe --mod-verify` 含「多形态切换体系自检」（15 项）：
 
 - 官方触发器恰好三个（Click / LoadoutLongPress / SeedBankLongPress），自定义 trigger 不被误判为官方；
 - 选卡循环 0→1→2→0 与形态名称查询；
@@ -149,3 +211,4 @@ PC `LAWN.exe --mod-verify` 含「多形态切换体系自检」（9 项）：
 - SameForm / InvalidTarget；
 - 官方点击触发 OnClick；关卡内卡槽长按只修改 SeedPacket.mModEntryFormIndex，已种下植物形态/OnClick 计数不变；
 - SeedPacket 变体尾字段往返及旧格式无变体读取为默认 0。
+- 通用 FormPool：选卡只循环主形态；主→次映射；卡槽只在本主形态的次形态池循环；点击按次形态分支循环组切换；主形态锚点反查；清除 FormPool 后恢复扁平旧循环。

@@ -11140,6 +11140,8 @@ namespace Lawn
         public int mModShootInterval;
         public int mModShootCounter;
         public int mModProjectileType;
+        /// <summary>瞬态：该僵尸是否由 SpawnZombieWave 按关卡开始时生成的 mZombiesInWave 计划出场（召唤/墓碑/空投/动态追加等为 false；不存档，读档后的既有僵尸不参与重新转化）。</summary>
+        public bool mModFromInitialWavePlan;
 
 
         public int mBodyMaxHealth;

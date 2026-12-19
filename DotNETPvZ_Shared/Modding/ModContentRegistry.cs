@@ -171,6 +171,7 @@ namespace Lawn.Modding
 		private static readonly Dictionary<int, PlantDefinition> sEnginePlantDefs = new Dictionary<int, PlantDefinition>();
 		private static readonly Dictionary<int, ModPlantFormDefinition[]> sForms = new Dictionary<int, ModPlantFormDefinition[]>();
 		private static readonly Dictionary<int, string> sFormOwners = new Dictionary<int, string>();
+		private static readonly Dictionary<int, ModPlantFormPoolDefinition> sFormPools = new Dictionary<int, ModPlantFormPoolDefinition>();
 
 		private static readonly Dictionary<string, int> sProjectileIds = new Dictionary<string, int>(StringComparer.Ordinal);
 		private static readonly Dictionary<int, ModProjectileDefinition> sProjectiles = new Dictionary<int, ModProjectileDefinition>();
@@ -277,6 +278,86 @@ namespace Lawn.Modding
 				{
 					plantDef.MaxHealth = Math.Max(1, FirstFormMaxHealth(theForms, plantDef.MaxHealth));
 				}
+			}
+		}
+
+		/// <summary>注册/更新某植物的通用 FormPool 切换池配置（按调用程序集 Owner 归属；可先于 RegisterPlantForms 注册，索引在运行时安全校验）。</summary>
+		public static void RegisterPlantFormPool(int theSeedType, ModPlantFormPoolDefinition thePool)
+		{
+			if (thePool == null) throw new ArgumentNullException(nameof(thePool));
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			ModPlantFormDefinition[] forms;
+			bool hasForms = sForms.TryGetValue(theSeedType, out forms) && forms != null && forms.Length > 0;
+			int count = hasForms ? forms.Length : int.MaxValue;
+			int[] loadout = thePool.LoadoutForms != null ? (int[])thePool.LoadoutForms.Clone() : null;
+			if (loadout != null)
+			{
+				for (int i = 0; i < loadout.Length; i++)
+				{
+					if (loadout[i] < 0 || loadout[i] >= count) throw new ArgumentOutOfRangeException(nameof(thePool), "LoadoutForms 包含非法形态索引: " + loadout[i]);
+				}
+				if (loadout.Length == 0) loadout = null;
+			}
+			Dictionary<int, int[]> children = new Dictionary<int, int[]>();
+			if (thePool.SeedBankChildren != null)
+			{
+				foreach (KeyValuePair<int, int[]> kv in thePool.SeedBankChildren)
+				{
+					if (kv.Key < 0 || kv.Key >= count) throw new ArgumentOutOfRangeException(nameof(thePool), "SeedBankChildren 主形态索引非法: " + kv.Key);
+					if (kv.Value == null || kv.Value.Length == 0) throw new ArgumentException("SeedBankChildren 的次形态列表不能为空: " + kv.Key, nameof(thePool));
+					int[] kids = (int[])kv.Value.Clone();
+					for (int i = 0; i < kids.Length; i++)
+					{
+						if (kids[i] < 0 || kids[i] >= count) throw new ArgumentOutOfRangeException(nameof(thePool), "SeedBankChildren 次形态索引非法: " + kids[i]);
+					}
+					children[kv.Key] = kids;
+				}
+			}
+			List<int[]> clickGroups = new List<int[]>();
+			if (thePool.ClickGroups != null)
+			{
+				foreach (int[] group in thePool.ClickGroups)
+				{
+					if (group == null || group.Length == 0) throw new ArgumentException("ClickGroups 不能包含空组", nameof(thePool));
+					int[] copy = (int[])group.Clone();
+					for (int i = 0; i < copy.Length; i++)
+					{
+						if (copy[i] < 0 || copy[i] >= count) throw new ArgumentOutOfRangeException(nameof(thePool), "ClickGroups 形态索引非法: " + copy[i]);
+					}
+					clickGroups.Add(copy);
+				}
+			}
+			lock (sLock)
+			{
+				string oldOwner;
+				if (sFormPools.ContainsKey(theSeedType) && sFormPools[theSeedType] != null && !string.IsNullOrEmpty(sFormPools[theSeedType].OwnerId) && !string.Equals(sFormPools[theSeedType].OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+					throw new InvalidOperationException("植物形态切换池冲突: seed=" + theSeedType + " 已由 MOD " + sFormPools[theSeedType].OwnerId + " 配置，拒绝 " + owner + " 覆盖");
+				ModPlantFormPoolDefinition stored = new ModPlantFormPoolDefinition();
+				stored.OwnerId = owner;
+				stored.LoadoutForms = loadout;
+				stored.SeedBankChildren = children;
+				stored.ClickGroups = clickGroups.ToArray();
+				sFormPools[theSeedType] = stored;
+			}
+		}
+
+		/// <summary>清除调用方 Owner 为指定植物配置的 FormPool；恢复旧版扁平全形态循环。</summary>
+		public static void ClearPlantFormPool(int theSeedType)
+		{
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				ModPlantFormPoolDefinition pool;
+				if (sFormPools.TryGetValue(theSeedType, out pool) && pool != null && string.Equals(pool.OwnerId, owner, StringComparison.OrdinalIgnoreCase)) sFormPools.Remove(theSeedType);
+			}
+		}
+
+		public static ModPlantFormPoolDefinition GetPlantFormPool(int theSeedType)
+		{
+			lock (sLock)
+			{
+				ModPlantFormPoolDefinition pool;
+				return sFormPools.TryGetValue(theSeedType, out pool) ? pool : null;
 			}
 		}
 
@@ -773,10 +854,108 @@ internal static bool TickPlant(Plant thePlant)
 		{
 			ModPlantFormDefinition[] forms;
 			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length <= 1) return 0;
-			// 与对局不同：Loadout 阶段仅按注册顺序循环，不检查冷却/阳光/战斗条件（尚未生成植物实例）。
 			int cur = theCurrentFormIndex;
 			if (cur < 0 || cur >= forms.Length) cur = 0;
+			ModPlantFormPoolDefinition pool;
+			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
+			if (pool != null && pool.LoadoutForms != null && pool.LoadoutForms.Length > 0)
+			{
+				int pos = Array.IndexOf(pool.LoadoutForms, cur);
+				return pool.LoadoutForms[(pos + 1) % pool.LoadoutForms.Length];
+			}
+			// 未配置 FormPool 的旧行为：Loadout 阶段按整个形态数组顺序循环，不检查冷却/阳光。
 			return (cur + 1) % forms.Length;
+		}
+
+		private static bool PoolContains(int[] theList, int theValue)
+		{
+			if (theList == null) return false;
+			for (int i = 0; i < theList.Length; i++) if (theList[i] == theValue) return true;
+			return false;
+		}
+
+		/// <summary>关卡内卡槽实际将种下的形态：若配置了 SeedBankChildren 且当前是主形态，则取该主形态下首次形态；否则原值。</summary>
+		public static int GetEffectiveSeedBankEntryForm(int theSeedType, int theConfiguredFormIndex)
+		{
+			ModPlantFormDefinition[] forms;
+			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length == 0) return theConfiguredFormIndex;
+			int cur = (theConfiguredFormIndex >= 0 && theConfiguredFormIndex < forms.Length) ? theConfiguredFormIndex : 0;
+			ModPlantFormPoolDefinition pool;
+			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
+			if (pool == null || pool.SeedBankChildren == null || pool.SeedBankChildren.Count == 0) return cur;
+			int[] kids;
+			if (pool.SeedBankChildren.TryGetValue(cur, out kids) && kids != null && kids.Length > 0)
+			{
+				if (kids[0] >= 0 && kids[0] < forms.Length) return kids[0];
+			}
+			return cur;
+		}
+
+		/// <summary>关卡内卡槽长按循环池：配置 SeedBankChildren 后，只在当前主形态对应的次形态列表中循环；未配置保持旧版整个形态数组循环。</summary>
+		public static int CycleSeedBankEntryForm(int theSeedType, int theCurrentConfiguredIndex)
+		{
+			ModPlantFormDefinition[] forms;
+			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length <= 1) return theCurrentConfiguredIndex;
+			int cur = theCurrentConfiguredIndex;
+			if (cur < 0 || cur >= forms.Length) cur = 0;
+			ModPlantFormPoolDefinition pool;
+			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
+			if (pool == null || pool.SeedBankChildren == null || pool.SeedBankChildren.Count == 0)
+			{
+				return (cur + 1) % forms.Length;
+			}
+			int[] kids;
+			if (pool.SeedBankChildren.TryGetValue(cur, out kids) && kids != null && kids.Length > 0)
+			{
+				// 配置值还是主形态时，卡槽实际显示/将种下 kids[0]；首次长按切到下一个次形态。
+				if (kids.Length <= 1) return kids[0];
+				return kids[1];
+			}
+			foreach (KeyValuePair<int, int[]> kv in pool.SeedBankChildren)
+			{
+				int[] list = kv.Value;
+				if (list == null || list.Length == 0) continue;
+				int pos = Array.IndexOf(list, cur);
+				if (pos >= 0) return list[(pos + 1) % list.Length];
+			}
+			return cur;
+		}
+
+		/// <summary>从运行期/次形态索引反查选卡 Loadout 主形态（用于生存模式重新选卡与卡槽锚点推断）。</summary>
+		public static int GetLoadoutRootForm(int theSeedType, int theCurrentFormIndex)
+		{
+			ModPlantFormDefinition[] forms;
+			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length == 0) return Math.Max(0, theCurrentFormIndex);
+			int cur = (theCurrentFormIndex >= 0 && theCurrentFormIndex < forms.Length) ? theCurrentFormIndex : 0;
+			ModPlantFormPoolDefinition pool;
+			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
+			if (pool == null || pool.SeedBankChildren == null || pool.SeedBankChildren.Count == 0) return cur;
+			if (pool.SeedBankChildren.ContainsKey(cur)) return cur;
+			foreach (KeyValuePair<int, int[]> kv in pool.SeedBankChildren)
+			{
+				if (PoolContains(kv.Value, cur)) return kv.Key;
+			}
+			if (pool.LoadoutForms != null && PoolContains(pool.LoadoutForms, cur)) return cur;
+			return cur;
+		}
+
+		/// <summary>植物点击的下一形态：配置 ClickGroups 时在当前所属循环组内循环；未配置仍旧整个形态数组顺序循环。</summary>
+		public static int GetClickNextFormIndex(int theSeedType, int theCurrentFormIndex)
+		{
+			ModPlantFormDefinition[] forms;
+			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length == 0) return theCurrentFormIndex;
+			int cur = (theCurrentFormIndex >= 0 && theCurrentFormIndex < forms.Length) ? theCurrentFormIndex : 0;
+			ModPlantFormPoolDefinition pool;
+			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
+			if (pool == null || pool.ClickGroups == null || pool.ClickGroups.Length == 0) return forms.Length > 1 ? (cur + 1) % forms.Length : cur;
+			for (int g = 0; g < pool.ClickGroups.Length; g++)
+			{
+				int[] group = pool.ClickGroups[g];
+				if (group == null || group.Length == 0) continue;
+				int pos = Array.IndexOf(group, cur);
+				if (pos >= 0) return group[(pos + 1) % group.Length];
+			}
+			return cur;
 		}
 
 		public static string GetPlantFormName(int theSeedType, int theFormIndex)
@@ -795,7 +974,8 @@ internal static bool TickPlant(Plant thePlant)
 			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length <= 1) return false;
 			int oldIndex = thePlant.mModFormIndex;
 			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
-			int newIndex = (oldIndex + 1) % forms.Length;
+			int newIndex = GetClickNextFormIndex((int)thePlant.mSeedType, oldIndex);
+			if (newIndex == oldIndex) return true; // FormPool 配置当前点无可点击分支：消费点击但不切换
 			ModPlantFormSwitchOutcome outcome = SwitchFormCore(thePlant, newIndex, ModPlantFormSwitch.TriggerClick, false, true, true, true);
 			if (outcome == ModPlantFormSwitchOutcome.Cooldown || outcome == ModPlantFormSwitchOutcome.InsufficientSun || outcome == ModPlantFormSwitchOutcome.Rejected)
 			{

@@ -331,27 +331,13 @@ namespace EliteWaves
 			if (sEffective == EliteWavesEffective.Disabled) return;
 			if (sEffective == EliteWavesEffective.System2)
 			{
-				if (sPool.Count == 0)
-				{
-					if (sPoolRetryCooldown > 0) { sPoolRetryCooldown--; return; }
-					ResolvePoolForBoard(ModSceneQuery.GameMode(sBoard), "ZombieAdded 重试解析");
-					sPoolRetryCooldown = 128;
-					if (sPool.Count == 0) return;
-				}
-				int denominator = GetEliteChanceDenominator();
-				EliteWavesPoolEntry chosen;
-				if (!EliteWavesSystem2.TryPickForType(sPool, e.ZombieType, denominator, NextUnit, out chosen)) return;
-				bool ok = ModContentRegistry.TransformZombie(e.Zombie, chosen.ArchetypeId, true, false);
-				if (ok)
-				{
-					string msg = "[系统2 命中] " + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + chosen.Id + "(" + chosen.ElitePoints + "点,base=" + chosen.BaseZombieType + ", chance=1/" + denominator + ")";
-					sLastSummary = msg;
-					EliteWavesLog.Info(msg);
-				}
-				else
-				{
-					EliteWavesLog.Warn("[系统2] TransformZombie 失败，保持普通: type=" + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + chosen.Id);
-				}
+				ApplySystem2ToZombie(e, "[系统2 命中]", "[系统2]");
+				return;
+			}
+			// 系统1 只处理关卡开始时 mZombiesInWave 预先计划的出怪；关卡中途动态出现的僵尸（召唤、墓碑、空投、额外生成等）改用系统2随机规则，且不消耗系统1待转化队列/行点数。
+			if (!ModWaveApi.IsPredeterminedWaveSpawn(e.Zombie))
+			{
+				ApplySystem2ToZombie(e, "[系统2 命中/系统1动态怪]", "[系统2/系统1动态怪]");
 				return;
 			}
 			// 系统1：ZombieAdded 内同帧转化，按实际出怪类型匹配队首并贪心填入最低行
@@ -371,6 +357,32 @@ namespace EliteWaves
 				EliteWavesLog.Warn("[系统1] TransformZombie 失败，保持普通且不重试: wave=" + sCurrentWave + " type=" + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + entry.Id);
 			}
 			SaveStateToBoard();
+		}
+
+		/// <summary>系统2随机规则：1/N 概率并按基础原型从允许池加权选择；系统2整关与系统1下未预定的动态僵尸共用。</summary>
+		private static void ApplySystem2ToZombie(ModZombieEventArgs e, string theHitPrefix, string theWarnPrefix)
+		{
+			if (sPool.Count == 0)
+			{
+				if (sPoolRetryCooldown > 0) { sPoolRetryCooldown--; return; }
+				ResolvePoolForBoard(ModSceneQuery.GameMode(sBoard), "ZombieAdded 重试解析");
+				sPoolRetryCooldown = 128;
+				if (sPool.Count == 0) return;
+			}
+			int denominator = GetEliteChanceDenominator();
+			EliteWavesPoolEntry chosen;
+			if (!EliteWavesSystem2.TryPickForType(sPool, e.ZombieType, denominator, NextUnit, out chosen)) return;
+			bool ok = ModContentRegistry.TransformZombie(e.Zombie, chosen.ArchetypeId, true, false);
+			if (ok)
+			{
+				string msg = theHitPrefix + " " + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + chosen.Id + "(" + chosen.ElitePoints + "点,base=" + chosen.BaseZombieType + ", chance=1/" + denominator + ")";
+				sLastSummary = msg;
+				EliteWavesLog.Info(msg);
+			}
+			else
+			{
+				EliteWavesLog.Warn(theWarnPrefix + " TransformZombie 失败，保持普通: type=" + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + chosen.Id);
+			}
 		}
 
 		/// <summary>读档完成（ModSaveApi 数据段还原之后）：恢复系统1本波待转化队列与行点数，读档后继续按原计划转化。</summary>

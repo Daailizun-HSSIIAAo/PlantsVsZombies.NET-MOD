@@ -210,10 +210,11 @@ namespace Lawn
 		{
 			int seedId = this.GetModFormSeedType();
 			if (!Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed(seedId)) return;
-			string formName = Lawn.Modding.ModContentRegistry.GetPlantFormName(seedId, this.mModEntryFormIndex);
-			if (string.IsNullOrEmpty(formName)) formName = "形态" + (this.mModEntryFormIndex + 1);
+			int shownIndex = Lawn.Modding.ModContentRegistry.GetEffectiveSeedBankEntryForm(seedId, this.mModEntryFormIndex);
+			string formName = Lawn.Modding.ModContentRegistry.GetPlantFormName(seedId, shownIndex);
+			if (string.IsNullOrEmpty(formName)) formName = "形态" + (shownIndex + 1);
 			if (formName.Length > 2) formName = formName.Substring(0, 2);
-			string text = "形" + (this.mModEntryFormIndex + 1) + " " + formName;
+			string text = "形" + (shownIndex + 1) + " " + formName;
 			g.SetFont(Resources.FONT_DWARVENTODCRAFT12);
 			int tw = g.StringWidth(text);
 			int bx = Math.Max(2, (this.mWidth - tw) / 2);
@@ -519,16 +520,23 @@ namespace Lawn
 			return (int)seedType;
 		}
 
+		/// <summary>本次种下实际使用的形态索引：由卡槽配置经 FormPool 解析（主形态映到首次形态）。</summary>
+		internal int GetModPlantingEntryForm()
+		{
+			return Lawn.Modding.ModContentRegistry.GetEffectiveSeedBankEntryForm(this.GetModFormSeedType(), this.mModEntryFormIndex);
+		}
+
 		/// <summary>官方关卡内卡槽长按动作：只循环本 SeedPacket 的 mModEntryFormIndex，只影响此后从该槽种下的植物。</summary>
 		internal void HandleModBankLongPress()
 		{
 			int seedId = this.GetModFormSeedType();
 			if (!Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed(seedId)) return;
 			int oldIndex = this.mModEntryFormIndex;
-			int newIndex = Lawn.Modding.ModContentRegistry.CycleLoadoutEntryForm(seedId, oldIndex);
+			int oldEffective = Lawn.Modding.ModContentRegistry.GetEffectiveSeedBankEntryForm(seedId, oldIndex);
+			int newIndex = Lawn.Modding.ModContentRegistry.CycleSeedBankEntryForm(seedId, oldIndex);
 			this.mModEntryFormIndex = newIndex;
 			string formName = Lawn.Modding.ModContentRegistry.GetPlantFormName(seedId, newIndex);
-			Console.WriteLine("[mod_forms] 关卡内卡槽长按: seed=" + (SeedType)seedId + " packetSlot=" + this.mIndex + " 入场形态 " + oldIndex + " -> " + newIndex + " 「" + formName + "」（仅下次种下生效；已种下植物不可长按切换）");
+			Console.WriteLine("[mod_forms] 关卡内卡槽长按: seed=" + (SeedType)seedId + " packetSlot=" + this.mIndex + " 入场形态 " + oldEffective + " -> " + newIndex + " 「" + formName + "」（仅下次种下生效；已种下植物不可长按切换）");
 			if (this.mApp != null) this.mApp.PlaySample(Resources.SOUND_TAP);
 		}
 

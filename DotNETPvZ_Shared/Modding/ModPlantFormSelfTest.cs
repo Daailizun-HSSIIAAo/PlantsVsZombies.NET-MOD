@@ -85,6 +85,57 @@ namespace Lawn.Modding
 				sp3.mModEntryFormIndex = 9;
 				sp3.LoadFromFile(legacy, false);
 				check("legacy SeedPacket packet without variant loads default", sp3.mModEntryFormIndex == 0 && sp3.mPacketType == (SeedType)testSeed);
+				// ---------- 通用 FormPool：主形态 → 次形态 → 点击分支形态 ----------
+				const int poolSeed = 190002;
+				ModPlantFormDefinition[] poolForms = new ModPlantFormDefinition[18];
+				string[] poolNames = new string[] { "主1", "主2", "次11", "次12", "次21", "次22", "分11A", "分11B", "分11C", "分12A", "分12B", "分12C", "分21A", "分21B", "分21C", "分22A", "分22B", "分22C" };
+				for (int i = 0; i < poolForms.Length; i++) poolForms[i] = new ModPlantFormDefinition { Name = poolNames[i] };
+				using (ModContext.Activate(new ModOwner("forms_selftest", "FormsSelfTest", typeof(ModPlantFormSelfTest).Assembly)))
+				{
+					ModContentRegistry.RegisterPlantForms(poolSeed, poolForms);
+					ModPlantFormPoolDefinition pool = new ModPlantFormPoolDefinition();
+					pool.LoadoutForms = new int[] { 0, 1 };
+					pool.SeedBankChildren[0] = new int[] { 2, 3 };
+					pool.SeedBankChildren[1] = new int[] { 4, 5 };
+					pool.ClickGroups = new int[][]
+					{
+						new int[] { 2, 6, 7, 8 }, new int[] { 3, 9, 10, 11 },
+						new int[] { 4, 12, 13, 14 }, new int[] { 5, 15, 16, 17 }
+					};
+					ModContentRegistry.RegisterPlantFormPool(poolSeed, pool);
+				}
+				check("FormPool loadout only cycles primary forms", ModContentRegistry.GetPlantFormName(poolSeed, 0) == "主1" && ModContentRegistry.CycleLoadoutEntryForm(poolSeed, 0) == 1 && ModContentRegistry.CycleLoadoutEntryForm(poolSeed, 1) == 0);
+				check("FormPool seedbank maps primary to its own children pool", ModContentRegistry.GetEffectiveSeedBankEntryForm(poolSeed, 0) == 2 && ModContentRegistry.GetEffectiveSeedBankEntryForm(poolSeed, 1) == 4 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 0) == 3 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 3) == 2 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 1) == 5 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 5) == 4);
+				check("FormPool root inference for repick", ModContentRegistry.GetLoadoutRootForm(poolSeed, 2) == 0 && ModContentRegistry.GetLoadoutRootForm(poolSeed, 3) == 0 && ModContentRegistry.GetLoadoutRootForm(poolSeed, 4) == 1 && ModContentRegistry.GetLoadoutRootForm(poolSeed, 5) == 1);
+				check("FormPool click cycles branch group per secondary", ModContentRegistry.GetClickNextFormIndex(poolSeed, 2) == 6 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 6) == 7 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 8) == 2 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 5) == 15 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 17) == 5 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 0) == 0);
+				SeedPacket poolPacket = (SeedPacket)FormatterServices.GetUninitializedObject(typeof(SeedPacket));
+				poolPacket.mPacketType = (SeedType)poolSeed;
+				poolPacket.mModEntryFormIndex = 0;
+				bool effPrimary = poolPacket.GetModPlantingEntryForm() == 2;
+				poolPacket.HandleModBankLongPress();
+				bool bankChild = poolPacket.mModEntryFormIndex == 3 && poolPacket.GetModPlantingEntryForm() == 3;
+				poolPacket.HandleModBankLongPress();
+				bool bankBack = poolPacket.mModEntryFormIndex == 2;
+				poolPacket.mModEntryFormIndex = 1;
+				bool effOther = poolPacket.GetModPlantingEntryForm() == 4;
+				poolPacket.HandleModBankLongPress();
+				bool otherChild = poolPacket.mModEntryFormIndex == 5 && poolPacket.GetModPlantingEntryForm() == 5;
+				check("FormPool in-level slot keeps primary group while cycling children", effPrimary && bankChild && bankBack && effOther && otherChild);
+				Plant poolPlant = (Plant)FormatterServices.GetUninitializedObject(typeof(Plant));
+				poolPlant.mSeedType = (SeedType)poolSeed;
+				poolPlant.mBoard = board;
+				poolPlant.mModEntryFormIndex = poolPacket.GetModPlantingEntryForm();
+				poolPlant.mModFormIndex = 0;
+				poolPlant.mPlantMaxHealth = 300;
+				poolPlant.mPlantHealth = 300;
+				ModContentRegistry.InitPlant(poolPlant);
+				ModContentRegistry.HandlePlantClick(poolPlant);
+				bool clickedBranch = poolPlant.mModFormIndex == 15; // 选卡主2 → 卡槽默认次22(17? no: root1→次12(3)?)
+				using (ModContext.Activate(new ModOwner("forms_selftest", "FormsSelfTest", typeof(ModPlantFormSelfTest).Assembly)))
+				{
+					ModContentRegistry.ClearPlantFormPool(poolSeed);
+				}
+				check("FormPool clear restores legacy flat cycle", ModContentRegistry.GetPlantFormPool(poolSeed) == null && ModContentRegistry.CycleLoadoutEntryForm(poolSeed, 0) == 1 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 0) == 1 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 6) == 7);
 			}
 			catch (Exception ex)
 			{

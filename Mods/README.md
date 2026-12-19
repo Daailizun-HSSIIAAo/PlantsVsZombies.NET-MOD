@@ -535,3 +535,8 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 ## 植物多形态切换体系
 
 引擎统一提供 Form/Carrier/Scope/Trigger 语言：官方只内置三种——点击已种下的植物（原行为）、关卡外选卡界面长按卡牌选择带入形态、关卡内长按卡槽选择该槽下一次种下的入场形态（植物放下后不能再长按切换）；自动条件（生命/连击/阳光/波次/相邻等）不内置，第三方通过 `ModPlantFormSwitch.RequestSwitch / TrySwitchToNext` 自定义 triggerId 调用。选卡 EntryForm 经 SeedBank/SeedPacket 扩展格式持久化且种下时单向初始化为植物当前形态，运行时切换不回写卡槽；详见 [PLANT_FORM_SWITCHING.md](PLANT_FORM_SWITCHING.md)。
+
+### 通用 FormPool 与精英系统1动态怪
+
+- 多形态新增 `ModPlantFormPoolDefinition` 与 `ModContentRegistry.RegisterPlantFormPool`：`LoadoutForms` 限定选卡主形态池，`SeedBankChildren` 将每个主形态映射到关卡内卡槽可选的次形态池，`ClickGroups` 定义各次形态的点击分支循环组；未配置仍为旧版全形态扁平循环。详见 [PLANT_FORM_SWITCHING.md](PLANT_FORM_SWITCHING.md)。
+- 精英出怪系统1仅处理 `SpawnZombieWave` 按关卡初始 `mZombiesInWave` 计划直接出场的僵尸；关卡中动态出现的未预定僵尸（召唤、墓碑、空投、额外生成等）自动改用系统2随机规则，不消耗系统1待转化队列与行点数；新增 `ModWaveApi.IsPredeterminedWaveSpawn` 查询标记。

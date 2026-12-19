@@ -166,7 +166,7 @@ namespace Lawn
 					ChosenSeed chosenSeed2 = this.mChosenSeeds[(int)mPacketType];
 					chosenSeed2.mRefreshing = seedPacket.mRefreshing;
 					chosenSeed2.mRefreshCounter = seedPacket.mRefreshCounter;
-					chosenSeed2.mModEntryFormIndex = seedPacket.mModEntryFormIndex;
+					chosenSeed2.mModEntryFormIndex = Lawn.Modding.ModContentRegistry.GetLoadoutRootForm((int)seedPacket.mPacketType, seedPacket.mModEntryFormIndex);
 				}
 				this.mBoard.mSeedBank.mNumPackets = 0;
 			}

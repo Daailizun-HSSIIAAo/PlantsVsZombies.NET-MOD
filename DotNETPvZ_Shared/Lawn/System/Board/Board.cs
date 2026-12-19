@@ -1672,50 +1672,59 @@ namespace Lawn
 		public void SpawnZombieWave()
 		{
 			Lawn.Modding.ModEvents.RaiseWaveStarted(this, this.mCurrentWave);
-			this.mChallenge.SpawnZombieWave();
-			if (this.mApp.IsBungeeBlitzLevel())
+			// 只有本方法内按 mZombiesInWave 发起的出怪视为“关卡开始已预先确定”；其他时间/来源的动态 ZombieAdded 标记为 false。
+			this.mModSpawningPredeterminedWave = true;
+			try
 			{
-				BungeeDropGrid theBungeeDropGrid = new BungeeDropGrid();
-				this.SetupBungeeDrop(theBungeeDropGrid);
-				for (int i = 0; i < 50; i++)
+				this.mChallenge.SpawnZombieWave();
+				if (this.mApp.IsBungeeBlitzLevel())
 				{
-					ZombieType zombieType = this.mZombiesInWave[this.mCurrentWave, i];
-					if (zombieType == ZombieType.ZOMBIE_INVALID)
+					BungeeDropGrid theBungeeDropGrid = new BungeeDropGrid();
+					this.SetupBungeeDrop(theBungeeDropGrid);
+					for (int i = 0; i < 50; i++)
 					{
-						break;
+						ZombieType zombieType = this.mZombiesInWave[this.mCurrentWave, i];
+						if (zombieType == ZombieType.ZOMBIE_INVALID)
+						{
+							break;
+						}
+						if (zombieType == ZombieType.ZOMBIE_BUNGEE || zombieType == ZombieType.ZOMBIE_ZAMBONI)
+						{
+							this.AddZombie(zombieType, this.mCurrentWave);
+						}
+						else
+						{
+							this.BungeeDropZombie(theBungeeDropGrid, zombieType);
+						}
 					}
-					if (zombieType == ZombieType.ZOMBIE_BUNGEE || zombieType == ZombieType.ZOMBIE_ZAMBONI)
+				}
+				else
+				{
+					Debug.ASSERT(this.mCurrentWave >= 0 && this.mCurrentWave < 100 && this.mCurrentWave < this.mNumWaves);
+					for (int j = 0; j < 50; j++)
 					{
-						this.AddZombie(zombieType, this.mCurrentWave);
-					}
-					else
-					{
-						this.BungeeDropZombie(theBungeeDropGrid, zombieType);
+						ZombieType zombieType2 = this.mZombiesInWave[this.mCurrentWave, j];
+						if (zombieType2 == ZombieType.ZOMBIE_INVALID)
+						{
+							break;
+						}
+						if (zombieType2 == ZombieType.ZOMBIE_BOBSLED && !this.CanAddBobSled())
+						{
+							for (int k = 0; k < 4; k++)
+							{
+								this.AddZombie(ZombieType.ZOMBIE_NORMAL, this.mCurrentWave);
+							}
+						}
+						else
+						{
+							this.AddZombie(zombieType2, this.mCurrentWave);
+						}
 					}
 				}
 			}
-			else
+			finally
 			{
-				Debug.ASSERT(this.mCurrentWave >= 0 && this.mCurrentWave < 100 && this.mCurrentWave < this.mNumWaves);
-				for (int j = 0; j < 50; j++)
-				{
-					ZombieType zombieType2 = this.mZombiesInWave[this.mCurrentWave, j];
-					if (zombieType2 == ZombieType.ZOMBIE_INVALID)
-					{
-						break;
-					}
-					if (zombieType2 == ZombieType.ZOMBIE_BOBSLED && !this.CanAddBobSled())
-					{
-						for (int k = 0; k < 4; k++)
-						{
-							this.AddZombie(ZombieType.ZOMBIE_NORMAL, this.mCurrentWave);
-						}
-					}
-					else
-					{
-						this.AddZombie(zombieType2, this.mCurrentWave);
-					}
-				}
+				this.mModSpawningPredeterminedWave = false;
 			}
 			if (this.mCurrentWave == this.mNumWaves - 1 && !this.mApp.IsContinuousChallenge())
 			{
@@ -4306,7 +4315,7 @@ namespace Lawn
 				if (this.mSeedBank != null && this.mCursorObject.mSeedBankIndex >= 0 && this.mCursorObject.mSeedBankIndex < this.mSeedBank.mSeedPackets.Length)
 				{
 					SeedPacket entryPacket = this.mSeedBank.mSeedPackets[this.mCursorObject.mSeedBankIndex];
-					if (entryPacket != null) entryFormIndex = entryPacket.mModEntryFormIndex;
+					if (entryPacket != null) entryFormIndex = entryPacket.GetModPlantingEntryForm();
 				}
 				Plant plant = this.AddPlant(num, num2, this.mCursorObject.mType, this.mCursorObject.mImitaterType, entryFormIndex);
 				if (flag)
@@ -6063,6 +6072,7 @@ namespace Lawn
 			}
 			Zombie newZombie = Zombie.GetNewZombie();
 			newZombie.ZombieInitialize(theRow, theZombieType, theVariant, null, theFromWave);
+			newZombie.mModFromInitialWavePlan = this.mModSpawningPredeterminedWave;
 			this.AddToZombieList(newZombie);
 			if (theZombieType == ZombieType.ZOMBIE_BOBSLED && newZombie.IsOnBoard())
 			{
@@ -10652,6 +10662,8 @@ namespace Lawn
 		public int mNumWaves;
 		/// <summary>关卡级 MOD 持久化数据存储：owner → key → value（InitLevel 清空）。</summary>
 		public Dictionary<string, Dictionary<string, string>> mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+		/// <summary>瞬态标记：本帧是否正处于 SpawnZombieWave 按初始 mZombiesInWave 发起出怪；不存档。</summary>
+		internal bool mModSpawningPredeterminedWave;
 		/// <summary>每波规划时实际用于随机出怪的僵尸点数预算（-1=未记录，旧存档按 ComputeWaveZombiePoints 懒重算）。</summary>
 		internal int[] mWaveZombiePoints;
 

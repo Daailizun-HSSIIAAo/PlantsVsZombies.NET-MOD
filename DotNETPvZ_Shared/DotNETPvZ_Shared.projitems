@@ -41,6 +41,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModServiceRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModServiceSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantFormSwitch.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantFormPool.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantFormSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLayoutConfig.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHooks.cs" />
