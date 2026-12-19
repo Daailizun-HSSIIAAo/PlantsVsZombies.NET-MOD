@@ -10434,6 +10434,8 @@ namespace Lawn
 			}
 			// 读取追加的 MOD 数据段（旧档/损坏段安全降级为空，不抛出）。
 			Lawn.Modding.ModSaveLoadedData modSaveLoaded = Lawn.Modding.ModSavePersistence.ReadSection(b);
+			// 按存档内命名空间稳定 Id 表，把旧数字标号重映射为本次启动 MOD 系统实际分配的新数字标号。
+			Lawn.Modding.ModSavePersistence.RemapLoadedContent(this, modSaveLoaded);
 			foreach (Zombie zombie2 in this.mZombies)
 			{
 				zombie2.LoadingComplete();

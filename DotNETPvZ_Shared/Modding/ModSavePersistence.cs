@@ -33,12 +33,22 @@ namespace Lawn.Modding
 		public int Value;
 	}
 
+	/// <summary>存档内“新增内容数字标号 ↔ 命名空间稳定 Id”映射；Kind: 0植物 1子弹 2僵尸原型 3植物形态（TypeId=植物数字Id, SubId=形态索引）。</summary>
+	internal sealed class SavedContentId
+	{
+		public int Kind;
+		public int TypeId;
+		public int SubId;
+		public string NamespacedId;
+	}
+
 	internal sealed class ModSaveLoadedData
 	{
 		public bool HadSection;
 		public readonly List<SavedBoardKv> BoardItems = new List<SavedBoardKv>();
 		public readonly List<SavedEntityKv> EntityItems = new List<SavedEntityKv>();
 		public readonly List<SavedSysInt> SysItems = new List<SavedSysInt>();
+		public readonly List<SavedContentId> ContentItems = new List<SavedContentId>();
 	}
 
 	/// <summary>持久化实体引用：GameObject 用其持久化 id；LawnMower/GridItem 非 GameObject，以列表序号生成负数合成键（同一存档内稳定）。</summary>
@@ -53,7 +63,8 @@ namespace Lawn.Modding
 	internal static class ModSavePersistence
 	{
 		internal const int SectionMagic = 0x3153444D; // 'MDS1' little-endian
-		internal const int SectionVersion = 1;
+	internal const int SectionVersion = 2;
+	internal const int LegacySectionVersion = 1;
 		internal const int MaxValueBytes = 64 * 1024;
 		internal const int MaxOwnerCarrierBytes = 256 * 1024;
 		internal const int MaxSectionTotalBytes = 1024 * 1024;
@@ -188,6 +199,12 @@ namespace Lawn.Modding
 		}
 
 		// ================= 写入存档段 =================
+		private static List<SavedContentId> CollectContentManifest()
+		{
+			try { return ModContentRegistry.BuildSaveContentManifest(); }
+			catch (Exception ex) { Log("收集内容命名空间表异常（已忽略）: " + ex.Message); return new List<SavedContentId>(); }
+		}
+
 		internal static void WriteSection(Sexy.Buffer theBuffer, Board theBoard)
 		{
 			try
@@ -280,7 +297,8 @@ namespace Lawn.Modding
 						}
 					}
 				}
-				if (boardItems.Count == 0 && entityItems.Count == 0 && sysItems.Count == 0) return;
+				List<SavedContentId> contentItems = CollectContentManifest();
+				if (boardItems.Count == 0 && entityItems.Count == 0 && sysItems.Count == 0 && contentItems.Count == 0) return;
 				byte[] payload;
 				using (MemoryStream ms = new MemoryStream())
 				using (BinaryWriter w = new BinaryWriter(ms, sUtf8, true))
@@ -291,6 +309,8 @@ namespace Lawn.Modding
 					for (int i = 0; i < entityItems.Count; i++) { w.Write(entityItems[i].EntityId); WriteString(w, entityItems[i].Owner); WriteString(w, entityItems[i].Key); WriteString(w, entityItems[i].Value); }
 					w.Write(sysItems.Count);
 					for (int i = 0; i < sysItems.Count; i++) { w.Write(sysItems[i].EntityId); w.Write(sysItems[i].FieldIndex); w.Write(sysItems[i].Value); }
+					w.Write(contentItems.Count);
+					for (int i = 0; i < contentItems.Count; i++) { w.Write(contentItems[i].Kind); w.Write(contentItems[i].TypeId); w.Write(contentItems[i].SubId); WriteString(w, contentItems[i].NamespacedId ?? string.Empty); }
 					w.Flush();
 					payload = ms.ToArray();
 				}
@@ -382,7 +402,7 @@ namespace Lawn.Modding
 					Log("MOD 数据段长度非法，整段丢弃: length=" + length + " remaining=" + payloadRemaining);
 					return result;
 				}
-				if (version != SectionVersion)
+				if (version != SectionVersion && version != LegacySectionVersion)
 				{
 					Log("MOD 数据段版本不识别，按长度跳过: version=" + version + " length=" + length);
 					theBuffer.mData.Seek(length, SeekOrigin.Current);
@@ -426,6 +446,17 @@ namespace Lawn.Modding
 						item.EntityId = r.ReadInt32(); item.FieldIndex = r.ReadInt32(); item.Value = r.ReadInt32();
 						result.SysItems.Add(item);
 					}
+					if (version >= 2 && ms.Position < ms.Length)
+					{
+						int contentCount = r.ReadInt32();
+						ValidateCount(contentCount, "contentCount");
+						for (int i = 0; i < contentCount; i++)
+						{
+							SavedContentId item = new SavedContentId();
+							item.Kind = r.ReadInt32(); item.TypeId = r.ReadInt32(); item.SubId = r.ReadInt32(); item.NamespacedId = ReadString(r, ms);
+							result.ContentItems.Add(item);
+						}
+					}
 				}
 				result.HadSection = true;
 				return result;
@@ -453,6 +484,112 @@ namespace Lawn.Modding
 		}
 
 		// ================= 读档后还原 =================
+		private static int MapId(Dictionary<int, int> map, int oldId)
+		{
+			int mapped;
+			return map != null && map.TryGetValue(oldId, out mapped) ? mapped : oldId;
+		}
+
+		/// <summary>
+		/// 读档前按存档命名空间表把旧数字标号映射为当前 MOD 系统分配的新数字标号：
+		/// 植物 SeedType、SeedPacket、子弹 ProjectileType、僵尸 mModZombieDefId/mModProjectileType、植物形态索引及系统条目。
+		/// 同 Id 的 MOD 新增/移除/加载顺序变化不会再把旧数字解释成别的类。
+		/// </summary>
+		internal static void RemapLoadedContent(Board theBoard, ModSaveLoadedData theData)
+		{
+			if (theBoard == null || theData == null || theData.ContentItems.Count == 0) return;
+			try
+			{
+				Dictionary<int, int>[] maps = new Dictionary<int, int>[] { new Dictionary<int, int>(), new Dictionary<int, int>(), new Dictionary<int, int>() };
+				Dictionary<int, Dictionary<int, int>> formMaps = new Dictionary<int, Dictionary<int, int>>();
+				for (int i = 0; i < theData.ContentItems.Count; i++)
+				{
+					SavedContentId item = theData.ContentItems[i];
+					if (item == null || string.IsNullOrEmpty(item.NamespacedId)) continue;
+					if (item.Kind >= 0 && item.Kind <= 2)
+					{
+						int newId = -1;
+						bool ok = item.Kind == 0 ? ModContentRegistry.TryGetPlantSeedTypeById(item.NamespacedId, out newId) : item.Kind == 1 ? ModContentRegistry.TryGetProjectileTypeById(item.NamespacedId, out newId) : ModContentRegistry.TryGetZombieArchetypeId(item.NamespacedId, out newId);
+						if (ok) maps[item.Kind][item.TypeId] = newId;
+						else Log("读档内容映射：当前未加载 " + item.NamespacedId + "（保留旧数字 " + item.TypeId + "）");
+					}
+					else if (item.Kind == 3)
+					{
+						int newSeed = MapId(maps[0], item.TypeId);
+						ModPlantFormDefinition[] newForms = ModContentRegistry.GetPlantForms(newSeed);
+						int newFormIndex = -1;
+						for (int f = 0; f < newForms.Length; f++) if (newForms[f] != null && string.Equals(newForms[f].NamespacedId, item.NamespacedId, StringComparison.OrdinalIgnoreCase)) { newFormIndex = f; break; }
+						if (newFormIndex >= 0)
+						{
+							Dictionary<int, int> fm;
+							if (!formMaps.TryGetValue(item.TypeId, out fm)) { fm = new Dictionary<int, int>(); formMaps[item.TypeId] = fm; }
+							fm[item.SubId] = newFormIndex;
+						}
+						else Log("读档形态映射：当前未找到 " + item.NamespacedId + "（保留旧索引 " + item.SubId + "）");
+					}
+				}
+				Dictionary<int, int> plantOldSeeds = new Dictionary<int, int>();
+				foreach (Plant plant in theBoard.mPlants)
+				{
+					if (plant == null) continue;
+					int oldSeed = (int)plant.mSeedType;
+					plantOldSeeds[plant.ModSaveId] = oldSeed;
+					int newSeed = MapId(maps[0], oldSeed);
+					plant.mSeedType = (SeedType)newSeed;
+					Dictionary<int, int> fm;
+					if (formMaps.TryGetValue(oldSeed, out fm))
+					{
+						int mappedForm;
+						if (fm.TryGetValue(plant.mModFormIndex, out mappedForm)) plant.mModFormIndex = mappedForm;
+					}
+				}
+				foreach (Projectile projectile in theBoard.mProjectiles)
+				{
+					if (projectile == null) continue;
+					projectile.mProjectileType = (ProjectileType)MapId(maps[1], (int)projectile.mProjectileType);
+				}
+				foreach (Zombie zombie in theBoard.mZombies)
+				{
+					if (zombie == null) continue;
+					zombie.mModZombieDefId = MapId(maps[2], zombie.mModZombieDefId);
+					zombie.mModProjectileType = MapId(maps[1], zombie.mModProjectileType);
+				}
+				if (theBoard.mSeedBank != null && theBoard.mSeedBank.mSeedPackets != null)
+				{
+					for (int i = 0; i < theBoard.mSeedBank.mSeedPackets.Length; i++)
+					{
+						SeedPacket packet = theBoard.mSeedBank.mSeedPackets[i];
+						if (packet == null) continue;
+						int oldSeed = (int)packet.mPacketType;
+						packet.mPacketType = (SeedType)MapId(maps[0], oldSeed);
+						Dictionary<int, int> fm;
+						if (formMaps.TryGetValue(oldSeed, out fm))
+						{
+							int mappedForm;
+							if (fm.TryGetValue(packet.mModEntryFormIndex, out mappedForm)) packet.mModEntryFormIndex = mappedForm;
+						}
+					}
+				}
+				for (int i = 0; i < theData.SysItems.Count; i++)
+				{
+					SavedSysInt item = theData.SysItems[i];
+					if (item.FieldIndex == 0) item.Value = MapId(maps[2], item.Value);
+					else if (item.FieldIndex == 3) item.Value = MapId(maps[1], item.Value);
+					else if (item.FieldIndex == 4)
+					{
+						int oldSeed;
+						Dictionary<int, int> fm;
+						if (plantOldSeeds.TryGetValue(item.EntityId, out oldSeed) && formMaps.TryGetValue(oldSeed, out fm))
+						{
+							int mappedForm;
+							if (fm.TryGetValue(item.Value, out mappedForm)) item.Value = mappedForm;
+						}
+					}
+				}
+			}
+			catch (Exception ex) { Log("内容命名空间映射异常（已忽略，继续读取）: " + ex.Message); }
+		}
+
 		internal static void ApplyLoaded(Board theBoard, ModSaveLoadedData theData)
 		{
 			if (theBoard == null || theData == null) return;

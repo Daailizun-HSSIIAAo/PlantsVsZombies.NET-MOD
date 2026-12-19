@@ -10,6 +10,7 @@ namespace Lawn.Modding
 	public sealed class ModPlantFormPoolDefinition
 	{
 		public string OwnerId = string.Empty;
+		internal readonly HashSet<string> ContributorOwners = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		/// <summary>选卡界面长按循环的主形态索引顺序；为空表示使用全部形态默认顺序。</summary>
 		public int[] LoadoutForms;
 		/// <summary>主形态索引 → 关卡内该主形态对应的卡槽可选次形态索引顺序；为空表示不启用分级，仍按全部形态循环。</summary>

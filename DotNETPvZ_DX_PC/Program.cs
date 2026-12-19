@@ -100,14 +100,15 @@ namespace DotNETPvZ
             bool modServiceSelfTest = Lawn.Modding.ModServiceSelfTest.Run(sb);
             bool modPlantFormSelfTest = Lawn.Modding.ModPlantFormSelfTest.Run(sb);
             bool modUiContentSelfTest = Lawn.Modding.ModUiContentSelfTest.Run(sb);
-            sb.AppendLine(result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest ? "结果: PASS" : "结果: FAIL");
+            bool modNamespaceSelfTest = Lawn.Modding.ModNamespaceSelfTest.Run(sb);
+            sb.AppendLine(result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest ? "结果: PASS" : "结果: FAIL");
             try
             {
                 File.WriteAllText(Path.Combine(baseDir, "mod_verify_report.txt"), sb.ToString());
             }
             catch { }
             try { Console.Out.Write(sb.ToString()); } catch { }
-            Environment.ExitCode = (result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest) ? 0 : 2;
+            Environment.ExitCode = (result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest) ? 0 : 2;
         }
 
         /// <summary>自动全量 Hook 运行时桥自检（仅当 LAWN 已由 tools\ModHooksGen 注入时执行）。</summary>

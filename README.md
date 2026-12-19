@@ -198,6 +198,7 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 - [可选依赖与可选 API 调用（optionalDependencies）](Mods/OPTIONAL_DEPENDENCIES.md)
 - [引擎服务契约（ModServiceRegistry）](Mods/SERVICE_CONTRACTS.md)
 - [植物多形态切换体系（三种官方方式 + 第三方扩展）](Mods/PLANT_FORM_SWITCHING.md)
+- [命名空间化内容与附加形态、存档标号映射](Mods/NAMESPACED_CONTENT.md)
 
 ### 最小事件 MOD 示例
 
@@ -302,6 +303,7 @@ PlantsVsZombies.NET/
 - `--mod-verify` 内置「MOD 自定义存档自检」：**21 项**断言，覆盖存档段往返、全部实体类型、8 个 mMod* 字段还原、开放读取/写入隔离、64KB/256KB/1MB 上限、坏段降级、nextId 修复、卸载清理与 `LevelLoaded` 事件。
 - `--mod-verify` 内置「引擎服务契约自检」：覆盖 Typed 服务接口、委托操作、版本/优先级择优、Owner 覆盖与卸载清理。
 - `--mod-verify` 内置「关卡名/僵尸着色自检」：3 项，覆盖自定义关卡 HUD 名称查询、僵尸原型着色的应用/清除与读档重套。
+- `--mod-verify` 内置「命名空间内容/附加形态/读档标号重映射自检」：5 项，覆盖多 MOD 同名内容隔离、附加形态与多形态池合并、存档命名空间表重映射。
 - `--mod-verify` 内置「多形态切换体系自检」：**15 项**断言，覆盖恰好三种官方触发器、选卡循环/入场形态初始化、第三方统一切换、关卡内卡槽长按只改卡槽不改已种植物、选卡变体序列化，以及通用 `FormPool` 的主形态/次形态/点击分支分级切换池与清除回退。
 - Android：已在 MuMu 模拟器与 Android 16 实体手机验证完整管线构建、安装启动、MOD 加载与主要 UI 修复。
 

@@ -40,6 +40,8 @@ namespace Lawn.Modding
 		public bool IsActive { get; internal set; }
 		/// <summary>唯一标识（重复注册覆盖）。</summary>
 		public string Id = string.Empty;
+		/// <summary>引擎分配的命名空间稳定 Id：ownerId:localId；存档按此恢复，不依赖数字 ProjectileType。</summary>
+		public string NamespacedId = string.Empty;
 		public string Name = string.Empty;
 		/// <summary>视觉基线：原版 ProjectileType 的 int 值（0=豌豆,1=冰豌豆,7=星星,2=卷心菜,3=西瓜等）。</summary>
 		public int VisualType = 0;
@@ -75,6 +77,8 @@ namespace Lawn.Modding
 		public string OwnerId = string.Empty;
 		public bool IsActive { get; internal set; }
 		public string Id = string.Empty;
+		/// <summary>引擎分配的命名空间稳定 Id：ownerId:localId；存档按此恢复，不依赖数字 SeedType。</summary>
+		public string NamespacedId = string.Empty;
 		public string Name = string.Empty;
 		/// <summary>外观/动画复用的原版植物 SeedType int 值（0~52）。</summary>
 		public int VisualSeedType = 0;
@@ -99,6 +103,10 @@ namespace Lawn.Modding
 	public sealed class ModPlantFormDefinition
 	{
 		public string OwnerId = string.Empty;
+		/// <summary>Owner 命名空间内的稳定形态本地 Id；为空时注册阶段自动使用 form&lt;本贡献内序号&gt;。存档按 NamespacedId 恢复形态，不依赖运行时索引。</summary>
+		public string Id = string.Empty;
+		/// <summary>引擎分配的全局唯一命名空间形态 Id：ownerId:localFormId；随关卡存档记录以抵抗加载顺序/新增 MOD 引起的变化。</summary>
+		public string NamespacedId = string.Empty;
 		public string Name = string.Empty;
 		public string Mechanic = string.Empty;
 		/// <summary>每周期产出阳光数量（0=不产阳光，50=普通阳光，100=双阳光）。</summary>
@@ -130,6 +138,8 @@ namespace Lawn.Modding
 		public string OwnerId = string.Empty;
 		public bool IsActive { get; internal set; }
 		public string Id = string.Empty;
+		/// <summary>引擎分配的命名空间稳定 Id：ownerId:localId；存档按此恢复，不依赖数字原型 Id。</summary>
+		public string NamespacedId = string.Empty;
 		public string Name = string.Empty;
 		/// <summary>基础战斗逻辑与原版 ZombieType int 值（默认 0=普通僵尸）。</summary>
 		public int BaseZombieType = 0;
@@ -170,7 +180,8 @@ namespace Lawn.Modding
 		private static readonly Dictionary<int, ModPlantDefinition> sPlants = new Dictionary<int, ModPlantDefinition>();
 		private static readonly Dictionary<int, PlantDefinition> sEnginePlantDefs = new Dictionary<int, PlantDefinition>();
 		private static readonly Dictionary<int, ModPlantFormDefinition[]> sForms = new Dictionary<int, ModPlantFormDefinition[]>();
-		private static readonly Dictionary<int, string> sFormOwners = new Dictionary<int, string>();
+		private sealed class FormContribution { public string OwnerId; public ModPlantFormDefinition[] Forms; }
+		private static readonly Dictionary<int, List<FormContribution>> sFormContributions = new Dictionary<int, List<FormContribution>>();
 		private static readonly Dictionary<int, ModPlantFormPoolDefinition> sFormPools = new Dictionary<int, ModPlantFormPoolDefinition>();
 
 		private static readonly Dictionary<string, int> sProjectileIds = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -198,6 +209,70 @@ namespace Lawn.Modding
 
 		// ================= 注册 API =================
 
+		/// <summary>引擎命名空间规范化：所有 MOD 内容/形态的稳定键为 ownerId:localId；同一本地名在不同 MOD 下天然隔离。</summary>
+		private static string CanonicalNamespacedId(string theOwner, string theLocalId)
+		{
+			string owner = string.IsNullOrEmpty(theOwner) ? "unknown" : theOwner;
+			string raw = theLocalId ?? string.Empty;
+			string prefix = owner + ":";
+			if (raw.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) raw = raw.Substring(prefix.Length);
+			return owner + ":" + raw;
+		}
+
+		private static void RebuildFormsLocked(int theSeedType)
+		{
+			List<FormContribution> contribs;
+			if (!sFormContributions.TryGetValue(theSeedType, out contribs) || contribs == null || contribs.Count == 0)
+			{
+				sForms.Remove(theSeedType);
+				return;
+			}
+			List<ModPlantFormDefinition> merged = new List<ModPlantFormDefinition>();
+			for (int c = 0; c < contribs.Count; c++)
+			{
+				if (contribs[c] != null && contribs[c].Forms != null) merged.AddRange(contribs[c].Forms);
+			}
+			if (merged.Count == 0) sForms.Remove(theSeedType);
+			else sForms[theSeedType] = merged.ToArray();
+		}
+
+		private static void SetFormContributionLocked(int theSeedType, string theOwner, ModPlantFormDefinition[] theForms)
+		{
+			if (theForms == null || theForms.Length == 0) throw new ArgumentException("至少需要一个形态");
+			string owner = string.IsNullOrEmpty(theOwner) ? "unknown" : theOwner;
+			HashSet<string> localIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			string prefix = owner + ":";
+			for (int i = 0; i < theForms.Length; i++)
+			{
+				if (theForms[i] == null) throw new ArgumentException("形态列表不能包含 null");
+				string localId = theForms[i].Id;
+				if (string.IsNullOrEmpty(localId)) localId = "form" + i;
+				if (localId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) localId = localId.Substring(prefix.Length);
+				if (!localIds.Add(localId)) throw new InvalidOperationException("同一 MOD 对植物 seed=" + theSeedType + " 注册了重复形态本地 Id: " + localId);
+				theForms[i].OwnerId = owner;
+				theForms[i].Id = localId;
+				theForms[i].NamespacedId = owner + ":" + localId;
+			}
+			List<FormContribution> contribs;
+			if (!sFormContributions.TryGetValue(theSeedType, out contribs) || contribs == null)
+			{
+				contribs = new List<FormContribution>();
+				sFormContributions[theSeedType] = contribs;
+			}
+			bool replaced = false;
+			for (int i = 0; i < contribs.Count; i++)
+			{
+				if (contribs[i] != null && string.Equals(contribs[i].OwnerId, owner, StringComparison.OrdinalIgnoreCase))
+				{
+					contribs[i] = new FormContribution { OwnerId = owner, Forms = theForms };
+					replaced = true;
+					break;
+				}
+			}
+			if (!replaced) contribs.Add(new FormContribution { OwnerId = owner, Forms = theForms });
+			RebuildFormsLocked(theSeedType);
+		}
+
 		/// <summary>注册新植物，返回分配给它的自定义 SeedType 数值（>=100）。</summary>
 		public static int RegisterPlant(ModPlantDefinition theDef)
 		{
@@ -206,26 +281,16 @@ namespace Lawn.Modding
 				throw new ArgumentException("植物定义与 Id 不能为空");
 			}
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			string namespacedKey = CanonicalNamespacedId(owner, theDef.Id);
 			lock (sLock)
 			{
 				int existing;
-				if (sPlantIds.TryGetValue(theDef.Id, out existing))
+				if (sPlantIds.TryGetValue(namespacedKey, out existing))
 				{
-					ModPlantDefinition old;
-					if (sPlants.TryGetValue(existing, out old) && old != null && !string.IsNullOrEmpty(old.OwnerId) && !string.Equals(old.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
-						throw new InvalidOperationException("植物 Id 冲突: " + theDef.Id + " 已属于 MOD " + old.OwnerId + "，拒绝 " + owner + " 覆盖");
-				}
-			}
-			lock (sLock)
-			{
-				int existing;
-				if (sPlantIds.TryGetValue(theDef.Id, out existing))
-				{
-					theDef.OwnerId = owner; theDef.IsActive = true;
+					theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
 					sPlants[existing] = theDef;
 					ModPlantFormDefinition form = FromPlantDefinition(theDef); form.OwnerId = owner;
-					sForms[existing] = new ModPlantFormDefinition[] { form };
-					sFormOwners[existing] = owner;
+					SetFormContributionLocked(existing, owner, new ModPlantFormDefinition[] { form });
 					sEnginePlantDefs[existing] = BuildEnginePlantDef(existing, theDef);
 					sDisabledFormSeeds.Remove(existing);
 					sSelectableCache = null;
@@ -236,15 +301,14 @@ namespace Lawn.Modding
 					throw new InvalidOperationException("自定义植物数量已达上限");
 				}
 				int seedId = sNextPlantSeed++;
-				theDef.OwnerId = owner; theDef.IsActive = true;
-				sPlantIds[theDef.Id] = seedId;
+				theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
+				sPlantIds[namespacedKey] = seedId;
 				sPlants[seedId] = theDef;
 				ModPlantFormDefinition firstForm = FromPlantDefinition(theDef); firstForm.OwnerId = owner;
-				sForms[seedId] = new ModPlantFormDefinition[] { firstForm };
-				sFormOwners[seedId] = owner;
+				SetFormContributionLocked(seedId, owner, new ModPlantFormDefinition[] { firstForm });
 				sEnginePlantDefs[seedId] = BuildEnginePlantDef(seedId, theDef);
 				sSelectableCache = null;
-				Console.WriteLine("[mod_content] 注册新植物 " + theDef.Id + " -> seedId=" + seedId + " (" + theDef.Name + ")");
+				Console.WriteLine("[mod_content] 注册新植物 " + namespacedKey + " -> seedId=" + seedId + " (" + theDef.Name + ")");
 				return seedId;
 			}
 		}
@@ -259,19 +323,8 @@ namespace Lawn.Modding
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			lock (sLock)
 			{
-				string oldOwner;
-				if (sFormOwners.TryGetValue(theSeedType, out oldOwner) && !string.IsNullOrEmpty(oldOwner) && !string.Equals(oldOwner, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase)
-					&& sForms.ContainsKey(theSeedType) && sForms[theSeedType] != null && sForms[theSeedType].Length > 0)
-				{
-					throw new InvalidOperationException("植物形态槽位冲突: seed=" + theSeedType + " 已由 MOD " + oldOwner + " 接管，拒绝 " + owner + " 覆盖");
-				}
-				for (int i = 0; i < theForms.Length; i++)
-				{
-					if (theForms[i] == null) throw new ArgumentException("形态列表不能包含 null");
-					theForms[i].OwnerId = owner;
-				}
-				sForms[theSeedType] = theForms;
-				sFormOwners[theSeedType] = owner;
+				// 命名空间化附加形态：每个 Owner 贡献自己的形态段；同 Owner 重注册替换自己的段，不同 Owner 追加共存，不再整槽冲突。
+				SetFormContributionLocked(theSeedType, owner, theForms);
 				sDisabledFormSeeds.Remove(theSeedType);
 				ModPlantDefinition plantDef;
 				if (sPlants.TryGetValue(theSeedType, out plantDef))
@@ -329,11 +382,33 @@ namespace Lawn.Modding
 			}
 			lock (sLock)
 			{
-				string oldOwner;
-				if (sFormPools.ContainsKey(theSeedType) && sFormPools[theSeedType] != null && !string.IsNullOrEmpty(sFormPools[theSeedType].OwnerId) && !string.Equals(sFormPools[theSeedType].OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
-					throw new InvalidOperationException("植物形态切换池冲突: seed=" + theSeedType + " 已由 MOD " + sFormPools[theSeedType].OwnerId + " 配置，拒绝 " + owner + " 覆盖");
+				ModPlantFormPoolDefinition existing;
+				if (sFormPools.TryGetValue(theSeedType, out existing) && existing != null && !string.Equals(existing.OwnerId, owner, StringComparison.OrdinalIgnoreCase))
+				{
+					// 同一植物的多个 MOD 形态池共存：按各 Owner 注册顺序合并池条目（Loadout 主形态序列拼接、主→次映射并集、点击组拼接），互不覆盖。
+					existing.ContributorOwners.Add(owner);
+					List<int> mergedLoadout = new List<int>(existing.LoadoutForms ?? new int[0]);
+					if (loadout != null) foreach (int v in loadout) if (!mergedLoadout.Contains(v)) mergedLoadout.Add(v);
+					existing.LoadoutForms = mergedLoadout.Count > 0 ? mergedLoadout.ToArray() : null;
+					foreach (KeyValuePair<int, int[]> kv in children)
+					{
+						int[] oldKids;
+						if (existing.SeedBankChildren.TryGetValue(kv.Key, out oldKids) && oldKids != null)
+						{
+							List<int> mergedKids = new List<int>(oldKids);
+							foreach (int v in kv.Value) if (!mergedKids.Contains(v)) mergedKids.Add(v);
+							existing.SeedBankChildren[kv.Key] = mergedKids.ToArray();
+						}
+						else existing.SeedBankChildren[kv.Key] = kv.Value;
+					}
+					List<int[]> mergedGroups = new List<int[]>(existing.ClickGroups ?? new int[0][]);
+					foreach (int[] g in clickGroups) mergedGroups.Add(g);
+					existing.ClickGroups = mergedGroups.ToArray();
+					return;
+				}
 				ModPlantFormPoolDefinition stored = new ModPlantFormPoolDefinition();
 				stored.OwnerId = owner;
+				stored.ContributorOwners.Add(owner);
 				stored.LoadoutForms = loadout;
 				stored.SeedBankChildren = children;
 				stored.ClickGroups = clickGroups.ToArray();
@@ -348,7 +423,7 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				ModPlantFormPoolDefinition pool;
-				if (sFormPools.TryGetValue(theSeedType, out pool) && pool != null && string.Equals(pool.OwnerId, owner, StringComparison.OrdinalIgnoreCase)) sFormPools.Remove(theSeedType);
+				if (sFormPools.TryGetValue(theSeedType, out pool) && pool != null && pool.ContributorOwners.Contains(owner)) sFormPools.Remove(theSeedType);
 			}
 		}
 
@@ -369,25 +444,23 @@ namespace Lawn.Modding
 				throw new ArgumentException("子弹定义与 Id 不能为空");
 			}
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			string namespacedKey = CanonicalNamespacedId(owner, theDef.Id);
 			lock (sLock)
 			{
 				int existing;
-				if (sProjectileIds.TryGetValue(theDef.Id, out existing))
+				if (sProjectileIds.TryGetValue(namespacedKey, out existing))
 				{
-					ModProjectileDefinition old;
-					if (sProjectiles.TryGetValue(existing, out old) && old != null && !string.IsNullOrEmpty(old.OwnerId) && !string.Equals(old.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
-						throw new InvalidOperationException("子弹 Id 冲突: " + theDef.Id + " 已属于 MOD " + old.OwnerId + "，拒绝 " + owner + " 覆盖");
-					theDef.OwnerId = owner; theDef.IsActive = true;
+					theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
 					sProjectiles[existing] = theDef;
 					sEngineProjectileDefs[existing] = new ProjectileDefinition((ProjectileType)existing, 0, theDef.Damage);
 					return existing;
 				}
 				int typeId = sNextProjectileType++;
-				theDef.OwnerId = owner; theDef.IsActive = true;
-				sProjectileIds[theDef.Id] = typeId;
+				theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
+				sProjectileIds[namespacedKey] = typeId;
 				sProjectiles[typeId] = theDef;
 				sEngineProjectileDefs[typeId] = new ProjectileDefinition((ProjectileType)typeId, 0, theDef.Damage);
-				Console.WriteLine("[mod_content] 注册新子弹 " + theDef.Id + " -> projectileType=" + typeId + " (" + theDef.Name + ", damage=" + theDef.Damage + ", fromZombie=" + theDef.FromZombie + ")");
+				Console.WriteLine("[mod_content] 注册新子弹 " + namespacedKey + " -> projectileType=" + typeId + " (" + theDef.Name + ", damage=" + theDef.Damage + ", fromZombie=" + theDef.FromZombie + ")");
 				return typeId;
 			}
 		}
@@ -400,28 +473,49 @@ namespace Lawn.Modding
 				throw new ArgumentException("僵尸原型定义与 Id 不能为空");
 			}
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			string namespacedKey = CanonicalNamespacedId(owner, theDef.Id);
 			lock (sLock)
 			{
 				int existing;
-				if (sZombieIds.TryGetValue(theDef.Id, out existing))
+				if (sZombieIds.TryGetValue(namespacedKey, out existing))
 				{
-					ModZombieArchetypeDefinition old;
-					if (sZombies.TryGetValue(existing, out old) && old != null && !string.IsNullOrEmpty(old.OwnerId) && !string.Equals(old.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
-						throw new InvalidOperationException("僵尸原型 Id 冲突: " + theDef.Id + " 已属于 MOD " + old.OwnerId + "，拒绝 " + owner + " 覆盖");
-					theDef.OwnerId = owner; theDef.IsActive = true;
+					theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
 					sZombies[existing] = theDef;
 					return existing;
 				}
 				int id = sNextZombieId++;
-				theDef.OwnerId = owner; theDef.IsActive = true;
-				sZombieIds[theDef.Id] = id;
+				theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
+				sZombieIds[namespacedKey] = id;
 				sZombies[id] = theDef;
-				Console.WriteLine("[mod_content] 注册僵尸原型 " + theDef.Id + " -> archetypeId=" + id + " (" + theDef.Name + ", 精英点数=" + theDef.ElitePoints + ")");
+				Console.WriteLine("[mod_content] 注册僵尸原型 " + namespacedKey + " -> archetypeId=" + id + " (" + theDef.Name + ", 精英点数=" + theDef.ElitePoints + ")");
 				return id;
 			}
 		}
 
 		// ================= 查询 API（公开） =================
+
+		/// <summary>构建关卡存档内容表：每个自定义植物/子弹/僵尸原型及每种形态的“运行时数字标号 → owner:local 稳定 Id”。</summary>
+		internal static List<SavedContentId> BuildSaveContentManifest()
+		{
+			List<SavedContentId> list = new List<SavedContentId>();
+			lock (sLock)
+			{
+				foreach (KeyValuePair<string, int> kv in sPlantIds) list.Add(new SavedContentId { Kind = 0, TypeId = kv.Value, SubId = 0, NamespacedId = kv.Key });
+				foreach (KeyValuePair<string, int> kv in sProjectileIds) list.Add(new SavedContentId { Kind = 1, TypeId = kv.Value, SubId = 0, NamespacedId = kv.Key });
+				foreach (KeyValuePair<string, int> kv in sZombieIds) list.Add(new SavedContentId { Kind = 2, TypeId = kv.Value, SubId = 0, NamespacedId = kv.Key });
+				foreach (KeyValuePair<int, ModPlantFormDefinition[]> kv in sForms)
+				{
+					if (kv.Value == null) continue;
+					for (int i = 0; i < kv.Value.Length; i++)
+					{
+						ModPlantFormDefinition form = kv.Value[i];
+						if (form == null || string.IsNullOrEmpty(form.NamespacedId)) continue;
+						list.Add(new SavedContentId { Kind = 3, TypeId = kv.Key, SubId = i, NamespacedId = form.NamespacedId });
+					}
+				}
+			}
+			return list;
+		}
 
 		public static bool IsCustomPlant(int theSeedType)
 		{
@@ -576,11 +670,27 @@ namespace Lawn.Modding
 
 		// ================= P0：公开 Id 解析、启用状态与注销 =================
 
+		private static bool TryResolveNamespacedId(Dictionary<string, int> theIds, string theInput, out int theNumericId)
+		{
+			theNumericId = -1;
+			if (string.IsNullOrEmpty(theInput)) return false;
+			if (theIds.TryGetValue(theInput, out theNumericId)) return true;
+			// 兼容旧写法/本地名：唯一匹配 "owner:local" 后缀时解析；不同 MOD 同名时未限定查询视为歧义失败，必须使用 owner:local。
+			int found = -1, count = 0;
+			string suffix = ":" + theInput;
+			foreach (KeyValuePair<string, int> kv in theIds)
+			{
+				if (kv.Key.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) { found = kv.Value; count++; }
+			}
+			if (count == 1) { theNumericId = found; return true; }
+			return false;
+		}
+
 		public static bool TryGetPlantSeedTypeById(string theId, out int theSeedType)
 		{
 			theSeedType = -1;
 			if (string.IsNullOrEmpty(theId)) return false;
-			lock (sLock) { return sPlantIds.TryGetValue(theId, out theSeedType); }
+			lock (sLock) { return TryResolveNamespacedId(sPlantIds, theId, out theSeedType); }
 		}
 
 		public static int GetPlantSeedTypeById(string theId) { int id; return TryGetPlantSeedTypeById(theId, out id) ? id : -1; }
@@ -589,7 +699,7 @@ namespace Lawn.Modding
 		{
 			theProjectileType = -1;
 			if (string.IsNullOrEmpty(theId)) return false;
-			lock (sLock) { return sProjectileIds.TryGetValue(theId, out theProjectileType); }
+			lock (sLock) { return TryResolveNamespacedId(sProjectileIds, theId, out theProjectileType); }
 		}
 
 		public static int GetProjectileTypeById(string theId) { int id; return TryGetProjectileTypeById(theId, out id) ? id : -1; }
@@ -598,7 +708,7 @@ namespace Lawn.Modding
 		{
 			theArchetypeId = -1;
 			if (string.IsNullOrEmpty(theId)) return false;
-			lock (sLock) { return sZombieIds.TryGetValue(theId, out theArchetypeId); }
+			lock (sLock) { return TryResolveNamespacedId(sZombieIds, theId, out theArchetypeId); }
 		}
 
 		public static int GetZombieArchetypeId(string theId) { int id; return TryGetZombieArchetypeId(theId, out id) ? id : -1; }
@@ -619,7 +729,7 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				int seed;
-				if (!sPlantIds.TryGetValue(theId, out seed)) return false;
+				if (!TryResolveNamespacedId(sPlantIds, theId, out seed)) return false;
 				ModPlantDefinition def;
 				if (sPlants.TryGetValue(seed, out def) && def != null) { def.IsActive = false; def.Behaviour = null; }
 				ModPlantFormDefinition[] forms;
@@ -639,7 +749,7 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				int type;
-				if (!sProjectileIds.TryGetValue(theId, out type)) return false;
+				if (!TryResolveNamespacedId(sProjectileIds, theId, out type)) return false;
 				ModProjectileDefinition def;
 				if (sProjectiles.TryGetValue(type, out def) && def != null) { def.IsActive = false; def.Behaviour = null; }
 				Console.WriteLine("[mod_content] 软停用子弹 " + theId + " -> projectileType=" + type + "（数字 Id 保留）");
@@ -652,7 +762,7 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				int id;
-				if (!sZombieIds.TryGetValue(theId, out id)) return false;
+				if (!TryResolveNamespacedId(sZombieIds, theId, out id)) return false;
 				ModZombieArchetypeDefinition def;
 				if (sZombies.TryGetValue(id, out def) && def != null) { def.IsActive = false; def.Behaviour = null; }
 				Console.WriteLine("[mod_content] 软停用僵尸原型 " + theId + " -> archetypeId=" + id + "（数字 Id 保留）");
@@ -669,10 +779,10 @@ namespace Lawn.Modding
 			List<int> ownedFormSeeds;
 			lock (sLock)
 			{
-				plantIds = sPlants.Where(kv => kv.Value != null && string.Equals(kv.Value.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value.Id).ToList();
-				projIds = sProjectiles.Where(kv => kv.Value != null && string.Equals(kv.Value.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value.Id).ToList();
-				zombieIds = sZombies.Where(kv => kv.Value != null && string.Equals(kv.Value.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value.Id).ToList();
-				ownedFormSeeds = sFormOwners.Where(kv => string.Equals(kv.Value, theOwnerId, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
+				plantIds = sPlantIds.Where(kv => kv.Key.StartsWith(theOwnerId + ":", StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
+				projIds = sProjectileIds.Where(kv => kv.Key.StartsWith(theOwnerId + ":", StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
+				zombieIds = sZombieIds.Where(kv => kv.Key.StartsWith(theOwnerId + ":", StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
+				ownedFormSeeds = sFormContributions.Where(kv => kv.Value != null && kv.Value.Any(c => c != null && string.Equals(c.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase))).Select(kv => kv.Key).ToList();
 			}
 			foreach (string id in plantIds) if (UnregisterPlant(id)) n++;
 			foreach (string id in projIds) if (UnregisterProjectile(id)) n++;
@@ -683,11 +793,18 @@ namespace Lawn.Modding
 				{
 					ModPlantDefinition p;
 					if (sPlants.TryGetValue(seed, out p) && p != null) continue;
-					if (sFormOwners.Remove(seed))
+					List<FormContribution> contribs;
+					if (sFormContributions.TryGetValue(seed, out contribs) && contribs != null)
 					{
-						sForms.Remove(seed);
-						sDisabledFormSeeds.Remove(seed);
-						n++;
+						int removed = contribs.RemoveAll(c => c != null && string.Equals(c.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase));
+						if (removed > 0)
+						{
+							RebuildFormsLocked(seed);
+							if (!sForms.ContainsKey(seed)) { sFormContributions.Remove(seed); sDisabledFormSeeds.Remove(seed); }
+							ModPlantFormPoolDefinition pool;
+							if (sFormPools.TryGetValue(seed, out pool) && pool != null && pool.ContributorOwners.Contains(theOwnerId)) sFormPools.Remove(seed);
+							n += removed;
+						}
 					}
 				}
 				sSelectableCache = null;
