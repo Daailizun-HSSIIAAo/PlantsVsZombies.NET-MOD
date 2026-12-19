@@ -4698,7 +4698,8 @@ namespace Lawn
                     theTrackName = GlobalMembersReanimIds.ReanimTrackId_anim_face2;
                 }
             }
-            else if (this.mSeedType == SeedType.SEED_PEASHOOTER || this.mSeedType == SeedType.SEED_SNOWPEA || this.mSeedType == SeedType.SEED_REPEATER || this.mSeedType == SeedType.SEED_LEFTPEATER || this.mSeedType == SeedType.SEED_GATLINGPEA)
+            else if (this.mSeedType == SeedType.SEED_PEASHOOTER || this.mSeedType == SeedType.SEED_SNOWPEA || this.mSeedType == SeedType.SEED_REPEATER || this.mSeedType == SeedType.SEED_LEFTPEATER || this.mSeedType == SeedType.SEED_GATLINGPEA
+                || (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)this.mSeedType) && (plantDefinition.mReanimationType == ReanimationType.REANIM_PEASHOOTER || plantDefinition.mReanimationType == ReanimationType.REANIM_SNOWPEA || plantDefinition.mReanimationType == ReanimationType.REANIM_REPEATER || plantDefinition.mReanimationType == ReanimationType.REANIM_GATLINGPEA)))
             {
                 if (theReanimBody.TrackExists(GlobalMembersReanimIds.ReanimTrackId_anim_stem))
                 {
