@@ -288,6 +288,15 @@ namespace Lawn.Modding
 			return false;
 		}
 
+		/// <summary>自定义冒险序号对应的主界面章节关卡编号：1→6-1 … 10→6-10，11→7-1（与原版逢十进一一致）。</summary>
+		public static string GetAdventureStageCode(int theOrdinal)
+		{
+			int n = Math.Max(1, Math.Min(40, theOrdinal));
+			int chapter = 6 + (n - 1) / 10;
+			int stage = (n - 1) % 10 + 1;
+			return chapter + "-" + stage;
+		}
+
 		/// <summary>每个注册过冒险模式的 MOD 给出其下一个未通关的冒险关卡（按注册顺序），用于主界面多 MOD 冒险选择。</summary>
 		public static IReadOnlyList<ModLevelDefinition> GetAdventureEntryOptions()
 		{

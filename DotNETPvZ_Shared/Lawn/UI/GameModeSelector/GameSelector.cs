@@ -253,16 +253,22 @@ namespace Lawn
                 float num2 = 0f;
                 float num3 = 0f;
                 float num4 = 0f;
-                // 主线通关且存在未通关的自定义冒险时，主界面冒险模式显示当前自定义关卡序号（1-1、1-2…）；全部通关后恢复原版主线关卡号。
+                // 主线通关且存在未通关的自定义冒险时，主界面冒险模式显示当前自定义关卡编号（6-1…6-10、7-1…）；全部通关后恢复原版主线关卡号。
                 int displayLevel = this.mLevel;
+                bool isCustomAdventureDisplay = false;
                 if (this.mApp.HasFinishedAdventure())
                 {
                     Lawn.Modding.ModLevelDefinition nextModAdventure;
                     int customOrdinal, customTotal;
                     // 冒险新篇固定使用第6章编号：第一个显示6-1，之后6-2、6-3…（mLevel 51 → 6-1）。
-                    if (Lawn.Modding.ModLevelRegistry.TryGetNextAdventureLevel(out nextModAdventure, out customOrdinal, out customTotal)) displayLevel = 50 + customOrdinal;
+                    if (Lawn.Modding.ModLevelRegistry.TryGetNextAdventureLevel(out nextModAdventure, out customOrdinal, out customTotal))
+                    {
+                        displayLevel = 50 + Math.Min(40, customOrdinal);
+                        isCustomAdventureDisplay = true;
+                    }
                 }
-                int num5 = TodCommon.ClampInt((displayLevel - 1) / 10 + 1, 1, 6);
+                // 与原版相同的逢十进一：6-1…6-10、7-1…7-10、8-1…、9-1…9-10（自定义冒险单章最多40关时有效）。
+                int num5 = TodCommon.ClampInt((displayLevel - 1) / 10 + 1, 1, isCustomAdventureDisplay ? 9 : 6);
                 int num6 = displayLevel - (num5 - 1) * 10;
                 if (num5 == 1)
                 {
