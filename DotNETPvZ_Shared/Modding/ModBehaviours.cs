@@ -150,10 +150,16 @@ namespace Lawn.Modding
 		public bool HasZombieInRow()
 		{
 			if (this.mPlant == null || this.mPlant.mBoard == null) return false;
+			// 草坪最右边界（格坐标 0..GRIDSIZEX-1，每格80像素）；僵尸未进入草坪前不属于可索敌目标。
+			int lawnRightBoundary = Sexy.Constants.LAWN_XMIN + Sexy.Constants.GRIDSIZEX * 80;
+			uint rangeFlags = (uint)this.mPlant.GetDamageRangeFlags(PlantWeapon.WEAPON_PRIMARY);
 			for (int i = 0; i < this.mPlant.mBoard.mZombies.Count; i++)
 			{
 				Zombie z = this.mPlant.mBoard.mZombies[i];
-				if (z != null && !z.mDead && z.mRow == this.mPlant.mRow && z.mX >= this.mPlant.mX - 20) return true;
+				if (z == null || z.mDead || z.mRow != this.mPlant.mRow) continue;
+				if (z.mX > lawnRightBoundary || z.mX < this.mPlant.mX - 20) continue;
+				if (!z.EffectedByDamage(rangeFlags)) continue;
+				return true;
 			}
 			return false;
 		}

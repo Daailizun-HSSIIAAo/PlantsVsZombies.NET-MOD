@@ -198,6 +198,19 @@ namespace Lawn
 						this.mSeedPackets[i] = null;
 					}
 				}
+				// 读档后按当前布局/模式重新计算分页与卡槽坐标，补回分页切换按钮并修复槽位错乱（旧存档/新存档都适用）。
+				if (this.mBoard != null)
+				{
+					int desiredCapacity = Math.Max(Math.Max(9, packetCount), this.mBoard.GetNumSeedsInBank());
+					this.EnsureCapacity(desiredCapacity);
+					for (int i = 0; i < this.mSeedPackets.Length; i++)
+					{
+						if (this.mSeedPackets[i] == null) this.mSeedPackets[i] = new SeedPacket();
+						this.mSeedPackets[i].mIndex = i;
+					}
+					this.mModPageIndex = 0;
+					this.UpdateHeight();
+				}
 			}
 			catch (Exception ex)
 			{

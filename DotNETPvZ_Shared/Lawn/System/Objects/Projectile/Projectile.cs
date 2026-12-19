@@ -1285,11 +1285,13 @@ namespace Lawn
 		public Plant FindCollisionTargetPlant()
 		{
 			TRect projectileRect = this.GetProjectileRect();
+			Lawn.Modding.ModProjectileDefinition enemyModDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+			bool isEnemyBullet = this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA || (enemyModDef != null && enemyModDef.FromZombie);
 			int count = this.mBoard.mPlants.Count;
 			for (int i = 0; i < count; i++)
 			{
 				Plant plant = this.mBoard.mPlants[i];
-				if (!plant.mDead && this.mRow == plant.mRow && (this.mProjectileType != ProjectileType.PROJECTILE_ZOMBIE_PEA || (plant.mSeedType != SeedType.SEED_PUFFSHROOM && plant.mSeedType != SeedType.SEED_SUNSHROOM && plant.mSeedType != SeedType.SEED_POTATOMINE && plant.mSeedType != SeedType.SEED_SPIKEWEED && plant.mSeedType != SeedType.SEED_SPIKEROCK && plant.mSeedType != SeedType.SEED_LILYPAD)))
+				if (!plant.mDead && this.mRow == plant.mRow && (!isEnemyBullet || !Projectile.IsLowProfilePlantForZombieBullet(plant)))
 				{
 					TRect plantRect = plant.GetPlantRect();
 					int rectOverlap = GameConstants.GetRectOverlap(projectileRect, plantRect);
@@ -1304,6 +1306,16 @@ namespace Lawn
 				}
 			}
 			return null;
+		}
+
+		/// <summary>矮植株/贴地植物：僵尸发射的任何子弹（含自定义 FromZombie 子弹）从上方飞过，不参与碰撞。</summary>
+		private static bool IsLowProfilePlantForZombieBullet(Plant thePlant)
+		{
+			if (thePlant == null) return false;
+			SeedType t = thePlant.mSeedType;
+			return t == SeedType.SEED_PUFFSHROOM || t == SeedType.SEED_SEASHROOM || t == SeedType.SEED_SUNSHROOM || t == SeedType.SEED_POTATOMINE
+				|| t == SeedType.SEED_SPIKEWEED || t == SeedType.SEED_SPIKEROCK || t == SeedType.SEED_LILYPAD || t == SeedType.SEED_GRAVEBUSTER
+				|| t == SeedType.SEED_FLOWERPOT;
 		}
 
 		
