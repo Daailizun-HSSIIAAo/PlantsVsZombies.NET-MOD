@@ -195,6 +195,7 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 - [AddAll API 介绍](Mods/ADD_ALL_API.md)
 - [精英出怪编排（elite_waves）介绍](Mods/ELITE_WAVES.md)
 - [MOD 自定义数据存档 API（ModSaveApi）](Mods/MOD_SAVE_API.md)
+- [可选依赖与可选 API 调用（optionalDependencies）](Mods/OPTIONAL_DEPENDENCIES.md)
 
 ### 最小事件 MOD 示例
 
@@ -238,6 +239,7 @@ public static class MyMod
 | `add_all_demo` | `Mods/Samples/AddAllDemo` | 新增植物/子弹/僵尸/多形态完整示例 |
 | `elite_forms` | `Mods/Samples/EliteFormsDemo` | 精英怪与多形态示例 |
 | `content_pack_demo` | `Mods/Samples/ContentPackDemo` | 纯 JSON 数据包示例 |
+| `optional_api_demo` | `Mods/Samples/OptionalApiDemo` | 可选依赖示例：`add_all` 存在时调用其共享 API，缺失时安全降级 |
 | `sunflower_boost` | `Mods/Samples/SunflowerBoost` | 向日葵产量翻倍（纯事件驱动） |
 | `zombie_damage_log` / `prepatch_probe` / `hot_hooks_demo` / `auto_hooks_demo` | `Mods/Samples/...` | Hook 与预补丁示例 |
 | `p0_selftest` | `Mods/Samples/AddAllP0SelfTest` | 73 项 API/热重载/清理自检 |
@@ -262,6 +264,7 @@ PlantsVsZombies.NET/
 │   ├── ADD_ALL_API.md        AddAll API 介绍
 │   ├── ELITE_WAVES.md        精英出怪编排说明
 │   ├── MOD_SAVE_API.md       MOD 自定义数据存档 API 介绍
+│   ├── OPTIONAL_DEPENDENCIES.md 可选依赖与可选 API 调用
 │   └── README.md             MOD 使用/制作文档
 ├── tools/                    构建、预补丁、Hook 生成、MOD 脚手架与部署脚本
 ├── Assets.zip                游戏资源包（版权归原权利方，不属于 MIT 授权）
@@ -292,7 +295,7 @@ PlantsVsZombies.NET/
 
 ## 验证与自检
 
-- `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；当前共 **14 个 MOD**（含示例）成功加载。
+- `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；当前共 **15 个 MOD**（含示例）成功加载。
 - `p0_selftest`：**73 项**断言，覆盖内容注册/句柄/构建器/生命周期/热重载清理、数据包校验、状态/子弹字段、图鉴条目、自定义入口等。
 - `--mod-verify` 内置「MOD 自定义存档自检」：**21 项**断言，覆盖存档段往返、全部实体类型、8 个 mMod* 字段还原、开放读取/写入隔离、64KB/256KB/1MB 上限、坏段降级、nextId 修复、卸载清理与 `LevelLoaded` 事件。
 - Android：已在 MuMu 模拟器与 Android 16 实体手机验证完整管线构建、安装启动、MOD 加载与主要 UI 修复。

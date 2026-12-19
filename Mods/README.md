@@ -37,10 +37,12 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 | `patchClasses` | 否 | 仅应用列出的补丁类（默认扫描全部 `[HarmonyPatch]`） |
 | `author` | 否 | 作者，显示在 MOD 详情页与列表标签 |
 | `description` | 否 | 具体描述，显示在 MOD 详情页（自动折行） |
-| `dependencies` | 否 | 依赖的 MOD id 列表：字符串数组 `["mod_id"]` 或对象数组 `[{"mod":"mod_id"}]` / `[{"id":"mod_id"}]`。仅用于详情页展示加载状态（未加载标红提示），不强制加载顺序 |
+| `dependencies` | 否 | 必选依赖的 MOD id 列表：字符串数组 `["mod_id"]` 或对象数组 `[{"mod":"mod_id"}]` / `[{"id":"mod_id"}]`。缺失/禁用的必选依赖会导致本 MOD 不加载；按拓扑顺序先加载依赖 |
+| `optionalDependencies` | 否 | 可选依赖列表（格式同 `dependencies`）：存在且启用时尽量先加载，并允许本 MOD 解析其 `shared` API 程序集；缺失/禁用/加载失败不影响本 MOD 加载 |
+| `shared` | 否 | 是否为可供其他 MOD 直接引用的共享 API 程序集（加载到默认 ALC，唯一实例），默认 false |
 | `interactions` | 否 | 联动 MOD 列表：字符串数组 `["mod_id"]` 或对象数组 `[{"mod":"mod_id","desc":"说明"}]`（`desc`/`description` 均可）。也接受别名键 `linkedMods`。显示在详情页「联动」行 |
 
-> `dependencies` 与 `interactions` 均只影响详情页展示，缺失/未加载不会阻断 MOD 启动；解析失败会被忽略。
+> `interactions` / `linkedMods` 仅用于详情页「联动」展示；`optionalDependencies` 与可选 API 的调用方式详见 [OPTIONAL_DEPENDENCIES.md](OPTIONAL_DEPENDENCIES.md)。
 
 ## 编写 MOD（Mixin 式注入）
 
@@ -520,7 +522,7 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 
 `add_all_kit` 新增 `AddAllKit.ContentPacks.LoadFromString / LoadFromFile(path,dryRun)` 数据包加载器（schemaVersion=1、白名单配方、完整校验、dry-run、异常回滚）；新增官方示例 MOD `Mods\Samples\ContentPackDemo`（`content_pack_demo`，数据文件 `content_pack.json`：1 子弹 / 2 植物 / 1 僵尸原型），实际 PC/Android 日志均 `PASS (projectiles=1, plants=2, zombies=1)`。
 
-**按要求未实现：** 音频门面（`ModAudioApi` / 音频调用）与自定义美术资源注册（纹理/reanim/图鉴资源加载），留给合作方。`p0_selftest` 扩展为 73 项契约断言，PC/Android 最新结果均为 PASS；当前共 14 个 MOD 加载成功（含 `elite_waves`）。API 用法详见 [ADD_ALL_API.md](ADD_ALL_API.md)。
+**按要求未实现：** 音频门面（`ModAudioApi` / 音频调用）与自定义美术资源注册（纹理/reanim/图鉴资源加载），留给合作方。`p0_selftest` 扩展为 73 项契约断言，PC/Android 最新结果均为 PASS；当前共 15 个 MOD 加载成功（含 `elite_waves`、`optional_api_demo`）。API 用法详见 [ADD_ALL_API.md](ADD_ALL_API.md)。
 
 ## 精英出怪编排（elite_waves）
 

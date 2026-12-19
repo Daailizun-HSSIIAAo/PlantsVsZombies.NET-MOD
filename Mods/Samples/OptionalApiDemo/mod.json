@@ -1,0 +1,11 @@
+{
+  "id": "optional_api_demo",
+  "name": "可选 API 调用示例",
+  "version": "1.0.0",
+  "assembly": "OptionalApiDemoMod.dll",
+  "order": 12,
+  "author": "PlantsVsZombies.NET 官方",
+  "dependencies": [],
+  "optionalDependencies": ["add_all"],
+  "description": "演示可选依赖 API：不会强制要求安装 add_all；检测到 add_all 已加载时通过隔离的强类型桥接类调用 AddAll API 注册示例子弹与植物，未安装时安全降级并正常加载。"
+}

@@ -58,6 +58,8 @@ namespace Lawn.Modding
 		public List<string> PatchClasses;
 		/// <summary>依赖的 MOD id 列表（mod.json "dependencies"，可选）。</summary>
 		public List<string> Dependencies;
+		/// <summary>可选依赖的 MOD id 列表（mod.json "optionalDependencies"，可选）：存在且启用时优先加载并允许解析其共享 API 程序集；缺失/禁用/加载失败不影响本 MOD 加载。</summary>
+		public List<string> OptionalDependencies;
 		/// <summary>联动 MOD 列表（mod.json "interactions"，可选）。</summary>
 		public List<ModLinkInfo> Interactions;
 		/// <summary>共享契约程序集（true 时加载到默认上下文，仅向声明依赖它的 MOD 提供同一 Assembly 实例）。</summary>
@@ -204,6 +206,31 @@ namespace Lawn.Modding
 			get
 			{
 				return sLoadedMods;
+			}
+		}
+
+		/// <summary>判断指定 MOD id 当前是否已成功加载（用于可选依赖/可选 API 探测）。</summary>
+		public static bool IsModLoaded(string theModId)
+		{
+			if (string.IsNullOrEmpty(theModId)) return false;
+			lock (sStateLock)
+			{
+				LoadedModState state;
+				return sLoadedStates.TryGetValue(theModId, out state) && state != null && state.Assembly != null;
+			}
+		}
+
+		/// <summary>获取已成功加载 MOD 的入口程序集（共享 API MOD 即默认上下文中的唯一实例）；未加载/已卸载返回 false。</summary>
+		public static bool TryGetLoadedModAssembly(string theModId, out Assembly theAssembly)
+		{
+			theAssembly = null;
+			if (string.IsNullOrEmpty(theModId)) return false;
+			lock (sStateLock)
+			{
+				LoadedModState state;
+				if (!sLoadedStates.TryGetValue(theModId, out state) || state == null || state.Assembly == null) return false;
+				theAssembly = state.Assembly;
+				return true;
 			}
 		}
 
@@ -486,6 +513,17 @@ namespace Lawn.Modding
 					lock (sSharedAssemblyNames)
 					{
 						foreach (string depId in theMod.Dependencies)
+						{
+							List<string> names;
+							if (sSharedAssemblyNames.TryGetValue(depId, out names)) allowedShared.AddRange(names);
+						}
+					}
+				}
+				if (theMod.OptionalDependencies != null)
+				{
+					lock (sSharedAssemblyNames)
+					{
+						foreach (string depId in theMod.OptionalDependencies)
 						{
 							List<string> names;
 							if (sSharedAssemblyNames.TryGetValue(depId, out names)) allowedShared.AddRange(names);
@@ -865,6 +903,13 @@ namespace Lawn.Modding
 				info.PatchClasses = patchClasses.ToObject<List<string>>();
 			}
 			info.Dependencies = ParseDependencyIds(root["dependencies"]);
+			info.OptionalDependencies = ParseDependencyIds(root["optionalDependencies"]);
+			if (info.OptionalDependencies != null && info.Dependencies != null)
+			{
+				// 同一目标同时写在必选与可选里时，必选优先，避免产生重复边/歧义。
+				info.OptionalDependencies.RemoveAll(dep => info.Dependencies.Any(hard => string.Equals(hard, dep, StringComparison.OrdinalIgnoreCase)));
+				if (info.OptionalDependencies.Count == 0) info.OptionalDependencies = null;
+			}
 			info.Interactions = ParseInteractions(root["interactions"] ?? root["linkedMods"]);
 			JToken shared = root["shared"];
 			info.Shared = shared != null && shared.Value<bool>();
@@ -905,6 +950,7 @@ namespace Lawn.Modding
 			while (pending.Count > 0)
 			{
 				ModInfo next = null;
+				ModInfo fallbackReady = null;
 				foreach (ModInfo m in pending)
 				{
 					bool ready = true;
@@ -915,8 +961,27 @@ namespace Lawn.Modding
 							if (!done.Contains(dep)) { ready = false; break; }
 						}
 					}
-					if (ready) { next = m; break; }
+					if (!ready) continue;
+					if (fallbackReady == null) fallbackReady = m;
+					// 可选依赖只作为排序偏好：存在且此时仍在待加载队列中的可选依赖先加载；
+					// 缺失/禁用/已因硬依赖失败被移除的不阻塞；可选循环会退化回 fallbackReady。
+					bool optionalPending = false;
+					if (m.OptionalDependencies != null)
+					{
+						foreach (string optDep in m.OptionalDependencies)
+						{
+							if (done.Contains(optDep)) continue;
+							ModInfo target;
+							if (byId.TryGetValue(optDep, out target) && target != null && target.Enabled && pending.Contains(target))
+							{
+								optionalPending = true;
+								break;
+							}
+						}
+					}
+					if (!optionalPending) { next = m; break; }
 				}
+				if (next == null) next = fallbackReady;
 				if (next == null)
 				{
 					foreach (ModInfo m in pending)

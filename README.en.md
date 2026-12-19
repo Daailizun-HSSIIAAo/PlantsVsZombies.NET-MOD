@@ -68,8 +68,9 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "My Mod" -Depends add_a
 - [AddAll API introduction](Mods/ADD_ALL_API.md)
 - [Elite Waves guide (Chinese)](Mods/ELITE_WAVES.md)
 - [Mod custom save data API guide (Chinese)](Mods/MOD_SAVE_API.md)
+- [Optional dependencies & optional API calls (Chinese)](Mods/OPTIONAL_DEPENDENCIES.md)
 
-Official mods live under `Mods/Official` (`modMenu`, `addAll`, `addAllKit`, `extraLevels`, `elite_waves`, `cheatDebug`). Samples under `Mods/Samples` include `AddAllDemo`, `EliteFormsDemo`, `ContentPackDemo`, `SunflowerBoost`, hook examples and the 73-check `AddAllP0SelfTest`.
+Official mods live under `Mods/Official` (`modMenu`, `addAll`, `addAllKit`, `extraLevels`, `elite_waves`, `cheatDebug`). Samples under `Mods/Samples` include `AddAllDemo`, `EliteFormsDemo`, `ContentPackDemo`, `OptionalApiDemo`, `SunflowerBoost`, hook examples and the 73-check `AddAllP0SelfTest`.
 
 ## Repository layout
 
@@ -96,9 +97,9 @@ LICENSE                MIT License
 
 ## Verification
 
-- PC `LAWN.exe --mod-verify`: **PASS**, 14 mods loaded, hot reload **14/14**.
+- PC `LAWN.exe --mod-verify`: **PASS**, 15 mods loaded, hot reload **15/15**.
 - `p0_selftest`: **PASS (73 checks)**.
-- Android MOD 1.0.0 tested on MuMu emulator and Android 16 physical phone: full prepatched pipeline, 14 mods loaded successfully.
+- Android MOD 1.0.0 tested on MuMu emulator and Android 16 physical phone: full prepatched pipeline, 15 mods loaded successfully.
 
 ## Contributing
 
