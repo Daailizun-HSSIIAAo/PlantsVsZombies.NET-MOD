@@ -247,7 +247,9 @@ namespace Lawn
             {
                 return;
             }
-            if (!this.mApp.IsIceDemo() && !this.mShowStartButton)
+            // 新账号 mLevel=1 时原版会置 mShowStartButton=true 并跳过整个关卡号绘制，导致 1-1 不显示、打过第一关后才显示 1-2。
+            // 关卡编号应始终按当前进度绘制（新账号显示 1-1；自定义冒险显示 6-1、6-2…）。
+            if (!this.mApp.IsIceDemo())
             {
                 float num = 0f;
                 float num2 = 0f;
