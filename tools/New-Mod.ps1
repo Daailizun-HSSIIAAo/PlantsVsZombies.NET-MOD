@@ -1,4 +1,4 @@
-# ============================================================================
+﻿# ============================================================================
 # P0.5 MOD 脚手架：生成一个编译即通过、带所有权/工具包/版本声明的 add_all 生态最小工程。
 # 用法（仓库根目录）：
 #   pwsh -File tools\New-Mod.ps1 -Id my_mod -Name "我的模组" [-Depends add_all,add_all_demo] [-WithKit]
@@ -134,5 +134,9 @@ $cs = $cs.Replace('__LOGGER_FIELD__', $loggerField)
 Set-Content (Join-Path $OutputDir ($asm + '.csproj')) $csproj -Encoding UTF8
 Set-Content (Join-Path $OutputDir 'mod.json') $modJson -Encoding UTF8
 Set-Content (Join-Path $OutputDir ($asm + '.cs')) $cs -Encoding UTF8
+# MOD 资源目录（按需放入 PNG/JPG、WAV/MP3/WMA；空目录无需提交）。
+foreach ($assetDir in @('art\images', 'art\sounds', 'art\music')) {
+    New-Item -ItemType Directory -Path (Join-Path $OutputDir $assetDir) -Force | Out-Null
+}
 Write-Host "已生成脚手架: $OutputDir" -ForegroundColor Green
 Write-Host "下一步：1) 编辑 $asm.cs 注册内容；2) 将工程加入 tools\build_mod_samples.ps1；3) dotnet build 并运行 --mod-verify。"

@@ -24,7 +24,7 @@
     <PackageReference Include="Lib.Harmony" Version="2.4.3" />
   </ItemGroup>
   <ItemGroup>
-    <MonoGameContentReference Include="Content\Content.mgcb" />
+    <MonoGameContentReference Include="Content\Content.mgcb" Condition="'$(SkipContentBuild)' != 'true'" />
   </ItemGroup>
   <Import Project="..\DotNETPvZ_Shared\DotNETPvZ_Shared.projitems" Label="Shared" />
 </Project>

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -264,8 +264,14 @@ namespace Lawn
 			{
 				this.mReanimation.Resize((int)this.mReanimation.mPosX, (int)((float)Constants.DIALOG_HEADER_OFFSET + this.mReanimation.mPosY), this.mReanimation.mWidth, this.mReanimation.mHeight);
 			}
-			this.mX = this.mApp.mWidth / 2 - this.mWidth / 2;
-			this.mY = this.mApp.mHeight / 2 - this.mHeight / 2;
+			// Opt-in user drag (ModNativeDialogApi): once the user moved the dialog,
+			// later Resize calls (pagination, content refresh) must keep that position.
+			// Default-off keeps every vanilla/legacy LawnDialog centred as before.
+			if (!(this.mAllowDrag && this.mUserDragged))
+			{
+				this.mX = this.mApp.mWidth / 2 - this.mWidth / 2;
+				this.mY = this.mApp.mHeight / 2 - this.mHeight / 2;
+			}
 		}
 
 		
@@ -355,6 +361,27 @@ namespace Lawn
 		
 		public override void MouseDrag(int x, int y)
 		{
+			// Vanilla LawnDialog swallows drags. Opt-in host dialogs delegate to the
+			// same drag math as Dialog, without LawnDialog.Resize snapping back.
+			if (!this.mAllowDrag || !this.mDragging || this.mWidgetManager == null)
+			{
+				return;
+			}
+			int num;
+			int num2;
+			int num3;
+			int num4;
+			Modding.ModNativeDialogApi.ComputeDrag(this.mX, this.mY, this.mWidth, this.mHeight, this.mWidgetManager.mWidth, this.mWidgetManager.mHeight, this.mDragMouseX, this.mDragMouseY, x, y, out num, out num2, out num3, out num4);
+			if (num != this.mX || num2 != this.mY)
+			{
+				this.mUserDragged = true;
+			}
+			this.mDragMouseX = num3;
+			this.mDragMouseY = num4;
+			if (num != this.mX || num2 != this.mY)
+			{
+				this.Move(num, num2);
+			}
 		}
 
 		
@@ -442,5 +469,13 @@ namespace Lawn
 
 		
 		public int mMinWidth;
+
+
+		// Native drag opt-in: mAllowDrag is set only by the MOD dialog host;
+		// mUserDragged suppresses the centering in Resize after the first real drag.
+		protected bool mAllowDrag;
+
+
+		protected bool mUserDragged;
 	}
 }

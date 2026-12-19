@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using Microsoft.Xna.Framework;
@@ -122,6 +122,8 @@ namespace Sexy
 
 		
 		private protected static bool spritebatchBegan { get; set; }
+		// Read-only bridge for the MOD drawing facade, which temporarily owns the device batch.
+		internal static bool IsSpriteBatchBegan { get { return spritebatchBegan; } }
 
 		public GraphicsDevice GraphicsDevice
 		{

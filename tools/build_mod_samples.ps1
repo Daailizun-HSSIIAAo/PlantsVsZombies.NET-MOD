@@ -1,4 +1,4 @@
-# ============================================================================
+﻿# ============================================================================
 # 构建示例 MOD 并部署到游戏执行目录的 Mods\ 下。
 #
 # 用法（仓库根目录执行）：
@@ -32,7 +32,8 @@ $mods = @(
     @{ Id = 'extra_levels';      Proj = 'Mods\Official\extraLevels\ExtraLevelsMod.csproj';    Dll = 'ExtraLevelsMod.dll' },
     @{ Id = 'p0_selftest';       Proj = 'Mods\Samples\AddAllP0SelfTest\P0SelfTestMod.csproj'; Dll = 'P0SelfTestMod.dll' },
     @{ Id = 'content_pack_demo'; Proj = 'Mods\Samples\ContentPackDemo\ContentPackDemo.csproj'; Dll = 'ContentPackDemoMod.dll' },
-    @{ Id = 'plant_status_demo'; Proj = 'Mods\Samples\PlantStatusDemo\PlantStatusDemo.csproj'; Dll = 'PlantStatusDemo.dll' }
+    @{ Id = 'plant_status_demo'; Proj = 'Mods\Samples\PlantStatusDemo\PlantStatusDemo.csproj'; Dll = 'PlantStatusDemo.dll' },
+    @{ Id = 'art_fx_demo';       Proj = 'Mods\Samples\ArtFxDemo\ArtFxDemo.csproj';           Dll = 'ArtFxDemo.dll' }
 )
 
 $targets = @(
@@ -43,7 +44,7 @@ if (-not $targets) {
     $targets = @((Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1'))
 }
 
-$sampleIds = @('add_all_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo')
+$sampleIds = @('add_all_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','art_fx_demo')
 if (-not $IncludeSamples) {
     foreach ($t in $targets) {
         foreach ($id in $sampleIds) {
@@ -56,7 +57,9 @@ foreach ($m in $mods) {
     $isSample = $m.Proj.StartsWith('Mods\Samples\')
     if ($isSample -and -not $IncludeSamples) { continue }
     Write-Host "=== 构建 $($m.Proj) ===" -ForegroundColor Cyan
-    dotnet build (Join-Path $root $m.Proj) -c Release -v q
+    # Keep nested project-reference evaluation on one node. Some SDK/terminal
+    # combinations fail silently when restore and reference discovery fan out.
+    dotnet build (Join-Path $root $m.Proj) -c Release -v q -m:1 -p:UseSharedCompilation=false
     if ($LASTEXITCODE -ne 0) { throw "构建失败: $($m.Proj)" }
 
     $projDir = Split-Path (Join-Path $root $m.Proj) -Parent
@@ -76,6 +79,13 @@ foreach ($m in $mods) {
         # 数据驱动内容包（例如 content_pack.json）属于内容 MOD 自身，随 mod.json 一同部署。
         Get-ChildItem $projDir -Filter '*.json' -File | Where-Object { $_.Name -ne 'mod.json' } | ForEach-Object {
             Copy-Item $_.FullName $dest -Force
+        }
+        # MOD-owned art/audio resources use the same relative layout as in the source project.
+        $artDir = Join-Path $projDir 'art'
+        if (Test-Path $artDir) {
+            $destArt = Join-Path $dest 'art'
+            if (Test-Path $destArt) { Remove-Item $destArt -Recurse -Force }
+            Copy-Item $artDir $destArt -Recurse -Force
         }
         Write-Host "已部署 -> $dest" -ForegroundColor Green
     }

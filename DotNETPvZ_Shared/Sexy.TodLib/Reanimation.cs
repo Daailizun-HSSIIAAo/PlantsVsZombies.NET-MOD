@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 
@@ -86,6 +86,7 @@ namespace Sexy.TodLib
             this.mReanimationType = ReanimationType.REANIM_NONE;
             this.mActive = false;
             this.mGetFrameTime = true;
+            this.mModToken = 0;
         }
 
 
@@ -109,6 +110,28 @@ namespace Sexy.TodLib
                 {
                     ReanimatorTrackInstance newReanimatorTrackInstance = ReanimatorTrackInstance.GetNewReanimatorTrackInstance();
                     this.mTrackInstances[i] = newReanimatorTrackInstance;
+                }
+                return;
+            }
+            this.mFrameCount = 0;
+        }
+
+        // Runtime-assembled definitions live outside the fixed vanilla ReanimationType
+        // array. They still use the native track, transform, update and draw pipeline.
+        internal void ReanimationInitializeMod(float theX, float theY, ReanimatorDefinition theDefinition, long theToken)
+        {
+            this.mDefinition = theDefinition;
+            this.mModToken = theToken;
+            this.mDead = false;
+            this.SetPosition(theX, theY);
+            this.mAnimRate = theDefinition.mFPS;
+            this.mLastFrameTime = -1f;
+            if (theDefinition.mTrackCount != 0)
+            {
+                this.mFrameCount = theDefinition.mTracks[0].mTransformCount;
+                for (int i = 0; i < (int)theDefinition.mTrackCount; i++)
+                {
+                    this.mTrackInstances[i] = ReanimatorTrackInstance.GetNewReanimatorTrackInstance();
                 }
                 return;
             }
@@ -1490,6 +1513,10 @@ namespace Sexy.TodLib
 
 
         private bool mGetFrameTime = true;
+
+        // Non-zero only while this pooled object belongs to a live MOD instance.
+        // Registry handles check both this token and the native alive flags.
+        internal long mModToken;
 
 
         private ReanimatorFrameTime mFrameTime;

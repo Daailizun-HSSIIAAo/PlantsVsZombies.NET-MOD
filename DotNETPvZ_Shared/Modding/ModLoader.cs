@@ -336,6 +336,7 @@ namespace Lawn.Modding
 				}
 			};
 
+			ModDiagnostics.BeginLoad();
 			try
 			{
 				string modsDirectory = Path.Combine(baseDirectory, "Mods");
@@ -457,6 +458,7 @@ namespace Lawn.Modding
 			finally
 			{
 				WriteLog(baseDirectory, logLines);
+				ModDiagnostics.EndLoad();
 				// 事件总线通知：所有路径（含早退/顶层异常）都会经过 finally
 				ModEvents.RaiseModsLoaded(sLoadedMods);
 				try
@@ -659,6 +661,28 @@ namespace Lawn.Modding
 			if (theState == null)
 			{
 				return;
+			}
+			string oldOwnerId = theState.Info != null ? theState.Info.Id : null;
+			if (!string.IsNullOrEmpty(oldOwnerId))
+			{
+				try { ModUIApi.ClearWidgetsByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 清理旧版 UI 控件失败（忽略）: " + ex.Message); }
+				try { ModDialogApi.CloseAllByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 关闭旧版 UI 对话框失败（忽略）: " + ex.Message); }
+				try { ModNativeDialogApi.CloseAllByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 关闭原生对话框失败（忽略）: " + ex.Message); }
+				try { ModReanimRegistry.RemoveReanimsByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版重动画失败（忽略）: " + ex.Message); }
+				try { ModParticleRegistry.RemoveParticlesByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版原生粒子失败（忽略）: " + ex.Message); }
+				try { ModArtRegistry.RemoveArtsByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版美术失败（忽略）: " + ex.Message); }
+				try { ModEffects.RemoveByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 清理旧版特效失败（忽略）: " + ex.Message); }
+				try { ModSoundRegistry.RemoveSoundsByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版音效失败（忽略）: " + ex.Message); }
+				try { ModMusicApi.UnloadAllByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版音乐失败（忽略）: " + ex.Message); }
 			}
 			lock (sStateLock)
 			{
@@ -1059,6 +1083,7 @@ namespace Lawn.Modding
 				{
 					sb.Append(line).Append("\r\n");
 				}
+				ModDiagnostics.TakePending(sb);
 				File.WriteAllText(Path.Combine(theBaseDirectory, "mods_log.txt"), sb.ToString());
 			}
 			catch

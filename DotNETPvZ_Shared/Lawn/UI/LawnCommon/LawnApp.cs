@@ -1505,8 +1505,16 @@ namespace Lawn
 
         public override bool KillDialog(Dialogs theDialogId)
         {
+            // Native MOD dialogs are strictly LIFO on the base-modal stack. If an
+            // arbitrary KillDialog (e.g. Shutdown's ascending loop) targets a MOD
+            // dialog with dialogs above it, close those MOD dialogs above first.
+            if (!Modding.ModNativeDialogApi.BeforeKill(this, theDialogId))
+            {
+                return false;
+            }
             if (base.KillDialog(theDialogId))
             {
+                Modding.ModNativeDialogApi.NotifyKilled(theDialogId);
                 if (this.mDialogMap.Count == 0)
                 {
                     if (this.mBoard != null)

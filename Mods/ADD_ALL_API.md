@@ -7,7 +7,7 @@
 - 完整示例：[AddAllDemo](Samples/AddAllDemo/)、[EliteFormsDemo](Samples/EliteFormsDemo/)、[ContentPackDemo](Samples/ContentPackDemo/)、[extraLevels](Official/extraLevels/)
 - MOD 系统与清单说明：[Mods/README.md](README.md)
 
-> 范围说明：音频门面和自定义美术资源注册目前未实现（未提供 `ModAudioApi`、纹理/reanim 加载器）。
+> 范围说明：音频门面、自定义美术/粒子/音效资源注册、MOD 重动画（原生管线与 `art/reanim/*.json` 配方）以及界面 API 均已实现。本文件只保留 add_all 的契约说明；这些横切门面的完整字段、语义、生命周期与示例统一见 [docs/ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md)。
 
 ---
 
@@ -299,10 +299,12 @@ if (!result.Ok)
 }
 ```
 
-- `LoadFromString(json, dryRun, sourceName)` 与 `LoadFromFile(path, dryRun)`；`dryRun: true` 只校验不注册。
-- 校验未知字段、类型/范围、重复 Id、缺失引用、已存在活跃 Id、路径穿越、文件大小与 JSON 深度。
-- 实际注册按 子弹 → 植物 → 僵尸 执行；中途异常自动回滚已注册项。
+- `LoadFromString(json, dryRun, sourceName)` 与 `LoadFromFile(path, dryRun)`；`dryRun: true` 只校验不注册、不产生副作用，`ContentPackResult.Summary` 会带 `[dry-run]` 标记。
+- `schemaVersion` 支持 `1` 与 `2`：`1` 只有 `projectiles` / `plants` / `zombies`；`2` 在此基础上新增可选的 `art[]`、`particles[]`、`sounds[]`（v1 仍兼容）。**重动画不在内容包内**——请用独立的 `art/reanim/*.json` 配方或 C# `ModReanimRegistry.RegisterReanim`。
+- 校验未知字段、类型/范围、重复 Id、缺失引用、已存在活跃 Id、路径穿越、文件大小与 JSON 深度；`ContentPackResult.Summary` 形如 `PASS (projectiles=1, plants=2, zombies=1, errors=0, warnings=0, art=0, particles=0, sounds=0)`。
+- 实际注册按 子弹 → 植物 → 僵尸 → 美术 → 粒子 → 音效 执行；任一步抛错则停止，对本次已成功的条目按注册顺序逐项 `Unregister*` 回滚（不触碰此前已存在的注册），`Errors` 追加「注册失败并回滚: …」。
 - 当前白名单配方：植物产阳光、周期射击（可组合）及 `periodic_fire`；僵尸周期投掷、可选受伤封顶。字段详见 [ContentPackDemo/content_pack.json](Samples/ContentPackDemo/content_pack.json)。
+- v2 资源条目的白名单字段、默认值、引用规则，以及重动画独立配方的 schema 见 [docs/ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md)「资源 JSON 与 addAll 内容包」；内容包中 `art`/`particles`/`sounds` 的字段与 `ModArtDefinition` / `ModParticleEmitter` / `ModSoundDefinition` 一一对应，`particles[].emitters[].imageId` 可引用同一包内 `art`、本 MOD 已注册美术或原版图集名。
 
 ---
 

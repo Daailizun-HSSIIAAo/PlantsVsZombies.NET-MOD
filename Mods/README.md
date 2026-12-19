@@ -429,7 +429,7 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 
 ## 自检与日志
 
-- `LAWN.exe --mod-verify`：只加载 MOD、应用补丁并输出报告（`mod_verify_report.txt`），不启动游戏。退出码 0=成功，2=有失败。
+- `--mod-verify`：给游戏进程加该命令行参数后只加载 MOD、应用补丁并运行内置自检，输出报告 `mod_verify_report.txt`（位于执行/输出目录），不启动游戏窗口。退出码 0=全部通过，2=有失败。美术/音频、重动画、原生对话框等自检行见 [ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md)。
 - `mods_log.txt`（游戏目录）：每次启动的 MOD 加载明细（清单、补丁、错误）。
 - 单个 MOD 加载/运行失败被隔离，不会阻塞游戏启动。
 
@@ -516,13 +516,29 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 - 脚手架：`pwsh -File tools\New-Mod.ps1 -Id my_mod -Name "我的模组" -WithKit` 生成可编译最小工程（csproj / mod.json / 带版本声明与 Lifecycle 骨架的入口 + 工具包引用/部署）。
 - 构建脚本 `tools\build_mod_samples.ps1` 会把消费者输出目录里的额外库（如 `AddAllKit.dll`）随 MOD 目录一起部署。
 
-## P1/P2 扩展落地（add_all v2.2 + add_all_kit，音频/美术注册除外）
+## P1/P2 扩展落地（add_all v2.2 + add_all_kit + 资源/UI 门面）
 
 按设计文档 §10：`add_all` API v2.2.0 新增统一僵尸伤害 `ModZombieDamageApi.Damage/ZombieTakingDamage`、公开只读实体视图 `ModSceneApi/ModPlantView/ModZombieView/ModProjectileView`（含 ForEach 零列表遍历与受控动作）、形态查询与 `SetForm`、出怪注入 `ModSpawnApi.OnSpawning`（可改类型/行/波次或取消）、`ModAlmanacRegistry` + 原版植物/僵尸图鉴画廊自动收录活跃自定义内容并显示自定义标题/描述、状态效果定义与构建器（`ModStatusRegistry` / `AddAll.Content.Status(...)`）、子弹数据字段 `SplashRadius/SplashDamage/PierceCount/LifetimeTicks/StatusEffectId`、僵尸变形 `TransformZombie`、关卡自定义入口 `ModLevelRegistry.RegisterEntry` / `AddAll.Levels.RegisterCustomEntry`（自动生成 MOD 菜单功能项，可配置 LevelId 或 OnActivate 自定义行为/作用域/需作弊模式）。`extra_levels` 已示范「自定义入口：直接进入阳光洪流」。
 
-`add_all_kit` 新增 `AddAllKit.ContentPacks.LoadFromString / LoadFromFile(path,dryRun)` 数据包加载器（schemaVersion=1、白名单配方、完整校验、dry-run、异常回滚）；新增官方示例 MOD `Mods\Samples\ContentPackDemo`（`content_pack_demo`，数据文件 `content_pack.json`：1 子弹 / 2 植物 / 1 僵尸原型），实际 PC/Android 日志均 `PASS (projectiles=1, plants=2, zombies=1)`。
+`add_all_kit` 新增 `AddAllKit.ContentPacks.LoadFromString / LoadFromFile(path,dryRun)` 数据包加载器（白名单配方、完整校验、dry-run、异常回滚）。`schemaVersion: 2` 在 v1 的 `projectiles/plants/zombies` 基础上新增 `art[]`、`particles[]`、`sounds[]` 三个数组（**不含重动画**，v1 仍兼容）；`schemaVersion: 1` 与 v2 的原有字段完全兼容。字段、默认值、引用规则与 dry-run/回滚语义见 [ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md)「资源 JSON 与 addAll 内容包」。新增官方示例 MOD `Mods\Samples\ContentPackDemo`（`content_pack_demo`，数据文件 `content_pack.json`：1 子弹 / 2 植物 / 1 僵尸原型，为 v1 示例），实际 PC/Android 日志均 `PASS (projectiles=1, plants=2, zombies=1)`。
 
-**按要求未实现：** 音频门面（`ModAudioApi` / 音频调用）与自定义美术资源注册（纹理/reanim/图鉴资源加载），留给合作方。`p0_selftest` 扩展为 73 项契约断言，PC/Android 最新结果均为 PASS；当前共 15 个 MOD 加载成功（含 `elite_waves`、`optional_api_demo`）。API 用法详见 [ADD_ALL_API.md](ADD_ALL_API.md)。
+**P1 美术/特效/音频/重动画/UI 门面已落地：** `ModArtRegistry`/`ModDrawApi`、`ModParticleRegistry`/`ModParticleApi`、`ModEffects`、`ModSoundRegistry`/`ModAudioApi`、`ModMusicApi`、`ModReanimRegistry`/`ModReanimApi`（原生管线 MOD 重动画 + 独立 `art/reanim/*.json` 配方）、`ModUIApi`/`ModDialogApi`（叠加控件与叠加模态框）、`ModNativeDialogApi`（原版 `LawnDialog` 外观的原生模态对话框）、`WidgetManager.TouchDrag`（原生控件拖动接缝）及按归属卸载清理均可用；示例 `Mods/Samples/ArtFxDemo` 已接入构建部署脚本。注册期严格校验文件存在性、格式、尺寸与帧整除，运行期失败写入 `mods_log.txt` 并安全降级。图鉴独立资源仍属于后续文档范围。用法见 [ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md) 与 [ADD_ALL_API.md](ADD_ALL_API.md)；`p0_selftest`、`content_pack_demo` 等既有示例保持独立。
+
+### 美术 / 特效 / 音频 / 重动画 / 界面 API 一览
+
+详细字段、语义、生命周期与 C# 示例以 [ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md) 为准：
+
+| API | 用途 | 关键入口 / 成员 |
+| --- | --- | --- |
+| `ModArtRegistry` / `ModDrawApi` | 自有图集（`Mods/<id>/art/images/`）注册与覆盖层绘制 | `RegisterArt(ModArtDefinition)`、`UnregisterArt`、`GetArtById`；`FillRect`、`DrawImage`、`DrawText`、`PushTransform` 等 |
+| `ModParticleRegistry` / `ModParticleApi` | 原生引擎粒子配方（`ModParticleDefinition`、`ModParticleEmitter` 曲线） | `RegisterParticle`、`SpawnParticle`、`KillParticle`、`IsParticleAlive` |
+| `ModEffects` | 轻量软件粒子、拖尾（不依赖引擎纹理） | `RegisterParticleEffect`、`PlayParticleEffect`、`StartTrailEffect`、`StopEffect`、`IsEffectAlive` |
+| `ModSoundRegistry` / `ModAudioApi` / `ModMusicApi` | 音效（`art/sounds/`）与带淡入淡出的音乐（`art/music/`） | `RegisterSound`、`Play`、`StopAll`、`IsPlaying`；`LoadMusic`、`PlayMusic`、`StopMusic`、`PauseMusic` |
+| `ModReanimRegistry` / `ModReanimApi` | 原生管线 MOD 重动画：C# 或 JSON 定义、播放、查询、结束、轨道附着 | `RegisterReanim`、`RegisterReanimFromJson`、`LoadReanimFiles`；`AddReanimById`、`TryGetReanim`、`KillReanim`、`AttachReanimToTrackById` |
+| `ModUIApi` / `ModDialogApi` | 叠加控件（按钮/输入框/列表）与叠加模态框；输入优先于原生控件 | `AddButton`、`AddTextInput`、`AddList`、`SetWidgetVisible`、`RemoveWidget`；`OpenDialog`、`CloseDialog`、`CloseAllByOwner` |
+| `ModNativeDialogApi` | 原版 `LawnDialog` 外观的原生模态对话框（6 个保留槽位、严格 LIFO、可拖动） | `Open(ModNativeDialogSpec)`、`Close`、`CloseAllByOwner`、`IsOpen`、`OpenCount` |
+| `WidgetManager.TouchDrag` | 原生控件统一的拖动入口：overlay 未消费的 `TouchMoved` 做一次屏幕→局部坐标转换后投递给按下控件 | 原生控件与可拖动原生对话框使用；叠加 `ModUIApi` 控件不经过它（overlay 仍优先） |
+| `AddAllKit.ContentPacks` | 声明式内容包：v1 子弹/植物/僵尸；v2 另加 `art[]` / `particles[]` / `sounds[]`（不含重动画） | `LoadFromFile(path, dryRun)`、`LoadFromString(json, dryRun, sourceName)`、`ContentPackResult` |
 
 ## 精英出怪编排（elite_waves）
 

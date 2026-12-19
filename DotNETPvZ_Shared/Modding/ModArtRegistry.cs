@@ -1,0 +1,349 @@
+// MOD art registry. Files live below <Mods>/<owner>/art/images/ and are decoded lazily.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Sexy;
+
+namespace Lawn.Modding
+{
+	public sealed class ModArtDefinition
+	{
+		public string OwnerId = string.Empty;
+		public bool IsActive { get; internal set; }
+		public string Id = string.Empty;
+		public string NamespacedId = string.Empty;
+		public string Name = string.Empty;
+		public string Path = string.Empty;
+		public int FrameWidth;
+		public int FrameHeight;
+		public int FrameCount = 1;
+		public bool PremultiplyAlpha = true;
+	}
+
+	/// <summary>Runtime registry for owner-scoped PNG/GIF/JPEG images. Safe to call from MOD callbacks.</summary>
+	public static class ModArtRegistry
+	{
+		private sealed class Entry
+		{
+			public ModArtDefinition Def;
+			public Image Image;
+			public bool Attempted;
+			public bool Failed;
+			public bool Removed;
+			public int RefCount;
+		}
+
+		private static readonly object sLock = new object();
+		private static readonly Dictionary<string, Entry> sEntries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+
+		private static string Owner { get { string o = ModContext.CurrentOwnerId; return string.IsNullOrEmpty(o) ? "unknown" : o; } }
+		private static string Key(string theId)
+		{
+			if (string.IsNullOrEmpty(theId)) return string.Empty;
+			theId = theId.Trim();
+			return theId.IndexOf(':') >= 0 ? theId : Owner + ":" + theId;
+		}
+
+		private static void Log(string msg)
+		{
+			ModDiagnostics.Log("Art", msg);
+		}
+
+		/// <summary>纯校验：复用注册规则检查定义，但不修改注册表/定义对象、不解码图像。无效时抛 ArgumentException。</summary>
+		public static void ValidateArtDefinition(ModArtDefinition theDef)
+		{
+			string owner, local, normalized;
+			ValidateArtDefinitionCore(theDef, out owner, out local, out normalized);
+		}
+
+		private static void ValidateArtDefinitionCore(ModArtDefinition theDef, out string owner, out string local, out string normalized)
+		{
+			if (theDef == null) throw new ArgumentNullException("theDef");
+			local = (theDef.Id ?? string.Empty).Trim();
+			if (local.Length == 0) throw new ArgumentException("Art Id is required", "theDef");
+			int colon = local.IndexOf(':');
+			if (colon == local.Length - 1) throw new ArgumentException("Art Id has no local name", "theDef");
+			owner = Owner;
+			if (colon > 0)
+			{
+				owner = local.Substring(0, colon);
+				local = local.Substring(colon + 1);
+			}
+			else if (colon == 0) throw new ArgumentException("Art Id cannot start with ':'", "theDef");
+			string path = (theDef.Path ?? string.Empty).Trim();
+			if (path.Length == 0 || Path.IsPathRooted(path) || path.IndexOf('\0') >= 0)
+				throw new ArgumentException("Art Path must be relative to art/images/", "theDef");
+			normalized = path.Replace('\\', '/');
+			string[] parts = normalized.Split('/');
+			for (int i = 0; i < parts.Length; i++)
+				if (parts[i] == ".." || parts[i] == "." || parts[i].Length == 0)
+					throw new ArgumentException("Art Path must not contain empty, '.' or '..' segments", "theDef");
+			if (normalized.StartsWith("/", StringComparison.Ordinal)) throw new ArgumentException("Art Path must be relative", "theDef");
+			if ((theDef.FrameWidth < 0) || (theDef.FrameHeight < 0)) throw new ArgumentException("FrameWidth/FrameHeight cannot be negative", "theDef");
+			if ((theDef.FrameWidth == 0) != (theDef.FrameHeight == 0)) throw new ArgumentException("FrameWidth and FrameHeight must both be set or both be zero", "theDef");
+			if (theDef.FrameCount < 1) throw new ArgumentException("FrameCount must be at least 1", "theDef");
+			if ((theDef.FrameWidth > 0) && ((long)theDef.FrameWidth * theDef.FrameHeight > 268435456L))
+				throw new ArgumentException("Art frame size is unreasonable", "theDef");
+			// Strict registration contract: the file must already exist, have a supported image
+			// header, fit the pixel budget, and (when slicing) divide into whole frames.
+			ModResourceGuard.ValidateImage(owner, normalized, theDef.FrameWidth, theDef.FrameHeight, theDef.FrameCount);
+		}
+
+		public static ModArtDefinition RegisterArt(ModArtDefinition theDef)
+		{
+			string owner, local, normalized;
+			ValidateArtDefinitionCore(theDef, out owner, out local, out normalized);
+			theDef.OwnerId = owner;
+			theDef.Id = local;
+			theDef.NamespacedId = owner + ":" + local;
+			theDef.Path = normalized;
+			theDef.IsActive = true;
+			Entry entry = new Entry { Def = theDef };
+			lock (sLock)
+			{
+				Entry old;
+				if (sEntries.TryGetValue(theDef.NamespacedId, out old)) RetireLocked(old);
+				sEntries[theDef.NamespacedId] = entry;
+				int artCount = 0;
+				foreach (Entry item in sEntries.Values)
+					if (string.Equals(item.Def.OwnerId, owner, StringComparison.OrdinalIgnoreCase)) artCount++;
+				if (artCount > 64) Log("owner " + owner + " has " + artCount + " art definitions (suggested budget 64)");
+			}
+			return theDef;
+		}
+
+		private static void RetireLocked(Entry e)
+		{
+			if (e == null) return;
+			e.Removed = true;
+			if (e.Def != null) e.Def.IsActive = false;
+			if (e.RefCount <= 0) DisposeEntry(e);
+		}
+
+		private static void DisposeEntry(Entry e)
+		{
+			if (e.Image != null)
+			{
+				try { e.Image.Dispose(); } catch { }
+				e.Image = null;
+			}
+			e.Failed = true;
+		}
+
+		public static bool UnregisterArt(string artId)
+		{
+			string key = Key(artId);
+			if (key.Length == 0) return false;
+			lock (sLock)
+			{
+				Entry old;
+				if (!sEntries.TryGetValue(key, out old)) return false;
+				sEntries.Remove(key);
+				RetireLocked(old);
+				return true;
+			}
+		}
+
+		public static ModArtDefinition GetArtById(string artId)
+		{
+			ModArtDefinition d;
+			TryGetArtById(artId, out d);
+			return d;
+		}
+
+		public static bool TryGetArtById(string artId, out ModArtDefinition def)
+		{
+			def = null;
+			string key = Key(artId);
+			lock (sLock)
+			{
+				Entry e;
+				if (sEntries.TryGetValue(key, out e)) { def = e.Def; return true; }
+			}
+			return false;
+		}
+
+		public static void RemoveArtsByOwner(string ownerId)
+		{
+			if (string.IsNullOrEmpty(ownerId)) return;
+			lock (sLock)
+			{
+				List<string> keys = new List<string>();
+				foreach (KeyValuePair<string, Entry> kv in sEntries)
+					if (string.Equals(kv.Value.Def.OwnerId, ownerId, StringComparison.OrdinalIgnoreCase)) keys.Add(kv.Key);
+				for (int i = 0; i < keys.Count; i++)
+				{
+					Entry e = sEntries[keys[i]];
+					sEntries.Remove(keys[i]);
+					RetireLocked(e);
+				}
+			}
+		}
+
+		public static string[] GetArtIdsByOwner(string ownerId)
+		{
+			List<string> ids = new List<string>();
+			lock (sLock)
+			{
+				foreach (Entry e in sEntries.Values)
+					if (string.Equals(e.Def.OwnerId, ownerId, StringComparison.OrdinalIgnoreCase)) ids.Add(e.Def.Id);
+			}
+			return ids.ToArray();
+		}
+
+		private static string ModsRoot
+		{
+			get
+			{
+				if (!string.IsNullOrEmpty(ModLoader.ModsDirectory)) return ModLoader.ModsDirectory;
+				return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods");
+			}
+		}
+
+		private static Entry LoadLocked(Entry e)
+		{
+			if (e == null || e.Removed || e.Failed || e.Image != null) return e;
+			if (e.Attempted) return e;
+			e.Attempted = true;
+			try
+			{
+				Graphics g = GlobalStaticVars.g;
+				GraphicsDevice device = null;
+				if (g != null) device = g.GraphicsDevice;
+				if (device == null)
+				{
+					e.Attempted = false; // graphics not ready yet; retry on a later frame
+					return e;
+				}
+				string root = Path.GetFullPath(Path.Combine(ModsRoot, e.Def.OwnerId, "art", "images"));
+				string full = Path.GetFullPath(Path.Combine(root, e.Def.Path.Replace('/', Path.DirectorySeparatorChar)));
+				if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+				{
+					e.Failed = true;
+					Log("path escapes image root: " + e.Def.NamespacedId);
+					return e;
+				}
+				if (!File.Exists(full)) { e.Failed = true; Log("image file not found: " + full); return e; }
+				int width, height;
+				if (!ModResourceGuard.IsImagePath(e.Def.Path) || !ModResourceGuard.TryReadImageSize(full, out width, out height))
+				{ e.Failed = true; Log("unsupported or unreadable image: " + e.Def.NamespacedId); return e; }
+				if (width > ModResourceGuard.MaxImageDimension || height > ModResourceGuard.MaxImageDimension)
+				{ e.Failed = true; Log("image exceeds 2048x2048: " + e.Def.NamespacedId); return e; }
+				if (e.Def.FrameWidth > 0 && (width % e.Def.FrameWidth != 0 || height % e.Def.FrameHeight != 0))
+				{ e.Failed = true; Log("frame does not divide image: " + e.Def.NamespacedId); return e; }
+				Texture2D tex;
+				using (FileStream fs = File.OpenRead(full))
+				{
+					tex = Texture2D.FromStream(device, fs);
+				}
+				if (tex == null) { e.Failed = true; return e; }
+				if (e.Def.FrameWidth > 0)
+				{
+					if (tex.Width < e.Def.FrameWidth || tex.Height < e.Def.FrameHeight)
+					{
+						tex.Dispose(); e.Failed = true; Log("frame larger than image: " + e.Def.NamespacedId); return e;
+					}
+					int cells = (tex.Width / e.Def.FrameWidth) * (tex.Height / e.Def.FrameHeight);
+					if (e.Def.FrameCount > cells) { tex.Dispose(); e.Failed = true; Log("FrameCount exceeds atlas cells: " + e.Def.NamespacedId); return e; }
+				}
+				if (e.Def.PremultiplyAlpha)
+				{
+					Color[] pixels = new Color[tex.Width * tex.Height];
+					tex.GetData(pixels);
+					for (int i = 0; i < pixels.Length; i++)
+					{
+						Color c = pixels[i];
+						c.R = (byte)((c.R * c.A + 127) / 255);
+						c.G = (byte)((c.G * c.A + 127) / 255);
+						c.B = (byte)((c.B * c.A + 127) / 255);
+						pixels[i] = c;
+					}
+					tex.SetData(pixels);
+				}
+				Image img = new Image(tex);
+				if (e.Def.FrameWidth > 0)
+				{
+					img.mNumCols = Math.Max(1, tex.Width / e.Def.FrameWidth);
+					img.mNumRows = Math.Max(1, tex.Height / e.Def.FrameHeight);
+				}
+				e.Image = img;
+			}
+			catch (Exception ex)
+			{
+				e.Failed = true;
+				e.Image = null;
+				Log("failed to load " + e.Def.NamespacedId + ": " + ex.Message);
+			}
+			return e;
+		}
+
+		// Returns an owned Image. Drawing does not mutate it. Particle code holds a ref via AcquireForParticle.
+		internal static Image ResolveImage(string artId, int frameIndex = 0)
+		{
+			string key = Key(artId);
+			if (key.Length == 0) return null;
+			lock (sLock)
+			{
+				Entry e;
+				if (!sEntries.TryGetValue(key, out e)) return null;
+				LoadLocked(e);
+				if (e.Image == null) return null;
+				if (frameIndex < 0 || frameIndex >= e.Def.FrameCount)
+				{
+					Log("frame index out of range: " + key + "#" + frameIndex);
+					return null;
+				}
+				if (e.Def.FrameWidth <= 0) return e.Image;
+				int cols = e.Image.mNumCols;
+				int sx = (frameIndex % cols) * e.Def.FrameWidth;
+				int sy = (frameIndex / cols) * e.Def.FrameHeight;
+				return new Image(e.Image, sx, sy, e.Def.FrameWidth, e.Def.FrameHeight);
+			}
+		}
+
+		// Dual source: owned art first, then the vanilla resource atlas. Increments the reference count for owned art.
+		internal static Image AcquireParticleImage(string imageId)
+		{
+			if (string.IsNullOrEmpty(imageId)) return null;
+			string key = Key(imageId);
+			lock (sLock)
+			{
+				Entry e;
+				if (sEntries.TryGetValue(key, out e))
+				{
+					LoadLocked(e);
+					if (e.Image != null) { e.RefCount++; return e.Image; }
+					return null;
+				}
+			}
+			try
+			{
+				if (GlobalStaticVars.gSexyAppBase != null && GlobalStaticVars.gSexyAppBase.mResourceManager != null)
+				{
+					Image img = GlobalStaticVars.gSexyAppBase.mResourceManager.GetImageThrow(imageId.StartsWith("IMAGE_", StringComparison.OrdinalIgnoreCase) ? imageId : "IMAGE_" + imageId);
+					if (img != null) return img;
+				}
+			}
+			catch { }
+			Log("particle image not found: " + imageId);
+			return null;
+		}
+
+		internal static void ReleaseParticleImage(Image image)
+		{
+			if (image == null) return;
+			lock (sLock)
+			{
+				foreach (Entry e in sEntries.Values)
+				{
+					if (!ReferenceEquals(e.Image, image)) continue;
+					e.RefCount = Math.Max(0, e.RefCount - 1);
+					if (e.Removed && e.RefCount == 0) DisposeEntry(e);
+					return;
+				}
+			}
+		}
+	}
+}

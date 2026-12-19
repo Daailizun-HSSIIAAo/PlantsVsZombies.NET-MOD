@@ -131,7 +131,14 @@ namespace Sexy
 		DIALOG_MODDETAIL,
 
 		DIALOG_MODADVENTURE,
+
+		// Reserved native-dialog slots for ordinary MODs (ModNativeDialogApi).
+		// Keep this segment contiguous and terminated by NUM_DIALOGS so
+		// LawnApp.Shutdown's ascending KillDialog loop covers every slot.
+		DIALOG_MOD_FIRST,
+
+		DIALOG_MOD_LAST = DIALOG_MOD_FIRST + 5,
 		
-		NUM_DIALOGS
+		NUM_DIALOGS = DIALOG_MOD_LAST + 1
 	}
 }

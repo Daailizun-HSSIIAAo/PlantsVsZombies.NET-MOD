@@ -301,6 +301,7 @@ namespace Lawn.Modding
 		/// <summary>派发按键事件；返回是否有订阅者消费了该按键（仅观察，不消费）。</summary>
 		public static bool RaiseKeyPressed(int theKeyCode)
 		{
+			if (ModUIApi.HandleKey(theKeyCode)) return true;
 			EventHandler<ModKeyEventArgs> handler = KeyPressed;
 			if (handler == null)
 			{
@@ -323,12 +324,33 @@ namespace Lawn.Modding
 
 		public static void RaiseUIDraw(object theGraphics, GameTime theGameTime)
 		{
-			EventHandler<ModDrawEventArgs> handler = UIDraw;
-			if (handler == null)
+			// Keep MOD audio fades and finished-voice cleanup running even when the MOD
+			// subscribes to no draw event. Isolated from the draw pass.
+			try
 			{
-				return;
+				float audioDt = theGameTime != null ? (float)theGameTime.ElapsedGameTime.TotalSeconds : 0f;
+				ModAudioApi.Tick(audioDt);
 			}
-			SafeInvoke(handler, null, new ModDrawEventArgs { Graphics = theGraphics, GameTime = theGameTime });
+			catch { }
+			// Facade state (clip / additive / transform stack) is strictly per-frame.
+			ModRendering.ResetFrame();
+			try
+			{
+				float dt = theGameTime != null ? (float)theGameTime.ElapsedGameTime.TotalSeconds : 0f;
+				ModEffects.Advance(dt);
+				ModEffects.DrawAll();
+				EventHandler<ModDrawEventArgs> handler = UIDraw;
+				if (handler != null)
+				{
+					SafeInvoke(handler, null, new ModDrawEventArgs { Graphics = theGraphics, GameTime = theGameTime });
+				}
+				ModUIApi.DrawAll(theGraphics);
+			}
+			finally
+			{
+				// Also covers a callback throwing out of SafeInvoke: no leak into vanilla drawing.
+				ModRendering.ResetFrame();
+			}
 		}
 
 		public static void RaiseModsLoaded(IReadOnlyList<ModInfo> theMods)

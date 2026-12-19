@@ -627,6 +627,7 @@ namespace Sexy
 		
 		public void TouchBegan(_Touch touch)
 		{
+			if (Lawn.Modding.ModUIApi.HandleTouchBegan(touch.location.X, touch.location.Y)) return;
 			this.mLastInputUpdateCnt = this.mUpdateCnt;
 			this.mActualDownButtons |= 1;
 			this.MousePosition(touch.location.X, touch.location.Y);
@@ -658,38 +659,50 @@ namespace Sexy
 		
 		public void TouchMoved(_Touch touch)
 		{
+			if (Lawn.Modding.ModUIApi.HandleTouchMoved(touch.location.X, touch.location.Y)) return;
 			this.mLastInputUpdateCnt = this.mUpdateCnt;
 			this.mMouseIn = true;
 			this.mLastMouseX = (int)touch.location.X;
 			this.mLastMouseY = (int)touch.location.Y;
-			if (this.mLastDownWidget != null)
+			this.TouchDrag(touch);
+		}
+
+		// Shared, engine-level drag route. Overlay widgets are handled before the
+		// native widget tree by TouchMoved; this method is the single win32/touch
+		// path into a pressed native Widget and converts screen coordinates to
+		// that widget's local space exactly once.
+		public bool TouchDrag(_Touch touch)
+		{
+			if (this.mLastDownWidget == null)
 			{
-				Widget widgetAt = this.GetWidgetAt(touch.location.X, touch.location.Y);
-				TPoint tpoint = this.mLastDownWidget.GetAbsPos();
-				CGMaths.CGPointTranslate(ref touch.location, -tpoint.mX, -tpoint.mY);
-				CGMaths.CGPointTranslate(ref touch.previousLocation, -tpoint.mX, -tpoint.mY);
-				this.mLastDownWidget.TouchMoved(touch);
-				if (widgetAt == this.mLastDownWidget && widgetAt != null)
+				return false;
+			}
+			Widget widgetAt = this.GetWidgetAt(touch.location.X, touch.location.Y);
+			TPoint tpoint = this.mLastDownWidget.GetAbsPos();
+			CGMaths.CGPointTranslate(ref touch.location, -tpoint.mX, -tpoint.mY);
+			CGMaths.CGPointTranslate(ref touch.previousLocation, -tpoint.mX, -tpoint.mY);
+			this.mLastDownWidget.TouchMoved(touch);
+			if (widgetAt == this.mLastDownWidget)
+			{
+				if (this.mOverWidget == null)
 				{
-					if (this.mOverWidget == null)
-					{
-						this.mOverWidget = this.mLastDownWidget;
-						this.MouseEnter(this.mOverWidget);
-						return;
-					}
-				}
-				else if (this.mOverWidget != null)
-				{
-					Widget theWidget = this.mOverWidget;
-					this.mOverWidget = null;
-					this.MouseLeave(theWidget);
+					this.mOverWidget = this.mLastDownWidget;
+					this.MouseEnter(this.mOverWidget);
 				}
 			}
+			else if (this.mOverWidget != null)
+			{
+				Widget theWidget = this.mOverWidget;
+				this.mOverWidget = null;
+				this.MouseLeave(theWidget);
+			}
+			return true;
 		}
 
 		
 		public void TouchEnded(_Touch touch)
 		{
+			if (Lawn.Modding.ModUIApi.HandleTouchEnded(touch.location.X, touch.location.Y)) return;
 			this.mLastInputUpdateCnt = this.mUpdateCnt;
 			int num = 1;
 			this.mActualDownButtons &= ~num;

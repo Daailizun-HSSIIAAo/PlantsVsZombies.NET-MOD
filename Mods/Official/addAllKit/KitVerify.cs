@@ -81,6 +81,44 @@ namespace PvZ.Modding.AddAllKit
 				if (z.ProjectileType >= ModContentLimits.ProjectileBase && !ModContentRegistry.IsProjectileActive(z.ProjectileType)) r.Errors.Add("zombie " + z.Id + " 引用未注册/停用子弹: " + z.ProjectileType);
 				if (z.Behaviour == null) r.Warnings.Add("zombie " + z.Id + " 未绑定 Behaviour");
 			}
+			// v2 注册资源：按 owner 枚举并复用公共纯校验（不写注册表、不解码/构建引擎）。
+			using (ModContext.Activate(owner))
+			{
+				foreach (string artId in ModArtRegistry.GetArtIdsByOwner(owner.Id))
+				{
+					ModArtDefinition artDef = ModArtRegistry.GetArtById(owner.Id + ":" + artId);
+					if (artDef == null || !artDef.IsActive) { r.Errors.Add("art " + artId + " 无法解析为活跃定义"); continue; }
+					if (string.IsNullOrEmpty(artDef.Name)) r.Warnings.Add("art " + artId + " 缺少 Name");
+					try { ModArtRegistry.ValidateArtDefinition(artDef); }
+					catch (Exception ex) { r.Errors.Add("art " + artId + ": " + ex.Message); }
+				}
+				foreach (string particleId in ModParticleRegistry.GetParticleIdsByOwner(owner.Id))
+				{
+					ModParticleDefinition particleDef = ModParticleRegistry.GetParticleById(owner.Id + ":" + particleId);
+					if (particleDef == null || !particleDef.IsActive) { r.Errors.Add("particle " + particleId + " 无法解析为活跃定义"); continue; }
+					if (string.IsNullOrEmpty(particleDef.Name)) r.Warnings.Add("particle " + particleId + " 缺少 Name");
+					try { ModParticleRegistry.ValidateParticleDefinition(particleDef); }
+					catch (Exception ex) { r.Errors.Add("particle " + particleId + ": " + ex.Message); }
+					if (particleDef.Emitters == null) continue;
+					for (int i = 0; i < particleDef.Emitters.Count; i++)
+					{
+						ModParticleEmitter em = particleDef.Emitters[i];
+						if (em == null || string.IsNullOrWhiteSpace(em.ImageId)) { r.Errors.Add("particle " + particleId + " emitter[" + i + "] 缺少 imageId"); continue; }
+						string imageId = em.ImageId.Trim();
+						ModArtDefinition foreign = ModArtRegistry.GetArtById(imageId);
+						if (foreign != null && !string.Equals(foreign.OwnerId, owner.Id, StringComparison.OrdinalIgnoreCase))
+							r.Errors.Add("particle " + particleId + " emitter[" + i + "] imageId 不能引用其它 owner 的 art: " + imageId);
+					}
+				}
+				foreach (string soundId in ModSoundRegistry.GetSoundIdsByOwner(owner.Id))
+				{
+					ModSoundDefinition soundDef = ModSoundRegistry.GetSoundById(owner.Id + ":" + soundId);
+					if (soundDef == null || !soundDef.IsActive) { r.Errors.Add("sound " + soundId + " 无法解析为活跃定义"); continue; }
+					if (string.IsNullOrEmpty(soundDef.Name)) r.Warnings.Add("sound " + soundId + " 缺少 Name");
+					try { ModSoundRegistry.ValidateSoundDefinition(soundDef); }
+					catch (Exception ex) { r.Errors.Add("sound " + soundId + ": " + ex.Message); }
+				}
+			}
 			return r;
 		}
 	}

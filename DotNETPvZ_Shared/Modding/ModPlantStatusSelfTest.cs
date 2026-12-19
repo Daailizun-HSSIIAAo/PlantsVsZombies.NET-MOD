@@ -12,7 +12,8 @@ namespace Lawn.Modding
 	/// <summary>植物状态 API 引擎自检：覆盖双实体目标过滤、DoT/治疗/减伤、作用速率、事件、着色幂等还原、死亡兜底、owner 清理与视图透传。</summary>
 	internal static class ModPlantStatusSelfTest
 	{
-		private static Plant NewPlant(int health, int maxHealth, int seedType = 0)
+		// 默认使用没有挂载形态着色/行为的原版向日葵，避免已加载示例 MOD 给豌豆射手挂形态后污染纯状态着色断言。
+		private static Plant NewPlant(int health, int maxHealth, int seedType = (int)SeedType.SEED_SUNFLOWER)
 		{
 			Plant p = (Plant)FormatterServices.GetUninitializedObject(typeof(Plant));
 			p.mDead = false;

@@ -18,6 +18,15 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHotReloader.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModEvents.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDrawApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModRendering.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModArtRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModEffects.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModResourceGuard.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDiagnostics.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModUIApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModParticleRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSoundRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModMusicApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModMenuRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModContentRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModConfigRegistry.cs" />
@@ -46,6 +55,11 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantFormPool.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantFormSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModUiContentSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModArtAudioSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModNativeDialogApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModNativeDialogSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModReanimRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModReanimSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModNamespaceSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLayoutConfig.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHooks.cs" />

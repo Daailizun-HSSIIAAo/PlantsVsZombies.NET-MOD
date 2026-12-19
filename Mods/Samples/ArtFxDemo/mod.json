@@ -1,0 +1,9 @@
+{
+  "id": "art_fx_demo",
+  "name": "Art / FX / Audio API Demo",
+  "version": "1.0.0",
+  "assembly": "ArtFxDemo.dll",
+  "order": 50,
+  "author": "PlantsVsZombies.NET",
+  "description": "Demonstrates owned art registration, a native particle recipe and an attributed effect."
+}
