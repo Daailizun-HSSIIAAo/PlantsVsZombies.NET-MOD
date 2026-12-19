@@ -184,7 +184,7 @@ namespace Lawn.Modding
 		private static readonly Dictionary<int, ModPlantDefinition> sPlants = new Dictionary<int, ModPlantDefinition>();
 		private static readonly Dictionary<int, PlantDefinition> sEnginePlantDefs = new Dictionary<int, PlantDefinition>();
 		private static readonly Dictionary<int, ModPlantFormDefinition[]> sForms = new Dictionary<int, ModPlantFormDefinition[]>();
-		private sealed class FormContribution { public string OwnerId; public ModPlantFormDefinition[] Forms; }
+		private sealed class FormContribution { public string OwnerId; public ModPlantFormDefinition[] Forms; public bool AutoBase; }
 		private static readonly Dictionary<int, List<FormContribution>> sFormContributions = new Dictionary<int, List<FormContribution>>();
 		private static readonly Dictionary<int, ModPlantFormPoolDefinition> sFormPools = new Dictionary<int, ModPlantFormPoolDefinition>();
 
@@ -240,40 +240,64 @@ namespace Lawn.Modding
 			else sForms[theSeedType] = merged.ToArray();
 		}
 
-		private static void SetFormContributionLocked(int theSeedType, string theOwner, ModPlantFormDefinition[] theForms)
+		private static void SetFormContributionLocked(int theSeedType, string theOwner, ModPlantFormDefinition[] theForms, bool theAutoBaseOnly = false)
 		{
 			if (theForms == null || theForms.Length == 0) throw new ArgumentException("至少需要一个形态");
 			string owner = string.IsNullOrEmpty(theOwner) ? "unknown" : theOwner;
-			HashSet<string> localIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			string prefix = owner + ":";
-			for (int i = 0; i < theForms.Length; i++)
-			{
-				if (theForms[i] == null) throw new ArgumentException("形态列表不能包含 null");
-				string localId = theForms[i].Id;
-				if (string.IsNullOrEmpty(localId)) localId = "form" + i;
-				if (localId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) localId = localId.Substring(prefix.Length);
-				if (!localIds.Add(localId)) throw new InvalidOperationException("同一 MOD 对植物 seed=" + theSeedType + " 注册了重复形态本地 Id: " + localId);
-				theForms[i].OwnerId = owner;
-				theForms[i].Id = localId;
-				theForms[i].NamespacedId = owner + ":" + localId;
-			}
 			List<FormContribution> contribs;
 			if (!sFormContributions.TryGetValue(theSeedType, out contribs) || contribs == null)
 			{
 				contribs = new List<FormContribution>();
 				sFormContributions[theSeedType] = contribs;
 			}
-			bool replaced = false;
-			for (int i = 0; i < contribs.Count; i++)
+			FormContribution existing = contribs.Find(c => c != null && string.Equals(c.OwnerId, owner, StringComparison.OrdinalIgnoreCase));
+			// 自定义植物注册时自动生成的首形态代表“最原始的样子”；同 Owner 再追加形态时保留它作为 0 号形态，除非显式提供同 Id("base") 的形态替换。
+			ModPlantFormDefinition preservedBase = null;
+			List<ModPlantFormDefinition> supplied = new List<ModPlantFormDefinition>(theForms);
+			if (!theAutoBaseOnly && existing != null && existing.AutoBase && existing.Forms != null && existing.Forms.Length > 0)
 			{
-				if (contribs[i] != null && string.Equals(contribs[i].OwnerId, owner, StringComparison.OrdinalIgnoreCase))
+				preservedBase = existing.Forms[0];
+				for (int i = 0; i < supplied.Count; i++)
 				{
-					contribs[i] = new FormContribution { OwnerId = owner, Forms = theForms };
-					replaced = true;
-					break;
+					if (supplied[i] != null && !string.IsNullOrEmpty(supplied[i].Id) && string.Equals(supplied[i].Id, preservedBase.Id, StringComparison.OrdinalIgnoreCase))
+					{
+						preservedBase = supplied[i];
+						supplied.RemoveAt(i);
+						break;
+					}
 				}
 			}
-			if (!replaced) contribs.Add(new FormContribution { OwnerId = owner, Forms = theForms });
+			HashSet<string> localIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			string prefix = owner + ":";
+			for (int i = 0; i < supplied.Count; i++)
+			{
+				if (supplied[i] == null) throw new ArgumentException("形态列表不能包含 null");
+				string localId = supplied[i].Id;
+				if (string.IsNullOrEmpty(localId)) localId = "form" + i;
+				if (localId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) localId = localId.Substring(prefix.Length);
+				if (!localIds.Add(localId)) throw new InvalidOperationException("同一 MOD 对植物 seed=" + theSeedType + " 注册了重复形态本地 Id: " + localId);
+				supplied[i].OwnerId = owner;
+				supplied[i].Id = localId;
+				supplied[i].NamespacedId = owner + ":" + localId;
+			}
+			ModPlantFormDefinition[] finalForms;
+			if (preservedBase != null)
+			{
+				string baseLocalId = string.IsNullOrEmpty(preservedBase.Id) ? "base" : preservedBase.Id;
+				if (baseLocalId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) baseLocalId = baseLocalId.Substring(prefix.Length);
+				preservedBase.OwnerId = owner; preservedBase.Id = baseLocalId; preservedBase.NamespacedId = owner + ":" + baseLocalId;
+				List<ModPlantFormDefinition> merged = new List<ModPlantFormDefinition>();
+				merged.Add(preservedBase);
+				merged.AddRange(supplied);
+				finalForms = merged.ToArray();
+			}
+			else
+			{
+				finalForms = supplied.ToArray();
+			}
+			FormContribution newContribution = new FormContribution { OwnerId = owner, Forms = finalForms, AutoBase = theAutoBaseOnly || preservedBase != null };
+			if (existing != null) contribs[contribs.IndexOf(existing)] = newContribution;
+			else contribs.Add(newContribution);
 			RebuildFormsLocked(theSeedType);
 		}
 
@@ -293,8 +317,8 @@ namespace Lawn.Modding
 				{
 					theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
 					sPlants[existing] = theDef;
-					ModPlantFormDefinition form = FromPlantDefinition(theDef); form.OwnerId = owner;
-					SetFormContributionLocked(existing, owner, new ModPlantFormDefinition[] { form });
+					ModPlantFormDefinition form = FromPlantDefinition(theDef); form.OwnerId = owner; form.Id = "base";
+					SetFormContributionLocked(existing, owner, new ModPlantFormDefinition[] { form }, true);
 					sEnginePlantDefs[existing] = BuildEnginePlantDef(existing, theDef);
 					sDisabledFormSeeds.Remove(existing);
 					sSelectableCache = null;
@@ -308,8 +332,8 @@ namespace Lawn.Modding
 				theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
 				sPlantIds[namespacedKey] = seedId;
 				sPlants[seedId] = theDef;
-				ModPlantFormDefinition firstForm = FromPlantDefinition(theDef); firstForm.OwnerId = owner;
-				SetFormContributionLocked(seedId, owner, new ModPlantFormDefinition[] { firstForm });
+				ModPlantFormDefinition firstForm = FromPlantDefinition(theDef); firstForm.OwnerId = owner; firstForm.Id = "base";
+				SetFormContributionLocked(seedId, owner, new ModPlantFormDefinition[] { firstForm }, true);
 				sEnginePlantDefs[seedId] = BuildEnginePlantDef(seedId, theDef);
 				sSelectableCache = null;
 				Console.WriteLine("[mod_content] 注册新植物 " + namespacedKey + " -> seedId=" + seedId + " (" + theDef.Name + ")");

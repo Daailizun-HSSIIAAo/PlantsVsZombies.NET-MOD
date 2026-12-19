@@ -186,6 +186,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\GameModeSelector\GameMode.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\GameModeSelector\GameScenes.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\GameModeSelector\GameSelector.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\GameModeSelector\ModAdventureSelectDialog.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\GameModeSelector\GameSelectorButtons.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\GameModeSelector\GameType.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\GameModeSelector\MiniGameMode.cs" />

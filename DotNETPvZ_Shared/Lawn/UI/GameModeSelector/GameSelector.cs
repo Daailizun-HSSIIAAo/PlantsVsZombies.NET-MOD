@@ -259,7 +259,8 @@ namespace Lawn
                 {
                     Lawn.Modding.ModLevelDefinition nextModAdventure;
                     int customOrdinal, customTotal;
-                    if (Lawn.Modding.ModLevelRegistry.TryGetNextAdventureLevel(out nextModAdventure, out customOrdinal, out customTotal)) displayLevel = customOrdinal;
+                    // 冒险新篇固定使用第6章编号：第一个显示6-1，之后6-2、6-3…（mLevel 51 → 6-1）。
+                    if (Lawn.Modding.ModLevelRegistry.TryGetNextAdventureLevel(out nextModAdventure, out customOrdinal, out customTotal)) displayLevel = 50 + customOrdinal;
                 }
                 int num5 = TodCommon.ClampInt((displayLevel - 1) / 10 + 1, 1, 6);
                 int num6 = displayLevel - (num5 - 1) * 10;
@@ -877,6 +878,21 @@ namespace Lawn
 
         public void ClickedAdventure()
         {
+            // 主线通关后若有多个 MOD 同时注册了冒险模式，先弹出选择面板让玩家挑选要玩的 MOD 冒险；只有一个提供方时保持直接进入。
+            if (this.mApp != null && this.mApp.mPlayerInfo != null && this.mApp.HasFinishedAdventure())
+            {
+                System.Collections.Generic.IReadOnlyList<Lawn.Modding.ModLevelDefinition> adventureOptions = Lawn.Modding.ModLevelRegistry.GetAdventureEntryOptions();
+                if (adventureOptions != null && adventureOptions.Count > 1)
+                {
+                    ModAdventureSelectDialog chooser = new ModAdventureSelectDialog(this.mApp, adventureOptions);
+                    int width = (int)Constants.InvertAndScale(520f);
+                    int height = chooser.GetPreferredHeight(width);
+                    LawnApp.CenterDialog(chooser, width, height);
+                    this.mApp.AddDialog(Dialogs.DIALOG_MODADVENTURE, chooser);
+                    this.mApp.mWidgetManager.SetFocus(chooser);
+                    return;
+                }
+            }
             this.mApp.mMusic.StopAllMusic();
             this.mAdventureButton.SetDisabled(true);
             this.mMoreWaysToPlayButton.SetDisabled(true);

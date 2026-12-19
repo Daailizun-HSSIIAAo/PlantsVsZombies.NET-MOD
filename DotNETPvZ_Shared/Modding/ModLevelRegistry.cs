@@ -273,16 +273,42 @@ namespace Lawn.Modding
 			if (!EnableAdventureEntry) return false;
 			IReadOnlyList<ModLevelDefinition> levels = GetLevels(ModLevelCategory.Adventure);
 			theTotal = levels.Count;
+			int completedCount = 0;
+			for (int i = 0; i < levels.Count; i++) if (IsAdventureLevelCompleted(levels[i].Id)) completedCount++;
 			for (int i = 0; i < levels.Count; i++)
 			{
 				if (!IsAdventureLevelCompleted(levels[i].Id))
 				{
 					theDefinition = levels[i];
-					theOrdinal = i + 1;
+					// 冒险新篇统一显示为第6章：6-1、6-2…（按已通关自定义冒险数+1 递增）。
+					theOrdinal = completedCount + 1;
 					return true;
 				}
 			}
 			return false;
+		}
+
+		/// <summary>每个注册过冒险模式的 MOD 给出其下一个未通关的冒险关卡（按注册顺序），用于主界面多 MOD 冒险选择。</summary>
+		public static IReadOnlyList<ModLevelDefinition> GetAdventureEntryOptions()
+		{
+			List<ModLevelDefinition> options = new List<ModLevelDefinition>();
+			if (!EnableAdventureEntry) return options;
+			IReadOnlyList<ModLevelDefinition> levels = GetLevels(ModLevelCategory.Adventure);
+			HashSet<string> seenOwners = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			for (int i = 0; i < levels.Count; i++)
+			{
+				ModLevelDefinition candidate = levels[i];
+				string ownerKey = string.IsNullOrEmpty(candidate.OwnerId) ? candidate.Id : candidate.OwnerId;
+				if (!seenOwners.Add(ownerKey)) continue;
+				for (int j = i; j < levels.Count; j++)
+				{
+					ModLevelDefinition other = levels[j];
+					string otherKey = string.IsNullOrEmpty(other.OwnerId) ? other.Id : other.OwnerId;
+					if (!string.Equals(otherKey, ownerKey, StringComparison.OrdinalIgnoreCase)) continue;
+					if (!IsAdventureLevelCompleted(other.Id)) { options.Add(other); break; }
+				}
+			}
+			return options;
 		}
 
 		/// <summary>由 Board.StartLevel 在初始化完成后调用，执行当前自定义关卡的 OnReady 定制回调。</summary>

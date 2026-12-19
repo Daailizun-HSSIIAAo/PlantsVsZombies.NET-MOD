@@ -17,6 +17,7 @@ ownerId:localId
 `ModContentRegistry.RegisterPlantForms(seedType, forms...)` 现在是按 Owner 贡献的附加式注册：
 
 - 同一 Owner 重注册：只替换自己的贡献，不影响其他模组。
+- **新注册的自定义植物自动保留原始外观**：`RegisterPlant(def)` 生成的首形态（Id=`owner:base`）作为 0 号形态持续保留；之后同 Owner 调用 `RegisterPlantForms` 添加的形态从索引 1 起追加，不再覆盖最原始样子。若显式提供 `Id="base"` 的形态则用它替换该原始形态；旧存档按命名空间形态 Id 重映射，索引变化不会错位。
 - 不同 Owner 注册同一植物：各自形态段按注册顺序追加共存，不再抛“槽位冲突”。
 - 每个形态自动获得命名空间 Id，例如 `mod_a:frost`；未填写 `ModPlantFormDefinition.Id` 时自动生成 `form0`、`form1`…。
 - 同一 Owner 在一次贡献中不能出现重复本地形态 Id。
@@ -53,6 +54,16 @@ PC `--mod-verify` 新增「命名空间内容/附加形态/读档标号重映射
 - 卸载 Owner 只移除其贡献；
 - 模拟加载顺序变化后按存档内容表重映射植物 SeedType、形态索引、子弹类型、僵尸原型及系统条目；
 - 僵尸原型父级层级：有效基础类型/Behaviour 继承、子原型列表、后代判断与循环父链拒绝。
+
+## 多 MOD 冒险模式的 6-x 显示与选择
+
+- 主线通关且存在未通关自定义冒险时，主界面冒险模式统一显示第 6 章编号：`6-1`、`6-2`…（按已通关自定义冒险数量递增；`mLevel = 50 + ordinal` 送入原版关卡号绘制）。
+- 新增 `ModLevelRegistry.GetAdventureEntryOptions()`：按注册顺序为每个注册过冒险模式的 MOD 返回其下一个未通关冒险关卡。
+- 仅有一个提供方时点击冒险模式保持原行为直接进入；有多个 MOD 同时提供未通关冒险时，先弹出 `ModAdventureSelectDialog` 选择面板：
+  - 每个 MOD 显示一行“MOD 名称 · 关卡名称”；
+  - 每页最多 4 项，超过提供上一页/下一页；
+  - 点击一项进入该 MOD 的冒险关；取消返回主菜单；
+  - 每个 MOD 完成当前关卡后，其选项自动推进到该 MOD 的下一个冒险关。
 
 ## 僵尸原型的父级精英层级
 
