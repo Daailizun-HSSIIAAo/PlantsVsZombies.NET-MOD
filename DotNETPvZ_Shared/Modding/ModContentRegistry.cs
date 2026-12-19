@@ -804,25 +804,7 @@ internal static bool TickPlant(Plant thePlant)
 			return true;
 		}
 
-		/// <summary>官方关卡内长按切换：循环到下一形态，遵守冷却/阳光；不触发 OnClick（OnClick 仅代表点击手势）。长按成功/失败均由长按手势消费本次按下。</summary>
-		internal static bool HandlePlantRuntimeLongPress(Plant thePlant)
-		{
-			if (thePlant == null || sForms.Count == 0) return false;
-			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return false;
-			ModPlantFormDefinition[] forms;
-			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length <= 1) return false;
-			int oldIndex = thePlant.mModFormIndex;
-			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
-			int newIndex = (oldIndex + 1) % forms.Length;
-			ModPlantFormSwitchOutcome outcome = SwitchFormCore(thePlant, newIndex, ModPlantFormSwitch.TriggerRuntimeLongPress, false, true, true, false);
-			if (outcome == ModPlantFormSwitchOutcome.Cooldown || outcome == ModPlantFormSwitchOutcome.InsufficientSun || outcome == ModPlantFormSwitchOutcome.Rejected)
-			{
-				if (thePlant.mApp != null) thePlant.mApp.PlaySample(Resources.SOUND_BUZZER);
-			}
-			return true;
-		}
-
-		/// <summary>统一形态切换核心：官方三种方式（点击/选卡长按带入/关卡内长按）与第三方触发器共用同一请求语义。</summary>
+		/// <summary>统一形态切换核心：官方已种下植物点击切换与第三方触发器共用同一请求语义（选卡/关卡内卡槽长按只配置种子包 EntryForm，不进入此核心）。</summary>
 		internal static ModPlantFormSwitchOutcome SwitchFormCore(Plant thePlant, int theNewIndex, string theTriggerId, bool theBypassCooldown, bool thePaySun, bool thePlaySound, bool theInvokeOnClick)
 		{
 			if (thePlant == null || thePlant.mDead || thePlant.mBoard == null) return ModPlantFormSwitchOutcome.InvalidCarrier;
@@ -869,45 +851,6 @@ internal static bool TickPlant(Plant thePlant)
 			Console.WriteLine("[mod_forms] " + thePlant.mSeedType + " (" + thePlant.mPlantCol + "," + thePlant.mRow + ") 形态 " + oldIndex + " -> " + theNewIndex + " 「" + target.Name + "」 trigger=" + trigger + (string.IsNullOrEmpty(target.Mechanic) ? string.Empty : " [" + target.Mechanic + "]"));
 			ModEvents.RaisePlantFormChanged(thePlant.mBoard, thePlant, oldIndex, theNewIndex, target.Name, target.Mechanic);
 			return ModPlantFormSwitchOutcome.Success;
-		}
-
-		/// <summary>官方点击初按：多形态植物进入点击/长按仲裁（释放前判定短按=点击，超过阈值=关卡内长按）；单形态返回 false 走原版逻辑。</summary>
-		internal static bool HandlePlantPointerDown(Plant thePlant)
-		{
-			if (!HasMultiplePlantForms(thePlant)) return false;
-			thePlant.mModPointerDown = true;
-			thePlant.mModPointerHoldTicks = 0;
-			thePlant.mModPointerLongPressed = false;
-			return true;
-		}
-
-		/// <summary>每逻辑帧推进官方触摸仲裁；官方只提供点击与关卡内长按这两种对局手势，自动条件由第三方自行调用 RequestSwitch。</summary>
-		internal static void UpdatePlantPointerLongPress(Plant thePlant)
-		{
-			if (thePlant == null || !thePlant.mModPointerDown) return;
-			if (thePlant.mApp == null || thePlant.mDead || !HasMultiplePlantForms(thePlant))
-			{
-				thePlant.mModPointerDown = false;
-				thePlant.mModPointerHoldTicks = 0;
-				thePlant.mModPointerLongPressed = false;
-				return;
-			}
-			bool stillDown = (thePlant.mApp.mWidgetManager.mDownButtons & 1) != 0;
-			if (!stillDown)
-			{
-				bool wasLong = thePlant.mModPointerLongPressed;
-				thePlant.mModPointerDown = false;
-				thePlant.mModPointerLongPressed = false;
-				thePlant.mModPointerHoldTicks = 0;
-				if (!wasLong) HandlePlantClick(thePlant);
-				return;
-			}
-			thePlant.mModPointerHoldTicks++;
-			if (!thePlant.mModPointerLongPressed && thePlant.mModPointerHoldTicks >= ModPlantFormSwitch.LongPressTicks)
-			{
-				thePlant.mModPointerLongPressed = true;
-				HandlePlantRuntimeLongPress(thePlant);
-			}
 		}
 
 		private static void ApplyFormHealth(Plant thePlant, ModPlantFormDefinition theForm, float theFactor)

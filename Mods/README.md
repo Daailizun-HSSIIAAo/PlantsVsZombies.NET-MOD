@@ -534,4 +534,4 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 
 ## 植物多形态切换体系
 
-引擎统一提供 Form/Carrier/Scope/Trigger 语言：官方只内置三种——点击植物（原行为）、选卡阶段长按卡牌选择带入形态、关卡内长按植物切换；自动条件（生命/连击/阳光/波次/相邻等）不内置，第三方通过 `ModPlantFormSwitch.RequestSwitch / TrySwitchToNext` 自定义 triggerId 调用。选卡 EntryForm 经 SeedBank/SeedPacket 扩展格式持久化且进入关卡后单向初始化为植物当前形态，运行时切换不回写卡槽；详见 [PLANT_FORM_SWITCHING.md](PLANT_FORM_SWITCHING.md)。
+引擎统一提供 Form/Carrier/Scope/Trigger 语言：官方只内置三种——点击已种下的植物（原行为）、关卡外选卡界面长按卡牌选择带入形态、关卡内长按卡槽选择该槽下一次种下的入场形态（植物放下后不能再长按切换）；自动条件（生命/连击/阳光/波次/相邻等）不内置，第三方通过 `ModPlantFormSwitch.RequestSwitch / TrySwitchToNext` 自定义 triggerId 调用。选卡 EntryForm 经 SeedBank/SeedPacket 扩展格式持久化且种下时单向初始化为植物当前形态，运行时切换不回写卡槽；详见 [PLANT_FORM_SWITCHING.md](PLANT_FORM_SWITCHING.md)。

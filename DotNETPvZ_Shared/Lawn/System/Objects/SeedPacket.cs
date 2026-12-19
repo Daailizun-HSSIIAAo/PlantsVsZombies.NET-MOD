@@ -30,6 +30,10 @@ namespace Lawn
 
 		/// <summary>选卡阶段长按选定、带入关卡的入场形态索引；随 SeedBank 存档持久化。默认0。</summary>
 		public int mModEntryFormIndex;
+		/// <summary>官方关卡内卡槽手势仲裁瞬态：按下中/按住 tick/已触发长按（不存档；只影响卡槽，不影响已种下植物）。</summary>
+		private bool mModBankPointerDown;
+		private int mModBankPointerHoldTicks;
+		private bool mModBankPointerLongFired;
 
 		public override bool SaveToFile(Sexy.Buffer b)
 		{
@@ -107,6 +111,7 @@ namespace Lawn
 			{
 				return;
 			}
+			if (this.mModBankPointerDown) this.UpdateModBankPointerLongPress();
 			if (this.mBoard.mMainCounter == 0)
 			{
 				this.FlashIfReady();
@@ -197,6 +202,27 @@ namespace Lawn
 				return;
 			}
 			SeedPacket.DrawSmallSeedPacket(g, 0f, (float)this.mOffsetY, this.mPacketType, this.mImitaterType, 0f, 255, true, true, false, false);
+			this.DrawModFormBadge(g);
+		}
+
+		/// <summary>关卡内多形态卡槽显示当前选定的带入形态（与选卡界面相同紧凑样式）。</summary>
+		private void DrawModFormBadge(Graphics g)
+		{
+			int seedId = this.GetModFormSeedType();
+			if (!Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed(seedId)) return;
+			string formName = Lawn.Modding.ModContentRegistry.GetPlantFormName(seedId, this.mModEntryFormIndex);
+			if (string.IsNullOrEmpty(formName)) formName = "形态" + (this.mModEntryFormIndex + 1);
+			if (formName.Length > 2) formName = formName.Substring(0, 2);
+			string text = "形" + (this.mModEntryFormIndex + 1) + " " + formName;
+			g.SetFont(Resources.FONT_DWARVENTODCRAFT12);
+			int tw = g.StringWidth(text);
+			int bx = Math.Max(2, (this.mWidth - tw) / 2);
+			int by = this.mOffsetY + (int)Constants.InvertAndScale(16f);
+			g.SetColor(new SexyColor(0, 0, 0, 190));
+			g.FillRect(bx - 2, by - 1, tw + 4, (int)Constants.InvertAndScale(14f));
+			g.SetColor(new SexyColor(255, 236, 150));
+			g.DrawString(text, bx, by);
+			g.SetColor(new SexyColor(255, 255, 255));
 		}
 
 		
@@ -472,6 +498,62 @@ namespace Lawn
 
 		
 		public void MouseDown(int x, int y, int theClickCount)
+		{
+			if (this.mBoard == null || this.mBoard.mPaused || this.mApp == null || this.mApp.mGameScene != GameScenes.SCENE_PLAYING) return;
+			if (this.mPacketType == SeedType.SEED_NONE) return;
+			if (!this.mApp.IsSlotMachineLevel() && Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed((int)this.GetModFormSeedType()))
+			{
+				// 关卡内多形态卡槽：延迟到松手判定——短按=原版拿起卡片；长按=切换该卡槽下一次种下的入场形态。
+				this.mModBankPointerDown = true;
+				this.mModBankPointerHoldTicks = 0;
+				this.mModBankPointerLongFired = false;
+				return;
+			}
+			this.SelectPacketOnClick();
+		}
+
+		private int GetModFormSeedType()
+		{
+			SeedType seedType = this.mPacketType;
+			if (seedType == SeedType.SEED_IMITATER && this.mImitaterType != SeedType.SEED_NONE) seedType = this.mImitaterType;
+			return (int)seedType;
+		}
+
+		/// <summary>官方关卡内卡槽长按动作：只循环本 SeedPacket 的 mModEntryFormIndex，只影响此后从该槽种下的植物。</summary>
+		internal void HandleModBankLongPress()
+		{
+			int seedId = this.GetModFormSeedType();
+			if (!Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed(seedId)) return;
+			int oldIndex = this.mModEntryFormIndex;
+			int newIndex = Lawn.Modding.ModContentRegistry.CycleLoadoutEntryForm(seedId, oldIndex);
+			this.mModEntryFormIndex = newIndex;
+			string formName = Lawn.Modding.ModContentRegistry.GetPlantFormName(seedId, newIndex);
+			Console.WriteLine("[mod_forms] 关卡内卡槽长按: seed=" + (SeedType)seedId + " packetSlot=" + this.mIndex + " 入场形态 " + oldIndex + " -> " + newIndex + " 「" + formName + "」（仅下次种下生效；已种下植物不可长按切换）");
+			if (this.mApp != null) this.mApp.PlaySample(Resources.SOUND_TAP);
+		}
+
+		private void UpdateModBankPointerLongPress()
+		{
+			if (!this.mModBankPointerDown) return;
+			bool stillDown = this.mApp != null && this.mApp.mWidgetManager != null && (this.mApp.mWidgetManager.mDownButtons & 1) != 0;
+			if (!stillDown)
+			{
+				bool wasLong = this.mModBankPointerLongFired;
+				this.mModBankPointerDown = false;
+				this.mModBankPointerLongFired = false;
+				this.mModBankPointerHoldTicks = 0;
+				if (!wasLong) this.SelectPacketOnClick();
+				return;
+			}
+			this.mModBankPointerHoldTicks++;
+			if (!this.mModBankPointerLongFired && this.mModBankPointerHoldTicks >= Lawn.Modding.ModPlantFormSwitch.LongPressTicks)
+			{
+				this.mModBankPointerLongFired = true;
+				this.HandleModBankLongPress();
+			}
+		}
+
+		private void SelectPacketOnClick()
 		{
 			if (this.mBoard.mPaused || this.mApp.mGameScene != GameScenes.SCENE_PLAYING)
 			{

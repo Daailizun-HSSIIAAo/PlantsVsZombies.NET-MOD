@@ -33,7 +33,7 @@ namespace Lawn.Modding
 			try
 			{
 				if (tintField != null) tintField.SetValue(null, false);
-				check("exactly three official triggers", ModPlantFormSwitch.OfficialTriggers.Length == 3 && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerClick) && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerLoadoutLongPress) && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerRuntimeLongPress) && !ModPlantFormSwitch.IsOfficialTrigger("mymod.health_auto"));
+				check("exactly three official triggers", ModPlantFormSwitch.OfficialTriggers.Length == 3 && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerClick) && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerLoadoutLongPress) && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerSeedBankLongPress) && !ModPlantFormSwitch.IsOfficialTrigger("mymod.health_auto"));
 				const int testSeed = 190001;
 				CountingBehaviour b0 = new CountingBehaviour(), b1 = new CountingBehaviour(), b2 = new CountingBehaviour();
 				ModPlantFormDefinition[] forms = new ModPlantFormDefinition[]
@@ -62,11 +62,15 @@ namespace Lawn.Modding
 				check("same/invalid targets rejected", ModPlantFormSwitch.RequestSwitch(p, 2, "mymod.health_auto") == ModPlantFormSwitchOutcome.SameForm && ModPlantFormSwitch.RequestSwitch(p, 99, "mymod.health_auto") == ModPlantFormSwitchOutcome.InvalidTargetIndex);
 				bool clickConsumed = ModContentRegistry.HandlePlantClick(p);
 				check("official click cycles & OnClick", clickConsumed && p.mModFormIndex == 0 && b2.Exited == 1 && b0.Entered == 1 && b0.Clicked == 1);
-				bool longConsumed = ModContentRegistry.HandlePlantRuntimeLongPress(p);
-				check("official runtime long press cycles without OnClick", longConsumed && p.mModFormIndex == 1 && b0.Exited == 1 && b1.Entered == 1 && b1.Clicked == 0);
-				// 选卡变体序列化：带变体扩展读写往返 / 旧 GamePacket 无变体模式仍读为0
 				SeedPacket sp = (SeedPacket)FormatterServices.GetUninitializedObject(typeof(SeedPacket));
 				sp.mPacketType = (SeedType)testSeed;
+				sp.mIndex = 3;
+				sp.mModEntryFormIndex = 0;
+				sp.HandleModBankLongPress();
+				bool bank1 = sp.mModEntryFormIndex == 1;
+				sp.HandleModBankLongPress();
+				check("in-level card-slot long press cycles only packet entry form, planted untouched", bank1 && sp.mModEntryFormIndex == 2 && p.mModFormIndex == 0 && b2.Clicked == 0 && b2.Entered == 1);
+				// 选卡变体序列化：带变体扩展读写往返 / 旧 GamePacket 无变体模式仍读为0
 				sp.mModEntryFormIndex = 2;
 				Sexy.Buffer buf = new Sexy.Buffer();
 				sp.SaveToFile(buf, true);
