@@ -57,7 +57,7 @@
   - 只读实体视图 `ModSceneApi`（植物/僵尸/子弹枚举、行查询、附近查询、范围遍历与受控动作）；
   - 形态查询与直接设置 `GetFormCount / GetFormNames / SetForm`；
   - 出怪注入 `ModSpawnApi.OnSpawning`（可改类型/行/波次/取消）；
-  - 状态效果系统 `ModStatusRegistry`（刷新/延长/叠层、加速/减速/眩晕、周期伤害、冰冻、临时着色）；
+- 状态效果系统 `ModStatusRegistry`（僵尸 **与植物** 双实体：刷新/延长/叠层、加速/减速/眩晕、周期伤害、植物回复/减伤、冰冻、临时着色、状态变化事件）；植物用法见 [Mods/PLANT_STATUS_API.md](Mods/PLANT_STATUS_API.md)；
   - 子弹数据扩展：溅射、穿透、寿命、命中附加状态；
   - 僵尸变形 `TransformZombie`（保留生命百分比、重算上限、重新触发原型 OnSpawn）；
   - 图鉴：自定义植物/僵尸自动进入原版图鉴画廊，支持自定义标题/描述条目；
@@ -242,6 +242,7 @@ public static class MyMod
 | `add_all_demo` | `Mods/Samples/AddAllDemo` | 新增植物/子弹/僵尸/多形态完整示例 |
 | `elite_forms` | `Mods/Samples/EliteFormsDemo` | 精英怪与多形态示例 |
 | `content_pack_demo` | `Mods/Samples/ContentPackDemo` | 纯 JSON 数据包示例 |
+| `plant_status_demo` | `Mods/Samples/PlantStatusDemo` | 植物专属减速状态示例：霜铃花周期对同行相邻植物施加 0.5 倍速迟缓与蓝色着色 |
 | `optional_api_demo` | `Mods/Samples/OptionalApiDemo` | 可选依赖示例：`add_all` 存在时调用其共享 API，缺失时安全降级 |
 | `sunflower_boost` | `Mods/Samples/SunflowerBoost` | 向日葵产量翻倍（纯事件驱动） |
 | `zombie_damage_log` / `prepatch_probe` / `hot_hooks_demo` / `auto_hooks_demo` | `Mods/Samples/...` | Hook 与预补丁示例 |
@@ -303,6 +304,7 @@ PlantsVsZombies.NET/
 - `--mod-verify` 内置「MOD 自定义存档自检」：**21 项**断言，覆盖存档段往返、全部实体类型、8 个 mMod* 字段还原、开放读取/写入隔离、64KB/256KB/1MB 上限、坏段降级、nextId 修复、卸载清理与 `LevelLoaded` 事件。
 - `--mod-verify` 内置「引擎服务契约自检」：覆盖 Typed 服务接口、委托操作、版本/优先级择优、Owner 覆盖与卸载清理。
 - `--mod-verify` 内置「关卡名/僵尸着色自检」：4 项，覆盖自定义关卡 HUD 名称查询、自定义冒险主界面 `6-1…6-10 → 7-1…` 逢十进一编号、僵尸原型着色的应用/清除与读档重套。
+- `--mod-verify` 内置「植物状态效果 API 自检」：**35 项**断言，覆盖僵尸/植物双实体目标过滤、植物 DoT 与治疗封顶、作用速率 0/0.5/2、最强减伤与 DoT 穿透、事件隔离、着色幂等还原、死亡兜底、owner 清理与视图透传；既有僵尸减速/DoT/冰冻/着色路径同步回归。
 - 主界面自定义冒险关卡号统一显示为第 6 章 `6-1、6-2…`；多个 MOD 同时注册冒险模式时点击后弹出按 MOD 分类的选择面板（每页 4 项）。
 - `--mod-verify` 内置「命名空间内容/附加形态/读档标号重映射自检」：8 项，覆盖多 MOD 同名内容隔离、附加形态与多形态池合并、存档命名空间表重映射，以及自定义僵尸原型父子精英层级/有效基础类型/Behaviour 继承/循环检测。
 - `--mod-verify` 内置「多形态切换体系自检」：**15 项**断言，覆盖恰好三种官方触发器、选卡循环/入场形态初始化、第三方统一切换、关卡内卡槽长按只改卡槽不改已种植物、选卡变体序列化，以及通用 `FormPool` 的主形态/次形态/点击分支分级切换池与清除回退。

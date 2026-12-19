@@ -30,6 +30,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSceneQuery.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModZombieDamageApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusEvents.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantStatusSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSceneApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSpawnApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAlmanacRegistry.cs" />

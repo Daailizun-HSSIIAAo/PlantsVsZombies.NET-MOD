@@ -14,7 +14,8 @@ namespace Lawn.Modding
 		Generic = 0,
 		Projectile = 1,
 		ZombieBite = 2,
-		Special = 3
+		Special = 3,
+		StatusEffect = 4
 	}
 
 	/// <summary>一次植物受伤的上下文；可在 PlantTakingDamage 订阅中修改 Amount / Cancelled。</summary>
@@ -28,6 +29,8 @@ namespace Lawn.Modding
 		public bool Cancelled;
 		public int HealthBefore;
 		public int HealthAfter;
+		/// <summary>本次伤害实际适用的状态减伤比例（0..1；无减伤或 StatusEffect 种类为 0）。</summary>
+		public float DamageReductionApplied;
 		public bool IsDead { get { return this.HealthBefore <= 0; } }
 
 		public int Amount
@@ -89,6 +92,14 @@ namespace Lawn.Modding
 				}
 			}
 			if (ctx.Cancelled || ctx.Amount <= 0) return 0;
+			// 植物状态减伤：在事件派发之后应用（订阅者仍可 Cancel/改 Amount）；DoT/StatusEffect 穿透减伤，多状态取最强不乘算。
+			float reduction = ModStatusRegistry.GetBestDamageReduction(thePlant);
+			if (reduction > 0f && theKind != ModPlantDamageKind.StatusEffect)
+			{
+				ctx.DamageReductionApplied = reduction;
+				ctx.Amount = (int)(ctx.Amount * (1f - reduction));
+				if (ctx.Amount <= 0) return 0;
+			}
 			thePlant.mPlantHealth -= ctx.Amount;
 			ctx.HealthAfter = thePlant.mPlantHealth;
 			return ctx.Amount;

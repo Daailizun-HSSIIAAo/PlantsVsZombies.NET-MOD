@@ -30,6 +30,10 @@ namespace Lawn.Modding
 			if (this.mPlant == null || this.mPlant.mDead || theAmount <= 0) return;
 			this.mPlant.mPlantHealth = Math.Min(this.mPlant.mPlantMaxHealth, this.mPlant.mPlantHealth + theAmount);
 		}
+		public bool HasStatus(string theStatusId) { return ModStatusRegistry.HasStatus(this.mPlant, theStatusId); }
+		public int GetStatusStacks(string theStatusId) { return ModStatusRegistry.GetStatusStacks(this.mPlant, theStatusId); }
+		public int GetStatusRemainingTicks(string theStatusId) { return ModStatusRegistry.GetStatusRemainingTicks(this.mPlant, theStatusId); }
+		public string[] GetActiveStatusIds() { return ModStatusRegistry.GetActiveStatusIds(this.mPlant); }
 		public bool Equals(ModPlantView o) { return ReferenceEquals(this.mPlant, o.mPlant); }
 		public override bool Equals(object o) { return o is ModPlantView && this.Equals((ModPlantView)o); }
 		public override int GetHashCode() { return this.mPlant != null ? this.mPlant.GetHashCode() : 0; }
@@ -70,6 +74,7 @@ namespace Lawn.Modding
 		public bool HasStatus(string theStatusId) { return ModStatusRegistry.HasStatus(this.mZombie, theStatusId); }
 		public int GetStatusStacks(string theStatusId) { return ModStatusRegistry.GetStatusStacks(this.mZombie, theStatusId); }
 		public int GetStatusRemainingTicks(string theStatusId) { return ModStatusRegistry.GetStatusRemainingTicks(this.mZombie, theStatusId); }
+		public string[] GetActiveStatusIds() { return ModStatusRegistry.GetActiveStatusIds(this.mZombie); }
 		public void ClearStatuses() { ModStatusRegistry.ClearStatuses(this.mZombie); }
 		public bool Transform(int theArchetypeId, bool preserveHealthPercent = true, bool clearStatuses = false) { return ModContentRegistry.TransformZombie(this.mZombie, theArchetypeId, preserveHealthPercent, clearStatuses); }
 		public bool Equals(ModZombieView o) { return ReferenceEquals(this.mZombie, o.mZombie); }

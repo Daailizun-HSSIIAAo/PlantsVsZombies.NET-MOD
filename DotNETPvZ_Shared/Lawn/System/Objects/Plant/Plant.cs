@@ -4878,6 +4878,10 @@ namespace Lawn
             {
                 flag = true;
             }
+            if (Lawn.Modding.ModStatusRegistry.ApplyPlantStatusTint(this, reanimation))
+            {
+                flag = true;
+            }
             if (flag)
             {
                 reanimation.PropogateColorToAttachments();

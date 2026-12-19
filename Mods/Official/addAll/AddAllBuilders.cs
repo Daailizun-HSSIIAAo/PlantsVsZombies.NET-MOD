@@ -120,6 +120,9 @@ namespace PvZ.Modding.AddAll
 		public StatusBuilder DamagePerTick(int amount, int everyTicks = 50) { this.mDef.DamagePerTick = amount; this.mDef.TickIntervalTicks = everyTicks; return this; }
 		public StatusBuilder Chill(bool v = true) { this.mDef.ApplyChill = v; return this; }
 		public StatusBuilder Tint(int r, int g, int b) { this.mDef.TintR = r; this.mDef.TintG = g; this.mDef.TintB = b; return this; }
+		public StatusBuilder Target(ModStatusTarget v) { this.mDef.TargetEntity = v; return this; }
+		public StatusBuilder HealPerTick(int amount, int everyTicks = 50) { this.mDef.HealPerTick = amount; this.mDef.TickIntervalTicks = everyTicks; return this; }
+		public StatusBuilder DamageReduction(float ratio) { this.mDef.DamageReduction = ratio; return this; }
 		public ModStatusDefinition Register()
 		{
 			using (ModContext.Activate(this.mOwner)) return ModStatusRegistry.RegisterStatus(this.mDef);

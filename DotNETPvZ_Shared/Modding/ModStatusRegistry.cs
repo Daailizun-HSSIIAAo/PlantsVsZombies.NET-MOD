@@ -1,7 +1,8 @@
 // ============================================================================
-// 通用僵尸状态效果系统（P2-15）：数据定义 + 运行实例 + 统一 tick 管线。
-// 支持持续时间、Refresh/Extend/Stack 叠加、速度倍率(含眩晕/加速)、周期伤害(毒/燃烧)、
-// 原版冰冻减速兼容、临时着色。状态由 MOD 注册具体内容（API 本身不内置任何毒/燃烧内容）。
+// 通用状态效果系统（僵尸 + 植物双实体）：
+// 数据定义 + 运行实例 + 统一 tick 管线。支持持续时间、Refresh/Extend/Stack、
+// 速度倍率（僵尸=移动速度，植物=作用速率/抑制/加速）、周期伤害、治疗、
+// 减伤、原版冰冻兼容、临时着色。状态由 MOD 注册具体内容，不内置具体毒/火/治疗。
 // 状态为对局内临时效果，不写入原版存档。
 // ============================================================================
 using System;
@@ -20,6 +21,14 @@ namespace Lawn.Modding
 		Stack = 2
 	}
 
+	/// <summary>状态作用目标过滤。</summary>
+	public enum ModStatusTarget
+	{
+		Zombie = 0,
+		Plant = 1,
+		Both = 2
+	}
+
 	public sealed class ModStatusDefinition
 	{
 		public string OwnerId = string.Empty;
@@ -29,19 +38,25 @@ namespace Lawn.Modding
 		public int DurationTicks = 100;
 		public int MaxStacks = 1;
 		public ModStatusStackMode StackMode = ModStatusStackMode.Refresh;
-		/// <summary>速度倍率(1=原速, 0.5=减速一半, 0=眩晕禁止更新, &gt;1 加速；支持小数累积到逻辑帧)。</summary>
+		/// <summary>速度倍率（僵尸=移动速度；植物=作用速率；1=原速, 0.5=减速一半, 0=抑制, &gt;1 加速；小数累积到逻辑帧）。</summary>
 		public float SpeedMultiplier = 1f;
 		/// <summary>每次周期伤害值（按层数相乘）；0=无持续伤害。</summary>
 		public int DamagePerTick;
-		/// <summary>周期伤害间隔 tick；&lt;=0 时有 DamagePerTick 则默认 50。</summary>
+		/// <summary>周期伤害/治疗间隔 tick；&lt;=0 且存在 DamagePerTick 或 HealPerTick 时默认 50。</summary>
 		public int TickIntervalTicks;
-		/// <summary>是否同时维持原版冰冻减速/动画（mChilledCounter）。</summary>
+		/// <summary>僵尸专属：是否同时维持原版冰冻减速/动画（mChilledCounter）；植物 tick 忽略。</summary>
 		public bool ApplyChill;
 		/// <summary>着色（255,255,255=不着色）。</summary>
 		public int TintR = 255;
 		public int TintG = 255;
 		public int TintB = 255;
 		public bool HasTint { get { return this.TintR != 255 || this.TintG != 255 || this.TintB != 255; } }
+		/// <summary>作用目标过滤。默认 Both：既有定义行为零变化；Plant=仅植物、Zombie=仅僵尸。</summary>
+		public ModStatusTarget TargetEntity = ModStatusTarget.Both;
+		/// <summary>植物专属：每周期回复量（按层数相乘），上限 mPlantMaxHealth；0=无回复。</summary>
+		public int HealPerTick;
+		/// <summary>植物专属：减伤比例 0..1（非 StatusEffect 伤害按最强值减免；DoT 穿透减伤）。</summary>
+		public float DamageReduction;
 	}
 
 	public sealed class ModStatusInstance
@@ -60,11 +75,15 @@ namespace Lawn.Modding
 			internal readonly List<ModStatusInstance> Active = new List<ModStatusInstance>();
 			internal double SpeedCredit;
 			internal bool TintApplied;
+			internal SexyColor TintColor = new SexyColor(255, 255, 255);
+			internal bool TintWasApplied;
 		}
 
 		private static readonly object sLock = new object();
 		private static readonly Dictionary<string, ModStatusDefinition> sDefs = new Dictionary<string, ModStatusDefinition>(StringComparer.OrdinalIgnoreCase);
 		private static readonly ConditionalWeakTable<Zombie, Runtime> sRuntime = new ConditionalWeakTable<Zombie, Runtime>();
+		private static readonly ConditionalWeakTable<Plant, Runtime> sPlantRuntime = new ConditionalWeakTable<Plant, Runtime>();
+		private static readonly Dictionary<string, int> sTargetRejectLogCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
 		public static ModStatusDefinition RegisterStatus(ModStatusDefinition theDef)
 		{
@@ -73,7 +92,9 @@ namespace Lawn.Modding
 			if (theDef.MaxStacks < 1) theDef.MaxStacks = 1;
 			if (float.IsNaN(theDef.SpeedMultiplier) || float.IsInfinity(theDef.SpeedMultiplier) || theDef.SpeedMultiplier < 0f) throw new ArgumentException("状态 SpeedMultiplier 必须为非负有限数");
 			if (theDef.DamagePerTick < 0) throw new ArgumentException("状态 DamagePerTick 不能为负");
-			if (theDef.DamagePerTick > 0 && theDef.TickIntervalTicks <= 0) theDef.TickIntervalTicks = 50;
+			if (theDef.HealPerTick < 0) throw new ArgumentException("状态 HealPerTick 不能为负");
+			if (float.IsNaN(theDef.DamageReduction) || float.IsInfinity(theDef.DamageReduction) || theDef.DamageReduction < 0f || theDef.DamageReduction > 1f) throw new ArgumentException("状态 DamageReduction 必须在 0..1 之间且有限");
+			if ((theDef.DamagePerTick > 0 || theDef.HealPerTick > 0) && theDef.TickIntervalTicks <= 0) theDef.TickIntervalTicks = 50;
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			lock (sLock)
 			{
@@ -82,7 +103,7 @@ namespace Lawn.Modding
 					throw new InvalidOperationException("状态 Id 冲突: " + theDef.Id + " 已属于 MOD " + old.OwnerId + "，拒绝 " + owner + " 覆盖");
 				theDef.OwnerId = owner; theDef.IsActive = true;
 				sDefs[theDef.Id] = theDef;
-				Console.WriteLine("[mod_status] 注册状态 " + theDef.Id + " (" + theDef.Name + ") -> 持续=" + theDef.DurationTicks + " 速度=" + theDef.SpeedMultiplier + " 周期伤害=" + theDef.DamagePerTick + "/" + theDef.TickIntervalTicks);
+				Console.WriteLine("[mod_status] 注册状态 " + theDef.Id + " (" + theDef.Name + ") -> 持续=" + theDef.DurationTicks + " 速度=" + theDef.SpeedMultiplier + " 周期伤害=" + theDef.DamagePerTick + "/" + theDef.TickIntervalTicks + " 目标=" + theDef.TargetEntity + " 回复=" + theDef.HealPerTick + " 减伤=" + theDef.DamageReduction);
 				return theDef;
 			}
 		}
@@ -126,16 +147,64 @@ namespace Lawn.Modding
 			return n;
 		}
 
-		/// <summary>对僵尸施加状态；durationTicks&lt;=0 使用定义默认持续时间。返回是否成功施加。</summary>
-		public static bool ApplyStatus(object theZombie, string theStatusId, int theDurationTicks = -1, int theStacks = 1, object theSource = null)
+		private static bool TryResolveExisting(object theEntity, out Runtime theRuntime, out bool theIsPlant)
 		{
-			Zombie z = theZombie as Zombie;
-			if (z == null || z.mDead) return false;
+			theRuntime = null;
+			theIsPlant = false;
+			Zombie z = theEntity as Zombie;
+			if (z != null) return sRuntime.TryGetValue(z, out theRuntime);
+			Plant p = theEntity as Plant;
+			if (p != null)
+			{
+				theIsPlant = true;
+				return sPlantRuntime.TryGetValue(p, out theRuntime);
+			}
+			return false;
+		}
+
+		private static bool IsTargetAllowed(ModStatusTarget theTarget, bool theIsPlant)
+		{
+			if (theTarget == ModStatusTarget.Both) return true;
+			if (theTarget == ModStatusTarget.Plant) return theIsPlant;
+			if (theTarget == ModStatusTarget.Zombie) return !theIsPlant;
+			return false;
+		}
+
+		private static void LogTargetRejected(string theStatusId, bool theIsPlant)
+		{
+			string key = theStatusId + "|" + (theIsPlant ? "Plant" : "Zombie");
+			int n;
+			lock (sTargetRejectLogCounts)
+			{
+				sTargetRejectLogCounts.TryGetValue(key, out n);
+				n++;
+				sTargetRejectLogCounts[key] = n;
+			}
+			if (n == 1 || n % 100 == 0)
+			{
+				Console.WriteLine("[mod_status] ApplyStatus 目标不符: " + theStatusId + " 不能作用于 " + (theIsPlant ? "植物" : "僵尸") + " (累计 " + n + " 次)");
+			}
+		}
+
+		/// <summary>对僵尸或植物施加状态；durationTicks&lt;=0 使用定义默认持续时间。返回是否成功施加。</summary>
+		public static bool ApplyStatus(object theEntity, string theStatusId, int theDurationTicks = -1, int theStacks = 1, object theSource = null)
+		{
+			bool isPlant = false;
+			Zombie z = theEntity as Zombie;
+			Plant p = theEntity as Plant;
+			if (z != null) { if (z.mDead) return false; }
+			else if (p != null) { if (p.mDead) return false; isPlant = true; }
+			else return false;
 			ModStatusDefinition def;
 			if (!TryGetStatusDefinition(theStatusId, out def)) return false;
+			if (!IsTargetAllowed(def.TargetEntity, isPlant))
+			{
+				LogTargetRejected(def.Id, isPlant);
+				return false;
+			}
 			int duration = theDurationTicks > 0 ? theDurationTicks : def.DurationTicks;
 			int addStacks = Math.Max(1, theStacks);
-			Runtime rt = sRuntime.GetOrCreateValue(z);
+			Runtime rt = z != null ? sRuntime.GetOrCreateValue(z) : sPlantRuntime.GetOrCreateValue(p);
 			ModStatusInstance inst = rt.Active.FirstOrDefault(i => string.Equals(i.StatusId, def.Id, StringComparison.OrdinalIgnoreCase));
 			if (inst == null)
 			{
@@ -162,73 +231,92 @@ namespace Lawn.Modding
 					inst.RemainingTicks = Math.Max(inst.RemainingTicks, duration);
 				}
 			}
+			ModStatusEvents.RaiseApplied(theEntity, def.Id, inst.Stacks, theSource);
 			return true;
 		}
 
-		public static bool RemoveStatus(object theZombie, string theStatusId)
+		public static bool RemoveStatus(object theEntity, string theStatusId)
 		{
-			Zombie z = theZombie as Zombie;
 			Runtime rt;
-			if (z == null || string.IsNullOrEmpty(theStatusId) || !sRuntime.TryGetValue(z, out rt)) return false;
-			int removed = rt.Active.RemoveAll(i => string.Equals(i.StatusId, theStatusId, StringComparison.OrdinalIgnoreCase));
-			if (removed > 0 && !rt.Active.Any(i => i.Definition != null && i.Definition.HasTint)) ResetTint(z, rt);
-			return removed > 0;
+			bool isPlant;
+			if (theEntity == null || string.IsNullOrEmpty(theStatusId) || !TryResolveExisting(theEntity, out rt, out isPlant)) return false;
+			List<string> removedIds = new List<string>();
+			for (int i = rt.Active.Count - 1; i >= 0; i--)
+			{
+				if (string.Equals(rt.Active[i].StatusId, theStatusId, StringComparison.OrdinalIgnoreCase))
+				{
+					removedIds.Add(rt.Active[i].StatusId);
+					rt.Active.RemoveAt(i);
+				}
+			}
+			if (removedIds.Count == 0) return false;
+			for (int i = removedIds.Count - 1; i >= 0; i--) ModStatusEvents.RaiseRemoved(theEntity, removedIds[i]);
+			if (!rt.Active.Any(i => i.Definition != null && i.Definition.HasTint)) ResetTint(theEntity, rt, isPlant);
+			return true;
 		}
 
-		public static bool HasStatus(object theZombie, string theStatusId)
+		public static bool HasStatus(object theEntity, string theStatusId)
 		{
-			Zombie z = theZombie as Zombie; Runtime rt;
-			return z != null && !string.IsNullOrEmpty(theStatusId) && sRuntime.TryGetValue(z, out rt) && rt.Active.Any(i => string.Equals(i.StatusId, theStatusId, StringComparison.OrdinalIgnoreCase));
+			Runtime rt; bool isPlant;
+			return theEntity != null && !string.IsNullOrEmpty(theStatusId) && TryResolveExisting(theEntity, out rt, out isPlant) && rt.Active.Any(i => string.Equals(i.StatusId, theStatusId, StringComparison.OrdinalIgnoreCase));
 		}
 
-		public static int GetStatusStacks(object theZombie, string theStatusId)
+		public static int GetStatusStacks(object theEntity, string theStatusId)
 		{
-			Zombie z = theZombie as Zombie; Runtime rt;
-			if (z == null || string.IsNullOrEmpty(theStatusId) || !sRuntime.TryGetValue(z, out rt)) return 0;
+			Runtime rt; bool isPlant;
+			if (theEntity == null || string.IsNullOrEmpty(theStatusId) || !TryResolveExisting(theEntity, out rt, out isPlant)) return 0;
 			ModStatusInstance i = rt.Active.FirstOrDefault(x => string.Equals(x.StatusId, theStatusId, StringComparison.OrdinalIgnoreCase));
 			return i != null ? i.Stacks : 0;
 		}
 
-		public static int GetStatusRemainingTicks(object theZombie, string theStatusId)
+		public static int GetStatusRemainingTicks(object theEntity, string theStatusId)
 		{
-			Zombie z = theZombie as Zombie; Runtime rt;
-			if (z == null || string.IsNullOrEmpty(theStatusId) || !sRuntime.TryGetValue(z, out rt)) return 0;
+			Runtime rt; bool isPlant;
+			if (theEntity == null || string.IsNullOrEmpty(theStatusId) || !TryResolveExisting(theEntity, out rt, out isPlant)) return 0;
 			ModStatusInstance i = rt.Active.FirstOrDefault(x => string.Equals(x.StatusId, theStatusId, StringComparison.OrdinalIgnoreCase));
 			return i != null ? i.RemainingTicks : 0;
 		}
 
-		public static string[] GetActiveStatusIds(object theZombie)
+		public static string[] GetActiveStatusIds(object theEntity)
 		{
-			Zombie z = theZombie as Zombie; Runtime rt;
-			if (z == null || !sRuntime.TryGetValue(z, out rt) || rt.Active.Count == 0) return new string[0];
+			Runtime rt; bool isPlant;
+			if (theEntity == null || !TryResolveExisting(theEntity, out rt, out isPlant) || rt.Active.Count == 0) return new string[0];
 			return rt.Active.Select(i => i.StatusId).ToArray();
 		}
 
-		public static void ClearStatuses(object theZombie)
+		public static void ClearStatuses(object theEntity)
 		{
-			Zombie z = theZombie as Zombie; Runtime rt;
-			if (z == null || !sRuntime.TryGetValue(z, out rt)) return;
-			rt.Active.Clear(); rt.SpeedCredit = 0; ResetTint(z, rt);
+			Runtime rt; bool isPlant;
+			if (theEntity == null || !TryResolveExisting(theEntity, out rt, out isPlant)) return;
+			string[] removedIds = rt.Active.Select(i => i.StatusId).ToArray();
+			rt.Active.Clear(); rt.SpeedCredit = 0; ResetTint(theEntity, rt, isPlant);
+			for (int i = 0; i < removedIds.Length; i++) ModStatusEvents.RaiseRemoved(theEntity, removedIds[i]);
 		}
 
-		private static void ResetTint(Zombie z, Runtime rt)
+		private static void ResetTint(object theEntity, Runtime rt, bool isPlant)
 		{
+			if (isPlant)
+			{
+				rt.TintApplied = false;
+				rt.TintColor = new SexyColor(255, 255, 255);
+				return;
+			}
 			if (!rt.TintApplied) return;
 			rt.TintApplied = false;
-			ApplyColor(z, new SexyColor(255, 255, 255));
+			ApplyColor(theEntity as Zombie, new SexyColor(255, 255, 255));
 		}
 
 		private static void ApplyColor(Zombie z, SexyColor color)
 		{
 			if (z == null) return;
-			// 不再直接写 reanimation.mColorOverride（Zombie.Draw 每帧都会重写该字段）；记录到僵尸实例，由 Draw 每帧与原型着色/原版状态色相乘。
+			// 不直接写 reanimation.mColorOverride（Zombie.Draw 每帧都会重写）；记录到僵尸实例，由 Draw 与原型/状态色相乘。
 			z.mModHasStatusTint = color.mRed != 255 || color.mGreen != 255 || color.mBlue != 255;
 			z.mModStatusTintR = color.mRed;
 			z.mModStatusTintG = color.mGreen;
 			z.mModStatusTintB = color.mBlue;
 		}
 
-		/// <summary>由 Board 僵尸更新循环调用：结算状态 tick/DoT/着色，并返回本帧应执行 Zombie.Update 的次数（0=眩晕，小数减速按累积帧折算，>1=加速）。</summary>
+		/// <summary>由 Board 僵尸更新循环调用：结算状态 tick/DoT/着色，并返回本帧应执行 Zombie.Update 的次数。</summary>
 		internal static int BeforeZombieUpdate(Zombie theZombie)
 		{
 			Runtime rt;
@@ -239,19 +327,24 @@ namespace Lawn.Modding
 			{
 				ModStatusInstance inst = rt.Active[i];
 				ModStatusDefinition def = inst.Definition;
-				if (def == null || !def.IsActive) { rt.Active.RemoveAt(i); continue; }
+				if (def == null || !def.IsActive) { rt.Active.RemoveAt(i); ModStatusEvents.RaiseRemoved(theZombie, inst.StatusId); continue; }
 				inst.RemainingTicks--;
-				if (def.DamagePerTick > 0 && inst.Stacks > 0)
+				if ((def.DamagePerTick > 0 || def.HealPerTick > 0) && inst.Stacks > 0)
 				{
 					inst.NextTickIn--;
 					if (inst.NextTickIn <= 0)
 					{
 						inst.NextTickIn = Math.Max(1, def.TickIntervalTicks);
-						ModZombieDamageApi.Damage(theZombie, def.DamagePerTick * inst.Stacks, ModZombieDamageKind.StatusEffect, def.Id, 0U);
+						if (def.DamagePerTick > 0) ModZombieDamageApi.Damage(theZombie, def.DamagePerTick * inst.Stacks, ModZombieDamageKind.StatusEffect, def.Id, 0U);
+						if (def.HealPerTick > 0 && !theZombie.mDead)
+						{
+							int max = Math.Max(0, theZombie.mBodyMaxHealth);
+							if (theZombie.mBodyHealth < max) theZombie.mBodyHealth = Math.Min(max, theZombie.mBodyHealth + def.HealPerTick * inst.Stacks);
+						}
 						if (theZombie.mDead || theZombie.IsDeadOrDying()) break;
 					}
 				}
-				if (inst.RemainingTicks <= 0) { rt.Active.RemoveAt(i); continue; }
+				if (inst.RemainingTicks <= 0) { rt.Active.RemoveAt(i); ModStatusEvents.RaiseExpired(theZombie, inst.StatusId); continue; }
 				if (def.ApplyChill) theZombie.mChilledCounter = Math.Max(theZombie.mChilledCounter, 2);
 				speed *= Math.Max(0f, def.SpeedMultiplier);
 				if (def.HasTint && tint == null) tint = new SexyColor(def.TintR, def.TintG, def.TintB);
@@ -260,13 +353,132 @@ namespace Lawn.Modding
 			{
 				ApplyColor(theZombie, tint.Value); rt.TintApplied = true;
 			}
-			else if (rt.TintApplied) ResetTint(theZombie, rt);
+			else if (rt.TintApplied) ResetTint(theZombie, rt, false);
 			if (rt.Active.Count == 0) { rt.SpeedCredit = 0; return 1; }
 			if (speed <= 0f) return 0;
 			rt.SpeedCredit += speed;
 			int updates = (int)Math.Floor(rt.SpeedCredit);
 			rt.SpeedCredit -= updates;
 			return Math.Max(0, Math.Min(4, updates));
+		}
+
+		/// <summary>由 Board 植物更新循环调用：结算植物状态（DoT/治疗/作用速率/着色），返回本帧执行 Plant.Update 的次数（0=抑制，小数速率累积，>1=加速，上限4）。</summary>
+		internal static int BeforePlantUpdate(Plant thePlant)
+		{
+			Runtime rt;
+			if (thePlant == null || !sPlantRuntime.TryGetValue(thePlant, out rt) || rt.Active.Count == 0) return 1;
+			float speed = 1f;
+			SexyColor? tint = null;
+			for (int i = rt.Active.Count - 1; i >= 0; i--)
+			{
+				ModStatusInstance inst = rt.Active[i];
+				ModStatusDefinition def = inst.Definition;
+				if (def == null || !def.IsActive)
+				{
+					rt.Active.RemoveAt(i);
+					ModStatusEvents.RaiseRemoved(thePlant, inst.StatusId);
+					continue;
+				}
+				inst.RemainingTicks--;
+				if ((def.DamagePerTick > 0 || def.HealPerTick > 0) && inst.Stacks > 0)
+				{
+					inst.NextTickIn--;
+					if (inst.NextTickIn <= 0)
+					{
+						inst.NextTickIn = Math.Max(1, def.TickIntervalTicks);
+						if (def.DamagePerTick > 0)
+						{
+							ModPlantDamageApi.Damage(thePlant, def.DamagePerTick * inst.Stacks, ModPlantDamageKind.StatusEffect, def.Id, 0U);
+							if (thePlant.mDead) break;
+						}
+						if (def.HealPerTick > 0 && !thePlant.mDead)
+						{
+							int max = Math.Max(0, thePlant.mPlantMaxHealth);
+							if (thePlant.mPlantHealth < max) thePlant.mPlantHealth = Math.Min(max, thePlant.mPlantHealth + def.HealPerTick * inst.Stacks);
+						}
+					}
+				}
+				if (inst.RemainingTicks <= 0)
+				{
+					rt.Active.RemoveAt(i);
+					ModStatusEvents.RaiseExpired(thePlant, inst.StatusId);
+					continue;
+				}
+				speed *= Math.Max(0f, def.SpeedMultiplier);
+				if (def.HasTint && tint == null) tint = new SexyColor(def.TintR, def.TintG, def.TintB);
+			}
+			if (tint.HasValue)
+			{
+				rt.TintColor = tint.Value;
+				rt.TintApplied = true;
+			}
+			else if (rt.TintApplied) ResetTint(thePlant, rt, true);
+			int updates;
+			if (rt.Active.Count == 0) updates = 1;
+			else if (speed <= 0f) updates = 0;
+			else
+			{
+				rt.SpeedCredit += speed;
+				updates = (int)Math.Floor(rt.SpeedCredit);
+				rt.SpeedCredit -= updates;
+				updates = Math.Max(0, Math.Min(4, updates));
+			}
+			// 原版 Plant.Update 严格用 mPlantHealth < 0 判死：抑制/无更新次数时 DoT 把生命打到负数也必须给 1 次 Update 触发 Die()。
+			if (thePlant.mPlantHealth < 0 && updates < 1) updates = 1;
+			return updates;
+		}
+
+		/// <summary>植物当前活跃状态中的最强减伤比例（0..1）；无运行时零开销早退，不乘算叠减。</summary>
+		internal static float GetBestDamageReduction(Plant thePlant)
+		{
+			Runtime rt;
+			if (thePlant == null || !sPlantRuntime.TryGetValue(thePlant, out rt) || rt.Active.Count == 0) return 0f;
+			float best = 0f;
+			for (int i = 0; i < rt.Active.Count; i++)
+			{
+				ModStatusInstance inst = rt.Active[i];
+				if (inst == null || inst.Definition == null || !inst.Definition.IsActive) continue;
+				float r = inst.Definition.DamageReduction;
+				if (r > best) best = r;
+			}
+			if (best < 0f) best = 0f;
+			if (best > 1f) best = 1f;
+			return best;
+		}
+
+		/// <summary>由 Plant.UpdateReanimColor 每帧调用：形态色 × 状态色幂等重算；到期后一次性还原形态色/白色。</summary>
+		internal static bool ApplyPlantStatusTint(Plant thePlant, Reanimation theBody)
+		{
+			if (thePlant == null || theBody == null) return false;
+			Runtime rt;
+			if (!sPlantRuntime.TryGetValue(thePlant, out rt)) return false;
+			if (rt.TintApplied)
+			{
+				SexyColor form = ModContentRegistry.GetPlantFormTintColor(thePlant);
+				SexyColor status = rt.TintColor;
+				int r = (int)form.mRed * (int)status.mRed / 255;
+				int g = (int)form.mGreen * (int)status.mGreen / 255;
+				int b = (int)form.mBlue * (int)status.mBlue / 255;
+				SexyColor combined = new SexyColor(Math.Max(0, Math.Min(255, r)), Math.Max(0, Math.Min(255, g)), Math.Max(0, Math.Min(255, b)));
+				rt.TintWasApplied = true;
+				if (theBody.mColorOverride != combined)
+				{
+					theBody.mColorOverride = combined;
+					return true;
+				}
+				return false;
+			}
+			if (rt.TintWasApplied)
+			{
+				rt.TintWasApplied = false;
+				SexyColor form = ModContentRegistry.GetPlantFormTintColor(thePlant);
+				if (theBody.mColorOverride != form)
+				{
+					theBody.mColorOverride = form;
+					return true;
+				}
+			}
+			return false;
 		}
 	}
 }

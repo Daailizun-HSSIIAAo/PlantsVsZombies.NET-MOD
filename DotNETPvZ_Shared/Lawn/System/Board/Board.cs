@@ -3839,7 +3839,11 @@ namespace Lawn
 				Plant plant = this.mPlants[i];
 				if (!plant.mDead)
 				{
-					plant.Update();
+					int modUpdateCount = Lawn.Modding.ModStatusRegistry.BeforePlantUpdate(plant);
+					for (int modU = 0; modU < modUpdateCount && !plant.mDead; modU++)
+					{
+						plant.Update();
+					}
 					Lawn.Modding.ModEvents.RaisePlantUpdated(this, plant);
 				}
 			}

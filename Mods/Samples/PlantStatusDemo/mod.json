@@ -1,0 +1,10 @@
+{
+  "id": "plant_status_demo",
+  "name": "植物迟缓状态示例",
+  "version": "1.0.0",
+  "assembly": "PlantStatusDemo.dll",
+  "order": 30,
+  "author": "PlantsVsZombies.NET 官方",
+  "dependencies": [],
+  "description": "演示 ModStatusRegistry 的植物侧状态：注册仅作用于植物的减速状态「霜缚迟缓」（SpeedMultiplier=0.5、蓝色着色、持续 420 tick），并新增「霜铃花」每 600 tick 对同行左右两格内的其它植物施加该状态；种两株相邻植物即可观察攻击/产阳光/动画变慢与着色，随后自动恢复。"
+}

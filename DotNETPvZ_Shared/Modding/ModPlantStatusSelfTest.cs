@@ -1,0 +1,196 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
+using System.Text;
+using System.Linq;
+using Lawn;
+using Sexy;
+using Sexy.TodLib;
+
+namespace Lawn.Modding
+{
+	/// <summary>植物状态 API 引擎自检：覆盖双实体目标过滤、DoT/治疗/减伤、作用速率、事件、着色幂等还原、死亡兜底、owner 清理与视图透传。</summary>
+	internal static class ModPlantStatusSelfTest
+	{
+		private static Plant NewPlant(int health, int maxHealth, int seedType = 0)
+		{
+			Plant p = (Plant)FormatterServices.GetUninitializedObject(typeof(Plant));
+			p.mDead = false;
+			p.mPlantHealth = health;
+			p.mPlantMaxHealth = maxHealth;
+			p.mSeedType = (SeedType)seedType;
+			p.mModFormIndex = 0;
+			p.mRow = 0;
+			p.mPlantCol = 0;
+			return p;
+		}
+
+		private static Zombie NewZombie()
+		{
+			Zombie z = (Zombie)FormatterServices.GetUninitializedObject(typeof(Zombie));
+			z.mDead = false;
+			z.mBodyHealth = 300;
+			z.mBodyMaxHealth = 300;
+			return z;
+		}
+
+		internal static bool Run(StringBuilder theReport)
+		{
+			int passed = 0, failed = 0;
+			string failDetail = null;
+			Action<bool, string> expect = (ok, name) => { if (ok) passed++; else { failed++; failDetail = (failDetail == null ? string.Empty : failDetail + ", ") + name; } };
+			const string owner = "plant_status_selftest";
+			int appliedEvents = 0, expiredEvents = 0, removedEvents = 0;
+			Action<object, string, int, object> onApplied = (e, id, stacks, source) => { appliedEvents++; };
+			Action<object, string> onExpired = (e, id) => { expiredEvents++; };
+			Action<object, string> onRemoved = (e, id) => { removedEvents++; };
+			Action<object, string, int, object> onThrow = (e, id, stacks, source) => { throw new InvalidOperationException("selftest subscriber"); };
+			int afterThrowEvents = 0;
+			Action<object, string, int, object> onAfterThrow = (e, id, stacks, source) => { afterThrowEvents++; };
+			ModStatusEvents.StatusApplied += onApplied;
+			ModStatusEvents.StatusExpired += onExpired;
+			ModStatusEvents.StatusRemoved += onRemoved;
+			ModStatusEvents.StatusApplied += onThrow;
+			ModStatusEvents.StatusApplied += onAfterThrow;
+			try
+			{
+				using (ModContext.Activate(new ModOwner(owner, "PlantStatusSelfTest", typeof(ModPlantStatusSelfTest).Assembly)))
+				{
+					// 注册校验
+					bool badHeal = false, badRed = false;
+					try { ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "bad_heal", HealPerTick = -1 }); } catch (ArgumentException) { badHeal = true; }
+					try { ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "bad_red", DamageReduction = 1.5f }); } catch (ArgumentException) { badRed = true; }
+					expect(badHeal && badRed, "registration validation");
+					ModStatusDefinition dot = ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "plant_dot", Name = "Plant DoT", TargetEntity = ModStatusTarget.Plant, DurationTicks = 5, DamagePerTick = 10, TickIntervalTicks = 2, TintR = 200, TintG = 150, TintB = 100 });
+					expect(dot.TickIntervalTicks == 2 && dot.TargetEntity == ModStatusTarget.Plant, "registration tick interval");
+
+					// DoT + 事件 + 到期 + 着色幂等
+					Plant p = NewPlant(300, 300);
+					appliedEvents = expiredEvents = 0;
+					expect(ModStatusRegistry.ApplyStatus(p, "plant_dot"), "plant DoT apply");
+					expect(ModStatusRegistry.HasStatus(p, "plant_dot") && ModStatusRegistry.GetStatusStacks(p, "plant_dot") == 1 && ModStatusRegistry.GetStatusRemainingTicks(p, "plant_dot") == 5, "plant status queries");
+					expect(appliedEvents == 1 && afterThrowEvents == 1, "StatusApplied / subscriber exception isolation");
+					Reanimation body = (Reanimation)FormatterServices.GetUninitializedObject(typeof(Reanimation));
+					body.mColorOverride = new SexyColor(255, 255, 255);
+					for (int i = 0; i < 5; i++)
+					{
+						int n = ModStatusRegistry.BeforePlantUpdate(p);
+						bool changed = ModStatusRegistry.ApplyPlantStatusTint(p, body);
+						if (i == 0) expect(n == 1 && changed && body.mColorOverride.mRed == 200 && body.mColorOverride.mGreen == 150 && body.mColorOverride.mBlue == 100, "plant tick/tint first");
+						if (i == 1) expect(changed == false && body.mColorOverride.mRed == 200, "plant tint idempotent");
+					}
+					expect(p.mPlantHealth == 280 && expiredEvents == 1 && !ModStatusRegistry.HasStatus(p, "plant_dot"), "plant DoT 2 ticks + expiry event");
+					expect(body.mColorOverride.mRed == 255 && body.mColorOverride.mGreen == 255 && body.mColorOverride.mBlue == 255, "plant tint restore white on expiry frame");
+					expect(!ModStatusRegistry.ApplyPlantStatusTint(p, body), "plant tint restored no write");
+					expect(ModStatusRegistry.BeforePlantUpdate(NewPlant(100, 100)) == 1, "no runtime fast path");
+
+					// 叠层模式（DoT 植物侧抽样）
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "stack_dot", TargetEntity = ModStatusTarget.Plant, DurationTicks = 10, MaxStacks = 3, StackMode = ModStatusStackMode.Stack, DamagePerTick = 3, TickIntervalTicks = 1 });
+					Plant ps = NewPlant(100, 100);
+					ModStatusRegistry.ApplyStatus(ps, "stack_dot", 4, 1);
+					ModStatusRegistry.ApplyStatus(ps, "stack_dot", 3, 1);
+					expect(ModStatusRegistry.GetStatusStacks(ps, "stack_dot") == 2 && ModStatusRegistry.GetStatusRemainingTicks(ps, "stack_dot") == 4, "plant stack mode extend remaining");
+					ModStatusRegistry.BeforePlantUpdate(ps);
+					expect(ps.mPlantHealth == 94, "plant stacked DoT amount");
+
+					// 治疗封顶共享计时器
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "heal", TargetEntity = ModStatusTarget.Plant, DurationTicks = 5, HealPerTick = 25, TickIntervalTicks = 1 });
+					Plant ph = NewPlant(100, 130);
+					ModStatusRegistry.ApplyStatus(ph, "heal", 4, 1);
+					ModStatusRegistry.BeforePlantUpdate(ph); ModStatusRegistry.BeforePlantUpdate(ph); ModStatusRegistry.BeforePlantUpdate(ph);
+					expect(ph.mPlantHealth == 130, "plant heal clamp max");
+
+					// 作用速率 0 / 2 / 0.5
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "stun", TargetEntity = ModStatusTarget.Plant, DurationTicks = 20, SpeedMultiplier = 0f });
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "fast", TargetEntity = ModStatusTarget.Plant, DurationTicks = 20, SpeedMultiplier = 2f });
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "half", TargetEntity = ModStatusTarget.Plant, DurationTicks = 20, SpeedMultiplier = 0.5f });
+					Plant p0 = NewPlant(100, 100); ModStatusRegistry.ApplyStatus(p0, "stun");
+					expect(ModStatusRegistry.BeforePlantUpdate(p0) == 0, "plant speed 0 returns 0 updates");
+					Plant p2 = NewPlant(100, 100); ModStatusRegistry.ApplyStatus(p2, "fast");
+					expect(ModStatusRegistry.BeforePlantUpdate(p2) == 2, "plant speed 2 returns 2 updates");
+					Plant phalf = NewPlant(100, 100); ModStatusRegistry.ApplyStatus(phalf, "half");
+					int sum = 0; for (int i = 0; i < 4; i++) sum += ModStatusRegistry.BeforePlantUpdate(phalf);
+					expect(sum == 2, "plant fractional speed 0.5 cumulative");
+
+					// 减伤：最强不叠乘、事件先行、DoT 穿透
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "armor50", TargetEntity = ModStatusTarget.Plant, DurationTicks = 100, DamageReduction = 0.5f });
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "armor80", TargetEntity = ModStatusTarget.Plant, DurationTicks = 100, DamageReduction = 0.8f });
+					Plant pa = NewPlant(1000, 1000);
+					ModStatusRegistry.ApplyStatus(pa, "armor50"); ModStatusRegistry.ApplyStatus(pa, "armor80");
+					float seenReduction = -1f; int seenAmountBefore = -1;
+					Action<ModPlantDamageContext> onPlantDamage = c => { if (ReferenceEquals(c.Plant, pa)) { seenReduction = c.DamageReductionApplied; seenAmountBefore = c.Amount; if (c.Kind == ModPlantDamageKind.ZombieBite) c.Amount = 100; } };
+					ModPlantDamageApi.PlantTakingDamage += onPlantDamage;
+					int dealt = ModPlantDamageApi.Damage(pa, 50, ModPlantDamageKind.ZombieBite, null);
+					ModPlantDamageApi.PlantTakingDamage -= onPlantDamage;
+					int expectedMitigated = (int)(100f * (1f - 0.8f));
+					expect(dealt == expectedMitigated && pa.mPlantHealth == 1000 - expectedMitigated && seenAmountBefore == 50 && seenReduction == 0f, "plant damage reduction max 0.8 after event");
+					int dotDealt = ModPlantDamageApi.Damage(pa, 30, ModPlantDamageKind.StatusEffect, "plant_dot");
+					expect(dotDealt == 30 && pa.mPlantHealth == 1000 - expectedMitigated - 30, "status DoT bypasses damage reduction");
+					var ctx = new ModPlantDamageContext { Amount = 100 };
+					ModStatusRegistry.ClearStatuses(pa);
+					expect(ModStatusRegistry.GetBestDamageReduction(pa) == 0f, "clearStatuses reduction zero");
+
+					// TargetEntity 过滤：Plant-only / Zombie-only / Both
+					Zombie z = NewZombie();
+					expect(!ModStatusRegistry.ApplyStatus(z, "plant_dot") && ModStatusRegistry.GetStatusDefinitions().Length > 0, "plant-only rejects zombie");
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "zombie_only", TargetEntity = ModStatusTarget.Zombie, DurationTicks = 10 });
+					expect(!ModStatusRegistry.ApplyStatus(p, "zombie_only") && ModStatusRegistry.ApplyStatus(z, "zombie_only"), "zombie-only rejects plant / accepts zombie");
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "both_ok", TargetEntity = ModStatusTarget.Both, DurationTicks = 10 });
+					expect(ModStatusRegistry.ApplyStatus(p, "both_ok") && ModStatusRegistry.ApplyStatus(z, "both_ok"), "both accepts both");
+					// 视图透传
+					ModPlantView pv = new ModPlantView(); pv.mPlant = p;
+					ModZombieView zv = new ModZombieView(); zv.mZombie = z;
+					expect(pv.HasStatus("both_ok") && pv.GetStatusStacks("both_ok") == 1 && pv.GetStatusRemainingTicks("both_ok") == 10 && Array.IndexOf(pv.GetActiveStatusIds(), "both_ok") >= 0, "ModPlantView status passthrough");
+					expect(zv.HasStatus("both_ok") && Array.IndexOf(zv.GetActiveStatusIds(), "both_ok") >= 0, "ModZombieView GetActiveStatusIds passthrough");
+
+					// 明确移除 / 清空事件
+					removedEvents = 0;
+					expect(ModStatusRegistry.RemoveStatus(p, "both_ok") && removedEvents == 1, "RemoveStatus event");
+					expect(!ModStatusRegistry.RemoveStatus(p, "both_ok"), "RemoveStatus absent");
+					ModStatusRegistry.ClearStatuses(z);
+					expect(removedEvents == 3, "ClearStatuses removed events");
+
+					// 死亡兜底：抑制中 DoT 到负数必须给 1 次 Update；health==0 严格不死保持
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "lethal_dot", TargetEntity = ModStatusTarget.Plant, DurationTicks = 10, SpeedMultiplier = 0f, DamagePerTick = 50, TickIntervalTicks = 1 });
+					Plant pd = NewPlant(5, 100); ModStatusRegistry.ApplyStatus(pd, "lethal_dot");
+					expect(ModStatusRegistry.BeforePlantUpdate(pd) == 1 && pd.mPlantHealth == -45, "plant lethal DoT negative forces update 1");
+					Plant pz = NewPlant(50, 100); ModStatusRegistry.ApplyStatus(pz, "lethal_dot");
+					expect(ModStatusRegistry.BeforePlantUpdate(pz) == 0 && pz.mPlantHealth == 0, "plant health zero strict less not death");
+
+					// 定义失活清理 -> Removed 事件
+					Plant po = NewPlant(100, 100);
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "owner_cleanup", TargetEntity = ModStatusTarget.Plant, DurationTicks = 10 });
+					ModStatusRegistry.ApplyStatus(po, "owner_cleanup");
+					removedEvents = 0;
+					int removedDefs = ModStatusRegistry.UnregisterStatusesByOwner(owner);
+					expect(removedDefs > 0 && !ModStatusRegistry.GetStatusDefinitions().Any(d => string.Equals(d.OwnerId, owner, StringComparison.OrdinalIgnoreCase)), "owner definitions removed");
+					ModStatusRegistry.BeforePlantUpdate(po);
+					expect(removedEvents == 1 && !ModStatusRegistry.HasStatus(po, "owner_cleanup"), "inactive def tick removal RaisesRemoved");
+
+					// 既有僵尸路径回归：小数减速累积、DoT、原版冰冻与着色还原
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "zombie_dot", TargetEntity = ModStatusTarget.Zombie, DurationTicks = 3, SpeedMultiplier = 0.5f, DamagePerTick = 10, TickIntervalTicks = 1, ApplyChill = true, TintR = 180, TintG = 120, TintB = 255 });
+					Zombie zr = NewZombie();
+					zr.mBodyHealth = 100; zr.mBodyMaxHealth = 100;
+					expect(ModStatusRegistry.ApplyStatus(zr, "zombie_dot"), "zombie status apply regression");
+					int zu0 = ModStatusRegistry.BeforeZombieUpdate(zr);
+					int zu1 = ModStatusRegistry.BeforeZombieUpdate(zr);
+					int zu2 = ModStatusRegistry.BeforeZombieUpdate(zr);
+					expect(zu0 == 0 && zu1 == 1 && zu2 == 1 && zr.mBodyHealth == 70 && zr.mChilledCounter >= 2, "zombie speed credit / DoT / chill regression");
+					expect(!zr.mModHasStatusTint && zr.mBodyHealth == 70, "zombie tint restored on expiry");
+				}
+			}
+			catch (Exception ex) { failed++; failDetail = ex.GetType().Name + ": " + ex.Message; }
+			finally
+			{
+				ModStatusEvents.StatusApplied -= onApplied;
+				ModStatusEvents.StatusExpired -= onExpired;
+				ModStatusEvents.StatusRemoved -= onRemoved;
+				ModStatusEvents.StatusApplied -= onThrow;
+				ModStatusEvents.StatusApplied -= onAfterThrow;
+				ModStatusRegistry.UnregisterStatusesByOwner(owner);
+			}
+			theReport.AppendLine("植物状态效果 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failDetail != null ? " [" + failDetail + "]" : "（双实体目标 / DoT与治疗 / 作用速率0·小数·加速 / 减伤与穿透 / 叠层 / 事件隔离 / 着色幂等还原 / 死亡兜底 / owner清理 / 视图透传）"));
+			return failed == 0;
+		}
+	}
+}

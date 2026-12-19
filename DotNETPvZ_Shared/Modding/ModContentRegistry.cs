@@ -1406,19 +1406,27 @@ internal static bool TickPlant(Plant thePlant)
 		{
 			if (!sFormTintEnabled) return false;
 			if (thePlant == null || theBody == null || sForms.Count == 0) return false;
-			ModPlantFormDefinition[] forms;
-			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return false;
-			int idx = thePlant.mModFormIndex;
-			if (idx < 0 || idx >= forms.Length) idx = 0;
-			ModPlantFormDefinition form = forms[idx];
-			if (form == null) return false;
-			SexyColor color = new SexyColor(Math.Max(0, Math.Min(255, form.TintR)), Math.Max(0, Math.Min(255, form.TintG)), Math.Max(0, Math.Min(255, form.TintB)));
+			SexyColor color = GetPlantFormTintColor(thePlant);
 			if (theBody.mColorOverride != color)
 			{
 				theBody.mColorOverride = color;
 				return true;
 			}
 			return false;
+		}
+
+		/// <summary>返回植物当前形态着色（无形态/未启用/无效 → 白色 255,255,255）；供植物状态着色幂接缝与还原使用。</summary>
+		internal static SexyColor GetPlantFormTintColor(Plant thePlant)
+		{
+			SexyColor white = new SexyColor(255, 255, 255);
+			if (!sFormTintEnabled || thePlant == null || sForms.Count == 0) return white;
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return white;
+			int idx = thePlant.mModFormIndex;
+			if (idx < 0 || idx >= forms.Length) idx = 0;
+			ModPlantFormDefinition form = forms[idx];
+			if (form == null) return white;
+			return new SexyColor(Math.Max(0, Math.Min(255, form.TintR)), Math.Max(0, Math.Min(255, form.TintG)), Math.Max(0, Math.Min(255, form.TintB)));
 		}
 
 		// ================= 僵尸原型 / 精英怪运行时 =================
