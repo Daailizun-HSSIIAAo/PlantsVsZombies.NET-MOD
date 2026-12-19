@@ -24,7 +24,8 @@
 # ============================================================================
 param(
     [string]$Device = '127.0.0.1:16384',
-    [string]$Adb = 'D:\AndroidSDK\platform-tools\adb.exe'
+    [string]$Adb = 'D:\AndroidSDK\platform-tools\adb.exe',
+    [switch]$IncludeSamples
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -41,7 +42,13 @@ $dirs = Get-ChildItem $srcMods -Directory
 if (-not $dirs) {
     throw "MOD 产物目录为空：$srcMods"
 }
+$sampleIds = @('add_all_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local')
+if (-not $IncludeSamples) {
+    # 默认只部署官方运行 MOD；清理设备上旧版本遗留的示例/演示 MOD（不影响玩家自行安装的其它 MOD）。
+    foreach ($id in $sampleIds) { & $Adb -s $Device shell "rm -rf '$remoteRoot/$id'" | Out-Null }
+}
 foreach ($dir in $dirs) {
+    if (-not $IncludeSamples -and ($sampleIds -contains $dir.Name)) { continue }
     $remote = "$remoteRoot/$($dir.Name)"
     & $Adb -s $Device shell "mkdir -p '$remote'"
     Get-ChildItem $dir.FullName -File | Where-Object { $_.Name -notmatch '_log\.txt$' } | ForEach-Object {

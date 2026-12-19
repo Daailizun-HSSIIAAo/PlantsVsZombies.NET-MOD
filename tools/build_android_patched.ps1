@@ -21,14 +21,16 @@
 param(
     [string]$Device = '127.0.0.1:16384',
     [string]$Adb = 'D:\AndroidSDK\platform-tools\adb.exe',
-    [switch]$SkipInstall
+    [switch]$SkipInstall,
+    [switch]$IncludeSamples
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $pkg = 'net.mnjs.pvzcsharp.mod'
 
 Write-Host '=== 1/5 构建 MOD 示例 ===' -ForegroundColor Cyan
-pwsh -NoProfile -File (Join-Path $root 'tools\build_mod_samples.ps1')
+if ($IncludeSamples) { pwsh -NoProfile -File (Join-Path $root 'tools\build_mod_samples.ps1') -IncludeSamples }
+else { pwsh -NoProfile -File (Join-Path $root 'tools\build_mod_samples.ps1') }
 if ($LASTEXITCODE -ne 0) { throw 'MOD 构建失败' }
 
 $androidProj = Join-Path $root 'DotNETPvZ_Android\DotNETPvZ_Android.csproj'
@@ -99,7 +101,8 @@ Write-Host '=== 5/5 安装并推送 MOD ===' -ForegroundColor Cyan
 $apk = Join-Path $root 'DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.mod-Signed.apk'
 & $Adb -s $Device install -r $apk
 if ($LASTEXITCODE -ne 0) { throw 'APK 安装失败' }
-pwsh -NoProfile -File (Join-Path $root 'tools\deploy_mods_android.ps1') -Device $Device -Adb $Adb
+if ($IncludeSamples) { pwsh -NoProfile -File (Join-Path $root 'tools\deploy_mods_android.ps1') -Device $Device -Adb $Adb -IncludeSamples }
+else { pwsh -NoProfile -File (Join-Path $root 'tools\deploy_mods_android.ps1') -Device $Device -Adb $Adb }
 if ($LASTEXITCODE -ne 0) { throw 'MOD 推送失败' }
 
 Write-Host '完成。验证：' -ForegroundColor Cyan

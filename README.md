@@ -141,7 +141,7 @@ dotnet build DotNETPvZ_GL_PC\DotNETPvZ_GL_PC.csproj -c Release
 pwsh -NoProfile -File tools\build_mod_samples.ps1
 ```
 
-脚本会依次构建并部署 MOD 到 PC 输出目录（以及 GL 输出目录），同时复制消费者需要的额外 DLL（如 `AddAllKit.dll`）与 JSON 数据包。
+脚本默认只构建并部署官方运行 MOD（`modmenu`、`add_all`、`elite_waves`、`extra_levels`、`cheat_debug`）到 PC/GL 输出目录；`Mods\Samples` 下的演示/示例源码仅保留在 GitHub 供参考，不进入游戏部署。开发自检时可加 `-IncludeSamples` 一并构建部署示例。脚本同时复制消费者需要的额外 DLL（如 `AddAllKit.dll`）与 JSON 数据包。
 
 MOD 自检：
 
@@ -298,7 +298,7 @@ PlantsVsZombies.NET/
 
 ## 验证与自检
 
-- `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；当前共 **15 个 MOD**（含示例）成功加载。
+- `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；默认仅加载 **5 个官方运行 MOD**（`modmenu`、`add_all`、`elite_waves`、`extra_levels`、`cheat_debug`）。开发自检可用 `-IncludeSamples` 额外部署示例。
 - `p0_selftest`：**73 项**断言，覆盖内容注册/句柄/构建器/生命周期/热重载清理、数据包校验、状态/子弹字段、图鉴条目、自定义入口等。
 - `--mod-verify` 内置「MOD 自定义存档自检」：**21 项**断言，覆盖存档段往返、全部实体类型、8 个 mMod* 字段还原、开放读取/写入隔离、64KB/256KB/1MB 上限、坏段降级、nextId 修复、卸载清理与 `LevelLoaded` 事件。
 - `--mod-verify` 内置「引擎服务契约自检」：覆盖 Typed 服务接口、委托操作、版本/优先级择优、Owner 覆盖与卸载清理。

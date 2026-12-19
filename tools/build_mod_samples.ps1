@@ -12,6 +12,7 @@
 #   .\DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\LAWN.exe --mod-verify
 #   报告见同目录 mod_verify_report.txt / mods_log.txt
 # ============================================================================
+param([switch]$IncludeSamples)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
@@ -41,7 +42,18 @@ if (-not $targets) {
     $targets = @((Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1'))
 }
 
+$sampleIds = @('add_all_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local')
+if (-not $IncludeSamples) {
+    foreach ($t in $targets) {
+        foreach ($id in $sampleIds) {
+            $stale = Join-Path $t ('Mods\' + $id)
+            if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+        }
+    }
+}
 foreach ($m in $mods) {
+    $isSample = $m.Proj.StartsWith('Mods\Samples\')
+    if ($isSample -and -not $IncludeSamples) { continue }
     Write-Host "=== 构建 $($m.Proj) ===" -ForegroundColor Cyan
     dotnet build (Join-Path $root $m.Proj) -c Release -v q
     if ($LASTEXITCODE -ne 0) { throw "构建失败: $($m.Proj)" }
@@ -68,5 +80,6 @@ foreach ($m in $mods) {
     }
 }
 
-Write-Host "`n全部示例 MOD 构建部署完成。自检命令：" -ForegroundColor Cyan
+if ($IncludeSamples) { Write-Host "`n官方 MOD + 示例 MOD 构建部署完成。自检命令：" -ForegroundColor Cyan }
+else { Write-Host "`n官方运行 MOD 构建部署完成（示例/演示 MOD 默认不部署，源码仍保留在 Mods\Samples 供 GitHub 阅读；开发时追加 -IncludeSamples 才部署样本）。自检命令：" -ForegroundColor Cyan }
 Write-Host "  .\DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\LAWN.exe --mod-verify"

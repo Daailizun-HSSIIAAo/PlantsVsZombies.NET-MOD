@@ -99,9 +99,9 @@ LICENSE                MIT License
 
 ## Verification
 
-- PC `LAWN.exe --mod-verify`: **PASS**, 15 mods loaded, hot reload **15/15**.
+- PC `LAWN.exe --mod-verify`: **PASS**, 5 official runtime mods loaded by default, hot reload **5/5**. Sample sources under `Mods/Samples` remain on GitHub and are deployed only for development with `-IncludeSamples`.
 - `p0_selftest`: **PASS (73 checks)**.
-- Android MOD 1.0.0 tested on MuMu emulator and Android 16 physical phone: full prepatched pipeline, 15 mods loaded successfully.
+- Android MOD 1.0.0 tested on MuMu emulator and Android 16 physical phone: full prepatched pipeline; default runtime deployment loads the 5 official runtime mods.
 
 ## Contributing
 
