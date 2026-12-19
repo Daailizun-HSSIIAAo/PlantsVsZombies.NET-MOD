@@ -97,6 +97,8 @@ namespace Lawn.Modding
 		public bool AlwaysAvailable = true;
 		/// <summary>可选的行为对象（同时作为默认形态的行为）；RegisterPlantForms 可用各形态自己的 Behaviour 覆盖。</summary>
 		public ModPlantBehaviour Behaviour;
+		/// <summary>定义级动画轨道规则：植物放置/初始化后按序施加（隐藏/换图/分层/播放/单轨色）。</summary>
+		public System.Collections.Generic.List<ModTrackRule> TrackRules;
 	}
 
 	/// <summary>植物形态定义：可独立设计原版风格的各项数值与机制。</summary>
@@ -167,6 +169,8 @@ namespace Lawn.Modding
 		public string ArmorHeadId = string.Empty;
 		/// <summary>二类防具 Id（手持，刷出时自动装备；空=不装备）。本地 Id 按本原型 owner 解析。</summary>
 		public string ArmorHandId = string.Empty;
+		/// <summary>定义级动画轨道规则：刷出/变形/读档恢复后按序施加（在 OnSpawn 前，便于 Behaviour 覆盖）。</summary>
+		public System.Collections.Generic.List<ModTrackRule> TrackRules;
 	}
 
 	/// <summary>植物形态切换事件参数。</summary>
@@ -1110,6 +1114,11 @@ namespace Lawn.Modding
 				try { form.Behaviour.OnInitialize(GetPlantContext(thePlant)); }
 				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnInitialize", ex); }
 			}
+			ModPlantDefinition plantDef = GetPlantDefinition((int)thePlant.mSeedType);
+			if (plantDef != null && plantDef.TrackRules != null && plantDef.TrackRules.Count > 0)
+			{
+				ModAnimTrackApi.ApplyTrackRules(thePlant, plantDef.TrackRules);
+			}
 		}
 
 		/// <summary>植物每 tick 驱动自定义形态行为；返回 true 表示该植物由本系统全权驱动（跳过原版分支）。</summary>
@@ -1473,6 +1482,7 @@ internal static bool TickPlant(Plant thePlant)
 				ModArmorApi.EquipToSlot(zombie, ModArmorSlot.Head, QualifyOwnedId(def.OwnerId, def.ArmorHeadId));
 			if (!string.IsNullOrWhiteSpace(def.ArmorHandId) && zombie.mModArmorHand == null)
 				ModArmorApi.EquipToSlot(zombie, ModArmorSlot.Hand, QualifyOwnedId(def.OwnerId, def.ArmorHandId));
+			if (def.TrackRules != null && def.TrackRules.Count > 0) ModAnimTrackApi.ApplyTrackRules(zombie, def.TrackRules);
 			ModZombieBehaviour effectiveBehaviour = ResolveZombieBehaviour(def);
 			if (effectiveBehaviour != null)
 			{

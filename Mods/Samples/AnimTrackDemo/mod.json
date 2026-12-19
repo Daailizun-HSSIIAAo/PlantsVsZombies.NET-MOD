@@ -1,0 +1,11 @@
+{
+  "id": "anim_track_demo",
+  "name": "动画轨道控制示例",
+  "version": "1.0.0",
+  "assembly": "AnimTrackDemo.dll",
+  "order": 30,
+  "author": "PlantsVsZombies.NET 官方",
+  "dependencies": [],
+  "optionalDependencies": ["modmenu"],
+  "description": "声明式 ModTrackRule 与运行时 ModAnimTrackApi 示例：注册「裂甲路障」僵尸原型，刷出时把 anim_cone 轨道图像替换为原版受损路障图（IMAGE_REANIM_ZOMBIE_CONE2）并隐藏 anim_hair；有 modMenu 时提供生成一只与切换路障显隐的调试菜单项。仅 GitHub 示例源码，默认不部署。"
+}

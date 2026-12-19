@@ -42,7 +42,7 @@ $dirs = Get-ChildItem $srcMods -Directory
 if (-not $dirs) {
     throw "MOD 产物目录为空：$srcMods"
 }
-$sampleIds = @('add_all_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo')
+$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','anim_track_demo')
 if (-not $IncludeSamples) {
     # 默认只部署官方运行 MOD；清理设备上旧版本遗留的示例/演示 MOD（不影响玩家自行安装的其它 MOD）。
     foreach ($id in $sampleIds) { & $Adb -s $Device shell "rm -rf '$remoteRoot/$id'" | Out-Null }

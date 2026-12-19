@@ -754,11 +754,43 @@ namespace Lawn.Modding
 						Log("还原防具异常（已跳过该僵尸）: entityId=" + item.EntityId + " error=" + ex.Message);
 					}
 				}
+				// 定义级动画轨道规则在读档恢复 mModZombieDefId / 形态后按当前定义重施加；运行时单体覆盖按设计不入存档。
+				ApplyLoadedTrackRules(theBoard);
 			}
 			catch (Exception ex)
 			{
 				Log("还原 MOD 数据异常（已忽略，读档继续）: " + ex.Message);
 			}
+		}
+
+		/// <summary>读档恢复系统字段（自定义僵尸原型 Id、植物形态）后重新施加当前定义声明的动画轨道规则。</summary>
+		private static void ApplyLoadedTrackRules(Board theBoard)
+		{
+			if (theBoard == null) return;
+			try
+			{
+				if (theBoard.mZombies != null)
+				{
+					for (int i = 0; i < theBoard.mZombies.Count; i++)
+					{
+						Zombie z = theBoard.mZombies[i];
+						if (z == null || z.mModZombieDefId <= 0) continue;
+						ModZombieArchetypeDefinition def = ModContentRegistry.GetZombieArchetype(z.mModZombieDefId);
+						if (def != null && def.IsActive && def.TrackRules != null && def.TrackRules.Count > 0) ModAnimTrackApi.ApplyTrackRules(z, def.TrackRules);
+					}
+				}
+				if (theBoard.mPlants != null)
+				{
+					for (int i = 0; i < theBoard.mPlants.Count; i++)
+					{
+						Plant p = theBoard.mPlants[i];
+						if (p == null) continue;
+						ModPlantDefinition def = ModContentRegistry.GetPlantDefinition((int)p.mSeedType);
+						if (def != null && def.IsActive && def.TrackRules != null && def.TrackRules.Count > 0) ModAnimTrackApi.ApplyTrackRules(p, def.TrackRules);
+					}
+				}
+			}
+			catch (Exception ex) { Log("读档重施加轨道规则异常（已忽略）: " + ex.Message); }
 		}
 
 		private static void TryApplyKv(Dictionary<string, Dictionary<string, string>> theStore, string theOwner, string theKey, string theValue, string theContext)

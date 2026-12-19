@@ -107,15 +107,16 @@ namespace DotNETPvZ
             bool modNamespaceSelfTest = Lawn.Modding.ModNamespaceSelfTest.Run(sb);
             bool modArtAudioSelfTest = Lawn.Modding.ModArtAudioSelfTest.Run(sb);
             bool modReanimSelfTest = Lawn.Modding.ModReanimSelfTest.Run(sb);
+            bool modAnimTrackSelfTest = Lawn.Modding.ModAnimTrackSelfTest.Run(sb);
             bool modNativeDialogSelfTest = Lawn.Modding.ModNativeDialogSelfTest.Run(sb);
-            sb.AppendLine(result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modArtAudioSelfTest && modReanimSelfTest && modNativeDialogSelfTest ? "结果: PASS" : "结果: FAIL");
+            sb.AppendLine(result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modArtAudioSelfTest && modReanimSelfTest && modAnimTrackSelfTest && modNativeDialogSelfTest ? "结果: PASS" : "结果: FAIL");
             try
             {
                 File.WriteAllText(Path.Combine(baseDir, "mod_verify_report.txt"), sb.ToString());
             }
             catch { }
             try { Console.Out.Write(sb.ToString()); } catch { }
-            Environment.ExitCode = (result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modArtAudioSelfTest && modReanimSelfTest && modNativeDialogSelfTest) ? 0 : 2;
+            Environment.ExitCode = (result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modArtAudioSelfTest && modReanimSelfTest && modAnimTrackSelfTest && modNativeDialogSelfTest) ? 0 : 2;
         }
 
         /// <summary>自动全量 Hook 运行时桥自检（仅当 LAWN 已由 tools\ModHooksGen 注入时执行）。</summary>

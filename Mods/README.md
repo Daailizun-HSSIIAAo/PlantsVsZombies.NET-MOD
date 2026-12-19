@@ -524,6 +524,8 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 
 **P1 美术/特效/音频/重动画/UI 门面已落地：** `ModArtRegistry`/`ModDrawApi`、`ModParticleRegistry`/`ModParticleApi`、`ModEffects`、`ModSoundRegistry`/`ModAudioApi`、`ModMusicApi`、`ModReanimRegistry`/`ModReanimApi`（原生管线 MOD 重动画 + 独立 `art/reanim/*.json` 配方）、`ModUIApi`/`ModDialogApi`（叠加控件与叠加模态框）、`ModNativeDialogApi`（原版 `LawnDialog` 外观的原生模态对话框）、`WidgetManager.TouchDrag`（原生控件拖动接缝）及按归属卸载清理均可用；示例 `Mods/Samples/ArtFxDemo` 已接入构建部署脚本。注册期严格校验文件存在性、格式、尺寸与帧整除，运行期失败写入 `mods_log.txt` 并安全降级。图鉴独立资源仍属于后续文档范围。用法见 [ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md) 与 [ADD_ALL_API.md](ADD_ALL_API.md)；`p0_selftest`、`content_pack_demo` 等既有示例保持独立。
 
+**动画轨道控制门面已落地：** `ModAnimTrackApi`（显隐、渲染组分层、图像覆写、单轨/整体色、播放/变速/循环控制、附件挂接/脱离）与定义级 `ModTrackRule`（`ModZombieArchetypeDefinition.TrackRules` / `ModPlantDefinition.TrackRules`，刷出/种植/变形/读档后重施加）；示例 `Mods/Samples/AnimTrackDemo` 仅保留 GitHub 源码。用法见 [ANIM_TRACK_API.md](ANIM_TRACK_API.md)。
+
 ### 美术 / 特效 / 音频 / 重动画 / 界面 API 一览
 
 详细字段、语义、生命周期与 C# 示例以 [ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md) 为准：

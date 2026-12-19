@@ -43,6 +43,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModArmorSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusEvents.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAnimTrackApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAnimTrackSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantStatusSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSceneApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSpawnApi.cs" />
