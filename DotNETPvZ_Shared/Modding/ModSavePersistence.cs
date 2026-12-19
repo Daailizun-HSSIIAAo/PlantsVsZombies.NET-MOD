@@ -33,6 +33,16 @@ namespace Lawn.Modding
 		public int Value;
 	}
 
+	/// <summary>v3 防具尾记录：稳定 NamespacedId + 当前生命，空 Id 表示该槽不存在。</summary>
+	internal sealed class SavedArmorState
+	{
+		public int EntityId;
+		public string HeadId = string.Empty;
+		public int HeadHealth;
+		public string HandId = string.Empty;
+		public int HandHealth;
+	}
+
 	/// <summary>存档内“新增内容数字标号 ↔ 命名空间稳定 Id”映射；Kind: 0植物 1子弹 2僵尸原型 3植物形态（TypeId=植物数字Id, SubId=形态索引）。</summary>
 	internal sealed class SavedContentId
 	{
@@ -49,6 +59,7 @@ namespace Lawn.Modding
 		public readonly List<SavedEntityKv> EntityItems = new List<SavedEntityKv>();
 		public readonly List<SavedSysInt> SysItems = new List<SavedSysInt>();
 		public readonly List<SavedContentId> ContentItems = new List<SavedContentId>();
+		public readonly List<SavedArmorState> ArmorItems = new List<SavedArmorState>();
 	}
 
 	/// <summary>持久化实体引用：GameObject 用其持久化 id；LawnMower/GridItem 非 GameObject，以列表序号生成负数合成键（同一存档内稳定）。</summary>
@@ -63,8 +74,9 @@ namespace Lawn.Modding
 	internal static class ModSavePersistence
 	{
 		internal const int SectionMagic = 0x3153444D; // 'MDS1' little-endian
-	internal const int SectionVersion = 2;
+	internal const int SectionVersion = 3;
 	internal const int LegacySectionVersion = 1;
+	internal const int ContentSectionVersion = 2;
 		internal const int MaxValueBytes = 64 * 1024;
 		internal const int MaxOwnerCarrierBytes = 256 * 1024;
 		internal const int MaxSectionTotalBytes = 1024 * 1024;
@@ -298,7 +310,35 @@ namespace Lawn.Modding
 					}
 				}
 				List<SavedContentId> contentItems = CollectContentManifest();
-				if (boardItems.Count == 0 && entityItems.Count == 0 && sysItems.Count == 0 && contentItems.Count == 0) return;
+				List<SavedArmorState> armorItems = new List<SavedArmorState>();
+				if (theBoard.mZombies != null)
+				{
+					for (int i = 0; i < theBoard.mZombies.Count; i++)
+					{
+						Zombie zombie = theBoard.mZombies[i];
+						if (zombie == null) continue;
+						string headId, handId;
+						int headHealth, handHealth;
+						bool hasHead = ModArmorApi.TryGetSavedArmor(zombie, ModArmorSlot.Head, out headId, out headHealth);
+						bool hasHand = ModArmorApi.TryGetSavedArmor(zombie, ModArmorSlot.Hand, out handId, out handHealth);
+						if (!hasHead && !hasHand) continue;
+						SavedArmorState armor = new SavedArmorState();
+						armor.EntityId = zombie.ModSaveId;
+						armor.HeadId = hasHead ? headId : string.Empty;
+						armor.HeadHealth = hasHead ? headHealth : 0;
+						armor.HandId = hasHand ? handId : string.Empty;
+						armor.HandHealth = hasHand ? handHealth : 0;
+						int armorBytes = 20 + Utf8Bytes(armor.HeadId) + Utf8Bytes(armor.HandId);
+						if (payloadBytes + armorBytes > MaxSectionPayloadBytes)
+						{
+							Log("保存时跳过防具条目: zombie entity=" + armor.EntityId + " reason=MOD段总大小超过1MB");
+							continue;
+						}
+						armorItems.Add(armor);
+						payloadBytes += armorBytes;
+					}
+				}
+				if (boardItems.Count == 0 && entityItems.Count == 0 && sysItems.Count == 0 && contentItems.Count == 0 && armorItems.Count == 0) return;
 				byte[] payload;
 				using (MemoryStream ms = new MemoryStream())
 				using (BinaryWriter w = new BinaryWriter(ms, sUtf8, true))
@@ -311,6 +351,16 @@ namespace Lawn.Modding
 					for (int i = 0; i < sysItems.Count; i++) { w.Write(sysItems[i].EntityId); w.Write(sysItems[i].FieldIndex); w.Write(sysItems[i].Value); }
 					w.Write(contentItems.Count);
 					for (int i = 0; i < contentItems.Count; i++) { w.Write(contentItems[i].Kind); w.Write(contentItems[i].TypeId); w.Write(contentItems[i].SubId); WriteString(w, contentItems[i].NamespacedId ?? string.Empty); }
+					w.Write(armorItems.Count);
+					for (int i = 0; i < armorItems.Count; i++)
+					{
+						SavedArmorState armor = armorItems[i];
+						w.Write(armor.EntityId);
+						WriteString(w, armor.HeadId ?? string.Empty);
+						w.Write(armor.HeadHealth);
+						WriteString(w, armor.HandId ?? string.Empty);
+						w.Write(armor.HandHealth);
+					}
 					w.Flush();
 					payload = ms.ToArray();
 				}
@@ -402,7 +452,7 @@ namespace Lawn.Modding
 					Log("MOD 数据段长度非法，整段丢弃: length=" + length + " remaining=" + payloadRemaining);
 					return result;
 				}
-				if (version != SectionVersion && version != LegacySectionVersion)
+				if (version != SectionVersion && version != ContentSectionVersion && version != LegacySectionVersion)
 				{
 					Log("MOD 数据段版本不识别，按长度跳过: version=" + version + " length=" + length);
 					theBuffer.mData.Seek(length, SeekOrigin.Current);
@@ -455,6 +505,21 @@ namespace Lawn.Modding
 							SavedContentId item = new SavedContentId();
 							item.Kind = r.ReadInt32(); item.TypeId = r.ReadInt32(); item.SubId = r.ReadInt32(); item.NamespacedId = ReadString(r, ms);
 							result.ContentItems.Add(item);
+						}
+					}
+					if (version >= 3 && ms.Position < ms.Length)
+					{
+						int armorCount = r.ReadInt32();
+						ValidateCount(armorCount, "armorCount");
+						for (int i = 0; i < armorCount; i++)
+						{
+							SavedArmorState item = new SavedArmorState();
+							item.EntityId = r.ReadInt32();
+							item.HeadId = ReadString(r, ms);
+							item.HeadHealth = r.ReadInt32();
+							item.HandId = ReadString(r, ms);
+							item.HandHealth = r.ReadInt32();
+							result.ArmorItems.Add(item);
 						}
 					}
 				}
@@ -663,6 +728,30 @@ namespace Lawn.Modding
 					else
 					{
 						Log("未知系统条目 fieldIndex=" + item.FieldIndex + " entityId=" + item.EntityId + "（已跳过）");
+					}
+				}
+				for (int i = 0; i < theData.ArmorItems.Count; i++)
+				{
+					SavedArmorState item = theData.ArmorItems[i];
+					try
+					{
+						ModSaveEntityRef targetRef;
+						if (!lookup.TryGetValue(item.EntityId, out targetRef) || targetRef == null)
+						{
+							Log("还原防具失败：找不到实体 entityId=" + item.EntityId + "（已跳过）");
+							continue;
+						}
+						Zombie zombie = targetRef.AsGameObject as Zombie;
+						if (zombie == null)
+						{
+							Log("还原防具失败：实体不是 Zombie entityId=" + item.EntityId + "（已跳过）");
+							continue;
+						}
+						ModArmorApi.RestoreSavedSlots(zombie, item.HeadId, item.HeadHealth, item.HandId, item.HandHealth);
+					}
+					catch (Exception ex)
+					{
+						Log("还原防具异常（已跳过该僵尸）: entityId=" + item.EntityId + " error=" + ex.Message);
 					}
 				}
 			}

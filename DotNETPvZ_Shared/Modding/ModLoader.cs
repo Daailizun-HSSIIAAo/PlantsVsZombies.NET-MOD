@@ -677,6 +677,8 @@ namespace Lawn.Modding
 				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版原生粒子失败（忽略）: " + ex.Message); }
 				try { ModArtRegistry.RemoveArtsByOwner(oldOwnerId); }
 				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版美术失败（忽略）: " + ex.Message); }
+				try { ModArmorRegistry.RemoveArmorsByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 停用旧版防具定义失败（忽略）: " + ex.Message); }
 				try { ModEffects.RemoveByOwner(oldOwnerId); }
 				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 清理旧版特效失败（忽略）: " + ex.Message); }
 				try { ModSoundRegistry.RemoveSoundsByOwner(oldOwnerId); }

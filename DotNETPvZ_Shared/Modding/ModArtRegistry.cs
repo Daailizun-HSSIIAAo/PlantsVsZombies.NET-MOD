@@ -331,6 +331,30 @@ namespace Lawn.Modding
 			return null;
 		}
 
+		// Armor definitions may be evaluated while a different MOD owns ModContext. Local art ids
+		// therefore resolve against the armor owner first, then fall back to the usual dual source.
+		internal static Image AcquireImageForOwner(string imageId, string ownerId)
+		{
+			if (string.IsNullOrEmpty(imageId)) return null;
+			string raw = imageId.Trim();
+			if (raw.Length == 0) return null;
+			if (!string.IsNullOrEmpty(ownerId) && raw.IndexOf(':') < 0)
+			{
+				string ownerKey = ownerId + ":" + raw;
+				lock (sLock)
+				{
+					Entry e;
+					if (sEntries.TryGetValue(ownerKey, out e))
+					{
+						LoadLocked(e);
+						if (e.Image != null) { e.RefCount++; return e.Image; }
+						return null;
+					}
+				}
+			}
+			return AcquireParticleImage(raw);
+		}
+
 		internal static void ReleaseParticleImage(Image image)
 		{
 			if (image == null) return;

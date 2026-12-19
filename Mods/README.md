@@ -540,6 +540,10 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 | `WidgetManager.TouchDrag` | 原生控件统一的拖动入口：overlay 未消费的 `TouchMoved` 做一次屏幕→局部坐标转换后投递给按下控件 | 原生控件与可拖动原生对话框使用；叠加 `ModUIApi` 控件不经过它（overlay 仍优先） |
 | `AddAllKit.ContentPacks` | 声明式内容包：v1 子弹/植物/僵尸；v2 另加 `art[]` / `particles[]` / `sounds[]`（不含重动画） | `LoadFromFile(path, dryRun)`、`LoadFromString(json, dryRun, sourceName)`、`ContentPackResult` |
 
+## MOD 防具（头饰与手持）
+
+引擎公开 `Lawn.Modding` 的防具 API：`ModArmorRegistry.RegisterArmor` / `UnregisterArmor` / `GetArmorById` 注册两槽（`ModArmorSlot.Head` / `Hand`）的 `ModArmorDefinition`（`Health`、`States` 档位、`Visual`、`Stealable`、`BreakParticleId` / `BreakSoundId`、`Behaviour`），`ModArmorApi.Equip` / `EquipToSlot` / `GetArmor` / `GetArmorHealth` / `GetArmorStateIndex` / `SetArmorHealth` / `RemoveArmor` / `TrySteal` / `IsStealable` 管理场上实例，`ModArmorEvents` 提供 `ArmorEquipped`、`ArmorAbsorbed`、`ArmorStateChanged`、`ArmorBroken` 四个静态事件与 `ModArmorBehaviour` 回调（`OnEquip` / `OnStateChange` / `OnSteal` / `OnBreak`）。僵尸原型可用 `ArmorHeadId` / `ArmorHandId` 声明默认防具，`SpawnZombie` / `SpawnZombieAt` / `TransformZombie` 自动挂装（只补空槽，已有实例与当前血量保留）；走 `Zombie.TakeDamage` 的伤害结算顺序为 flying → 原版盾 → MOD Hand → 原版盔 → MOD Head → 本体。防具随存档自动保存/读档（`ModSavePersistence` 段 v3 专用防具尾，v2 旧档可读），无需注册 Save 回调。v1 限制（磁铁偷取不生成独立飞行物精灵、破粒子/音效只按注册资源 id 解析、无新公开动画门面、不拦截直接调用 `TakeHelmDamage` / `TakeShieldDamage` 的旧代码等）、存档与设计文档 §4.7 的差异以及完整可复制用法见 [docs/MOD_ARMOR_API.md](../docs/MOD_ARMOR_API.md)；可运行示例见 [ArmorDemo](Samples/ArmorDemo/README.md)。
+
 ## 精英出怪编排（elite_waves）
 
 独立官方玩法 MOD `Mods/Official/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 按每波原版僵尸点数预算与最低行贪心配平选怪（可弃置余额、可无限制超支），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，内容 MOD 也可在代码中调用 `EliteWavesApi.RegisterAllowed / RegisterRule / RegisterDefaultAllowed` 直接为自己的精英声明出怪关卡（Owner 隔离、热重载自动清理）；MOD 菜单可切换系统、预算倍率（默认 1/5）、随机概率（默认 1/5）、无限制开关与内置演示精英；默认配置与完整说明见 [ELITE_WAVES.md](ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。

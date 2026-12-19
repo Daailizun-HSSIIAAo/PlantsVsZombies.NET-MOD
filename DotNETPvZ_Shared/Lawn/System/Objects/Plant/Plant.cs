@@ -3121,18 +3121,20 @@ namespace Lawn
                 Zombie zombie2 = this.mBoard.mZombies[j];
                 if (!zombie2.mDead)
                 {
+                    bool hasStealableModArmor = Lawn.Modding.ModArmorApi.IsStealable(zombie2, Lawn.Modding.ModArmorSlot.Head)
+                        || Lawn.Modding.ModArmorApi.IsStealable(zombie2, Lawn.Modding.ModArmorSlot.Hand);
                     TRect zombieRect = zombie2.GetZombieRect();
                     int num3 = zombie2.mRow - this.mRow;
                     if (!zombie2.mMindControlled && zombie2.mHasHead && zombie2.mZombieHeight == ZombieHeight.HEIGHT_ZOMBIE_NORMAL && zombie2.mZombiePhase != ZombiePhase.PHASE_RISING_FROM_GRAVE && !zombie2.IsDeadOrDying() && zombieRect.mX <= Constants.WIDE_BOARD_WIDTH && num3 <= 2 && num3 >= -2)
                     {
                         if (zombie2.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING || zombie2.mZombiePhase == ZombiePhase.PHASE_DIGGER_STUNNED || zombie2.mZombiePhase == ZombiePhase.PHASE_DIGGER_WALKING || zombie2.mZombieType == ZombieType.ZOMBIE_POGO)
                         {
-                            if (!zombie2.mHasObject)
+                            if (!zombie2.mHasObject && !hasStealableModArmor)
                             {
                                 continue;
                             }
                         }
-                        else if (zombie2.mHelmType != HelmType.HELMTYPE_PAIL && zombie2.mHelmType != HelmType.HELMTYPE_FOOTBALL && zombie2.mShieldType != ShieldType.SHIELDTYPE_DOOR && zombie2.mShieldType != ShieldType.SHIELDTYPE_LADDER && zombie2.mZombiePhase != ZombiePhase.PHASE_JACK_IN_THE_BOX_RUNNING)
+                        else if (!hasStealableModArmor && zombie2.mHelmType != HelmType.HELMTYPE_PAIL && zombie2.mHelmType != HelmType.HELMTYPE_FOOTBALL && zombie2.mShieldType != ShieldType.SHIELDTYPE_DOOR && zombie2.mShieldType != ShieldType.SHIELDTYPE_LADDER && zombie2.mZombiePhase != ZombiePhase.PHASE_JACK_IN_THE_BOX_RUNNING)
                         {
                             continue;
                         }
@@ -4183,7 +4185,7 @@ namespace Lawn
                 freeMagnetItem.mDestOffsetY = TodCommon.RandRangeFloat(-10f, 10f);
                 freeMagnetItem.mItemType = MagnetItemType.MAGNET_ITEM_LADDER_1 + shieldDamageIndex2;
             }
-            else if (theZombie.mZombieType == ZombieType.ZOMBIE_POGO)
+            else if (theZombie.mZombieType == ZombieType.ZOMBIE_POGO && theZombie.mHasObject)
             {
                 theZombie.PogoBreak(16U);
                 ZombieDrawPosition zombieDrawPosition = default;
@@ -4216,7 +4218,7 @@ namespace Lawn
                 freeMagnetItem.mDestOffsetY = TodCommon.RandRangeFloat(-10f, 10f) + 15f;
                 freeMagnetItem.mItemType = MagnetItemType.MAGNET_ITEM_JACK_IN_THE_BOX;
             }
-            else if (theZombie.mZombieType == ZombieType.ZOMBIE_DIGGER)
+            else if (theZombie.mZombieType == ZombieType.ZOMBIE_DIGGER && theZombie.mHasObject)
             {
                 theZombie.DiggerLoseAxe();
                 theZombie.GetTrackPosition(ref GlobalMembersReanimIds.ReanimTrackId_zombie_digger_pickaxe, ref freeMagnetItem.mPosX, ref freeMagnetItem.mPosY);
@@ -4226,8 +4228,16 @@ namespace Lawn
                 freeMagnetItem.mDestOffsetY = TodCommon.RandRangeFloat(-10f, 10f) + 15f;
                 freeMagnetItem.mItemType = MagnetItemType.MAGNET_ITEM_PICK_AXE;
             }
-            freeMagnetItem.mDestOffsetX *= Constants.S;
-            freeMagnetItem.mDestOffsetY *= Constants.S;
+            else if (Lawn.Modding.ModArmorApi.TrySteal(theZombie, Lawn.Modding.ModArmorSlot.Head)
+                || Lawn.Modding.ModArmorApi.TrySteal(theZombie, Lawn.Modding.ModArmorSlot.Hand))
+            {
+                // v1: 磁吸成功移除 MOD 防具并派发 Stolen 事件，不生成独立飞行物精灵。
+            }
+            if (freeMagnetItem != null)
+            {
+                freeMagnetItem.mDestOffsetX *= Constants.S;
+                freeMagnetItem.mDestOffsetY *= Constants.S;
+            }
         }
 
 

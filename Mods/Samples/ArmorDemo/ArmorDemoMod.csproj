@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <AssemblyName>ArmorDemoMod</AssemblyName>
+    <RootNamespace>ArmorDemo</RootNamespace>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 官方示例 MOD「防具 API 示例」：只用 Lawn.Modding 公共 API，不引用游戏 internal 类型，也不依赖其它样本。 -->
+    <ProjectReference Include="..\..\..\DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj">
+      <Private>false</Private>
+      <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
+    </ProjectReference>
+  </ItemGroup>
+
+</Project>

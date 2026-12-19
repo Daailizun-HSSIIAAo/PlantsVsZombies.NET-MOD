@@ -163,6 +163,10 @@ namespace Lawn.Modding
 		public string Description = string.Empty;
 		/// <summary>行为对象（模仿 Lawn.Zombie 生命周期方法）；可实现定时召唤、受伤上限、亡语等复杂机制。</summary>
 		public ModZombieBehaviour Behaviour;
+		/// <summary>一类防具 Id（头饰，刷出时自动装备；空=不装备）。本地 Id 按本原型 owner 解析。</summary>
+		public string ArmorHeadId = string.Empty;
+		/// <summary>二类防具 Id（手持，刷出时自动装备；空=不装备）。本地 Id 按本原型 owner 解析。</summary>
+		public string ArmorHandId = string.Empty;
 	}
 
 	/// <summary>植物形态切换事件参数。</summary>
@@ -1464,6 +1468,11 @@ internal static bool TickPlant(Plant thePlant)
 			// 持久原型着色写入 Zombie 字段，由 Zombie.Draw 每帧与基础颜色相乘；不再只写一次 reanim.mColorOverride（会被原版绘制覆盖）。
 			SetZombieArchetypeTint(zombie, def);
 			Console.WriteLine("[mod_content] 僵尸原型应用: " + def.Name + " 精英点数=" + def.ElitePoints + " 生命=" + zombie.mBodyHealth + " 远程子弹=" + def.ProjectileType + " 间隔=" + zombie.mModShootInterval);
+			// 声明式防具：刷出时两个槽各装一件；变形时只补空槽，已装配实例及当前 HP 保留。
+			if (!string.IsNullOrWhiteSpace(def.ArmorHeadId) && zombie.mModArmorHead == null)
+				ModArmorApi.EquipToSlot(zombie, ModArmorSlot.Head, QualifyOwnedId(def.OwnerId, def.ArmorHeadId));
+			if (!string.IsNullOrWhiteSpace(def.ArmorHandId) && zombie.mModArmorHand == null)
+				ModArmorApi.EquipToSlot(zombie, ModArmorSlot.Hand, QualifyOwnedId(def.OwnerId, def.ArmorHandId));
 			ModZombieBehaviour effectiveBehaviour = ResolveZombieBehaviour(def);
 			if (effectiveBehaviour != null)
 			{
@@ -1478,6 +1487,13 @@ internal static bool TickPlant(Plant thePlant)
 				catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnSpawn", ex); }
 			}
 			return true;
+		}
+
+		private static string QualifyOwnedId(string theOwnerId, string theId)
+		{
+			string id = (theId ?? string.Empty).Trim();
+			if (id.Length == 0 || id.IndexOf(':') >= 0) return id;
+			return (theOwnerId ?? string.Empty) + ":" + id;
 		}
 
 		private static void SetZombieArchetypeTint(Zombie theZombie, ModZombieArchetypeDefinition theDefinition)

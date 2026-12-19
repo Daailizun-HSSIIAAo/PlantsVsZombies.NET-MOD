@@ -74,6 +74,7 @@ namespace DotNETPvZ
             // 核心状态 API 的精确伤害/纯色断言必须在加载 MOD 前运行：示例 MOD 会合法地注册
             // 受伤倍率 Hook、给原版植物追加形态着色，不能反过来污染引擎自身的基线自检。
             bool modPlantStatusSelfTest = Lawn.Modding.ModPlantStatusSelfTest.Run(sb);
+            bool modArmorSelfTest = Lawn.Modding.ModArmorSelfTest.Run(sb);
             Lawn.Modding.ModLoadResult result = Lawn.Modding.ModLoader.LoadMods(baseDir, null);
             sb.AppendLine(string.Format("MOD 加载: 成功 {0} 个, 失败 {1} 个", result.LoadedCount, result.FailedCount));
             int patchCount = 0;
@@ -107,14 +108,14 @@ namespace DotNETPvZ
             bool modArtAudioSelfTest = Lawn.Modding.ModArtAudioSelfTest.Run(sb);
             bool modReanimSelfTest = Lawn.Modding.ModReanimSelfTest.Run(sb);
             bool modNativeDialogSelfTest = Lawn.Modding.ModNativeDialogSelfTest.Run(sb);
-            sb.AppendLine(result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArtAudioSelfTest && modReanimSelfTest && modNativeDialogSelfTest ? "结果: PASS" : "结果: FAIL");
+            sb.AppendLine(result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modArtAudioSelfTest && modReanimSelfTest && modNativeDialogSelfTest ? "结果: PASS" : "结果: FAIL");
             try
             {
                 File.WriteAllText(Path.Combine(baseDir, "mod_verify_report.txt"), sb.ToString());
             }
             catch { }
             try { Console.Out.Write(sb.ToString()); } catch { }
-            Environment.ExitCode = (result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArtAudioSelfTest && modReanimSelfTest && modNativeDialogSelfTest) ? 0 : 2;
+            Environment.ExitCode = (result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modArtAudioSelfTest && modReanimSelfTest && modNativeDialogSelfTest) ? 0 : 2;
         }
 
         /// <summary>自动全量 Hook 运行时桥自检（仅当 LAWN 已由 tools\ModHooksGen 注入时执行）。</summary>

@@ -1,0 +1,9 @@
+{
+  "id": "armor_demo",
+  "name": "防具 API 示例",
+  "version": "1.0.0",
+  "assembly": "ArmorDemoMod.dll",
+  "order": 50,
+  "author": "PlantsVsZombies.NET 官方",
+  "description": "演示防具 API：注册纯数值的 Head/Hand 防具（Visual=null，无需美术）、用 ModArmorBehaviour 子类接收 OnEquip/OnStateChange/OnBreak、订阅 4 个防具事件并演示退订，以及注册带 ArmorHeadId/ArmorHandId 自动挂装的僵尸原型。游戏内 MOD 菜单提供召唤、补装、45 伤害测试、状态查看、卸下与退订重订。示例日志写入 Mods/armor_demo/armor_demo_log.txt。"
+}

@@ -33,7 +33,8 @@ $mods = @(
     @{ Id = 'p0_selftest';       Proj = 'Mods\Samples\AddAllP0SelfTest\P0SelfTestMod.csproj'; Dll = 'P0SelfTestMod.dll' },
     @{ Id = 'content_pack_demo'; Proj = 'Mods\Samples\ContentPackDemo\ContentPackDemo.csproj'; Dll = 'ContentPackDemoMod.dll' },
     @{ Id = 'plant_status_demo'; Proj = 'Mods\Samples\PlantStatusDemo\PlantStatusDemo.csproj'; Dll = 'PlantStatusDemo.dll' },
-    @{ Id = 'art_fx_demo';       Proj = 'Mods\Samples\ArtFxDemo\ArtFxDemo.csproj';           Dll = 'ArtFxDemo.dll' }
+    @{ Id = 'art_fx_demo';       Proj = 'Mods\Samples\ArtFxDemo\ArtFxDemo.csproj';           Dll = 'ArtFxDemo.dll' },
+    @{ Id = 'armor_demo';        Proj = 'Mods\Samples\ArmorDemo\ArmorDemoMod.csproj';       Dll = 'ArmorDemoMod.dll' }
 )
 
 $targets = @(
@@ -44,7 +45,7 @@ if (-not $targets) {
     $targets = @((Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1'))
 }
 
-$sampleIds = @('add_all_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','art_fx_demo')
+$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','art_fx_demo')
 if (-not $IncludeSamples) {
     foreach ($t in $targets) {
         foreach ($id in $sampleIds) {

@@ -54,6 +54,7 @@ namespace Lawn
 
         protected override void Reset()
         {
+            Lawn.Modding.ModArmorApi.ReleaseOrphanedReferencesOnReset(this);
             base.Reset();
             this.lastPlayedReanimName = string.Empty;
             this.lastPlayedReanimLoopType = ReanimLoopType.REANIM_PLAY_ONCE;
@@ -1446,6 +1447,7 @@ namespace Lawn
 
         public void DieNoLoot(bool giveAchievements)
         {
+            Lawn.Modding.ModArmorApi.ReleaseOnZombieDeath(this);
             this.StopZombieSound();
             GlobalMembersAttachment.AttachmentDie(ref this.mAttachmentID);
             this.mApp.RemoveReanimation(ref this.mBodyReanimID);
@@ -1819,15 +1821,25 @@ namespace Lawn
             }
             if (num > 0 && this.mShieldType != ShieldType.SHIELDTYPE_NONE && !TodCommon.TestBit(theDamageFlags, 0))
             {
-                num = this.TakeShieldDamage(theDamage, theDamageFlags);
+                // Armor pools are sequential: every later pool receives only the
+                // damage left by the pools before it, including vanilla pools.
+                num = this.TakeShieldDamage(num, theDamageFlags);
                 if (TodCommon.TestBit(theDamageFlags, 1))
                 {
                     num = theDamage;
                 }
             }
+            if (num > 0)
+            {
+                num = Lawn.Modding.ModArmorApi.ApplySplit(this, ref num, theDamageFlags, Lawn.Modding.ModArmorSlot.Hand);
+            }
             if (num > 0 && this.mHelmType != HelmType.HELMTYPE_NONE)
             {
-                num = this.TakeHelmDamage(theDamage, theDamageFlags);
+                num = this.TakeHelmDamage(num, theDamageFlags);
+            }
+            if (num > 0)
+            {
+                num = Lawn.Modding.ModArmorApi.ApplySplit(this, ref num, theDamageFlags, Lawn.Modding.ModArmorSlot.Head);
             }
             if (num > 0)
             {
@@ -11172,6 +11184,9 @@ namespace Lawn
         public int mModTintR = 255;
         public int mModTintG = 255;
         public int mModTintB = 255;
+        /// <summary>MOD 防具运行时实例（Head=一类，Hand=二类）；无防具为 null，热路径先判空短路。</summary>
+        internal Lawn.Modding.ModArmorRuntime mModArmorHead;
+        internal Lawn.Modding.ModArmorRuntime mModArmorHand;
         /// <summary>通用状态效果提供的临时着色（与原型着色相乘，状态清除后恢复原型色）。</summary>
         public bool mModHasStatusTint;
         public int mModStatusTintR = 255;

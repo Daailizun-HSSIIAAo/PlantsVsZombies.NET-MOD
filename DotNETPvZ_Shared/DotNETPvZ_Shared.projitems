@@ -38,6 +38,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModContext.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSceneQuery.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModZombieDamageApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModArmorRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModArmorApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModArmorSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusEvents.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantStatusSelfTest.cs" />

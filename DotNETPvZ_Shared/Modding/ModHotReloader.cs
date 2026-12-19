@@ -297,10 +297,12 @@ namespace Lawn.Modding
 						ModSpawnApi.RemoveHandlersByOwner(old.Info.Id);
 						ModAlmanacRegistry.UnregisterByOwner(old.Info.Id);
 						EliteWavesApi.RemoveByOwner(old.Info.Id);
+						ModArmorRegistry.RemoveArmorsByOwner(old.Info.Id);
 						ModSavePersistence.PurgeOwner(old.Info.Id);
 						ModServiceRegistry.RemoveByOwner(old.Info.Id);
 					}
 					ModEvents.RemoveHandlersFromAssembly(old.Assembly);
+					ModArmorEvents.RemoveHandlersFromAssembly(old.Assembly);
 					ModMenuRegistry.RemoveItemsByOwner(old.Info.Id);
 					ModHooks.RemoveHandlersFromAssembly(old.Assembly);
 					ModDynamicHooks.RemoveHandlersFromAssembly(old.Assembly);

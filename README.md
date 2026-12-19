@@ -199,6 +199,7 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 - [引擎服务契约（ModServiceRegistry）](Mods/SERVICE_CONTRACTS.md)
 - [植物多形态切换体系（三种官方方式 + 第三方扩展）](Mods/PLANT_FORM_SWITCHING.md)
 - [命名空间化内容与附加形态、存档标号映射](Mods/NAMESPACED_CONTENT.md)
+- [MOD 防具 API（头饰与手持）](docs/MOD_ARMOR_API.md)
 
 ### 最小事件 MOD 示例
 
