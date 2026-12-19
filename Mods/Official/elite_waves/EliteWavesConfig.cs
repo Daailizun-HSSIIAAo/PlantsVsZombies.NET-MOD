@@ -258,7 +258,7 @@ namespace EliteWaves
 				EliteWavesPoolEntry e = new EliteWavesPoolEntry();
 				e.Id = def.Id;
 				e.ArchetypeId = archetypeId;
-				e.BaseZombieType = def.BaseZombieType;
+				e.BaseZombieType = ModContentRegistry.GetZombieEffectiveBaseType(archetypeId);
 				e.ElitePoints = def.ElitePoints;
 				pool.Add(e);
 			}

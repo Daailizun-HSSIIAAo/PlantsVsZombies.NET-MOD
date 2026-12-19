@@ -143,6 +143,10 @@ namespace Lawn.Modding
 		public string Name = string.Empty;
 		/// <summary>基础战斗逻辑与原版 ZombieType int 值（默认 0=普通僵尸）。</summary>
 		public int BaseZombieType = 0;
+		/// <summary>可选父自定义僵尸原型：本地 Id（同 Owner，自动加 owner:）或完整 owner:local；填写后本原型成为其子精英，最终基础类型沿父链继承；未填时仍使用 BaseZombieType。</summary>
+		public string ParentArchetypeId = string.Empty;
+		/// <summary>注册阶段由引擎解析的父原型命名空间 Id（owner:local）；父级未加载时保留引用但不生效，加载后可自动解析。</summary>
+		public string ParentNamespacedId = string.Empty;
 		/// <summary>精英点数：模仿原版“精英点数/威胁值”的注册元数据，供后续出现机制按点数编排。</summary>
 		public int ElitePoints = 1;
 		public float HealthScale = 1f;
@@ -474,20 +478,43 @@ namespace Lawn.Modding
 			}
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			string namespacedKey = CanonicalNamespacedId(owner, theDef.Id);
+			string parentKey = string.Empty;
+			if (!string.IsNullOrWhiteSpace(theDef.ParentArchetypeId))
+			{
+				string rawParent = theDef.ParentArchetypeId.Trim();
+				if (rawParent.StartsWith(owner + ":", StringComparison.OrdinalIgnoreCase)) parentKey = owner + ":" + rawParent.Substring(owner.Length + 1);
+				else if (rawParent.Contains(":")) parentKey = rawParent;
+				else parentKey = owner + ":" + rawParent;
+				if (string.Equals(parentKey, namespacedKey, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("僵尸原型不能以自己为父级: " + namespacedKey);
+			}
 			lock (sLock)
 			{
 				int existing;
+				ModZombieArchetypeDefinition previous = null;
 				if (sZombieIds.TryGetValue(namespacedKey, out existing))
 				{
+					sZombies.TryGetValue(existing, out previous);
 					theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
+					theDef.ParentNamespacedId = parentKey;
 					sZombies[existing] = theDef;
+					if (HasZombieParentCycleLocked(namespacedKey))
+					{
+						if (previous != null) sZombies[existing] = previous; else sZombies.Remove(existing);
+						throw new InvalidOperationException("僵尸原型父级循环: " + namespacedKey + " -> " + parentKey);
+					}
 					return existing;
 				}
 				int id = sNextZombieId++;
 				theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
+				theDef.ParentNamespacedId = parentKey;
 				sZombieIds[namespacedKey] = id;
 				sZombies[id] = theDef;
-				Console.WriteLine("[mod_content] 注册僵尸原型 " + namespacedKey + " -> archetypeId=" + id + " (" + theDef.Name + ", 精英点数=" + theDef.ElitePoints + ")");
+				if (HasZombieParentCycleLocked(namespacedKey))
+				{
+					sZombies.Remove(id); sZombieIds.Remove(namespacedKey);
+					throw new InvalidOperationException("僵尸原型父级循环: " + namespacedKey + " -> " + parentKey);
+				}
+				Console.WriteLine("[mod_content] 注册僵尸原型 " + namespacedKey + " -> archetypeId=" + id + " (" + theDef.Name + ", 精英点数=" + theDef.ElitePoints + (parentKey.Length > 0 ? ", parent=" + parentKey : string.Empty) + ")");
 				return id;
 			}
 		}
@@ -515,6 +542,137 @@ namespace Lawn.Modding
 				}
 			}
 			return list;
+		}
+
+		private static string GetZombieParentKeyLocked(ModZombieArchetypeDefinition theDef)
+		{
+			if (theDef == null) return string.Empty;
+			if (!string.IsNullOrEmpty(theDef.ParentNamespacedId)) return theDef.ParentNamespacedId;
+			if (string.IsNullOrWhiteSpace(theDef.ParentArchetypeId)) return string.Empty;
+			string raw = theDef.ParentArchetypeId.Trim();
+			if (raw.Contains(":")) return raw;
+			string owner = string.IsNullOrEmpty(theDef.OwnerId) ? "unknown" : theDef.OwnerId;
+			return owner + ":" + raw;
+		}
+
+		private static ModZombieArchetypeDefinition GetZombieParentLocked(ModZombieArchetypeDefinition theDef)
+		{
+			string key = GetZombieParentKeyLocked(theDef);
+			if (string.IsNullOrEmpty(key)) return null;
+			int pid;
+			ModZombieArchetypeDefinition parent;
+			return sZombieIds.TryGetValue(key, out pid) && sZombies.TryGetValue(pid, out parent) ? parent : null;
+		}
+
+		private static bool HasZombieParentCycleLocked(string theStartKey)
+		{
+			HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			string cur = theStartKey;
+			while (!string.IsNullOrEmpty(cur))
+			{
+				if (!seen.Add(cur)) return true;
+				int id;
+				ModZombieArchetypeDefinition def;
+				if (!sZombieIds.TryGetValue(cur, out id) || !sZombies.TryGetValue(id, out def) || def == null) break;
+				cur = GetZombieParentKeyLocked(def);
+			}
+			return false;
+		}
+
+		/// <summary>父自定义原型数字 Id；无父级或父级当前未加载返回 -1。</summary>
+		public static int GetZombieParentArchetypeId(int theArchetypeId)
+		{
+			lock (sLock)
+			{
+				ModZombieArchetypeDefinition def;
+				if (!sZombies.TryGetValue(theArchetypeId, out def) || def == null) return -1;
+				string key = GetZombieParentKeyLocked(def);
+				int pid;
+				return !string.IsNullOrEmpty(key) && sZombieIds.TryGetValue(key, out pid) ? pid : -1;
+			}
+		}
+
+		/// <summary>沿父链解析最终原版基础 ZombieType；父级缺失/循环时安全回退到当前定义自身的 BaseZombieType。</summary>
+		public static int GetZombieEffectiveBaseType(int theArchetypeId)
+		{
+			lock (sLock)
+			{
+				ModZombieArchetypeDefinition def;
+				if (!sZombies.TryGetValue(theArchetypeId, out def) || def == null) return 0;
+				HashSet<int> visited = new HashSet<int>();
+				ModZombieArchetypeDefinition cur = def;
+				while (cur != null && visited.Add(GetZombieArchetypeNumericIdLocked(cur)))
+				{
+					ModZombieArchetypeDefinition parent = GetZombieParentLocked(cur);
+					if (parent == null) break;
+					cur = parent;
+				}
+				return cur != null ? cur.BaseZombieType : def.BaseZombieType;
+			}
+		}
+
+		private static int GetZombieArchetypeNumericIdLocked(ModZombieArchetypeDefinition theDef)
+		{
+			foreach (KeyValuePair<int, ModZombieArchetypeDefinition> kv in sZombies)
+			{
+				if (object.ReferenceEquals(kv.Value, theDef)) return kv.Key;
+			}
+			return -1;
+		}
+
+		/// <summary>直接子精英原型数字 Id（当前已注册且激活）；父级未加载的子定义不会出现在任何父级下。</summary>
+		public static int[] GetZombieChildArchetypeIds(int theParentArchetypeId)
+		{
+			lock (sLock)
+			{
+				ModZombieArchetypeDefinition parent;
+				if (!sZombies.TryGetValue(theParentArchetypeId, out parent) || parent == null) return new int[0];
+				List<int> list = new List<int>();
+				foreach (KeyValuePair<int, ModZombieArchetypeDefinition> kv in sZombies)
+				{
+					ModZombieArchetypeDefinition child = kv.Value;
+					if (child == null || !child.IsActive) continue;
+					ModZombieArchetypeDefinition resolved = GetZombieParentLocked(child);
+					if (resolved != null && object.ReferenceEquals(resolved, parent)) list.Add(kv.Key);
+				}
+				list.Sort();
+				return list.ToArray();
+			}
+		}
+
+		/// <summary>判断某原型是否为指定祖先原型的后代（沿父链）；自身不算自己的后代。</summary>
+		public static bool IsZombieArchetypeDescendantOf(int theArchetypeId, int theAncestorId)
+		{
+			lock (sLock)
+			{
+				ModZombieArchetypeDefinition cur;
+				if (!sZombies.TryGetValue(theArchetypeId, out cur) || cur == null) return false;
+				HashSet<int> visited = new HashSet<int>();
+				while (cur != null)
+				{
+					int curId = GetZombieArchetypeNumericIdLocked(cur);
+					if (curId == theAncestorId) return curId != theArchetypeId;
+					if (curId < 0 || !visited.Add(curId)) return false;
+					cur = GetZombieParentLocked(cur);
+				}
+				return false;
+			}
+		}
+
+		/// <summary>解析原型实际使用的 Behaviour：自身未提供时沿父链继承最近父级 Behaviour（子级可显式覆盖）。</summary>
+		internal static ModZombieBehaviour ResolveZombieBehaviour(ModZombieArchetypeDefinition theDef)
+		{
+			lock (sLock)
+			{
+				ModZombieArchetypeDefinition cur = theDef;
+				HashSet<ModZombieArchetypeDefinition> visited = new HashSet<ModZombieArchetypeDefinition>();
+				while (cur != null && visited.Add(cur))
+				{
+					if (cur.Behaviour != null) return cur.Behaviour;
+					cur = GetZombieParentLocked(cur);
+				}
+				return null;
+			}
 		}
 
 		public static bool IsCustomPlant(int theSeedType)
@@ -1248,7 +1406,7 @@ internal static bool TickPlant(Plant thePlant)
 			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
 			if (board == null || def == null || !def.IsActive) return null;
 			int row = Math.Max(0, Math.Min(4, theRow));
-			Zombie zombie = board.AddZombieInRow((ZombieType)def.BaseZombieType, row, board.mCurrentWave);
+			Zombie zombie = board.AddZombieInRow((ZombieType)GetZombieEffectiveBaseType(theArchetypeId), row, board.mCurrentWave);
 			if (zombie != null)
 			{
 				ApplyZombieArchetype(zombie, theArchetypeId);
@@ -1274,7 +1432,8 @@ internal static bool TickPlant(Plant thePlant)
 			// 持久原型着色写入 Zombie 字段，由 Zombie.Draw 每帧与基础颜色相乘；不再只写一次 reanim.mColorOverride（会被原版绘制覆盖）。
 			SetZombieArchetypeTint(zombie, def);
 			Console.WriteLine("[mod_content] 僵尸原型应用: " + def.Name + " 精英点数=" + def.ElitePoints + " 生命=" + zombie.mBodyHealth + " 远程子弹=" + def.ProjectileType + " 间隔=" + zombie.mModShootInterval);
-			if (def.Behaviour != null)
+			ModZombieBehaviour effectiveBehaviour = ResolveZombieBehaviour(def);
+			if (effectiveBehaviour != null)
 			{
 				try
 				{
@@ -1282,7 +1441,7 @@ internal static bool TickPlant(Plant thePlant)
 					zctx.Timer = 0;
 					zctx.Timer2 = 0;
 					zctx.Data = null;
-					def.Behaviour.OnSpawn(zctx);
+					effectiveBehaviour.OnSpawn(zctx);
 				}
 				catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnSpawn", ex); }
 			}
@@ -1369,7 +1528,7 @@ internal static bool TickPlant(Plant thePlant)
 			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
 			if (board == null || def == null || !def.IsActive) return null;
 			int row = Math.Max(0, Math.Min(4, theRow));
-			Zombie z = board.AddZombieInRow((ZombieType)def.BaseZombieType, row, board.mCurrentWave);
+			Zombie z = board.AddZombieInRow((ZombieType)GetZombieEffectiveBaseType(theArchetypeId), row, board.mCurrentWave);
 			if (z == null) return null;
 			float x = Math.Max(-100f, Math.Min(1000f, (float)thePixelX));
 			z.mPosX = x;
@@ -1385,9 +1544,10 @@ internal static void TickZombie(Zombie theZombie)
 			if (theZombie.mDead || theZombie.mBoard == null || !theZombie.IsOnBoard()) return;
 			ModZombieArchetypeDefinition archetype;
 			sZombies.TryGetValue(theZombie.mModZombieDefId, out archetype);
-			if (archetype != null && archetype.Behaviour != null)
+			ModZombieBehaviour effectiveBehaviour = archetype != null ? ResolveZombieBehaviour(archetype) : null;
+			if (effectiveBehaviour != null)
 			{
-				try { archetype.Behaviour.OnUpdate(GetZombieContext(theZombie)); }
+				try { effectiveBehaviour.OnUpdate(GetZombieContext(theZombie)); }
 				catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnUpdate", ex); }
 			}
 		}

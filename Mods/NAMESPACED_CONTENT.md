@@ -51,4 +51,45 @@ PC `--mod-verify` 新增「命名空间内容/附加形态/读档标号重映射
 - 多个 Owner 向同一植物附加形态并合并多形态池；
 - 同一 Owner 重注册只替换自身贡献；
 - 卸载 Owner 只移除其贡献；
-- 模拟加载顺序变化后按存档内容表重映射植物 SeedType、形态索引、子弹类型、僵尸原型及系统条目。
+- 模拟加载顺序变化后按存档内容表重映射植物 SeedType、形态索引、子弹类型、僵尸原型及系统条目；
+- 僵尸原型父级层级：有效基础类型/Behaviour 继承、子原型列表、后代判断与循环父链拒绝。
+
+## 僵尸原型的父级精英层级
+
+`ModZombieArchetypeDefinition` 新增可选父级引用：
+
+```csharp
+// 根：自定义新僵尸（使用原版 ZOMBIE_PAIL 基础行为）
+int root = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition {
+    Id = "nova_zombie",
+    BaseZombieType = (int)ZombieType.ZOMBIE_PAIL,
+    ElitePoints = 0,
+    Behaviour = new NovaBrain(),
+});
+
+// 子精英：挂在自定义根原型下
+int elite = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition {
+    Id = "nova_elite",
+    ParentArchetypeId = "nova_zombie", // 同 Owner 本地名，自动解析为 my_mod:nova_zombie
+    ElitePoints = 3,
+    HealthScale = 2f,
+    Behaviour = null,                  // 未填时沿父链继承 NovaBrain
+});
+
+// 孙精英：完整命名空间写法，支持多级嵌套
+int lord = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition {
+    Id = "nova_lord",
+    ParentArchetypeId = "my_mod:nova_elite",
+    ElitePoints = 6,
+    HealthScale = 3f,
+    TintR = 255, TintG = 80, TintB = 80,
+});
+```
+
+- `ParentArchetypeId` 可写本地名（同 Owner）或完整 `ownerId:localId`；引擎写入 `ParentNamespacedId`。
+- 允许任意注册顺序：子级可先于父级注册；父级尚未加载/缺失时该父子关系暂不生效，子级有效基础类型安全回退到自己的 `BaseZombieType`。
+- `GetZombieEffectiveBaseType(id)`：沿父链找到最终根原型的原版基础 `ZombieType`；`SpawnZombie` / `SpawnZombieAt` 与 `elite_waves` 允许池解析均使用该有效基础类型，因此子精英可与根原型一起被系统1/系统2编排。
+- `GetZombieParentArchetypeId(id)`、`GetZombieChildArchetypeIds(parentId)`、`IsZombieArchetypeDescendantOf(id, ancestorId)` 提供父级、直接子级、后代查询。
+- 自引用与循环父链（A 父 B、B 父 A、或多跳循环）在注册时抛 `InvalidOperationException`，失败的注册完整回滚。
+- 继承规则：**最终基础类型沿父链取根原型；Behaviour 自身为空时沿父链继承最近父级 Behaviour；数值（生命/速度/精英点数/着色/子弹等）默认由子级显式定义，不做自动叠乘或隐式复制**。
+- 存档 ModSave v2 的僵尸原型 Kind=2 内容表按命名空间 Id 记录每个原型，父/子/孙均独立映射；读档后无需额外格式即可稳定恢复为当前加载环境中的新数字 Id。

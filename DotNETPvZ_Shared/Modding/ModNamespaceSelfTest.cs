@@ -8,6 +8,8 @@ namespace Lawn.Modding
 {
 	internal static class ModNamespaceSelfTest
 	{
+		private sealed class HierarchyTestBrain : ModZombieBehaviour { }
+
 		internal static bool Run(StringBuilder theReport)
 		{
 			int passed = 0, failed = 0; string error = null;
@@ -77,6 +79,37 @@ namespace Lawn.Modding
 				ModSavePersistence.RemapLoadedContent(board, data);
 				bool remapOk = (int)plant.mSeedType == pA && plant.mModFormIndex == 0 && (int)proj.mProjectileType == jA && zombie.mModZombieDefId == zA && zombie.mModProjectileType == jA && data.SysItems[0].Value == zA && data.SysItems[1].Value == jA && data.SysItems[2].Value == 0;
 				if (remapOk) passed++; else failed++;
+				// 自定义僵尸原型父级层级：根原型 → 子精英 → 孙精英，最终基础类型沿父链继承
+				HierarchyTestBrain rootBrain = new HierarchyTestBrain();
+				int rootId, eliteId, lordId;
+				using (ModContext.Activate(new ModOwner("ns_parent", "NS Parent", typeof(ModNamespaceSelfTest).Assembly)))
+				{
+					rootId = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition { Id = "nova_zombie", BaseZombieType = (int)ZombieType.ZOMBIE_PAIL, ElitePoints = 0, Behaviour = rootBrain });
+					eliteId = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition { Id = "nova_elite", ParentArchetypeId = "nova_zombie", BaseZombieType = 0, ElitePoints = 3 });
+					lordId = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition { Id = "nova_lord", ParentArchetypeId = "ns_parent:nova_elite", BaseZombieType = 0, ElitePoints = 6 });
+				}
+				int[] rootChildren = ModContentRegistry.GetZombieChildArchetypeIds(rootId);
+				int[] eliteChildren = ModContentRegistry.GetZombieChildArchetypeIds(eliteId);
+				ModZombieArchetypeDefinition eliteDef = ModContentRegistry.GetZombieArchetype(eliteId);
+				bool hierarchyOk = ModContentRegistry.GetZombieParentArchetypeId(eliteId) == rootId && ModContentRegistry.GetZombieParentArchetypeId(lordId) == eliteId
+					&& ModContentRegistry.GetZombieEffectiveBaseType(rootId) == (int)ZombieType.ZOMBIE_PAIL
+					&& ModContentRegistry.GetZombieEffectiveBaseType(eliteId) == (int)ZombieType.ZOMBIE_PAIL
+					&& ModContentRegistry.GetZombieEffectiveBaseType(lordId) == (int)ZombieType.ZOMBIE_PAIL
+					&& rootChildren.Length == 1 && rootChildren[0] == eliteId && eliteChildren.Length == 1 && eliteChildren[0] == lordId
+					&& ModContentRegistry.IsZombieArchetypeDescendantOf(lordId, rootId) && ModContentRegistry.IsZombieArchetypeDescendantOf(lordId, eliteId)
+					&& !ModContentRegistry.IsZombieArchetypeDescendantOf(rootId, lordId) && !ModContentRegistry.IsZombieArchetypeDescendantOf(rootId, rootId);
+				if (hierarchyOk) passed++; else failed++;
+				if (object.ReferenceEquals(ModContentRegistry.ResolveZombieBehaviour(eliteDef), rootBrain) && object.ReferenceEquals(ModContentRegistry.ResolveZombieBehaviour(ModContentRegistry.GetZombieArchetype(lordId)), rootBrain)) passed++; else failed++;
+				bool cycleRejected = false;
+				using (ModContext.Activate(new ModOwner("ns_cycle", "NS Cycle", typeof(ModNamespaceSelfTest).Assembly)))
+				{
+					ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition { Id = "cycle_a", ParentArchetypeId = "cycle_b" });
+					try { ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition { Id = "cycle_b", ParentArchetypeId = "cycle_a" }); }
+					catch (InvalidOperationException) { cycleRejected = true; }
+					int unusedCycle;
+					if (ModContentRegistry.GetZombieParentArchetypeId(ModContentRegistry.GetZombieArchetypeId("ns_cycle:cycle_a")) == -1 && !ModContentRegistry.TryGetZombieArchetypeId("ns_cycle:cycle_b", out unusedCycle)) { if (cycleRejected) passed++; else failed++; }
+					else failed++;
+				}
 			}
 			catch (Exception ex) { failed++; error = ex.ToString(); }
 			bool ok = failed == 0;

@@ -499,7 +499,7 @@ namespace EliteWaves
 								continue;
 							}
 							EliteWavesPoolEntry entry = new EliteWavesPoolEntry();
-							entry.Id = def.Id; entry.ArchetypeId = archetypeId; entry.BaseZombieType = def.BaseZombieType; entry.ElitePoints = def.ElitePoints;
+							entry.Id = def.Id; entry.ArchetypeId = archetypeId; entry.BaseZombieType = ModContentRegistry.GetZombieEffectiveBaseType(archetypeId); entry.ElitePoints = def.ElitePoints;
 							queue.Enqueue(entry); plan.Selected.Add(entry); restoredCount++;
 						}
 						if (queue.Count > 0) plan.Pending[baseType] = queue;
