@@ -253,8 +253,16 @@ namespace Lawn
                 float num2 = 0f;
                 float num3 = 0f;
                 float num4 = 0f;
-                int num5 = TodCommon.ClampInt((this.mLevel - 1) / 10 + 1, 1, 6);
-                int num6 = this.mLevel - (num5 - 1) * 10;
+                // 主线通关且存在未通关的自定义冒险时，主界面冒险模式显示当前自定义关卡序号（1-1、1-2…）；全部通关后恢复原版主线关卡号。
+                int displayLevel = this.mLevel;
+                if (this.mApp.HasFinishedAdventure())
+                {
+                    Lawn.Modding.ModLevelDefinition nextModAdventure;
+                    int customOrdinal, customTotal;
+                    if (Lawn.Modding.ModLevelRegistry.TryGetNextAdventureLevel(out nextModAdventure, out customOrdinal, out customTotal)) displayLevel = customOrdinal;
+                }
+                int num5 = TodCommon.ClampInt((displayLevel - 1) / 10 + 1, 1, 6);
+                int num6 = displayLevel - (num5 - 1) * 10;
                 if (num5 == 1)
                 {
                     num2 += 1f;

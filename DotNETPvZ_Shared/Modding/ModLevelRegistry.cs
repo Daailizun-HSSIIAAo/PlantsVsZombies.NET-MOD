@@ -261,10 +261,26 @@ namespace Lawn.Modding
 			if (!EnableAdventureEntry) return false;
 			LawnApp app = Sexy.GlobalStaticVars.gLawnApp as LawnApp;
 			if (app == null || app.mPlayerInfo == null || !app.HasFinishedAdventure()) return false;
+			ModLevelDefinition next;
+			int ordinal, total;
+			return TryGetNextAdventureLevel(out next, out ordinal, out total) && next != null && LaunchCustomLevel(next.Id);
+		}
+
+		/// <summary>取下一个待通关的自定义冒险关卡及 1 起始序号（用于主界面冒险模式关卡号显示与入口判断）。</summary>
+		public static bool TryGetNextAdventureLevel(out ModLevelDefinition theDefinition, out int theOrdinal, out int theTotal)
+		{
+			theDefinition = null; theOrdinal = 0; theTotal = 0;
+			if (!EnableAdventureEntry) return false;
 			IReadOnlyList<ModLevelDefinition> levels = GetLevels(ModLevelCategory.Adventure);
+			theTotal = levels.Count;
 			for (int i = 0; i < levels.Count; i++)
 			{
-				if (!IsAdventureLevelCompleted(levels[i].Id)) return LaunchCustomLevel(levels[i].Id);
+				if (!IsAdventureLevelCompleted(levels[i].Id))
+				{
+					theDefinition = levels[i];
+					theOrdinal = i + 1;
+					return true;
+				}
 			}
 			return false;
 		}
