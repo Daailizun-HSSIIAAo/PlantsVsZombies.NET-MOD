@@ -1254,7 +1254,7 @@ namespace Lawn
 		}
 
 		
-		public Plant AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType)
+		public Plant AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, int theEntryFormIndex = -1)
 		{
 			// 固定 Hook 点（方案 A）：Prefix 可改参数/取消，Postfix 在末尾拿结果。
 			Lawn.Modding.ModAddPlantArgs hookArgs = null;
@@ -1277,7 +1277,7 @@ namespace Lawn
 				theSeedType = (SeedType)hookArgs.SeedType;
 				theImitaterType = (SeedType)hookArgs.ImitaterType;
 			}
-			Plant plant = this.NewPlant(theGridX, theGridY, theSeedType, theImitaterType);
+			Plant plant = this.NewPlant(theGridX, theGridY, theSeedType, theImitaterType, theEntryFormIndex);
 			this.DoPlantingEffects(theGridX, theGridY, plant, false);
 			this.mChallenge.PlantAdded(plant);
 			int num = this.CountPlantByType(SeedType.SEED_SUNFLOWER) + this.CountPlantByType(SeedType.SEED_SUNSHROOM);
@@ -4301,7 +4301,14 @@ namespace Lawn
 			}
 			else if (this.mCursorObject.mCursorType == CursorType.CURSOR_TYPE_PLANT_FROM_BANK)
 			{
-				Plant plant = this.AddPlant(num, num2, this.mCursorObject.mType, this.mCursorObject.mImitaterType);
+				// Loadout → Runtime 唯一单向初始化桥：卡槽选定的入场形态只在此处传入新植物实例；之后运行时切换不回写卡槽。
+				int entryFormIndex = -1;
+				if (this.mSeedBank != null && this.mCursorObject.mSeedBankIndex >= 0 && this.mCursorObject.mSeedBankIndex < this.mSeedBank.mSeedPackets.Length)
+				{
+					SeedPacket entryPacket = this.mSeedBank.mSeedPackets[this.mCursorObject.mSeedBankIndex];
+					if (entryPacket != null) entryFormIndex = entryPacket.mModEntryFormIndex;
+				}
+				Plant plant = this.AddPlant(num, num2, this.mCursorObject.mType, this.mCursorObject.mImitaterType, entryFormIndex);
 				if (flag)
 				{
 					plant.SetSleeping(false);
@@ -8903,10 +8910,11 @@ namespace Lawn
 		}
 
 		
-		public Plant NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType)
+		public Plant NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, int theEntryFormIndex = -1)
 		{
 			Plant newPlant = Plant.GetNewPlant();
 			newPlant.mIsOnBoard = true;
+			newPlant.mModEntryFormIndex = theEntryFormIndex;
 			newPlant.PlantInitialize(theGridX, theGridY, theSeedType, theImitaterType);
 			this.mPlants.Add(newPlant);
 			return newPlant;

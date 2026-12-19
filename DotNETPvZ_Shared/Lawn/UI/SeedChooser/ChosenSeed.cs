@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace Lawn
 {
@@ -49,5 +49,8 @@ namespace Lawn
 
 		
 		public bool mCrazyDavePicked;
+
+		/// <summary>选卡阶段长按选定的入场形态索引（Loadout 配置，进入关卡时复制到 SeedPacket；默认0）。</summary>
+		public int mModEntryFormIndex;
 	}
 }

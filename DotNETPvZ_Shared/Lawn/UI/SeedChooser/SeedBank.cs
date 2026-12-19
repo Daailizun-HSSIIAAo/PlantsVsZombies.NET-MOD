@@ -109,23 +109,39 @@ namespace Lawn
 			{
 				base.SaveToFile(b);
 				int packetCount = this.mSeedPackets.Length;
-				if (packetCount == 9)
+				bool hasVariants = false;
+				for (int i = 0; i < packetCount; i++)
 				{
-					// 原生 9 槽布局保持旧格式逐字节不变。
+					if (this.mSeedPackets[i] != null && this.mSeedPackets[i].mModEntryFormIndex != 0) { hasVariants = true; break; }
+				}
+				if (packetCount == 9 && !hasVariants)
+				{
+					// 原生 9 槽且无选卡形态变体：保持旧格式逐字节不变，旧引擎/旧存档双方兼容。
 					b.WriteLong(this.mConveyorBeltCounter);
 					b.WriteLong(this.mCutSceneDarken);
 					b.WriteLong(this.mNumPackets);
-					for (int i = 0; i < packetCount; i++) this.SavePacketSlot(b, i);
+					for (int i = 0; i < packetCount; i++) this.SavePacketSlot(b, i, false);
 				}
-				else
+				else if (!hasVariants)
 				{
-					// 扩容后的卡槽数组：写入魔数 + 实际槽位数，避免读档按默认 9 槽只读 9 个导致后续原版字段错位/丢档。
+					// 仅扩容卡槽（无形态变体）：沿用 SBK2 扩展格式（无每包变体尾字段），兼容前一版存档。
 					b.WriteLong(SeedBank.SaveMagicExtended);
 					b.WriteLong(packetCount);
 					b.WriteLong(this.mConveyorBeltCounter);
 					b.WriteLong(this.mCutSceneDarken);
 					b.WriteLong(this.mNumPackets);
-					for (int i = 0; i < packetCount; i++) this.SavePacketSlot(b, i);
+					for (int i = 0; i < packetCount; i++) this.SavePacketSlot(b, i, false);
+				}
+				else
+				{
+					// SBK3：扩容卡槽或存在 Loadout 形态变体，在每个 SeedPacket 末尾附带 EntryFormIndex。
+					// 读取方必须按扩展格式消费全部记录，避免后续原版字段错位/丢档；旧 SBK2/旧格式仍可读取。
+					b.WriteLong(SeedBank.SaveMagicExtendedV3);
+					b.WriteLong(packetCount);
+					b.WriteLong(this.mConveyorBeltCounter);
+					b.WriteLong(this.mCutSceneDarken);
+					b.WriteLong(this.mNumPackets);
+					for (int i = 0; i < packetCount; i++) this.SavePacketSlot(b, i, true);
 				}
 			}
 			catch (Exception ex)
@@ -137,11 +153,12 @@ namespace Lawn
 		}
 
 		private const int SaveMagicExtended = unchecked((int)0x53424B32);
+		private const int SaveMagicExtendedV3 = unchecked((int)0x53424B33);
 
-		private void SavePacketSlot(Sexy.Buffer b, int theIndex)
+		private void SavePacketSlot(Sexy.Buffer b, int theIndex, bool theIncludeVariant)
 		{
 			b.WriteBoolean(this.mSeedPackets[theIndex] != null);
-			if (this.mSeedPackets[theIndex] != null) this.mSeedPackets[theIndex].SaveToFile(b);
+			if (this.mSeedPackets[theIndex] != null) this.mSeedPackets[theIndex].SaveToFile(b, theIncludeVariant);
 		}
 
 		
@@ -152,11 +169,13 @@ namespace Lawn
 				base.LoadFromFile(b);
 				int first = b.ReadLong();
 				int packetCount;
-				if (first == SeedBank.SaveMagicExtended)
+				bool hasLoadoutVariants = false;
+				if (first == SeedBank.SaveMagicExtended || first == SeedBank.SaveMagicExtendedV3)
 				{
 					packetCount = b.ReadLong();
 					this.EnsureCapacity(Math.Max(9, packetCount));
 					this.mConveyorBeltCounter = b.ReadLong();
+					hasLoadoutVariants = first == SeedBank.SaveMagicExtendedV3;
 				}
 				else
 				{
@@ -172,7 +191,7 @@ namespace Lawn
 					if (flag)
 					{
 						this.mSeedPackets[i] = new SeedPacket();
-						this.mSeedPackets[i].LoadFromFile(b);
+						this.mSeedPackets[i].LoadFromFile(b, hasLoadoutVariants);
 					}
 					else
 					{

@@ -47,9 +47,56 @@ this.mWidth = 4 * Constants.SMALL_SEEDPACKET_WIDTH + 3 * Constants.SEED_PACKET_H
 		{
 		}
 
-		
+		private SeedType mModPressSeed = SeedType.SEED_NONE;
+		private int mModPressTicks;
+		private bool mModPressLongFired;
+		private bool mModPressActive;
+
+		public override void MouseDown(int x, int y, int theClickCount)
+		{
+			base.MouseDown(x, y, theClickCount);
+			this.mModPressSeed = this.GetModSeedAt(x, y);
+			this.mModPressTicks = 0;
+			this.mModPressLongFired = false;
+			this.mModPressActive = this.mModPressSeed != SeedType.SEED_NONE;
+		}
+
+		internal void UpdateModLongPress(bool theStillDown, int theGlobalX, int theGlobalY)
+		{
+			if (!this.mModPressActive) return;
+			if (!theStillDown) return; // 由 MouseUp 清理；若释放事件丢失则下次按下重置
+			this.mModPressTicks++;
+			if (!this.mModPressLongFired && this.mModPressTicks >= Lawn.Modding.ModPlantFormSwitch.LongPressTicks)
+			{
+				this.mModPressLongFired = true;
+				SeedChooserScreen screen = this.mListener as SeedChooserScreen;
+				if (screen != null) screen.HandleModLoadoutLongPress(this.mModPressSeed);
+			}
+		}
+
+		private SeedType GetModSeedAt(int x, int y)
+		{
+			if (x < 0) x = 0;
+			if (y < 0) y = 0;
+			int col = x / (Constants.SMALL_SEEDPACKET_WIDTH + Constants.SEED_PACKET_HORIZ_GAP);
+			if (col > 3) col = 3;
+			int row = y / (Constants.SMALL_SEEDPACKET_HEIGHT + Constants.SEED_PACKET_VERT_GAP);
+			int slot = row * 4 + col;
+			if (slot >= 48)
+			{
+				int[] customSeeds = Lawn.Modding.ModContentRegistry.GetCustomPlantSeedTypes();
+				int customIndex = slot - 48;
+				if (customIndex < 0 || customIndex >= customSeeds.Length) return SeedType.SEED_NONE;
+				return (SeedType)customSeeds[customIndex];
+			}
+			return (SeedType)slot;
+		}
+
 		public override void MouseUp(int x, int y, int theClickCount)
 		{
+			this.mModPressActive = false;
+			this.mModPressTicks = 0;
+			this.mModPressLongFired = false;
 			if (x < 0)
 			{
 				x = 0;

@@ -25,10 +25,18 @@ namespace Lawn
 			this.mSlotMachiningPosition = 0f;
 			this.mTimesUsed = 0;
 			this.mPosScaled = false;
+			this.mModEntryFormIndex = 0;
 		}
 
-		
+		/// <summary>选卡阶段长按选定、带入关卡的入场形态索引；随 SeedBank 存档持久化。默认0。</summary>
+		public int mModEntryFormIndex;
+
 		public override bool SaveToFile(Sexy.Buffer b)
+		{
+			return this.SaveToFile(b, false);
+		}
+
+		internal bool SaveToFile(Sexy.Buffer b, bool theIncludeLoadoutVariant)
 		{
 			try
 			{
@@ -45,6 +53,7 @@ namespace Lawn
 				b.WriteLong((int)this.mSlotMachiningNextSeed);
 				b.WriteFloat(this.mSlotMachiningPosition);
 				b.WriteLong(this.mTimesUsed);
+				if (theIncludeLoadoutVariant) b.WriteLong(this.mModEntryFormIndex);
 			}
 			catch (Exception ex)
 			{
@@ -56,6 +65,11 @@ namespace Lawn
 
 		
 		public override bool LoadFromFile(Sexy.Buffer b)
+		{
+			return this.LoadFromFile(b, false);
+		}
+
+		internal bool LoadFromFile(Sexy.Buffer b, bool theHasLoadoutVariant)
 		{
 			try
 			{
@@ -72,6 +86,7 @@ namespace Lawn
 				this.mSlotMachiningNextSeed = (SeedType)b.ReadLong();
 				this.mSlotMachiningPosition = b.ReadFloat();
 				this.mTimesUsed = b.ReadLong();
+				this.mModEntryFormIndex = theHasLoadoutVariant ? b.ReadLong() : 0;
 			}
 			catch (Exception ex)
 			{
@@ -778,6 +793,7 @@ namespace Lawn
 		{
 			this.mPacketType = theSeedType;
 			this.mImitaterType = theImitaterType;
+			this.mModEntryFormIndex = 0;
 			this.mRefreshCounter = 0;
 			this.mRefreshTime = 0;
 			this.mRefreshing = false;

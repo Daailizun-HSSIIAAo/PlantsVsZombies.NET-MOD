@@ -708,8 +708,13 @@ namespace Lawn.Modding
 			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return;
 			ModPlantFormDefinition[] forms;
 			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return;
-			ModPlantFormDefinition form = forms[0];
-			thePlant.mModFormIndex = 0;
+			// 选卡带入形态：仅在植物首次初始化时消费一次 EntryForm；默认 0，越界/未选择回退首形态。
+			int initialForm = 0;
+			if (thePlant.mModEntryFormIndex >= 0 && thePlant.mModEntryFormIndex < forms.Length) initialForm = thePlant.mModEntryFormIndex;
+			thePlant.mModEntryFormIndex = -1;
+			ModPlantFormDefinition form = forms[initialForm];
+			if (form == null) { form = forms[0]; initialForm = 0; }
+			thePlant.mModFormIndex = initialForm;
 			thePlant.mModFormSwitchCooldown = 0;
 			thePlant.mModFormSunCounter = form.SunProduction > 0 ? TodCommon.RandRangeInt(Math.Min(300, Math.Max(1, form.SunInterval / 2)), Math.Max(1, form.SunInterval / 2)) : 0;
 			thePlant.mModFormAttackCounter = form.AttackInterval > 0 ? form.AttackInterval / 2 : 0;
@@ -745,39 +750,104 @@ internal static bool TickPlant(Plant thePlant)
 		}
 
 
-				/// <summary>点击植物：循环切换形态。返回 true 表示由形态系统消费了该点击。</summary>
+		/// <summary>该植物是否有多个可切换形态（官方长按手势只对这类植物生效，兼容单形态自定义植物）。</summary>
+		public static bool HasMultiplePlantForms(object thePlant)
+		{
+			Plant p = thePlant as Plant;
+			if (p == null || sForms.Count == 0) return false;
+			if (!IsPlantFormsEnabled((int)p.mSeedType)) return false;
+			ModPlantFormDefinition[] forms;
+			return sForms.TryGetValue((int)p.mSeedType, out forms) && forms != null && forms.Length > 1;
+		}
+
+		/// <summary>指定 SeedType 是否注册了多个可选形态（选卡长按按 Seed 查询，无需植物实例）。</summary>
+		public static bool HasMultiplePlantFormsForSeed(int theSeedType)
+		{
+			if (sForms.Count == 0 || !IsPlantFormsEnabled(theSeedType)) return false;
+			ModPlantFormDefinition[] forms;
+			return sForms.TryGetValue(theSeedType, out forms) && forms != null && forms.Length > 1;
+		}
+
+		/// <summary>选卡阶段循环切换要带入的形态索引；不修改 ChosenSeed/SeedPacket，仅返回下一个合法索引。</summary>
+		public static int CycleLoadoutEntryForm(int theSeedType, int theCurrentFormIndex)
+		{
+			ModPlantFormDefinition[] forms;
+			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length <= 1) return 0;
+			// 与对局不同：Loadout 阶段仅按注册顺序循环，不检查冷却/阳光/战斗条件（尚未生成植物实例）。
+			int cur = theCurrentFormIndex;
+			if (cur < 0 || cur >= forms.Length) cur = 0;
+			return (cur + 1) % forms.Length;
+		}
+
+		public static string GetPlantFormName(int theSeedType, int theFormIndex)
+		{
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue(theSeedType, out forms) || forms == null || theFormIndex < 0 || theFormIndex >= forms.Length || forms[theFormIndex] == null) return string.Empty;
+			return forms[theFormIndex].Name ?? string.Empty;
+		}
+
+		/// <summary>官方点击切换（兼容旧行为）：循环到下一形态并遵守冷却/阳光/OnClick。返回 true 表示由形态系统消费了该点击。</summary>
 		internal static bool HandlePlantClick(Plant thePlant)
 		{
 			if (thePlant == null || sForms.Count == 0) return false;
 			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return false;
 			ModPlantFormDefinition[] forms;
 			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length <= 1) return false;
-			if (thePlant.mModFormSwitchCooldown > 0)
-			{
-				thePlant.mApp.PlaySample(Resources.SOUND_BUZZER);
-				return true;
-			}
 			int oldIndex = thePlant.mModFormIndex;
 			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
 			int newIndex = (oldIndex + 1) % forms.Length;
-			ModPlantFormDefinition oldForm = forms[oldIndex];
-			ModPlantFormDefinition target = forms[newIndex];
-			if (target == null) return false;
-			if (target.SwitchSunCost > 0)
+			ModPlantFormSwitchOutcome outcome = SwitchFormCore(thePlant, newIndex, ModPlantFormSwitch.TriggerClick, false, true, true, true);
+			if (outcome == ModPlantFormSwitchOutcome.Cooldown || outcome == ModPlantFormSwitchOutcome.InsufficientSun || outcome == ModPlantFormSwitchOutcome.Rejected)
 			{
-				if (!thePlant.mBoard.TakeSunMoney(target.SwitchSunCost))
-				{
-					thePlant.mApp.PlaySample(Resources.SOUND_BUZZER);
-					return true;
-				}
+				if (thePlant.mApp != null) thePlant.mApp.PlaySample(Resources.SOUND_BUZZER);
+			}
+			return true;
+		}
+
+		/// <summary>官方关卡内长按切换：循环到下一形态，遵守冷却/阳光；不触发 OnClick（OnClick 仅代表点击手势）。长按成功/失败均由长按手势消费本次按下。</summary>
+		internal static bool HandlePlantRuntimeLongPress(Plant thePlant)
+		{
+			if (thePlant == null || sForms.Count == 0) return false;
+			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return false;
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length <= 1) return false;
+			int oldIndex = thePlant.mModFormIndex;
+			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
+			int newIndex = (oldIndex + 1) % forms.Length;
+			ModPlantFormSwitchOutcome outcome = SwitchFormCore(thePlant, newIndex, ModPlantFormSwitch.TriggerRuntimeLongPress, false, true, true, false);
+			if (outcome == ModPlantFormSwitchOutcome.Cooldown || outcome == ModPlantFormSwitchOutcome.InsufficientSun || outcome == ModPlantFormSwitchOutcome.Rejected)
+			{
+				if (thePlant.mApp != null) thePlant.mApp.PlaySample(Resources.SOUND_BUZZER);
+			}
+			return true;
+		}
+
+		/// <summary>统一形态切换核心：官方三种方式（点击/选卡长按带入/关卡内长按）与第三方触发器共用同一请求语义。</summary>
+		internal static ModPlantFormSwitchOutcome SwitchFormCore(Plant thePlant, int theNewIndex, string theTriggerId, bool theBypassCooldown, bool thePaySun, bool thePlaySound, bool theInvokeOnClick)
+		{
+			if (thePlant == null || thePlant.mDead || thePlant.mBoard == null) return ModPlantFormSwitchOutcome.InvalidCarrier;
+			if (sForms.Count == 0 || !IsPlantFormsEnabled((int)thePlant.mSeedType)) return ModPlantFormSwitchOutcome.FormsDisabled;
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return ModPlantFormSwitchOutcome.FormsDisabled;
+			if (theNewIndex < 0 || theNewIndex >= forms.Length) return ModPlantFormSwitchOutcome.InvalidTargetIndex;
+			int oldIndex = thePlant.mModFormIndex;
+			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
+			if (oldIndex == theNewIndex) return ModPlantFormSwitchOutcome.SameForm;
+			if (!theBypassCooldown && thePlant.mModFormSwitchCooldown > 0) return ModPlantFormSwitchOutcome.Cooldown;
+			ModPlantFormDefinition oldForm = forms[oldIndex];
+			ModPlantFormDefinition target = forms[theNewIndex];
+			if (target == null) return ModPlantFormSwitchOutcome.InvalidTargetIndex;
+			if (thePaySun && target.SwitchSunCost > 0)
+			{
+				if (!thePlant.mBoard.TakeSunMoney(target.SwitchSunCost)) return ModPlantFormSwitchOutcome.InsufficientSun;
 				ModEvents.RaiseSunChanged(thePlant.mBoard.mSunMoney + target.SwitchSunCost, thePlant.mBoard.mSunMoney);
 			}
 			if (oldForm != null && oldForm.Behaviour != null)
 			{
-				try { oldForm.Behaviour.OnFormExit(GetPlantContext(thePlant), oldIndex, newIndex); }
+				try { oldForm.Behaviour.OnFormExit(GetPlantContext(thePlant), oldIndex, theNewIndex); }
 				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnFormExit", ex); }
 			}
-			thePlant.mModFormIndex = newIndex;
+			thePlant.mModFormIndex = theNewIndex;
 			thePlant.mModFormSwitchCooldown = Math.Max(0, target.SwitchCooldown);
 			thePlant.mModFormSunCounter = target.SunProduction > 0 ? Math.Min(300, Math.Max(1, target.SunInterval / 2)) : 0;
 			thePlant.mModFormAttackCounter = 0;
@@ -786,16 +856,58 @@ internal static bool TickPlant(Plant thePlant)
 			if (target.Behaviour != null)
 			{
 				ModPlantContext nctx = GetPlantContext(thePlant);
-				try { target.Behaviour.OnFormEnter(nctx, oldIndex, newIndex); }
+				try { target.Behaviour.OnFormEnter(nctx, oldIndex, theNewIndex); }
 				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnFormEnter", ex); }
-				try { target.Behaviour.OnClick(nctx); }
-				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnClick", ex); }
+				if (theInvokeOnClick)
+				{
+					try { target.Behaviour.OnClick(nctx); }
+					catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnClick", ex); }
+				}
 			}
-			thePlant.mApp.PlaySample(Resources.SOUND_TAP);
-			Console.WriteLine("[mod_forms] " + thePlant.mSeedType + " (" + thePlant.mPlantCol + "," + thePlant.mRow + ") 形态 " + oldIndex + " -> " + newIndex + " 「" + target.Name + "」" + (string.IsNullOrEmpty(target.Mechanic) ? string.Empty : " [" + target.Mechanic + "]"));
-			ModEvents.RaisePlantFormChanged(thePlant.mBoard, thePlant, oldIndex, newIndex, target.Name, target.Mechanic);
-			// 兼容原版玉米加农炮等点击特殊逻辑：形态植物已消费点击，不再进入原版分支。
+			if (thePlaySound && thePlant.mApp != null) thePlant.mApp.PlaySample(Resources.SOUND_TAP);
+			string trigger = string.IsNullOrEmpty(theTriggerId) ? "custom" : theTriggerId;
+			Console.WriteLine("[mod_forms] " + thePlant.mSeedType + " (" + thePlant.mPlantCol + "," + thePlant.mRow + ") 形态 " + oldIndex + " -> " + theNewIndex + " 「" + target.Name + "」 trigger=" + trigger + (string.IsNullOrEmpty(target.Mechanic) ? string.Empty : " [" + target.Mechanic + "]"));
+			ModEvents.RaisePlantFormChanged(thePlant.mBoard, thePlant, oldIndex, theNewIndex, target.Name, target.Mechanic);
+			return ModPlantFormSwitchOutcome.Success;
+		}
+
+		/// <summary>官方点击初按：多形态植物进入点击/长按仲裁（释放前判定短按=点击，超过阈值=关卡内长按）；单形态返回 false 走原版逻辑。</summary>
+		internal static bool HandlePlantPointerDown(Plant thePlant)
+		{
+			if (!HasMultiplePlantForms(thePlant)) return false;
+			thePlant.mModPointerDown = true;
+			thePlant.mModPointerHoldTicks = 0;
+			thePlant.mModPointerLongPressed = false;
 			return true;
+		}
+
+		/// <summary>每逻辑帧推进官方触摸仲裁；官方只提供点击与关卡内长按这两种对局手势，自动条件由第三方自行调用 RequestSwitch。</summary>
+		internal static void UpdatePlantPointerLongPress(Plant thePlant)
+		{
+			if (thePlant == null || !thePlant.mModPointerDown) return;
+			if (thePlant.mApp == null || thePlant.mDead || !HasMultiplePlantForms(thePlant))
+			{
+				thePlant.mModPointerDown = false;
+				thePlant.mModPointerHoldTicks = 0;
+				thePlant.mModPointerLongPressed = false;
+				return;
+			}
+			bool stillDown = (thePlant.mApp.mWidgetManager.mDownButtons & 1) != 0;
+			if (!stillDown)
+			{
+				bool wasLong = thePlant.mModPointerLongPressed;
+				thePlant.mModPointerDown = false;
+				thePlant.mModPointerLongPressed = false;
+				thePlant.mModPointerHoldTicks = 0;
+				if (!wasLong) HandlePlantClick(thePlant);
+				return;
+			}
+			thePlant.mModPointerHoldTicks++;
+			if (!thePlant.mModPointerLongPressed && thePlant.mModPointerHoldTicks >= ModPlantFormSwitch.LongPressTicks)
+			{
+				thePlant.mModPointerLongPressed = true;
+				HandlePlantRuntimeLongPress(thePlant);
+			}
 		}
 
 		private static void ApplyFormHealth(Plant thePlant, ModPlantFormDefinition theForm, float theFactor)

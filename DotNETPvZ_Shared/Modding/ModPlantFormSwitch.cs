@@ -1,0 +1,77 @@
+using System;
+
+namespace Lawn.Modding
+{
+	/// <summary>形态切换请求结果（统一语言：官方手势与第三方触发器复用）。</summary>
+	public enum ModPlantFormSwitchOutcome
+	{
+		Success = 0,
+		InvalidCarrier = 1,
+		FormsDisabled = 2,
+		InvalidTargetIndex = 3,
+		SameForm = 4,
+		Cooldown = 5,
+		InsufficientSun = 6,
+		Rejected = 7
+	}
+
+	/// <summary>
+	/// 多形态切换的统一公开扩展入口。
+	/// 官方仅内置三种切换方式：ModPlantFormSwitch.TriggerClick（点击植物）、
+	/// TriggerLoadoutLongPress（选卡长按选择带入形态，进入关卡后作为初始形态锁定）、
+	/// TriggerRuntimeLongPress（关卡内长按植物切换）。
+	/// 其他切换路径（生命阈值、攻击计数、阳光、波次、环境、相邻植物等）由第三方 MOD 通过
+	/// OnTick / ModEvents / 自己的手势 Hook 调用 RequestSwitch / TrySwitchToNext 实现，引擎不内置这些触发器。
+	/// </summary>
+	public static class ModPlantFormSwitch
+	{
+		/// <summary>官方点击植物切换。</summary>
+		public const string TriggerClick = "official.click";
+		/// <summary>官方选卡长按选择入场形态（Loadout 作用域；进入关卡只初始化一次，不在关卡内修改卡槽配置）。</summary>
+		public const string TriggerLoadoutLongPress = "official.loadout.long_press";
+		/// <summary>官方关卡内长按植物切换（Runtime 作用域）。</summary>
+		public const string TriggerRuntimeLongPress = "official.runtime.long_press";
+		/// <summary>长按判定阈值（逻辑 tick，100Hz 约 0.3 秒）；种子阶段与关卡内共用同一手势阈值。</summary>
+		public const int LongPressTicks = 30;
+
+		public static readonly string[] OfficialTriggers = new string[] { TriggerClick, TriggerLoadoutLongPress, TriggerRuntimeLongPress };
+
+		public static bool IsOfficialTrigger(string theTriggerId)
+		{
+			if (string.IsNullOrEmpty(theTriggerId)) return false;
+			for (int i = 0; i < OfficialTriggers.Length; i++)
+			{
+				if (string.Equals(OfficialTriggers[i], theTriggerId, StringComparison.OrdinalIgnoreCase)) return true;
+			}
+			return false;
+		}
+
+		/// <summary>请求把植物切换到指定形态。默认遵守目标形态冷却与阳光消耗，不触发 OnClick。third-party triggerId 自由命名。</summary>
+		public static ModPlantFormSwitchOutcome RequestSwitch(object thePlant, int theTargetFormIndex, string theTriggerId)
+		{
+			return RequestSwitch(thePlant, theTargetFormIndex, theTriggerId, false, true, true, false);
+		}
+
+		/// <summary>完整参数：可指定是否绕过冷却、是否支付阳光、是否播放提示音、是否调用旧式 OnClick 回调。</summary>
+		public static ModPlantFormSwitchOutcome RequestSwitch(object thePlant, int theTargetFormIndex, string theTriggerId, bool theBypassCooldown, bool thePaySun, bool thePlaySound, bool theInvokeOnClick = false)
+		{
+			return ModContentRegistry.SwitchFormCore(thePlant as Plant, theTargetFormIndex, theTriggerId, theBypassCooldown, thePaySun, thePlaySound, theInvokeOnClick);
+		}
+
+		/// <summary>按注册顺序循环到下一形态；遵守冷却/阳光。第三方可自行加前置条件（生命、波次、计时器等）。</summary>
+		public static ModPlantFormSwitchOutcome TrySwitchToNext(object thePlant, string theTriggerId, bool theBypassCooldown = false, bool thePaySun = true)
+		{
+			Plant p = thePlant as Plant;
+			ModPlantFormDefinition[] forms = p != null ? ModContentRegistry.GetForms((int)p.mSeedType) : null;
+			if (p == null || forms == null || forms.Length == 0) return ModPlantFormSwitchOutcome.InvalidCarrier;
+			int oldIndex = p.mModFormIndex;
+			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
+			return RequestSwitch(p, (oldIndex + 1) % forms.Length, theTriggerId, theBypassCooldown, thePaySun, true, false);
+		}
+
+		public static int GetCurrentFormIndex(object thePlant)
+		{
+			return ModContentRegistry.GetForm(thePlant);
+		}
+	}
+}

@@ -150,6 +150,7 @@ namespace Lawn
 				chosenSeed.mRefreshing = false;
 				chosenSeed.mImitaterType = SeedType.SEED_NONE;
 				chosenSeed.mCrazyDavePicked = false;
+				chosenSeed.mModEntryFormIndex = 0;
 				if (i == 48)
 				{
 					chosenSeed.mSeedState = ChosenSeedState.SEED_PACKET_HIDDEN;
@@ -165,6 +166,7 @@ namespace Lawn
 					ChosenSeed chosenSeed2 = this.mChosenSeeds[(int)mPacketType];
 					chosenSeed2.mRefreshing = seedPacket.mRefreshing;
 					chosenSeed2.mRefreshCounter = seedPacket.mRefreshCounter;
+					chosenSeed2.mModEntryFormIndex = seedPacket.mModEntryFormIndex;
 				}
 				this.mBoard.mSeedBank.mNumPackets = 0;
 			}
@@ -216,6 +218,7 @@ namespace Lawn
 			this.mLastMouseX = this.mApp.mWidgetManager.mLastMouseX;
 			this.mLastMouseY = this.mApp.mWidgetManager.mLastMouseY;
 			this.mSeedChooserAge += 1;
+			this.UpdateModLoadoutLongPress();
 			foreach (int i in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 			{
 				SeedType theSeedType = (SeedType)i;
@@ -309,6 +312,16 @@ namespace Lawn
 			if (bankPageCount > 1)
 			{
 				this.DrawBankPageFooter(g, bankPageCount);
+			}
+			// 徽标放在所有卡牌绘制完之后统一画，避免继承 DrawSmallSeedPacket 内部的图形变换/裁剪状态。
+			for (int i = bankPageStart; i < bankPageEnd; i++)
+			{
+				SeedType badgeSeedType = this.FindSeedInBank(i);
+				if (badgeSeedType == SeedType.SEED_NONE) continue;
+				int badgeX = 0, badgeY = 0;
+				this.GetSeedPositionInBank(i, ref badgeX, ref badgeY);
+				ChosenSeed badgeChosen = this.mChosenSeeds[(int)badgeSeedType];
+				this.DrawModLoadoutBadge(g, (int)badgeSeedType, badgeChosen.mModEntryFormIndex, badgeX, badgeY);
 			}
 			base.DeferOverlay();
 			this.mStartButton.Draw(g);
@@ -500,7 +513,17 @@ namespace Lawn
 					this.GetSeedPositionInBank(chosenSeed2.mSeedIndexInBank, ref bankX, ref bankY);
 					if (x >= bankX && y >= bankY && x < bankX + Constants.SMALL_SEEDPACKET_WIDTH && y < bankY + Constants.SMALL_SEEDPACKET_HEIGHT)
 					{
-						this.ClickedSeedInBank(ref chosenSeed2);
+						if (Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed((int)chosenSeed2.mSeedType))
+						{
+							// 多形态卡槽：延迟到松开时判定点击=移回卡池 / 长按=切换带入形态。
+							this.mModBankPendingSeed = chosenSeed2.mSeedType;
+							this.mModBankHoldTicks = 0;
+							this.mModBankLongFired = false;
+						}
+						else
+						{
+							this.ClickedSeedInBank(ref chosenSeed2);
+						}
 						return;
 					}
 				}
@@ -522,6 +545,23 @@ namespace Lawn
 		{
 			if (theClickCount != 1)
 			{
+				return;
+			}
+			if (this.mModBankPendingSeed != SeedType.SEED_NONE)
+			{
+				SeedType pending = this.mModBankPendingSeed;
+				bool wasLong = this.mModBankLongFired;
+				this.mModBankPendingSeed = SeedType.SEED_NONE;
+				this.mModBankHoldTicks = 0;
+				this.mModBankLongFired = false;
+				if (!wasLong && (int)pending >= (int)SeedType.SEED_PEASHOOTER && (int)pending < this.mChosenSeeds.Length)
+				{
+					ChosenSeed pendingChosen = this.mChosenSeeds[(int)pending];
+					if (pendingChosen != null && pendingChosen.mSeedState == ChosenSeedState.SEED_IN_BANK)
+					{
+						this.ClickedSeedInBank(ref pendingChosen);
+					}
+				}
 				return;
 			}
 			if (this.mMenuButton.IsMouseOver())
@@ -682,6 +722,56 @@ namespace Lawn
 			g.SetColor(new SexyColor(120, 255, 140));
 			string gt = ">";
 			g.DrawString(gt, footerX + footerW - g.StringWidth(gt) - (int)Constants.InvertAndScale(5f), footerY + (int)Constants.InvertAndScale(2f));
+		}
+
+		/// <summary>选卡阶段多形态卡牌底部显示当前带入形态（如「形2:烈焰」），让长按切换有可见反馈。</summary>
+		private void DrawModLoadoutBadge(Graphics g, int theSeedType, int theFormIndex, int x, int y)
+		{
+			if (!Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed(theSeedType)) return;
+			string formName = Lawn.Modding.ModContentRegistry.GetPlantFormName(theSeedType, theFormIndex);
+			if (string.IsNullOrEmpty(formName)) formName = "形态" + (theFormIndex + 1);
+			if (formName.Length > 2) formName = formName.Substring(0, 2);
+			string text = "形" + (theFormIndex + 1) + " " + formName;
+			g.SetFont(Resources.FONT_DWARVENTODCRAFT12);
+			int tw = g.StringWidth(text);
+			int bx = x + Math.Max(2, (Constants.SMALL_SEEDPACKET_WIDTH - tw) / 2);
+			int by = y + (int)Constants.InvertAndScale(16f);
+			g.SetColor(new SexyColor(0, 0, 0, 190));
+			g.FillRect(bx - 2, by - 1, tw + 4, (int)Constants.InvertAndScale(14f));
+			g.SetColor(new SexyColor(255, 236, 150));
+			g.DrawString(text, bx, by);
+			g.SetColor(new SexyColor(255, 255, 255));
+		}
+
+		/// <summary>官方 Loadout 长按：仅在选卡界面生效，按住 30 tick 后循环该卡槽要带入关卡的入场形态；不修改任何对局植物实例。</summary>
+		private void UpdateModLoadoutLongPress()
+		{
+			WidgetManager wm = this.mApp.mWidgetManager;
+			bool stillDown = (wm.mDownButtons & 1) != 0;
+			if (this.mSeedPacketsWidget != null) this.mSeedPacketsWidget.UpdateModLongPress(stillDown, wm.mLastMouseX, wm.mLastMouseY);
+			if (this.mModBankPendingSeed == SeedType.SEED_NONE || !stillDown) return;
+			this.mModBankHoldTicks++;
+			if (!this.mModBankLongFired && this.mModBankHoldTicks >= Lawn.Modding.ModPlantFormSwitch.LongPressTicks)
+			{
+				this.mModBankLongFired = true;
+				this.HandleModLoadoutLongPress(this.mModBankPendingSeed);
+			}
+		}
+
+		internal void HandleModLoadoutLongPress(SeedType theSeedType)
+		{
+			if ((int)theSeedType < 0 || (int)theSeedType >= this.mChosenSeeds.Length) return;
+			ChosenSeed chosen = this.mChosenSeeds[(int)theSeedType];
+			if (chosen == null) return;
+			if (chosen.mSeedState != ChosenSeedState.SEED_IN_BANK && chosen.mSeedState != ChosenSeedState.SEED_IN_CHOOSER) return;
+			int seedId = (int)theSeedType;
+			if (!Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed(seedId)) return;
+			int oldIndex = chosen.mModEntryFormIndex;
+			int newIndex = Lawn.Modding.ModContentRegistry.CycleLoadoutEntryForm(seedId, oldIndex);
+			chosen.mModEntryFormIndex = newIndex;
+			string formName = Lawn.Modding.ModContentRegistry.GetPlantFormName(seedId, newIndex);
+			Console.WriteLine("[mod_forms] Loadout 长按: seed=" + theSeedType + " 入场形态 " + oldIndex + " -> " + newIndex + " 「" + formName + "」（仅选卡配置；进入关卡后作为初始形态）");
+			if (this.mApp != null) this.mApp.PlaySample(Resources.SOUND_TAP);
 		}
 
 		
@@ -860,6 +950,7 @@ namespace Lawn
 				ChosenSeed chosenSeed = this.mChosenSeeds[(int)seedType];
 				SeedPacket seedPacket = this.mBoard.mSeedBank.mSeedPackets[i];
 				seedPacket.SetPacketType(seedType, chosenSeed.mImitaterType);
+				seedPacket.mModEntryFormIndex = chosenSeed.mModEntryFormIndex;
 				if (chosenSeed.mRefreshing)
 				{
 					seedPacket.mRefreshCounter = this.mChosenSeeds[(int)seedType].mRefreshCounter;
@@ -1404,6 +1495,10 @@ namespace Lawn
 
 		
 		public bool[] mPickWarningsWaved = new bool[20];
+
+		private SeedType mModBankPendingSeed = SeedType.SEED_NONE;
+		private int mModBankHoldTicks;
+		private bool mModBankLongFired;
 
 		
 		public int mPendingWarningId;

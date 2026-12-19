@@ -99,6 +99,10 @@ namespace Lawn
             this.mModFormSwitchCooldown = 0;
             this.mModFormSunCounter = 0;
             this.mModFormAttackCounter = 0;
+            this.mModEntryFormIndex = -1;
+            this.mModPointerDown = false;
+            this.mModPointerHoldTicks = 0;
+            this.mModPointerLongPressed = false;
         }
 
 
@@ -532,6 +536,7 @@ namespace Lawn
             {
                 return;
             }
+            Lawn.Modding.ModContentRegistry.UpdatePlantPointerLongPress(this);
             this.UpdateAbilities();
             this.Animate();
             if (this.mPlantHealth < 0)
@@ -806,7 +811,7 @@ namespace Lawn
             {
                 return;
             }
-            if (Lawn.Modding.ModContentRegistry.HandlePlantClick(this))
+            if (Lawn.Modding.ModContentRegistry.HandlePlantPointerDown(this))
             {
                 return;
             }
@@ -6037,6 +6042,12 @@ namespace Lawn
         public int mModFormSwitchCooldown;
         public int mModFormSunCounter;
         public int mModFormAttackCounter;
+        /// <summary>选卡阶段选定、仅首次 PlantInitialize 消费的入场形态索引；-1 表示未指定（默认形态 0）。</summary>
+        public int mModEntryFormIndex = -1;
+        /// <summary>官方对局手势仲裁瞬态：按下中/已按住 tick/已触发长按（不存档）。</summary>
+        public bool mModPointerDown;
+        public int mModPointerHoldTicks;
+        public bool mModPointerLongPressed;
 
 
         public int mDisappearCountdown;

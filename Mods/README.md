@@ -531,3 +531,7 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 ## MOD 自定义数据存档（ModSaveApi）
 
 引擎公开 `Lawn.Modding.ModSaveApi`：Board 与全部实体（Zombie/Plant/Projectile/Coin 及非 GameObject 的 LawnMower/GridItem）可按 owner/key/value(string) 写入自定义数据，游戏在原版存档点把追加的 MOD 数据段自动写入存档，读档时按实体持久化 id 自动还原并触发 `ModEvents.LevelLoaded`。写入/删除/清空严格 owner 隔离，读取与枚举全开放（任何 MOD 可读任意 owner）；单值≤64KB、单 owner 单载体≤256KB、单存档段≤1MB，超限/坏段/异常只记日志不影响原版存档；旧档兼容，原版字段与实体布局零改动。系统内置条目同时修复 Zombie 4 个 mMod* 字段与 Plant 4 个 mMod* 字段（精英原型/射击状态/植物形态与计时器）读档丢失，且读档后修复 `nextId`；卸载清内存保留存档数据，池化实体回收清空。使用方法与边界见 [MOD_SAVE_API.md](MOD_SAVE_API.md)；`elite_waves` 系统1已接入，让本波待转化队列与五行点数随存档恢复。
+
+## 植物多形态切换体系
+
+引擎统一提供 Form/Carrier/Scope/Trigger 语言：官方只内置三种——点击植物（原行为）、选卡阶段长按卡牌选择带入形态、关卡内长按植物切换；自动条件（生命/连击/阳光/波次/相邻等）不内置，第三方通过 `ModPlantFormSwitch.RequestSwitch / TrySwitchToNext` 自定义 triggerId 调用。选卡 EntryForm 经 SeedBank/SeedPacket 扩展格式持久化且进入关卡后单向初始化为植物当前形态，运行时切换不回写卡槽；详见 [PLANT_FORM_SWITCHING.md](PLANT_FORM_SWITCHING.md)。
