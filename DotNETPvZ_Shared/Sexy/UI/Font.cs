@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using Microsoft.Xna.Framework;
@@ -239,6 +239,7 @@ namespace Sexy
 		
 		public int GetHeight()
 		{
+			if (this.mModRenderer != null) return (int)Math.Ceiling((double)this.mModRenderer.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
 			return this.StringHeight("1");
 		}
 
@@ -251,6 +252,7 @@ namespace Sexy
 		
 		public int GetLineSpacing()
 		{
+			if (this.mModRenderer != null) return (int)Math.Ceiling((double)this.mModRenderer.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
 			int num = 0;
 			for (int i = 0; i < this.mFonts.Count; i++)
 			{
@@ -265,6 +267,11 @@ namespace Sexy
 		
 		public int StringWidth(string theString)
 		{
+			if (this.mModRenderer != null)
+			{
+				if (string.IsNullOrEmpty(theString)) return 0;
+				return (int)Math.Ceiling((double)this.mModRenderer.MeasureString(theString, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale).X);
+			}
 			if (this.StringWidthCachingEnabled)
 			{
 				Dictionary<string, int> dictionary = null;
@@ -317,6 +324,11 @@ namespace Sexy
 		
 		public int StringWidth(StringBuilder theString)
 		{
+			if (this.mModRenderer != null)
+			{
+				if (theString == null || theString.Length == 0) return 0;
+				return (int)Math.Ceiling((double)this.mModRenderer.MeasureString(theString.ToString(), this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale).X);
+			}
 			int result = 0;
 			if (theString.Length == 0)
 			{
@@ -362,6 +374,11 @@ namespace Sexy
 		
 		public int StringHeight(string theString)
 		{
+			if (this.mModRenderer != null)
+			{
+				if (string.IsNullOrEmpty(theString)) return (int)Math.Ceiling((double)this.mModRenderer.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
+				return (int)Math.Ceiling((double)this.mModRenderer.MeasureString(theString, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale).Y);
+			}
 			int num = 0;
 			for (int i = 0; i < this.mFonts.Count; i++)
 			{
@@ -411,6 +428,15 @@ namespace Sexy
 		
 		public void DrawStringLayer(Graphics g, int theX, int theY, string theString, Color theColor, int layer)
 		{
+			if (this.mModRenderer != null)
+			{
+				if (layer < 0 || layer >= this.mOffsets.Count || !this.enabledLayers[layer]) return;
+				float sx = this.mScaleX * FrameworkConstants.Font_Scale;
+				float sy = this.mScaleY * FrameworkConstants.Font_Scale;
+				Vector2 offset = this.mOffsets[layer] * sx;
+				this.mModRenderer.DrawString(g, theX + (int)offset.X, theY + (int)offset.Y, theString, theColor, sx, sy);
+				return;
+			}
 			if (!this.enabledLayers[layer])
 			{
 				return;
@@ -445,6 +471,11 @@ namespace Sexy
 		{
 			if (string.IsNullOrEmpty(theString))
 			{
+				return;
+			}
+			if (this.mModRenderer != null)
+			{
+				this.mModRenderer.DrawString(g, theX, theY, theString, theColor, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale);
 				return;
 			}
 			g.EndDrawImageTransformed();
@@ -537,6 +568,11 @@ namespace Sexy
         {
             if (theString.Length == 0)
             {
+                return;
+            }
+            if (this.mModRenderer != null)
+            {
+                this.mModRenderer.DrawString(g, theX, theY, theString.ToString(), theColor, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale);
                 return;
             }
             g.EndDrawImageTransformed();
@@ -644,6 +680,8 @@ namespace Sexy
 
 		
 		private Dictionary<char, Vector2> mCharOffsets = new Dictionary<char, Vector2>();
+
+		internal IModFontRenderer mModRenderer;
 
 		
 		public string SpaceChar = "k";

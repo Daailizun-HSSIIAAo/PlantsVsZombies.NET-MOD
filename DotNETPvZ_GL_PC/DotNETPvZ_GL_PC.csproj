@@ -4,6 +4,7 @@
     <TargetFramework>netcoreapp3.1</TargetFramework>
     <PublishReadyToRun>false</PublishReadyToRun>
     <TieredCompilation>false</TieredCompilation>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <PropertyGroup>
     <ApplicationIcon>Icon.ico</ApplicationIcon>
@@ -25,7 +26,8 @@
 		<PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.0.1641" />
 		<PackageReference Include="MonoGame.IMEHelper.DesktopGL" Version="0.10.0" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
-  <PackageReference Include="Lib.Harmony" Version="2.4.3" />
+		<PackageReference Include="Lib.Harmony" Version="2.4.3" />
+		<PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
 	</ItemGroup>
   <ItemGroup>
     <MonoGameContentReference Include="Content\Content.mgcb" />

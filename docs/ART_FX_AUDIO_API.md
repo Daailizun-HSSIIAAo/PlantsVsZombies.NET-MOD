@@ -28,10 +28,11 @@ MOD 自有的声明式资源都放在 `Mods/<modId>/art/` 下，由注册/加载
 | `Mods/<id>/art/images/` | PNG/JPEG 图集；`path` 相对此目录 | `ModArtRegistry.RegisterArt`；addAll 内容包 `art[]` |
 | `Mods/<id>/art/sounds/` | 短音效 `.wav` / `.mp3` / `.wma`；`path` 相对此目录 | `ModSoundRegistry.RegisterSound`；addAll 内容包 `sounds[]` |
 | `Mods/<id>/art/music/` | 短音乐 `.wav` / `.mp3` / `.wma`；`path` 相对此目录 | `ModMusicApi.LoadMusic(id, path)` |
-| `Mods/<id>/art/reanim/` | 重动画 JSON 配方（仅顶层 `*.json`） | `ModReanimRegistry.RegisterReanimFromJson` / `LoadReanimFiles`；addAll 内容包**不含**重动画 |
+| `Mods/<id>/art/reanim/` | 重动画 JSON 配方（顶层 `*.json`）或原生编译重动画（顶层 `*.xnb`） | `ModReanimRegistry.RegisterReanimFromJson` / `LoadReanimFiles`（JSON）；`RegisterReanimFromXnbFile` / `LoadReanimXnbFiles`（XNB）；addAll 内容包**不含**重动画 |
+| `Mods/<id>/art/fonts/` | 字体文件：SpriteFont `.xnb` 或 TrueType/OpenType `.ttf` / `.otf` | `ModFontRegistry.RegisterFontFromXnb` / `RegisterFontFromTrueType` / `LoadFontFiles`；详见 [FONT_XNB_API.md](FONT_XNB_API.md) |
 
 - 试图逃出上述资源目录的路径（`..`、绝对路径等）由资源守卫拒绝。`art/images`、`art/sounds`、`art/music` 不会在启动时被扫描，必须由 MOD 显式注册或加载；`art/reanim/*.json` 提供了批量加载入口，但同样必须由 MOD 在 `OnModLoaded` 中显式调用。
-- 重动画的 JSON 配方是独立资源，不放进 addAll 内容包；详见下文「重动画」与「资源 JSON 与 addAll 内容包」。
+- 重动画的 JSON 配方与原生 XNB 都走独立并行注册表，不放进 addAll 内容包；详见下文「重动画」、「资源 JSON 与 addAll 内容包」以及 [FONT_XNB_API.md](FONT_XNB_API.md)。
 
 ## 美术
 

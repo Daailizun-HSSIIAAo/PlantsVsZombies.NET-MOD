@@ -361,11 +361,20 @@ namespace Lawn.Modding
 			"FONT_PICO129", "FONT_BRIANNETOD12", "FONT_BRIANNETOD16"
 		};
 
-		internal static string[] GetRegisteredFontIds() { return (string[])sFontIds.Clone(); }
+		public static string[] GetRegisteredFontIds()
+		{
+			ModFontDefinition[] custom = ModFontRegistry.GetFontDefinitions();
+			if (custom == null || custom.Length == 0) return (string[])sFontIds.Clone();
+			List<string> list = new List<string>(sFontIds);
+			for (int i = 0; i < custom.Length; i++) if (custom[i] != null && !string.IsNullOrEmpty(custom[i].NamespacedId)) list.Add(custom[i].NamespacedId);
+			return list.ToArray();
+		}
 
 		internal static Font ResolveFont(string fontId)
 		{
 			if (GlobalStaticVars.g == null || GlobalStaticVars.gSexyAppBase == null) return null;
+			Font modFont = ModFontRegistry.ResolveFont(fontId);
+			if (modFont != null) return modFont;
 			if (string.IsNullOrEmpty(fontId)) return Resources.FONT_CONTINUUMBOLD14OUTLINE ?? Resources.FONT_CONTINUUMBOLD14;
 			try { return GlobalStaticVars.gSexyAppBase.mResourceManager.GetFontThrow(fontId); }
 			catch { return null; }

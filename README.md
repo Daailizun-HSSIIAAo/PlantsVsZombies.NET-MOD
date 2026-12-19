@@ -310,6 +310,7 @@ PlantsVsZombies.NET/
 - `--mod-verify` 内置「植物状态效果 API 自检」：**35 项**断言，覆盖僵尸/植物双实体目标过滤、植物 DoT 与治疗封顶、作用速率 0/0.5/2、最强减伤与 DoT 穿透、事件隔离、着色幂等还原、死亡兜底、owner 清理与视图透传；既有僵尸减速/DoT/冰冻/着色路径同步回归。
 - `--mod-verify` 内置「动画轨道控制 API 自检」：**30 项**断言，覆盖轨道/渲染组查询、单轨与前缀显隐、ShowOnlyTrack、图像覆写缺失降级、颜色与播放控制、定义级 `ModTrackRule`、僵尸/植物施加、读档重施加、附件挂接/脱离与卸载保持；用法见 [docs/ANIM_TRACK_API.md](docs/ANIM_TRACK_API.md)。
 - `anim_track_demo` 示例见 `Mods/Samples/AnimTrackDemo`（仅 GitHub 源码，默认不部署）。
+- 原生 `.xnb` 重动画并行加载与 MOD 字体注册（SpriteFont XNB + TTF/OTF 运行时栅格化）已实现，详见 [docs/FONT_XNB_API.md](docs/FONT_XNB_API.md)。
 - 主界面自定义冒险关卡号统一显示为第 6 章 `6-1、6-2…`；多个 MOD 同时注册冒险模式时点击后弹出按 MOD 分类的选择面板（每页 4 项）。
 - `--mod-verify` 内置「命名空间内容/附加形态/读档标号重映射自检」：8 项，覆盖多 MOD 同名内容隔离、附加形态与多形态池合并、存档命名空间表重映射，以及自定义僵尸原型父子精英层级/有效基础类型/Behaviour 继承/循环检测。
 - `--mod-verify` 内置「多形态切换体系自检」：**15 项**断言，覆盖恰好三种官方触发器、选卡循环/入场形态初始化、第三方统一切换、关卡内卡槽长按只改卡槽不改已种植物、选卡变体序列化，以及通用 `FormPool` 的主形态/次形态/点击分支分级切换池与清除回退。

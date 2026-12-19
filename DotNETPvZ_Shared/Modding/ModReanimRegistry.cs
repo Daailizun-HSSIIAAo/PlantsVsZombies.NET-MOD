@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Reflection;
 using System.Text;
 using Newtonsoft.Json;
@@ -46,6 +47,7 @@ namespace Lawn.Modding
 		public int Fps = 12;
 		public List<ModReanimTrackDef> Tracks = new List<ModReanimTrackDef>();
 		public string JsonPath;
+		public string XnbPath;
 	}
 
 	/// <summary>Snapshot returned by ModReanimApi.TryGetReanim for a live handle.</summary>
@@ -73,6 +75,8 @@ namespace Lawn.Modding
 			public List<ModReanimTrackDef> Source;
 			public ReanimatorDefinition Engine;
 			public readonly List<Image> Images = new List<Image>();
+			public string NativeFingerprint;
+			public bool NativeAssetsResolved;
 		}
 
 		internal sealed class Instance
@@ -271,6 +275,117 @@ namespace Lawn.Modding
 			string owner = Owner;
 			List<JsonCandidate> candidates = ParseReanimJson(json, "Reanim JSON", null, owner);
 			return RegisterJsonCandidates(candidates, dryRun);
+		}
+
+		private const long MaxXnbFileBytes = 32L * 1024 * 1024;
+		private const string ReanimXnbFolder = "art/reanim/";
+
+		private sealed class XnbCandidate
+		{
+			public string Owner, Local, Key, Normalized, Fingerprint;
+			public ModReanimDefinition Def;
+			public List<ModReanimTrackDef> Source;
+			public ReanimatorDefinition Engine;
+		}
+
+		private static string Fingerprint(byte[] data)
+		{
+			using (SHA256 sha = SHA256.Create())
+			{
+				byte[] hash = sha.ComputeHash(data);
+				return Convert.ToBase64String(hash);
+			}
+		}
+
+		private static XnbCandidate ParseXnbCandidate(string owner, string fileName, string requestedId, string label)
+		{
+			string normalized = fileName.Trim().Replace('\\', '/');
+			string rawId = string.IsNullOrEmpty(requestedId) ? Path.GetFileNameWithoutExtension(normalized) : requestedId;
+			string idOwner = owner;
+			string local = (rawId ?? string.Empty).Trim();
+			int colon = local.IndexOf(':');
+			if (colon > 0) { idOwner = local.Substring(0, colon).Trim(); local = local.Substring(colon + 1).Trim(); }
+			if (idOwner.Length == 0 || local.Length == 0 || local.StartsWith(":", StringComparison.Ordinal) || local.EndsWith(":", StringComparison.Ordinal) || local.IndexOf(':') >= 0)
+				throw new ArgumentException("Reanim Id must be a local name or owner:local");
+			if (!string.Equals(Path.GetExtension(normalized), ".xnb", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("XNB reanim requires a .xnb file: " + normalized);
+			string full = ModResourceGuard.ResolveInside(idOwner, "reanim", normalized);
+			if (!File.Exists(full)) throw new ArgumentException("XNB reanim file not found: " + normalized);
+			FileInfo fi = new FileInfo(full);
+			if (fi.Length <= 0 || fi.Length > MaxXnbFileBytes) throw new ArgumentException("XNB reanim file is empty or exceeds 32MB: " + normalized);
+			byte[] bytes;
+			try { bytes = File.ReadAllBytes(full); }
+			catch (Exception ex) { throw new ArgumentException("cannot read XNB reanim '" + normalized + "': " + ex.Message, ex); }
+			ReanimatorDefinition engine;
+			List<ModReanimTrackDef> source;
+			try { ModReanimXnb.ParseNative(bytes, out engine, out source); }
+			catch (Exception ex) { throw new ArgumentException("XNB reanim '" + normalized + "': " + ex.Message, ex); }
+			ModReanimDefinition def = new ModReanimDefinition
+			{
+				OwnerId = idOwner, Id = local, NamespacedId = idOwner + ":" + local, Name = local, Fps = Math.Max(1, (int)Math.Round((double)engine.mFPS)),
+				Tracks = source, XnbPath = ReanimXnbFolder + normalized
+			};
+			return new XnbCandidate { Owner = idOwner, Local = local, Key = def.NamespacedId, Normalized = normalized, Fingerprint = Fingerprint(bytes), Def = def, Source = source, Engine = engine };
+		}
+
+		private static ModReanimDefinition[] RegisterXnbCandidates(List<XnbCandidate> theCandidates, bool theDryRun)
+		{
+			ModReanimDefinition[] results = new ModReanimDefinition[theCandidates.Count];
+			lock (sLock)
+			{
+				HashSet<string> batch = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				Entry[] existing = new Entry[theCandidates.Count];
+				for (int i = 0; i < theCandidates.Count; i++)
+				{
+					XnbCandidate c = theCandidates[i];
+					if (!batch.Add(c.Key)) throw new ArgumentException("duplicate XNB reanim id '" + c.Key + "' in one load batch");
+					Entry old;
+					if (!sEntries.TryGetValue(c.Key, out old)) continue;
+					if (!string.Equals(old.NativeFingerprint, c.Fingerprint, StringComparison.Ordinal))
+						throw new ArgumentException("reanim '" + c.Key + "' is already active with a different definition; call UnregisterReanim or RemoveReanimsByOwner first");
+					existing[i] = old;
+				}
+				for (int i = 0; i < theCandidates.Count; i++)
+				{
+					XnbCandidate c = theCandidates[i];
+					if (existing[i] != null) { results[i] = existing[i].Def; continue; }
+					if (theDryRun) { c.Def.IsActive = false; results[i] = c.Def; continue; }
+					c.Def.IsActive = true;
+					sEntries[c.Key] = new Entry { Def = c.Def, OwnerId = c.Owner, Source = c.Source, Engine = c.Engine, NativeFingerprint = c.Fingerprint };
+					Log("registered XNB reanim " + c.Key + " file=art/reanim/" + c.Normalized);
+					results[i] = c.Def;
+				}
+			}
+			return results;
+		}
+
+		/// <summary>注册单个原生 XNB 重动画（相对 Mods/&lt;owner&gt;/art/reanim/）。采用并行通道，不写 gReanimatorDefArray。</summary>
+		public static ModReanimDefinition RegisterReanimFromXnbFile(string theFileName, string theReanimId = null, bool dryRun = false)
+		{
+			if (string.IsNullOrWhiteSpace(theFileName)) throw new ArgumentException("XNB reanim file name is required");
+			XnbCandidate c = ParseXnbCandidate(Owner, theFileName, theReanimId, "RegisterReanimFromXnbFile");
+			return RegisterXnbCandidates(new List<XnbCandidate> { c }, dryRun)[0];
+		}
+
+		/// <summary>扫描 Mods/&lt;owner&gt;/art/reanim/*.xnb（顶层、文件名序）并注册原生 XNB 重动画；全部校验成功后才写入注册表。</summary>
+		public static ModReanimDefinition[] LoadReanimXnbFiles(bool dryRun = false)
+		{
+			string owner = Owner;
+			string folder;
+			try { folder = Path.GetDirectoryName(ModResourceGuard.ResolveInside(owner, "reanim", "probe.xnb")); }
+			catch (Exception ex) { throw new ArgumentException("Reanim XNB: invalid current MOD owner: " + ex.Message, ex); }
+			if (!Directory.Exists(folder)) return new ModReanimDefinition[0];
+			string[] files;
+			try { files = Directory.GetFiles(folder, "*.xnb", SearchOption.TopDirectoryOnly); }
+			catch (Exception ex) { throw new ArgumentException("Reanim XNB: cannot enumerate art/reanim/*.xnb: " + ex.Message, ex); }
+			Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+			List<XnbCandidate> candidates = new List<XnbCandidate>();
+			for (int i = 0; i < files.Length; i++)
+			{
+				string name = Path.GetFileName(files[i]);
+				if (!string.Equals(Path.GetExtension(name), ".xnb", StringComparison.OrdinalIgnoreCase)) continue;
+				candidates.Add(ParseXnbCandidate(owner, name, null, "art/reanim/" + name));
+			}
+			return RegisterXnbCandidates(candidates, dryRun);
 		}
 
 		/// <summary>
@@ -775,8 +890,69 @@ namespace Lawn.Modding
 			{
 				if (!sEntries.TryGetValue(key, out theEntry)) return false;
 				if (theEntry.Engine == null && !BuildEngineLocked(theEntry)) { theEntry = null; return false; }
+				if (!theEntry.NativeAssetsResolved && !string.IsNullOrEmpty(theEntry.Def.XnbPath))
+				{
+					theEntry.NativeAssetsResolved = ResolveNativeAssets(theEntry);
+				}
 				return true;
 			}
+		}
+
+		/// <summary>原生 XNB 读取后解析帧图像/字体：MOD 美术与字体优先，其余走引擎原版资源；不触碰固定重动画类型表。</summary>
+		private static bool ResolveNativeAssets(Entry theEntry)
+		{
+			bool allResolved = true;
+			try
+			{
+				ReanimatorDefinition engine = theEntry.Engine;
+				if (engine == null || engine.mTracks == null) return false;
+				Dictionary<string, Image> imageCache = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
+				Dictionary<string, Font> fontCache = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
+				int count = Math.Min((int)engine.mTrackCount, engine.mTracks.Length);
+				for (int t = 0; t < count; t++)
+				{
+					ReanimatorTrack track = engine.mTracks[t];
+					if (track == null || track.mTransforms == null) continue;
+					int frames = Math.Min((int)track.mTransformCount, track.mTransforms.Length);
+					for (int f = 0; f < frames; f++)
+					{
+						ReanimatorTransform tx = track.mTransforms[f];
+						if (tx == null) continue;
+						if (!string.IsNullOrEmpty(tx.mImageName))
+						{
+							Image img;
+							if (!imageCache.TryGetValue(tx.mImageName, out img))
+							{
+								if (tx.mImageName.StartsWith("IMAGE_", StringComparison.OrdinalIgnoreCase))
+								{
+									try { img = AtlasResources.GetImageInAtlasById(AtlasResources.GetAtlasIdByStringId(tx.mImageName)); } catch { }
+								}
+								if (img == null) img = ModArtRegistry.AcquireImageForOwner(tx.mImageName, theEntry.OwnerId);
+								imageCache[tx.mImageName] = img;
+								if (img != null) theEntry.Images.Add(img);
+								else { allResolved = false; }
+							}
+							if (img == null) allResolved = false;
+							tx.mImage = img;
+						}
+						if (!string.IsNullOrEmpty(tx.mFontName))
+						{
+							Font font;
+							if (!fontCache.TryGetValue(tx.mFontName, out font))
+							{
+								string fn = tx.mFontName;
+								if (fn.IndexOf(':') < 0 && ModFontRegistry.TryGetFontDefinition(theEntry.OwnerId + ":" + fn, out ModFontDefinition ownerFont) && ownerFont != null) fn = ownerFont.NamespacedId;
+								try { font = ModRendering.ResolveFont(fn); } catch { }
+								fontCache[tx.mFontName] = font;
+								if (font == null) { allResolved = false; Log("native XNB font unresolved: " + tx.mFontName + " (" + theEntry.Def.NamespacedId + ")"); }
+							}
+							if (font != null) tx.mFont = font; else allResolved = false;
+						}
+					}
+				}
+			}
+			catch (Exception ex) { Log("native XNB asset resolution failed for " + theEntry.Def.NamespacedId + ": " + ex.Message); return false; }
+			return allResolved;
 		}
 
 		internal static bool RemoveInstance(int theHandle, Instance theInstance)

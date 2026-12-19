@@ -23,6 +23,7 @@
     <!-- 与旧 Xamarin 项目一致：禁用 AOT/LLVM，运行时由 Mono JIT 执行，保证反射完整可用 -->
     <AotAssemblies>false</AotAssemblies>
     <EnableLLVM>false</EnableLLVM>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(AndroidSdkDirectory)' == '' And '$(ANDROID_HOME)' == '' And '$(AndroidSdkDir)' == '' And Exists('D:\AndroidSDK\platform-tools\adb.exe') ">
     <!-- 命令行/VS 未设置 ANDROID_HOME 时，回退到本机 Android SDK（不存在则跳过，不影响其他机器） -->
@@ -38,6 +39,7 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
     <!-- MOD 系统：Harmony 由游戏侧全局单实例提供（MOD 目录内不得放置该 dll） -->
     <PackageReference Include="Lib.Harmony" Version="2.4.3" />
+    <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
   </ItemGroup>
   <!-- 游戏内容资产：Assets/**/* 由 SDK 自动打包为 AndroidAsset（来自根目录 Assets.zip，见 README） -->
   <Import Project="..\DotNETPvZ_Shared\DotNETPvZ_Shared.projitems" Label="Shared" />

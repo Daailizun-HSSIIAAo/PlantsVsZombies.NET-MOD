@@ -673,6 +673,8 @@ namespace Lawn.Modding
 				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 关闭原生对话框失败（忽略）: " + ex.Message); }
 				try { ModReanimRegistry.RemoveReanimsByOwner(oldOwnerId); }
 				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版重动画失败（忽略）: " + ex.Message); }
+				try { ModFontRegistry.RemoveFontsByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版字体失败（忽略）: " + ex.Message); }
 				try { ModParticleRegistry.RemoveParticlesByOwner(oldOwnerId); }
 				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版原生粒子失败（忽略）: " + ex.Message); }
 				try { ModArtRegistry.RemoveArtsByOwner(oldOwnerId); }
