@@ -728,16 +728,14 @@ namespace Lawn
 		private void DrawModLoadoutBadge(Graphics g, int theSeedType, int theFormIndex, int x, int y)
 		{
 			if (!Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed(theSeedType)) return;
-			string formName = Lawn.Modding.ModContentRegistry.GetPlantFormName(theSeedType, theFormIndex);
-			if (string.IsNullOrEmpty(formName)) formName = "形态" + (theFormIndex + 1);
-			if (formName.Length > 2) formName = formName.Substring(0, 2);
-			string text = "形" + (theFormIndex + 1) + " " + formName;
+			// 仅显示 LoadoutForms 池内顺序号（1,2,...），不显示形态名、不暴露原始注册索引；左下角。
+			string text = Lawn.Modding.ModContentRegistry.GetLoadoutDisplayNumber(theSeedType, theFormIndex).ToString();
 			g.SetFont(Resources.FONT_DWARVENTODCRAFT12);
 			int tw = g.StringWidth(text);
-			int bx = x + Math.Max(2, (Constants.SMALL_SEEDPACKET_WIDTH - tw) / 2);
-			int by = y + (int)Constants.InvertAndScale(16f);
+			int bx = x + (int)Constants.InvertAndScale(4f);
+			int by = y + (int)Constants.InvertAndScale(26f);
 			g.SetColor(new SexyColor(0, 0, 0, 190));
-			g.FillRect(bx - 2, by - 1, tw + 4, (int)Constants.InvertAndScale(14f));
+			g.FillRect(bx - 2, by - 1, tw + 4, (int)Constants.InvertAndScale(12f));
 			g.SetColor(new SexyColor(255, 236, 150));
 			g.DrawString(text, bx, by);
 			g.SetColor(new SexyColor(255, 255, 255));

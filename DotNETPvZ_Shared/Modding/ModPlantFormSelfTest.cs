@@ -94,7 +94,7 @@ namespace Lawn.Modding
 				{
 					ModContentRegistry.RegisterPlantForms(poolSeed, poolForms);
 					ModPlantFormPoolDefinition pool = new ModPlantFormPoolDefinition();
-					pool.LoadoutForms = new int[] { 0, 1 };
+					pool.LoadoutForms = new int[] { 1, 0 }; // 顺序 主2→主1，用于验证显示序号按池内顺序而非注册索引
 					pool.SeedBankChildren[0] = new int[] { 2, 3 };
 					pool.SeedBankChildren[1] = new int[] { 4, 5 };
 					pool.ClickGroups = new int[][]
@@ -104,8 +104,8 @@ namespace Lawn.Modding
 					};
 					ModContentRegistry.RegisterPlantFormPool(poolSeed, pool);
 				}
-				check("FormPool loadout only cycles primary forms", ModContentRegistry.GetPlantFormName(poolSeed, 0) == "主1" && ModContentRegistry.CycleLoadoutEntryForm(poolSeed, 0) == 1 && ModContentRegistry.CycleLoadoutEntryForm(poolSeed, 1) == 0);
-				check("FormPool seedbank maps primary to its own children pool", ModContentRegistry.GetEffectiveSeedBankEntryForm(poolSeed, 0) == 2 && ModContentRegistry.GetEffectiveSeedBankEntryForm(poolSeed, 1) == 4 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 0) == 3 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 3) == 2 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 1) == 5 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 5) == 4);
+				check("FormPool loadout only cycles primary forms", ModContentRegistry.GetPlantFormName(poolSeed, 0) == "主1" && ModContentRegistry.CycleLoadoutEntryForm(poolSeed, 0) == 1 && ModContentRegistry.CycleLoadoutEntryForm(poolSeed, 1) == 0 && ModContentRegistry.GetLoadoutDisplayNumber(poolSeed, 1) == 1 && ModContentRegistry.GetLoadoutDisplayNumber(poolSeed, 0) == 2);
+				check("FormPool seedbank maps primary to its own children pool", ModContentRegistry.GetEffectiveSeedBankEntryForm(poolSeed, 0) == 2 && ModContentRegistry.GetEffectiveSeedBankEntryForm(poolSeed, 1) == 4 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 0) == 3 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 3) == 2 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 1) == 5 && ModContentRegistry.CycleSeedBankEntryForm(poolSeed, 5) == 4 && ModContentRegistry.GetSeedBankDisplayNumber(poolSeed, 0) == 1 && ModContentRegistry.GetSeedBankDisplayNumber(poolSeed, 3) == 2 && ModContentRegistry.GetSeedBankDisplayNumber(poolSeed, 1) == 1 && ModContentRegistry.GetSeedBankDisplayNumber(poolSeed, 5) == 2);
 				check("FormPool root inference for repick", ModContentRegistry.GetLoadoutRootForm(poolSeed, 2) == 0 && ModContentRegistry.GetLoadoutRootForm(poolSeed, 3) == 0 && ModContentRegistry.GetLoadoutRootForm(poolSeed, 4) == 1 && ModContentRegistry.GetLoadoutRootForm(poolSeed, 5) == 1);
 				check("FormPool click cycles branch group per secondary", ModContentRegistry.GetClickNextFormIndex(poolSeed, 2) == 6 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 6) == 7 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 8) == 2 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 5) == 15 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 17) == 5 && ModContentRegistry.GetClickNextFormIndex(poolSeed, 0) == 0);
 				SeedPacket poolPacket = (SeedPacket)FormatterServices.GetUninitializedObject(typeof(SeedPacket));

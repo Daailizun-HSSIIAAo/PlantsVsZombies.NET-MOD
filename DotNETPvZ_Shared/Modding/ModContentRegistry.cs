@@ -958,6 +958,43 @@ internal static bool TickPlant(Plant thePlant)
 			return cur;
 		}
 
+		/// <summary>选卡界面显示的形态序号：按当前 LoadoutForms 池中的顺序从 1 开始，不直接使用注册索引（避免 1 跳到 3）。</summary>
+		public static int GetLoadoutDisplayNumber(int theSeedType, int theCurrentFormIndex)
+		{
+			ModPlantFormDefinition[] forms;
+			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length == 0) return 1;
+			int cur = (theCurrentFormIndex >= 0 && theCurrentFormIndex < forms.Length) ? theCurrentFormIndex : 0;
+			ModPlantFormPoolDefinition pool;
+			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
+			if (pool != null && pool.LoadoutForms != null && pool.LoadoutForms.Length > 0)
+			{
+				int pos = Array.IndexOf(pool.LoadoutForms, cur);
+				if (pos >= 0) return pos + 1;
+			}
+			return cur + 1;
+		}
+
+		/// <summary>关卡内卡槽显示的形态序号：按该主形态对应次形态列表中的顺序从 1 开始，不直接使用注册索引。</summary>
+		public static int GetSeedBankDisplayNumber(int theSeedType, int theConfiguredFormIndex)
+		{
+			ModPlantFormDefinition[] forms;
+			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length == 0) return 1;
+			int effective = GetEffectiveSeedBankEntryForm(theSeedType, theConfiguredFormIndex);
+			ModPlantFormPoolDefinition pool;
+			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
+			if (pool != null && pool.SeedBankChildren != null && pool.SeedBankChildren.Count > 0)
+			{
+				foreach (KeyValuePair<int, int[]> kv in pool.SeedBankChildren)
+				{
+					int[] list = kv.Value;
+					if (list == null) continue;
+					int pos = Array.IndexOf(list, effective);
+					if (pos >= 0) return pos + 1;
+				}
+			}
+			return effective + 1;
+		}
+
 		public static string GetPlantFormName(int theSeedType, int theFormIndex)
 		{
 			ModPlantFormDefinition[] forms;
@@ -1117,14 +1154,8 @@ internal static bool TickPlant(Plant thePlant)
 			zombie.mBodyMaxHealth = zombie.mBodyHealth;
 			float speed = def.SpeedScale > 0f ? def.SpeedScale : 1f;
 			zombie.mVelX *= speed;
-			if (def.TintR != 255 || def.TintG != 255 || def.TintB != 255)
-			{
-				Reanimation reanim = zombie.mApp.ReanimationTryToGet(zombie.mBodyReanimID);
-				if (reanim != null)
-				{
-					reanim.mColorOverride = new SexyColor(Math.Max(0, Math.Min(255, def.TintR)), Math.Max(0, Math.Min(255, def.TintG)), Math.Max(0, Math.Min(255, def.TintB)));
-				}
-			}
+			// 持久原型着色写入 Zombie 字段，由 Zombie.Draw 每帧与基础颜色相乘；不再只写一次 reanim.mColorOverride（会被原版绘制覆盖）。
+			SetZombieArchetypeTint(zombie, def);
 			Console.WriteLine("[mod_content] 僵尸原型应用: " + def.Name + " 精英点数=" + def.ElitePoints + " 生命=" + zombie.mBodyHealth + " 远程子弹=" + def.ProjectileType + " 间隔=" + zombie.mModShootInterval);
 			if (def.Behaviour != null)
 			{
@@ -1139,6 +1170,25 @@ internal static bool TickPlant(Plant thePlant)
 				catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnSpawn", ex); }
 			}
 			return true;
+		}
+
+		private static void SetZombieArchetypeTint(Zombie theZombie, ModZombieArchetypeDefinition theDefinition)
+		{
+			if (theZombie == null) return;
+			bool hasTint = theDefinition != null && (theDefinition.TintR != 255 || theDefinition.TintG != 255 || theDefinition.TintB != 255);
+			theZombie.mModHasTint = hasTint;
+			theZombie.mModTintR = hasTint ? Math.Max(0, Math.Min(255, theDefinition.TintR)) : 255;
+			theZombie.mModTintG = hasTint ? Math.Max(0, Math.Min(255, theDefinition.TintG)) : 255;
+			theZombie.mModTintB = hasTint ? Math.Max(0, Math.Min(255, theDefinition.TintB)) : 255;
+		}
+
+		/// <summary>读档恢复 mModZombieDefId 后重新套用该原型的持久着色（不重复缩放生命/速度）。</summary>
+		internal static void ReapplyZombieTintFromArchetype(Zombie theZombie)
+		{
+			if (theZombie == null) return;
+			ModZombieArchetypeDefinition def = null;
+			if (theZombie.mModZombieDefId != 0) sZombies.TryGetValue(theZombie.mModZombieDefId, out def);
+			SetZombieArchetypeTint(theZombie, def);
 		}
 
 		/// <summary>

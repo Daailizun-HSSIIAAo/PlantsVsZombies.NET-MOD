@@ -141,6 +141,18 @@ namespace Lawn.Modding
 			lock (sLock) { return sLevels.Where(l => l.Category == theCategory).ToArray(); }
 		}
 
+		/// <summary>取自定义关卡显示名（未找到/空 id 返回 null）；用于 HUD 关卡标题等统一显示，不再让 QuickPlay 模板自定义冒险显示空白。</summary>
+		public static string GetLevelName(string theId)
+		{
+			if (string.IsNullOrEmpty(theId)) return null;
+			lock (sLock)
+			{
+				ModLevelDefinition def = sLevels.FirstOrDefault(l => string.Equals(l.Id, theId, StringComparison.OrdinalIgnoreCase));
+				if (def == null) return null;
+				return string.IsNullOrEmpty(def.Name) ? def.Id : def.Name;
+			}
+		}
+
 		/// <summary>
 		/// 注册自定义关卡入口：自动在 MOD 菜单对应 MOD 功能页生成入口项；默认点击启动 LevelId，亦可提供 OnActivate 自定义行为。
 		/// 返回入口定义；同 owner 同 Id 覆盖更新，不同 owner 冲突拒绝。

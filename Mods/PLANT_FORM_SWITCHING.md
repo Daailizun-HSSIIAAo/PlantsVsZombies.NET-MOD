@@ -65,7 +65,7 @@ Plant.mModEntryFormIndex ──PlantInitialize / InitPlant 消费一次──▶
 - 长按触发后循环该卡的入场形态：`0→1→2→…→0`，仅修改 `ChosenSeed.mModEntryFormIndex`；不检查战斗冷却/阳光/条件。
 - 已选槽位长按循环形态且 **保持已选**；短按仍为原版“移回卡池”。
 - 卡池网格中长按循环形态；松手仍按原版点击语义选入卡槽，带新形态。
-- 左侧已选槽位底部显示紧凑徽标，例如 `形2 炎阳`（形态序号 + 名称前两字）；默认第 1 形态也会显示，表示可长按。
+- 左侧已选槽位**左下角只显示一个数字**（如 `1`、`2`）：表示当前形态在 `LoadoutForms` 池内的顺序号（从 1 开始），不显示形态名、不直接使用注册数组索引，避免池顺序非连续时出现“1 跳到 3”的突兀感。默认第 1 个也会显示，表示可长按。
 - 日志：`[mod_forms] Loadout 长按: seed=... 入场形态 0 -> 1 「...」`。
 - 关闭选卡进入关卡时 `ChosenSeed.mModEntryFormIndex` 写入对应 `SeedPacket.mModEntryFormIndex`。
 - 常量：`ModPlantFormSwitch.TriggerLoadoutLongPress`。
@@ -77,7 +77,7 @@ Plant.mModEntryFormIndex ──PlantInitialize / InitPlant 消费一次──▶
 - 长按触发后松手不会拿起种子卡，也不会放置植物；只改了卡槽配置。
 - 之后从该槽种下的植物以新的 EntryForm 初始化；已种下的植物不会被修改。
 - **放下后不能再长按切换**：植物实例没有官方长按切换路径；如果需要改变已种下植物形态，只有原有点击切换（或第三方通过统一 API 自行实现）。
-- 关卡内卡槽也会显示与选卡界面一致的紧凑徽标，如 `形2 炎阳`。
+- 关卡内卡槽**右上角只显示一个数字**：表示当前形态在该主形态对应 `SeedBankChildren` 次形态池内的顺序号（`1`、`2`…），不显示形态名、不使用注册索引，不挡住阳光数/卡面主体。未配置 FormPool 的旧扁平形态则显示整个形态池内顺序号。
 - 每个卡槽独立保存 `mModEntryFormIndex`，同一植物的不同槽位可分别选择不同入场形态，随 SeedBank 存档保存。
 - 日志：`[mod_forms] 关卡内卡槽长按: seed=... packetSlot=... 入场形态 0 -> 1 「...」（仅下次种下生效；已种下植物不可长按切换）`。
 - 常量：`ModPlantFormSwitch.TriggerSeedBankLongPress`。

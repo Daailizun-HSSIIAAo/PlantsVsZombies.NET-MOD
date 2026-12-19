@@ -4988,7 +4988,13 @@ namespace Lawn
 			{
 				return;
 			}
-			if (this.mApp.IsAdventureMode())
+			string modLevelName = Lawn.Modding.ModLevelRegistry.GetLevelName(Lawn.Modding.ModLevelRegistry.CurrentLevelId);
+			if (!string.IsNullOrEmpty(modLevelName))
+			{
+				// 自定义关卡（尤其 QuickPlay 模板承载的新增冒险关）HUD 显示注册名，而非空白的 Challenge.mName。
+				this.mLevelStr = modLevelName;
+			}
+			else if (this.mApp.IsAdventureMode())
 			{
 				if (this.levelStrVal != this.mLevel)
 				{

@@ -150,6 +150,14 @@ namespace Lawn
             this.mModShootInterval = 0;
             this.mModShootCounter = 0;
             this.mModProjectileType = -1;
+            this.mModHasTint = false;
+            this.mModTintR = 255;
+            this.mModTintG = 255;
+            this.mModTintB = 255;
+            this.mModHasStatusTint = false;
+            this.mModStatusTintR = 255;
+            this.mModStatusTintG = 255;
+            this.mModStatusTintB = 255;
             this.mGroundTrackIndex = -1;
             this.mHasArm = true;
             this.mHasHead = true;
@@ -4790,6 +4798,23 @@ namespace Lawn
                 SexyColor theColor = new SexyColor(num6, num6, num6, 255);
                 sexyColor = TodCommon.ColorAdd(theColor, sexyColor);
                 mEnableExtraAdditiveDraw = true;
+            }
+            // 原版每帧按状态重写 mColorOverride；精英原型/状态着色必须在写入前与基础颜色相乘，否则会被直接覆盖而无效。
+            if (this.mModHasTint)
+            {
+                zombie_MINDCONTROLLED_COLOR = new SexyColor(
+                    (int)zombie_MINDCONTROLLED_COLOR.mRed * Math.Max(0, Math.Min(255, this.mModTintR)) / 255,
+                    (int)zombie_MINDCONTROLLED_COLOR.mGreen * Math.Max(0, Math.Min(255, this.mModTintG)) / 255,
+                    (int)zombie_MINDCONTROLLED_COLOR.mBlue * Math.Max(0, Math.Min(255, this.mModTintB)) / 255,
+                    (int)zombie_MINDCONTROLLED_COLOR.mAlpha);
+            }
+            if (this.mModHasStatusTint)
+            {
+                zombie_MINDCONTROLLED_COLOR = new SexyColor(
+                    (int)zombie_MINDCONTROLLED_COLOR.mRed * Math.Max(0, Math.Min(255, this.mModStatusTintR)) / 255,
+                    (int)zombie_MINDCONTROLLED_COLOR.mGreen * Math.Max(0, Math.Min(255, this.mModStatusTintG)) / 255,
+                    (int)zombie_MINDCONTROLLED_COLOR.mBlue * Math.Max(0, Math.Min(255, this.mModStatusTintB)) / 255,
+                    (int)zombie_MINDCONTROLLED_COLOR.mAlpha);
             }
             reanimation.mColorOverride = zombie_MINDCONTROLLED_COLOR;
             reanimation.mExtraAdditiveColor = sexyColor;
@@ -11142,6 +11167,16 @@ namespace Lawn
         public int mModProjectileType;
         /// <summary>瞬态：该僵尸是否由 SpawnZombieWave 按关卡开始时生成的 mZombiesInWave 计划出场（召唤/墓碑/空投/动态追加等为 false；不存档，读档后的既有僵尸不参与重新转化）。</summary>
         public bool mModFromInitialWavePlan;
+        /// <summary>精英/自定义原型持久着色（由 ModContentRegistry.ApplyZombieArchetype 设置；Zombie.Draw 每帧与基础颜色相乘，不再被原版每帧重写的 mColorOverride 覆盖）。</summary>
+        public bool mModHasTint;
+        public int mModTintR = 255;
+        public int mModTintG = 255;
+        public int mModTintB = 255;
+        /// <summary>通用状态效果提供的临时着色（与原型着色相乘，状态清除后恢复原型色）。</summary>
+        public bool mModHasStatusTint;
+        public int mModStatusTintR = 255;
+        public int mModStatusTintG = 255;
+        public int mModStatusTintB = 255;
 
 
         public int mBodyMaxHealth;

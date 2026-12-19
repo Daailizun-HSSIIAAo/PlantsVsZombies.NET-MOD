@@ -210,17 +210,14 @@ namespace Lawn
 		{
 			int seedId = this.GetModFormSeedType();
 			if (!Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed(seedId)) return;
-			int shownIndex = Lawn.Modding.ModContentRegistry.GetEffectiveSeedBankEntryForm(seedId, this.mModEntryFormIndex);
-			string formName = Lawn.Modding.ModContentRegistry.GetPlantFormName(seedId, shownIndex);
-			if (string.IsNullOrEmpty(formName)) formName = "形态" + (shownIndex + 1);
-			if (formName.Length > 2) formName = formName.Substring(0, 2);
-			string text = "形" + (shownIndex + 1) + " " + formName;
+			// 仅显示该主形态次形态池内顺序号（1,2,...），不显示形态名、不暴露原始注册索引；关卡内卡槽右上角。
+			string text = Lawn.Modding.ModContentRegistry.GetSeedBankDisplayNumber(seedId, this.mModEntryFormIndex).ToString();
 			g.SetFont(Resources.FONT_DWARVENTODCRAFT12);
 			int tw = g.StringWidth(text);
-			int bx = Math.Max(2, (this.mWidth - tw) / 2);
-			int by = this.mOffsetY + (int)Constants.InvertAndScale(16f);
+			int bx = Math.Max(2, this.mWidth - tw - (int)Constants.InvertAndScale(4f));
+			int by = this.mOffsetY + (int)Constants.InvertAndScale(2f);
 			g.SetColor(new SexyColor(0, 0, 0, 190));
-			g.FillRect(bx - 2, by - 1, tw + 4, (int)Constants.InvertAndScale(14f));
+			g.FillRect(bx - 2, by - 1, tw + 4, (int)Constants.InvertAndScale(12f));
 			g.SetColor(new SexyColor(255, 236, 150));
 			g.DrawString(text, bx, by);
 			g.SetColor(new SexyColor(255, 255, 255));

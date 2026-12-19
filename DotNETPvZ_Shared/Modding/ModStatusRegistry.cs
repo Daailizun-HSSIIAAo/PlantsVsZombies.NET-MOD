@@ -220,11 +220,12 @@ namespace Lawn.Modding
 
 		private static void ApplyColor(Zombie z, SexyColor color)
 		{
-			if (z == null || z.mApp == null) return;
-			Reanimation a = z.mApp.ReanimationTryToGet(z.mBodyReanimID);
-			Reanimation b = z.mApp.ReanimationTryToGet(z.mSpecialHeadReanimID);
-			if (a != null) a.mColorOverride = color;
-			if (b != null) b.mColorOverride = color;
+			if (z == null) return;
+			// 不再直接写 reanimation.mColorOverride（Zombie.Draw 每帧都会重写该字段）；记录到僵尸实例，由 Draw 每帧与原型着色/原版状态色相乘。
+			z.mModHasStatusTint = color.mRed != 255 || color.mGreen != 255 || color.mBlue != 255;
+			z.mModStatusTintR = color.mRed;
+			z.mModStatusTintG = color.mGreen;
+			z.mModStatusTintB = color.mBlue;
 		}
 
 		/// <summary>由 Board 僵尸更新循环调用：结算状态 tick/DoT/着色，并返回本帧应执行 Zombie.Update 的次数（0=眩晕，小数减速按累积帧折算，>1=加速）。</summary>

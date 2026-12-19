@@ -1,0 +1,49 @@
+using System;
+using System.Runtime.Serialization;
+using System.Text;
+using Lawn;
+
+namespace Lawn.Modding
+{
+	internal static class ModUiContentSelfTest
+	{
+		internal static bool Run(StringBuilder theReport)
+		{
+			int passed = 0, failed = 0;
+			string error = null;
+			try
+			{
+				// 自定义冒险 HUD 名称查询（QuickPlay 模板也需要显示注册名）
+				string name = ModLevelRegistry.GetLevelName("extra_levels.adv_snow_trial");
+				if (name == "冒险新篇：寒冰试炼" && ModLevelRegistry.GetLevelName("no.such.level") == null && ModLevelRegistry.GetLevelName(null) == null) passed++; else failed++;
+				// 僵尸原型着色字段：应用定义后设置，切换为纯白定义后清除（实际渲染由 Zombie.Draw 每帧相乘）
+				ModZombieArchetypeDefinition tinted = new ModZombieArchetypeDefinition { Id = "selftest.tint.zombie", Name = "着色测试", BaseZombieType = 0, HealthScale = 1f, SpeedScale = 1f, TintR = 100, TintG = 150, TintB = 200 };
+				ModZombieArchetypeDefinition plain = new ModZombieArchetypeDefinition { Id = "selftest.tint.plain", Name = "纯白测试", BaseZombieType = 0, HealthScale = 1f, SpeedScale = 1f };
+				int tintId, plainId;
+				using (ModContext.Activate(new ModOwner("ui_selftest", "UiSelfTest", typeof(ModUiContentSelfTest).Assembly)))
+				{
+					tintId = ModContentRegistry.RegisterZombieArchetype(tinted);
+					plainId = ModContentRegistry.RegisterZombieArchetype(plain);
+					Zombie z = (Zombie)FormatterServices.GetUninitializedObject(typeof(Zombie));
+					z.mBodyHealth = 300;
+					z.mVelX = 1f;
+					ModContentRegistry.ApplyZombieArchetype(z, tintId);
+					bool applied = z.mModHasTint && z.mModTintR == 100 && z.mModTintG == 150 && z.mModTintB == 200;
+					ModContentRegistry.ApplyZombieArchetype(z, plainId);
+					bool cleared = !z.mModHasTint && z.mModTintR == 255 && z.mModTintG == 255 && z.mModTintB == 255;
+					if (applied && cleared) passed++; else failed++;
+					z.mModZombieDefId = tintId; // 模拟读档恢复 mModZombieDefId 后重套着色
+					ModContentRegistry.ReapplyZombieTintFromArchetype(z);
+					if (z.mModHasTint && z.mModTintR == 100 && z.mModTintG == 150 && z.mModTintB == 200) passed++; else failed++;
+				}
+			}
+			catch (Exception ex)
+			{
+				failed++; error = ex.Message;
+			}
+			bool ok = failed == 0;
+			theReport.AppendLine("关卡名/僵尸着色自检: " + (ok ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (error != null ? " [" + error + "]" : "（自定义关卡名查询 / 原型着色应用与清除 / 读档重套着色）"));
+			return ok;
+		}
+	}
+}

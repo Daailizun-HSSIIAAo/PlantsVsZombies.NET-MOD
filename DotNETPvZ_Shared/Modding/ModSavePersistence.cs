@@ -502,7 +502,10 @@ namespace Lawn.Modding
 						if (zombie == null) { Log("系统条目类型不符（期望 Zombie）: entityId=" + item.EntityId + " field=" + item.FieldIndex + "（已跳过）"); continue; }
 						switch (item.FieldIndex)
 						{
-							case 0: zombie.mModZombieDefId = item.Value; break;
+							case 0:
+								zombie.mModZombieDefId = item.Value;
+								ModContentRegistry.ReapplyZombieTintFromArchetype(zombie);
+								break;
 							case 1: zombie.mModShootInterval = item.Value; break;
 							case 2: zombie.mModShootCounter = item.Value; break;
 							case 3: zombie.mModProjectileType = item.Value; break;
