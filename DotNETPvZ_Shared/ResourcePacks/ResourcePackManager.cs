@@ -1,0 +1,884 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Text;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Audio;
+using Microsoft.Xna.Framework.Graphics;
+using Newtonsoft.Json.Linq;
+using Lawn.Modding;
+using Sexy;
+using Sexy.TodLib;
+
+namespace Lawn.ResourcePacks
+{
+	/// <summary>Resource-pack metadata shown by the manager UI and resolver.</summary>
+	public sealed class ResourcePackInfo
+	{
+		public string Id = string.Empty;
+		public string Name = string.Empty;
+		public string Version = string.Empty;
+		public string Description = string.Empty;
+		public string SourcePath = string.Empty;
+		public bool IsZip;
+		public bool Enabled;
+		public bool EnabledByDefault;
+		public string Error;
+		public int AssetCount;
+		internal float DefaultFontSize = 32f;
+		internal Dictionary<string, float> FontSizes = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+		internal readonly Dictionary<string, ResourcePackAsset> Assets = new Dictionary<string, ResourcePackAsset>(StringComparer.OrdinalIgnoreCase);
+		internal ResourcePackSource Source;
+	}
+
+	/// <summary>One winning or shadowed resource candidate for conflict inspection.</summary>
+	public sealed class ResourcePackConflict
+	{
+		public string LogicalId = string.Empty;
+		public string WinnerPackId = string.Empty;
+		public string RelativePath = string.Empty;
+		public string[] CandidatePackIds = new string[0];
+	}
+
+	internal sealed class ResourcePackAsset
+	{
+		internal ResourcePackInfo Pack;
+		internal string LogicalId;
+		internal string RelativePath;
+		internal string Extension;
+		internal string FullPath;
+	}
+
+	internal abstract class ResourcePackSource : IDisposable
+	{
+		internal abstract bool TryRead(string theRelativePath, out byte[] theBytes);
+		internal virtual string GetPhysicalPath(string theRelativePath) { return null; }
+		public virtual void Dispose() { }
+	}
+
+	internal sealed class DirectoryPackSource : ResourcePackSource
+	{
+		private readonly string mRoot;
+		internal DirectoryPackSource(string theRoot) { this.mRoot = Path.GetFullPath(theRoot); }
+		internal override bool TryRead(string theRelativePath, out byte[] theBytes)
+		{
+			theBytes = null;
+			try { string full = Path.GetFullPath(Path.Combine(this.mRoot, theRelativePath.Replace('/', Path.DirectorySeparatorChar))); if (!full.StartsWith(this.mRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return false; theBytes = File.ReadAllBytes(full); return true; }
+			catch { return false; }
+		}
+		internal override string GetPhysicalPath(string theRelativePath)
+		{
+			string full = Path.GetFullPath(Path.Combine(this.mRoot, theRelativePath.Replace('/', Path.DirectorySeparatorChar)));
+			return full.StartsWith(this.mRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? full : null;
+		}
+	}
+
+	internal sealed class ZipPackSource : ResourcePackSource
+	{
+		private readonly ZipArchive mArchive;
+		private readonly Dictionary<string, ZipArchiveEntry> mEntries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+		internal ZipPackSource(string theZipPath)
+		{
+			this.mArchive = ZipFile.OpenRead(theZipPath);
+		}
+		internal void Index()
+		{
+			foreach (ZipArchiveEntry e in this.mArchive.Entries) { string n = e.FullName.Replace('\\', '/'); if (!n.EndsWith("/", StringComparison.Ordinal)) this.mEntries[n] = e; }
+		}
+		internal byte[] ReadEntry(string theFullName, int theMaxBytes = 32 * 1024 * 1024)
+		{
+			ZipArchiveEntry e;
+			if (!this.mEntries.TryGetValue(theFullName, out e) || e.Length < 0 || e.Length > theMaxBytes) return null;
+			try { using (Stream s = e.Open()) using (MemoryStream ms = new MemoryStream((int)e.Length)) { s.CopyTo(ms); return ms.ToArray(); } }
+			catch { return null; }
+		}
+		internal override bool TryRead(string theRelativePath, out byte[] theBytes) { theBytes = this.ReadEntry(theRelativePath); return theBytes != null; }
+		public override void Dispose() { try { this.mArchive.Dispose(); } catch { } }
+	}
+
+	/// <summary>
+	/// Independent resource pack system (files live in sibling ResourcePacks/, never Mods/):
+	/// logical IDs + layered resolver + priorities + conflicts + hot reload + directory/zip sources.
+	/// </summary>
+	public static class ResourcePackManager
+	{
+		private const string PackFolderName = "ResourcePacks";
+		private static readonly object sLock = new object();
+		private static readonly Dictionary<string, ResourcePackInfo> sPacks = new Dictionary<string, ResourcePackInfo>(StringComparer.OrdinalIgnoreCase);
+		private static readonly List<ResourcePackInfo> sEnabledHighFirst = new List<ResourcePackInfo>();
+		private static readonly Dictionary<string, ResourcePackAsset> sResolved = new Dictionary<string, ResourcePackAsset>(StringComparer.OrdinalIgnoreCase);
+		private static readonly List<string> sOrderIds = new List<string>();
+		private static bool sInitialized;
+		private static string sRoot;
+		private static string sRootOverride;
+		private static int sGeneration;
+		private static volatile bool sHasOverrides;
+
+		private static readonly Dictionary<string, Image> sImages = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, Font> sFonts = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, SoundEffect> sSounds = new Dictionary<string, SoundEffect>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, ReanimatorDefinition> sReanims = new Dictionary<string, ReanimatorDefinition>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, Image> sAtlasOriginalFields = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, Image> sAtlasOverriddenFields = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, Font> sFontOriginalFields = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, Font> sFontOverriddenFields = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<int, ReanimatorDefinition> sAppliedVanillaReanims = new Dictionary<int, ReanimatorDefinition>();
+		private static readonly Dictionary<string, int> sVanillaReanimNames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, int> sFoleySfxToSoundName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<int, string> sSoundNumNames = new Dictionary<int, string>();
+		private static readonly List<SoundEffectInstance> sPackSoundVoices = new List<SoundEffectInstance>();
+		private static string sCacheRoot;
+		private static bool sSoundNamesBuilt;
+
+		public static int Generation { get { lock (sLock) return sGeneration; } }
+		public static string ResourcePacksRoot { get { EnsureInitialized(); lock (sLock) return sRoot; } }
+
+		private static void Log(string msg) { ModDiagnostics.Log("ResourcePack", msg); }
+
+		private static string ComputeRoot()
+		{
+			if (!string.IsNullOrEmpty(ModLoader.ModsDirectory))
+			{
+				string parent = Path.GetDirectoryName(Path.GetFullPath(ModLoader.ModsDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+				if (!string.IsNullOrEmpty(parent)) return Path.Combine(parent, PackFolderName);
+			}
+			return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, PackFolderName);
+		}
+
+		private static void EnsureInitialized()
+		{
+			lock (sLock)
+			{
+				string target = sRootOverride ?? ComputeRoot();
+				if (sInitialized && string.Equals(sRoot, target, StringComparison.OrdinalIgnoreCase)) return;
+				sInitialized = true;
+				LoadFromDiskLocked(target);
+			}
+		}
+
+		/// <summary>Force rescan of ResourcePacks/ metadata + enabled order, then rebuild resolver and hot-apply.</summary>
+		public static void Reload()
+		{
+			lock (sLock) { sInitialized = true; sRootOverride = null; LoadFromDiskLocked(ComputeRoot()); }
+		}
+
+		private static string NormalizeRel(string s)
+		{
+			s = (s ?? string.Empty).Replace('\\', '/');
+			while (s.StartsWith("./", StringComparison.Ordinal)) s = s.Substring(2);
+			return s;
+		}
+
+		private static bool IsSafeRelative(string s)
+		{
+			if (string.IsNullOrEmpty(s) || s.StartsWith("/", StringComparison.Ordinal) || s.IndexOf(':') >= 0 || s.IndexOf('\0') >= 0) return false;
+			string[] parts = s.Split('/');
+			for (int i = 0; i < parts.Length; i++) if (parts[i] == ".." || parts[i] == ".") return false;
+			return true;
+		}
+
+		private static string LogicalFromAssetPath(string theRelative)
+		{
+			// assets/<namespace>/<type>/<rest>.<ext>
+			if (!theRelative.StartsWith("assets/", StringComparison.OrdinalIgnoreCase)) return null;
+			string[] parts = theRelative.Split('/');
+			if (parts.Length < 4) return null;
+			string ns = parts[1].Trim().ToLowerInvariant();
+			string type = parts[2].Trim().ToLowerInvariant();
+			if (ns.Length == 0 || (type != "image" && type != "font" && type != "reanim" && type != "sound" && type != "music" && type != "text")) return null;
+			string ext = Path.GetExtension(parts[parts.Length - 1]).ToLowerInvariant();
+			string rest = string.Join("/", parts, 3, parts.Length - 3);
+			if (ext.Length == 0 || rest.Length <= ext.Length) return null;
+			rest = rest.Substring(0, rest.Length - ext.Length).ToLowerInvariant();
+			if (!ValidExtension(type, ext)) return null;
+			return ns + ":" + type + "/" + rest;
+		}
+
+		private static bool ValidExtension(string type, string ext)
+		{
+			if (type == "image") return ext == ".png" || ext == ".jpg" || ext == ".jpeg";
+			if (type == "font") return ext == ".xnb" || ext == ".ttf" || ext == ".otf";
+			if (type == "reanim") return ext == ".json" || ext == ".xnb";
+			if (type == "sound" || type == "music") return ext == ".wav" || ext == ".mp3" || ext == ".wma";
+			if (type == "text") return ext == ".txt" || ext == ".json";
+			return false;
+		}
+
+		private static bool ParseManifest(byte[] bytes, string fallbackId, ResourcePackInfo info)
+		{
+			try
+			{
+				if (bytes == null || bytes.Length == 0 || bytes.Length > 1024 * 1024) { info.Error = "pack.json missing/empty/too large"; return false; }
+				JObject o = JObject.Parse(Encoding.UTF8.GetString(bytes));
+				info.Id = (string)o["id"] ?? fallbackId;
+				if (string.IsNullOrWhiteSpace(info.Id) || info.Id.IndexOfAny(new[] { '/', '\\', ':' }) >= 0) { info.Error = "invalid pack id"; return false; }
+				info.Id = info.Id.Trim();
+				info.Name = (string)o["name"] ?? info.Id;
+				info.Version = (string)o["version"] ?? "1.0.0";
+				info.Description = (string)o["description"] ?? string.Empty;
+				info.EnabledByDefault = o["enabledByDefault"] != null && (bool)o["enabledByDefault"];
+				JToken fs = o["fontSize"];
+				if (fs != null && (fs.Type == JTokenType.Integer || fs.Type == JTokenType.Float)) info.DefaultFontSize = Math.Max(6f, Math.Min(256f, (float)fs));
+				JObject sizes = o["fontSizes"] as JObject;
+				if (sizes != null) foreach (JProperty p in sizes.Properties()) { float v = (float)p.Value; if (v >= 6f && v <= 256f) info.FontSizes[p.Name.Trim().ToLowerInvariant()] = v; }
+				return true;
+			}
+			catch (Exception ex) { info.Error = "pack.json: " + ex.Message; return false; }
+		}
+
+		private static void ScanDirectoryAssets(ResourcePackInfo info)
+		{
+			string root = info.SourcePath;
+			if (!Directory.Exists(root)) return;
+			string assetsRoot = Path.Combine(root, "assets");
+			if (!Directory.Exists(assetsRoot)) return;
+			string[] files = Directory.GetFiles(assetsRoot, "*", SearchOption.AllDirectories);
+			if (files.Length > 8192) { info.Error = "too many files (>8192)"; return; }
+			for (int i = 0; i < files.Length; i++)
+			{
+				string rel = NormalizeRel(files[i].Substring(root.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+				if (!IsSafeRelative(rel)) continue;
+				string logical = LogicalFromAssetPath(rel);
+				if (logical == null) continue;
+				FileInfo fi = new FileInfo(files[i]);
+				if (fi.Length <= 0 || fi.Length > 32 * 1024 * 1024) { Log("skip oversized/empty pack asset " + info.Id + ":" + rel); continue; }
+				info.Assets[logical] = new ResourcePackAsset { Pack = info, LogicalId = logical, RelativePath = rel, Extension = Path.GetExtension(rel).ToLowerInvariant(), FullPath = files[i] };
+			}
+		}
+
+		private static void ScanZipAssets(ResourcePackInfo info, string prefix)
+		{
+			ZipPackSource zs = (ZipPackSource)info.Source;
+			// ZipPackSource.TryRead uses exact entry names; materialize entry names via a small helper.
+			FieldInfo entriesField = typeof(ZipPackSource).GetField("mEntries", BindingFlags.Instance | BindingFlags.NonPublic);
+			Dictionary<string, ZipArchiveEntry> entries = (Dictionary<string, ZipArchiveEntry>)entriesField.GetValue(zs);
+			string assetsPrefix = prefix + "assets/";
+			foreach (KeyValuePair<string, ZipArchiveEntry> kv in entries)
+			{
+				string full = kv.Key;
+				if (!full.StartsWith(assetsPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+				string rel = NormalizeRel(full.Substring(prefix.Length));
+				if (!IsSafeRelative(rel)) continue;
+				string logical = LogicalFromAssetPath(rel);
+				if (logical == null) continue;
+				if (kv.Value.Length <= 0 || kv.Value.Length > 32 * 1024 * 1024) { Log("skip oversized/empty pack asset " + info.Id + ":" + rel); continue; }
+				info.Assets[logical] = new ResourcePackAsset { Pack = info, LogicalId = logical, RelativePath = rel, Extension = Path.GetExtension(rel).ToLowerInvariant(), FullPath = full };
+			}
+		}
+
+		private static void LoadFromDiskLocked(string theRoot)
+		{
+			// hot unload previous engine bindings first
+			RestoreBuiltinOverridesLocked();
+			DisposeCachesLocked();
+			sReanims.Clear();
+			foreach (ResourcePackInfo old in sPacks.Values) { try { if (old.Source != null) old.Source.Dispose(); } catch { } }
+			sPacks.Clear(); sEnabledHighFirst.Clear(); sResolved.Clear(); sOrderIds.Clear();
+			sRoot = theRoot;
+			try { Directory.CreateDirectory(sRoot); } catch { }
+			sCacheRoot = Path.Combine(sRoot, ".cache");
+			try { if (Directory.Exists(sCacheRoot)) Directory.Delete(sCacheRoot, true); } catch { }
+
+			// discover directory packs
+			try
+			{
+				foreach (string dir in Directory.GetDirectories(sRoot))
+				{
+					string name = Path.GetFileName(dir);
+					if (name.StartsWith(".", StringComparison.Ordinal)) continue;
+					string manifest = Path.Combine(dir, "pack.json");
+					if (!File.Exists(manifest)) continue;
+					ResourcePackInfo info = new ResourcePackInfo { SourcePath = dir, IsZip = false };
+					byte[] mb = null; try { mb = File.ReadAllBytes(manifest); } catch { }
+					if (!ParseManifest(mb, name, info)) { sPacks[info.Id + "#" + dir] = info; Log("invalid pack " + dir + ": " + info.Error); continue; }
+					info.Source = new DirectoryPackSource(dir);
+					ScanDirectoryAssets(info);
+					info.AssetCount = info.Assets.Count;
+					RegisterDiscoveredPack(info);
+				}
+			}
+			catch (Exception ex) { Log("scan ResourcePacks directories failed: " + ex.Message); }
+			// discover zip packs
+			try
+			{
+				foreach (string zip in Directory.GetFiles(sRoot, "*.zip", SearchOption.TopDirectoryOnly))
+				{
+					string fallback = Path.GetFileNameWithoutExtension(zip);
+					ResourcePackInfo info = new ResourcePackInfo { SourcePath = zip, IsZip = true };
+					ZipPackSource zs = null;
+					try
+					{
+						zs = new ZipPackSource(zip); zs.Index(); info.Source = zs;
+						string manifestName = null, prefix = "";
+						if (zs.TryRead("pack.json", out byte[] mb)) manifestName = "pack.json";
+						else
+						{
+							FieldInfo ef = typeof(ZipPackSource).GetField("mEntries", BindingFlags.Instance | BindingFlags.NonPublic);
+							Dictionary<string, ZipArchiveEntry> entries = (Dictionary<string, ZipArchiveEntry>)ef.GetValue(zs);
+							string found = null;
+							foreach (string n in entries.Keys) { int slash = n.IndexOf('/'); if (slash > 0 && string.Equals(n.Substring(slash + 1), "pack.json", StringComparison.OrdinalIgnoreCase)) { found = n; break; } }
+							if (found != null) { manifestName = found; prefix = found.Substring(0, found.Length - "pack.json".Length); }
+						}
+						if (manifestName == null || !zs.TryRead(manifestName, out mb)) { info.Error = "pack.json not found in zip"; Log("invalid zip pack " + zip + ": " + info.Error); continue; }
+						if (!ParseManifest(mb, fallback, info)) { Log("invalid zip pack " + zip + ": " + info.Error); continue; }
+						ScanZipAssets(info, prefix);
+						info.AssetCount = info.Assets.Count;
+						RegisterDiscoveredPack(info);
+					}
+					catch (Exception ex) { info.Error = "zip error: " + ex.Message; try { if (zs != null) zs.Dispose(); } catch { } Log("invalid zip pack " + zip + ": " + info.Error); }
+				}
+			}
+			catch (Exception ex) { Log("scan ResourcePacks zips failed: " + ex.Message); }
+
+			// config order
+			string configPath = Path.Combine(sRoot, "enabled.json");
+			List<string> configured = null;
+			if (File.Exists(configPath))
+			{
+				try
+				{
+					JObject cfg = JObject.Parse(File.ReadAllText(configPath, Encoding.UTF8));
+					JArray arr = cfg["enabled"] as JArray;
+					if (arr != null) { configured = new List<string>(); foreach (JToken t in arr) { string id = (string)t; if (!string.IsNullOrEmpty(id)) configured.Add(id); } }
+				}
+				catch (Exception ex) { Log("enabled.json invalid: " + ex.Message); }
+			}
+			if (configured == null)
+			{
+				configured = new List<string>();
+				List<ResourcePackInfo> defaults = new List<ResourcePackInfo>();
+				foreach (ResourcePackInfo p in sPacks.Values) if (p.Error == null && p.EnabledByDefault) defaults.Add(p);
+				defaults.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase));
+				for (int i = defaults.Count - 1; i >= 0; i--) configured.Add(defaults[i].Id);
+			}
+			HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			for (int i = 0; i < configured.Count; i++)
+			{
+				ResourcePackInfo p;
+				if (!sPacks.TryGetValue(configured[i], out p) || p.Error != null || !seen.Add(p.Id)) continue;
+				p.Enabled = true; sEnabledHighFirst.Add(p); sOrderIds.Add(p.Id);
+			}
+			RebuildResolverLocked(true);
+			Log("reloaded packs=" + sPacks.Count + " enabled=" + sEnabledHighFirst.Count + " root=" + sRoot);
+		}
+
+		private static void RegisterDiscoveredPack(ResourcePackInfo info)
+		{
+			if (sPacks.ContainsKey(info.Id)) { info.Error = "duplicate pack id"; Log("duplicate resource pack id " + info.Id + " at " + info.SourcePath + " (ignored)"); try { info.Source?.Dispose(); } catch { } return; }
+			sPacks[info.Id] = info;
+		}
+
+		private static void RebuildResolverLocked(bool theApplyEngine)
+		{
+			sGeneration++;
+			sResolved.Clear();
+			// highest priority first; first occurrence of a logical id wins
+			for (int i = 0; i < sEnabledHighFirst.Count; i++)
+			{
+				ResourcePackInfo p = sEnabledHighFirst[i];
+				foreach (KeyValuePair<string, ResourcePackAsset> kv in p.Assets)
+					if (!sResolved.ContainsKey(kv.Key)) sResolved[kv.Key] = kv.Value;
+			}
+			sHasOverrides = sResolved.Count > 0;
+			DisposeFontCachesLocked();
+			DisposeSoundCachesLocked();
+			sReanims.Clear();
+			sImages.Clear();
+			sNativeReanimCache.Clear();
+			try { ModReanimRegistry.OnResourcePacksChanged(); } catch { }
+			RestoreBuiltinOverridesLocked();
+			RestoreVanillaReanimsLocked();
+			if (theApplyEngine) { try { EnsureBuiltinOverridesApplied(); } catch (Exception ex) { Log("apply overrides deferred: " + ex.Message); } }
+		}
+
+		private static void DisposeCachesLocked()
+		{
+			DisposeFontCachesLocked(); DisposeSoundCachesLocked();
+			sImages.Clear(); sNativeReanimCache.Clear();
+		}
+
+		private static void DisposeFontCachesLocked()
+		{
+			foreach (Font f in sFonts.Values) { try { if (f != null && f.mModRenderer != null) f.mModRenderer.Dispose(); } catch { } }
+			sFonts.Clear();
+		}
+
+		private static void DisposeSoundCachesLocked()
+		{
+			for (int i = sPackSoundVoices.Count - 1; i >= 0; i--) { try { sPackSoundVoices[i].Stop(); sPackSoundVoices[i].Dispose(); } catch { } }
+			sPackSoundVoices.Clear();
+			foreach (SoundEffect e in sSounds.Values) { try { e.Dispose(); } catch { } }
+			sSounds.Clear();
+		}
+
+		private static void RestoreBuiltinOverridesLocked()
+		{
+			foreach (KeyValuePair<string, Image> kv in sAtlasOverriddenFields)
+			{
+				try { FieldInfo fi = typeof(AtlasResources).GetField(kv.Key, BindingFlags.Public | BindingFlags.Static); if (fi != null && fi.FieldType == typeof(Image)) fi.SetValue(null, kv.Value); } catch { }
+			}
+			sAtlasOverriddenFields.Clear();
+			foreach (KeyValuePair<string, Font> kv in sFontOverriddenFields)
+			{
+				try { FieldInfo fi = typeof(Resources).GetField(kv.Key, BindingFlags.Public | BindingFlags.Static); if (fi != null && fi.FieldType == typeof(Sexy.Font)) fi.SetValue(null, kv.Value); } catch { }
+			}
+			sFontOverriddenFields.Clear();
+		}
+
+		private static void RestoreVanillaReanimsLocked()
+		{
+			try
+			{
+				foreach (KeyValuePair<int, ReanimatorDefinition> kv in sAppliedVanillaReanims)
+				{
+					if (ReanimatorXnaHelpers.gReanimatorDefArray != null && kv.Key >= 0 && kv.Key < ReanimatorXnaHelpers.gReanimatorDefArray.Length && ReferenceEquals(ReanimatorXnaHelpers.gReanimatorDefArray[kv.Key], kv.Value)) ReanimatorXnaHelpers.gReanimatorDefArray[kv.Key] = null;
+				}
+			}
+			catch { }
+			sAppliedVanillaReanims.Clear();
+		}
+
+		private static string Key(string logicalId)
+		{
+			if (string.IsNullOrWhiteSpace(logicalId)) return string.Empty;
+			string s = logicalId.Trim().Replace('\\', '/').ToLowerInvariant();
+			while (s.Contains("//")) s = s.Replace("//", "/");
+			return s;
+		}
+
+		public static ResourcePackInfo[] GetPacks()
+		{
+			EnsureInitialized();
+			lock (sLock)
+			{
+				List<ResourcePackInfo> ordered = new List<ResourcePackInfo>(sEnabledHighFirst);
+				List<ResourcePackInfo> disabled = new List<ResourcePackInfo>();
+				foreach (ResourcePackInfo p in sPacks.Values) if (!p.Enabled) disabled.Add(p);
+				disabled.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase));
+				ordered.AddRange(disabled);
+				return ordered.ToArray();
+			}
+		}
+
+		public static ResourcePackInfo GetPack(string theId)
+		{
+			EnsureInitialized(); lock (sLock) { ResourcePackInfo p; sPacks.TryGetValue(theId ?? string.Empty, out p); return p; }
+		}
+
+		private static void SaveConfigLocked()
+		{
+			try
+			{
+				JObject o = new JObject(); JArray arr = new JArray();
+				foreach (string id in sOrderIds) arr.Add(id);
+				o["enabled"] = arr;
+				Directory.CreateDirectory(sRoot);
+				File.WriteAllText(Path.Combine(sRoot, "enabled.json"), o.ToString(Newtonsoft.Json.Formatting.Indented), new UTF8Encoding(false));
+			}
+			catch (Exception ex) { Log("save enabled.json failed: " + ex.Message); }
+		}
+
+		public static bool SetPackEnabled(string theId, bool theEnabled)
+		{
+			EnsureInitialized();
+			lock (sLock)
+			{
+				ResourcePackInfo p; if (!sPacks.TryGetValue(theId ?? string.Empty, out p) || p.Error != null) return false;
+				if (p.Enabled == theEnabled) return true;
+				p.Enabled = theEnabled;
+				if (theEnabled) { sEnabledHighFirst.Insert(0, p); sOrderIds.Insert(0, p.Id); }
+				else { sEnabledHighFirst.Remove(p); sOrderIds.RemoveAll(x => string.Equals(x, p.Id, StringComparison.OrdinalIgnoreCase)); }
+				SaveConfigLocked(); RebuildResolverLocked(true); return true;
+			}
+		}
+
+		public static bool MovePack(string theId, int theDelta)
+		{
+			EnsureInitialized();
+			lock (sLock)
+			{
+				ResourcePackInfo p; if (!sPacks.TryGetValue(theId ?? string.Empty, out p) || !p.Enabled) return false;
+				int idx = sEnabledHighFirst.IndexOf(p); if (idx < 0) return false;
+				int target = idx + theDelta; if (target < 0 || target >= sEnabledHighFirst.Count) return false;
+				sEnabledHighFirst.RemoveAt(idx); sEnabledHighFirst.Insert(target, p);
+				sOrderIds.Clear(); foreach (ResourcePackInfo x in sEnabledHighFirst) sOrderIds.Add(x.Id);
+				SaveConfigLocked(); RebuildResolverLocked(true); return true;
+			}
+		}
+
+		public static void ReloadAndApply() { Reload(); }
+
+		public static bool TryResolveFile(string logicalId, out byte[] bytes, out string winningPack, out string relativePath)
+		{
+			EnsureInitialized();
+			bytes = null; winningPack = null; relativePath = null;
+			ResourcePackAsset a; lock (sLock) { if (!sResolved.TryGetValue(Key(logicalId), out a)) return false; }
+			if (!a.Pack.Source.TryRead(a.RelativePath, out bytes)) { Log("read failed " + a.LogicalId + " from " + a.Pack.Id + ":" + a.RelativePath); return false; }
+			winningPack = a.Pack.Id; relativePath = a.RelativePath; return true;
+		}
+
+		public static ResourcePackConflict[] GetConflicts()
+		{
+			EnsureInitialized();
+			lock (sLock)
+			{
+				Dictionary<string, List<string>> map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+				// low priority first for overlap count; using enabled list reversed
+				for (int i = sEnabledHighFirst.Count - 1; i >= 0; i--)
+				{
+					ResourcePackInfo p = sEnabledHighFirst[i];
+					foreach (string id in p.Assets.Keys) { List<string> l; if (!map.TryGetValue(id, out l)) { l = new List<string>(); map[id] = l; } l.Insert(0, p.Id); }
+				}
+				List<ResourcePackConflict> result = new List<ResourcePackConflict>();
+				foreach (KeyValuePair<string, List<string>> kv in map)
+				{
+					if (kv.Value.Count < 2) continue;
+					ResourcePackAsset win = sResolved[kv.Key];
+					result.Add(new ResourcePackConflict { LogicalId = kv.Key, WinnerPackId = win.Pack.Id, RelativePath = win.RelativePath, CandidatePackIds = kv.Value.ToArray() });
+				}
+				result.Sort((a, b) => string.Compare(a.LogicalId, b.LogicalId, StringComparison.OrdinalIgnoreCase));
+				return result.ToArray();
+			}
+		}
+
+		public static string[] GetResolvedLogicalIds()
+		{
+			EnsureInitialized(); lock (sLock) { return new List<string>(sResolved.Keys).ToArray(); }
+		}
+
+		// ================= typed resolvers =================
+		internal static bool TryGetImage(string logicalId, out Image image)
+		{
+			EnsureInitialized(); image = null;
+			string key = Key(logicalId); if (key.Length == 0) return false;
+			lock (sLock)
+			{
+				ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a) || a.Extension != ".png" && a.Extension != ".jpg" && a.Extension != ".jpeg") return false;
+				if (sImages.TryGetValue(key, out image)) return image != null;
+				Texture2D tex = null;
+				try
+				{
+					GraphicsDevice device = GlobalStaticVars.g != null ? GlobalStaticVars.g.GraphicsDevice : null;
+					if (device == null) return false;
+					if (!a.Pack.Source.TryRead(a.RelativePath, out byte[] bytes)) return false;
+					using (MemoryStream ms = new MemoryStream(bytes)) tex = Texture2D.FromStream(device, ms);
+					if (tex == null) return false;
+					Color[] pixels = new Color[tex.Width * tex.Height]; tex.GetData(pixels);
+					for (int i = 0; i < pixels.Length; i++) { Color c = pixels[i]; c.R = (byte)((c.R * c.A + 127) / 255); c.G = (byte)((c.G * c.A + 127) / 255); c.B = (byte)((c.B * c.A + 127) / 255); pixels[i] = c; }
+					tex.SetData(pixels);
+					image = new Image(tex);
+					sImages[key] = image; return true;
+				}
+				catch (Exception ex) { try { if (tex != null) tex.Dispose(); } catch { } Log("image decode failed " + key + ": " + ex.Message); sImages[key] = null; return false; }
+			}
+		}
+
+		internal static bool TryGetFont(string logicalId, out Font font)
+		{
+			EnsureInitialized(); font = null;
+			string key = Key(logicalId); if (key.Length == 0) return false;
+			lock (sLock)
+			{
+				ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a) || (a.Extension != ".ttf" && a.Extension != ".otf" && a.Extension != ".xnb")) return false;
+				if (sFonts.TryGetValue(key, out font)) return font != null;
+				if (!a.Pack.Source.TryRead(a.RelativePath, out byte[] bytes)) { sFonts[key] = null; return false; }
+				float size = a.Pack.DefaultFontSize;
+				float configured;
+				if (a.Pack.FontSizes.TryGetValue(key, out configured) || a.Pack.FontSizes.TryGetValue(key.Substring(key.IndexOf(':') + 1), out configured)) size = configured;
+				string xnbPath = null;
+				ModFontKind kind = a.Extension == ".xnb" ? ModFontKind.SpriteFontXnb : ModFontKind.TrueType;
+				if (kind == ModFontKind.SpriteFontXnb)
+				{
+					string dir = Path.Combine(sCacheRoot, "fonts", a.Pack.Id); Directory.CreateDirectory(dir);
+					xnbPath = Path.Combine(dir, key.Replace(':', '_').Replace('/', '_') + "." + sGeneration + ".xnb");
+					File.WriteAllBytes(xnbPath, bytes);
+				}
+				font = ModFontRegistry.CreatePackFont(key, kind, bytes, xnbPath, size);
+				sFonts[key] = font; return font != null;
+			}
+		}
+
+		private static SoundEffect GetSoundLocked(string key)
+		{
+			SoundEffect effect; if (sSounds.TryGetValue(key, out effect)) return effect;
+			ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a)) return null;
+			try
+			{
+				if (!a.Pack.Source.TryRead(a.RelativePath, out byte[] bytes)) { sSounds[key] = null; return null; }
+				using (MemoryStream ms = new MemoryStream(bytes)) effect = SoundEffect.FromStream(ms);
+				sSounds[key] = effect; return effect;
+			}
+			catch (Exception ex) { Log("sound decode failed " + key + ": " + ex.Message); sSounds[key] = null; return null; }
+		}
+
+		internal static bool TryGetSound(string logicalId, out SoundEffect effect)
+		{
+			EnsureInitialized(); effect = null; string key = Key(logicalId); if (key.Length == 0) return false;
+			lock (sLock) { effect = GetSoundLocked(key); return effect != null; }
+		}
+
+		private static void BuildSoundNamesLocked()
+		{
+			if (sSoundNamesBuilt) return; sSoundNamesBuilt = true;
+			try
+			{
+				foreach (FieldInfo fi in typeof(Resources).GetFields(BindingFlags.Public | BindingFlags.Static))
+				{
+					if (fi.FieldType != typeof(int) || !fi.Name.StartsWith("SOUND_", StringComparison.Ordinal)) continue;
+					int val = (int)fi.GetValue(null); if (!sSoundNumNames.ContainsKey(val)) sSoundNumNames[val] = fi.Name;
+				}
+			}
+			catch { }
+		}
+
+		private static void PrunePackVoicesLocked()
+		{
+			for (int i = sPackSoundVoices.Count - 1; i >= 0; i--)
+			{
+				SoundEffectInstance v = sPackSoundVoices[i]; bool done = true;
+				try { done = v == null || v.State != SoundState.Playing; } catch { done = true; }
+				if (done) { try { v.Dispose(); } catch { } sPackSoundVoices.RemoveAt(i); }
+			}
+		}
+
+		/// <summary>Play highest-priority pack sound for logical id; returns false when no override exists (caller falls back).</summary>
+		public static bool TryPlaySoundOverride(string logicalId, float pitch = 1f, float volume = 1f)
+		{
+			EnsureInitialized(); string key = Key(logicalId); if (key.Length == 0) return false;
+			lock (sLock)
+			{
+				ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a)) return false;
+				SoundEffect effect = GetSoundLocked(key); if (effect == null) return true; // override existed but failed: swallow to avoid wrong original
+				PrunePackVoicesLocked();
+				try
+				{
+					SoundEffectInstance inst = effect.CreateInstance();
+					float p = float.IsNaN(pitch) || float.IsInfinity(pitch) ? 1f : Math.Max(0.5f, Math.Min(2f, pitch));
+					float v = float.IsNaN(volume) || float.IsInfinity(volume) ? 1f : Math.Max(0f, Math.Min(1f, volume));
+					inst.Pitch = (float)(12.0 * Math.Log(p, 2.0)); inst.Volume = v; inst.Play();
+					sPackSoundVoices.Add(inst);
+					if (sPackSoundVoices.Count > 32) { try { sPackSoundVoices[0].Dispose(); } catch { } sPackSoundVoices.RemoveAt(0); }
+					return true;
+				}
+				catch (Exception ex) { Log("play override failed " + key + ": " + ex.Message); return true; }
+			}
+		}
+
+		public static bool TryPlayVanillaSampleOverride(int theSoundNum)
+		{
+			EnsureInitialized(); string n;
+			lock (sLock) { BuildSoundNamesLocked(); if (!sSoundNumNames.TryGetValue(theSoundNum, out n)) return false; }
+			return TryPlaySoundOverride("pvz:sound/" + n, 1f, 1f);
+		}
+
+		public static bool TryPlayVanillaFoleyOverride(FoleyType theType, float thePitch, float theVolume)
+		{
+			EnsureInitialized();
+			string name = theType.ToString();
+			if (TryPlaySoundOverride("pvz:sound/" + name, thePitch <= 0f ? 1f : (float)Math.Pow(2.0, thePitch / 12.0), theVolume)) return true;
+			try
+			{
+				if (TodFoley.gFoleyParamArray != null && TodFoley.gFoleyParamArraySize > (int)theType)
+				{
+					FoleyParams fp = TodFoley.gFoleyParamArray[(int)theType];
+					for (int i = 0; i < 10 && i < fp.mSfxID.Length; i++)
+					{
+						int id = fp.mSfxID[i]; if (id < 0) continue;
+						string sn; lock (sLock) { BuildSoundNamesLocked(); sSoundNumNames.TryGetValue(id, out sn); }
+						if (sn != null && TryPlaySoundOverride("pvz:sound/" + sn, thePitch <= 0f ? 1f : (float)Math.Pow(2.0, thePitch / 12.0), theVolume)) return true;
+					}
+				}
+			}
+			catch { }
+			return false;
+		}
+
+		// ================= reanimation =================
+		private static readonly Dictionary<string, ReanimatorDefinition> sNativeReanimCache = new Dictionary<string, ReanimatorDefinition>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, string> sReanimErrors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+		private static ReanimatorDefinition BuildReanimLocked(string key, ResourcePackAsset a)
+		{
+			ReanimatorDefinition def; if (sNativeReanimCache.TryGetValue(key, out def)) return def;
+			try
+			{
+				if (!a.Pack.Source.TryRead(a.RelativePath, out byte[] bytes)) return null;
+				def = ModReanimRegistry.BuildResourcePackReanim(bytes, a.Extension, key);
+				if (def != null) ResolveReanimAssetsLocked(def, key);
+				sNativeReanimCache[key] = def; return def;
+			}
+			catch (Exception ex)
+			{
+				string msg = "reanim override '" + key + "' from " + a.Pack.Id + " failed: " + ex.Message;
+				string old; if (!sReanimErrors.TryGetValue(key, out old) || old != msg) { sReanimErrors[key] = msg; Log(msg); }
+				sNativeReanimCache[key] = null; return null;
+			}
+		}
+
+		private static void ResolveReanimAssetsLocked(ReanimatorDefinition engine, string contextKey)
+		{
+			if (engine == null || engine.mTracks == null) return;
+			Dictionary<string, Image> imgs = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, Font> fonts = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
+			int count = Math.Min((int)engine.mTrackCount, engine.mTracks.Length);
+			for (int t = 0; t < count; t++)
+			{
+				ReanimatorTrack tr = engine.mTracks[t]; if (tr == null || tr.mTransforms == null) continue;
+				int n = Math.Min((int)tr.mTransformCount, tr.mTransforms.Length);
+				for (int f = 0; f < n; f++)
+				{
+					ReanimatorTransform tx = tr.mTransforms[f]; if (tx == null) continue;
+					if (!string.IsNullOrEmpty(tx.mImageName))
+					{
+						Image img;
+						if (!imgs.TryGetValue(tx.mImageName, out img))
+						{
+							string k = Key(tx.mImageName);
+							if (k.IndexOf(':') < 0) k = "pvz:image/" + k; else if (k.IndexOf(":image/", StringComparison.Ordinal) < 0) k = k.Replace(":", ":image/");
+							if (!TryGetImage(k, out img))
+							{
+								try { img = AtlasResources.GetImageInAtlasById(AtlasResources.GetAtlasIdByStringId(tx.mImageName.StartsWith("IMAGE_", StringComparison.OrdinalIgnoreCase) ? tx.mImageName : "IMAGE_" + tx.mImageName)); } catch { img = null; }
+								if (img == null) img = ModArtRegistry.AcquireParticleImage(tx.mImageName);
+							}
+							imgs[tx.mImageName] = img;
+						}
+						tx.mImage = img;
+					}
+					if (!string.IsNullOrEmpty(tx.mFontName))
+					{
+						Font font;
+						if (!fonts.TryGetValue(tx.mFontName, out font))
+						{
+							if (!TryGetFont("pvz:font/" + tx.mFontName, out font))
+							{
+								try { font = ModRendering.ResolveFont(tx.mFontName); } catch { font = null; }
+							}
+							fonts[tx.mFontName] = font;
+						}
+						if (font != null) tx.mFont = font;
+					}
+				}
+			}
+		}
+
+		internal static bool TryGetReanim(string logicalId, out ReanimatorDefinition def)
+		{
+			EnsureInitialized(); def = null; string key = Key(logicalId); if (key.Length == 0) return false;
+			lock (sLock)
+			{
+				ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a) || (a.Extension != ".json" && a.Extension != ".xnb")) return false;
+				def = BuildReanimLocked(key, a); return def != null;
+			}
+		}
+
+		private static void BuildVanillaReanimNamesLocked()
+		{
+			if (sVanillaReanimNames.Count > 0) return;
+			foreach (string n in Enum.GetNames(typeof(ReanimationType)))
+			{
+				sVanillaReanimNames[n.ToLowerInvariant()] = (int)Enum.Parse(typeof(ReanimationType), n);
+				if (n.StartsWith("REANIM_", StringComparison.OrdinalIgnoreCase)) sVanillaReanimNames[n.Substring(7).ToLowerInvariant()] = (int)Enum.Parse(typeof(ReanimationType), n);
+			}
+		}
+
+		private static ReanimatorDefinition ResolveVanillaReanimByTypeLocked(int theType)
+		{
+			BuildVanillaReanimNamesLocked();
+			foreach (KeyValuePair<string, int> kv in sVanillaReanimNames)
+			{
+				if (kv.Value != theType) continue;
+				string key = "pvz:reanim/" + kv.Key;
+				ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a) || (a.Extension != ".json" && a.Extension != ".xnb")) continue;
+				ReanimatorDefinition def = BuildReanimLocked(key, a);
+				if (def != null) return def;
+			}
+			return null;
+		}
+
+		/// <summary>Hook used by ReanimatorXnaHelpers.ReanimationEnsureDefinitionLoaded for original ReanimationType overrides.</summary>
+		internal static ReanimatorDefinition ResolveVanillaReanim(int theType)
+		{
+			EnsureInitialized(); lock (sLock)
+			{
+				ReanimatorDefinition def = ResolveVanillaReanimByTypeLocked(theType);
+				if (def != null) sAppliedVanillaReanims[theType] = def;
+				return def;
+			}
+		}
+
+		internal static bool HasVanillaReanimOverride(int theType) { EnsureInitialized(); lock (sLock) return sAppliedVanillaReanims.ContainsKey(theType); }
+
+		// ================= built-in fields =================
+		/// <summary>Called after engine resource groups load and after pack hot changes: applies atlas image/font fields when graphics is ready.</summary>
+		internal static void EnsureBuiltinOverridesApplied()
+		{
+			EnsureInitialized();
+			lock (sLock)
+			{
+				// Atlas images: map pack logical IDs pvz:image/<FIELD> to public static Image fields.
+				foreach (KeyValuePair<string, ResourcePackAsset> kv in sResolved)
+				{
+					string key = kv.Key; if (!key.StartsWith("pvz:image/", StringComparison.Ordinal)) continue;
+					string name = key.Substring("pvz:image/".Length).ToUpperInvariant();
+					FieldInfo fi = typeof(AtlasResources).GetField(name, BindingFlags.Public | BindingFlags.Static);
+					if (fi == null || fi.FieldType != typeof(Image) || sAtlasOverriddenFields.ContainsKey(name)) continue;
+					Image current = fi.GetValue(null) as Image; if (current == null) continue; // atlas group not loaded yet
+					Image replacement; if (!TryGetImage(key, out replacement) || replacement == null) continue;
+					sAtlasOriginalFields[name] = current; sAtlasOverriddenFields[name] = current; fi.SetValue(null, replacement);
+				}
+				// Built-in FONT_* wrappers in Resources.
+				foreach (KeyValuePair<string, ResourcePackAsset> kv in sResolved)
+				{
+					string key = kv.Key; if (!key.StartsWith("pvz:font/", StringComparison.Ordinal)) continue;
+					string raw = key.Substring("pvz:font/".Length).ToUpperInvariant();
+					FieldInfo fi = typeof(Resources).GetField(raw, BindingFlags.Public | BindingFlags.Static);
+					if (fi == null || fi.FieldType != typeof(Sexy.Font) || sFontOverriddenFields.ContainsKey(raw)) continue;
+					Font replacement; if (!TryGetFont(key, out replacement) || replacement == null) continue;
+					Font current = fi.GetValue(null) as Font;
+					sFontOriginalFields[raw] = current; sFontOverriddenFields[raw] = current; fi.SetValue(null, replacement);
+				}
+				// Vanilla reanimations: populate already allocated fixed array lazily when resource definitions were requested.
+				try
+				{
+					if (ReanimatorXnaHelpers.gReanimatorDefArray != null)
+					{
+						BuildVanillaReanimNamesLocked();
+						HashSet<int> types = new HashSet<int>();
+						foreach (KeyValuePair<string, ResourcePackAsset> kv in sResolved)
+						{
+							if (!kv.Key.StartsWith("pvz:reanim/", StringComparison.Ordinal)) continue;
+							int type; if (sVanillaReanimNames.TryGetValue(kv.Key.Substring("pvz:reanim/".Length), out type)) types.Add(type);
+						}
+						foreach (int type in types)
+						{
+							ReanimatorDefinition def = ResolveVanillaReanimByTypeLocked(type);
+							if (def != null && type >= 0 && type < ReanimatorXnaHelpers.gReanimatorDefArray.Length) { sAppliedVanillaReanims[type] = def; ReanimatorXnaHelpers.gReanimatorDefArray[type] = def; }
+						}
+					}
+				}
+				catch { }
+			}
+		}
+
+		internal static bool TryGetLocalizedFontRenderer(int theLocFont, out IModFontRenderer renderer)
+		{
+			renderer = null;
+			if (!sHasOverrides) { EnsureInitialized(); if (!sHasOverrides) return false; }
+			// Loc_Font.kArial -> Arial; otherwise Yahei (localized main font override)
+			string en = Enum.GetName(typeof(Loc_Font), theLocFont);
+			string name = en != null && en.IndexOf("Arial", StringComparison.OrdinalIgnoreCase) >= 0 ? "Arial" : "Yahei";
+			Font f; if (!TryGetFont("pvz:font/" + name, out f) || f == null) return false;
+			renderer = f.mModRenderer; return renderer != null;
+		}
+
+		internal static bool TryGetLocalizedFont(string theName, out Font font) { return TryGetFont("pvz:font/" + theName, out font); }
+
+		// ================= self-test helpers =================
+		internal static void ResetForSelfTest(string theRoot)
+		{
+			lock (sLock) { RestoreBuiltinOverridesLocked(); DisposeCachesLocked(); sReanims.Clear(); foreach (ResourcePackInfo p in sPacks.Values) { try { p.Source?.Dispose(); } catch { } } sPacks.Clear(); sEnabledHighFirst.Clear(); sResolved.Clear(); sOrderIds.Clear(); sInitialized = true; sRootOverride = theRoot; LoadFromDiskLocked(theRoot); }
+		}
+	}
+}

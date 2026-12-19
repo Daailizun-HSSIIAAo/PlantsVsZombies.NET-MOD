@@ -344,6 +344,9 @@ namespace Lawn.Modding
 		{
 			string key = Key(soundId);
 			if (key.Length == 0) return;
+			int colon = key.IndexOf(':');
+			string logical = colon > 0 ? key.Substring(0, colon) + ":sound/" + key.Substring(colon + 1) : "pvz:sound/" + key;
+			try { if (Lawn.ResourcePacks.ResourcePackManager.TryPlaySoundOverride(logical, pitch, volume)) return; } catch { }
 			lock (sLock)
 			{
 				Entry e;

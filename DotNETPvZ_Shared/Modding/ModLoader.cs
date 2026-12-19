@@ -341,6 +341,7 @@ namespace Lawn.Modding
 			{
 				string modsDirectory = Path.Combine(baseDirectory, "Mods");
 				ModsDirectory = modsDirectory;
+				try { Lawn.ResourcePacks.ResourcePackManager.Reload(); } catch { }
 				logLine("[ModLoader] === PvZ.NET MOD 加载开始 " + start.ToString("yyyy-MM-dd HH:mm:ss") + " ===");
 
 				if (!Directory.Exists(modsDirectory))

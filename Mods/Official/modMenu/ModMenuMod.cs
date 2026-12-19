@@ -37,6 +37,7 @@ namespace modMenu
 				int ok = ModHotReloader.ReloadAllLoadedMods();
 				Console.WriteLine("[modMenu] 热重载完成：" + ok + "/" + ModLoader.LoadedMods.Count + " 成功");
 			});
+			ModMenuRegistry.RegisterItem("resourcepacks.open", "资源包管理 / 冲突查看 / 热切换", Lawn.ResourcePacks.ResourcePackManagerUI.Open);
 			Console.WriteLine("[modMenu] 已加载：请从原版选项菜单中的「MOD 菜单」按钮打开面板");
 		}
 

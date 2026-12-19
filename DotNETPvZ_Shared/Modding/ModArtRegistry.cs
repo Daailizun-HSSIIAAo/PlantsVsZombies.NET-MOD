@@ -280,11 +280,17 @@ namespace Lawn.Modding
 		}
 
 		// Returns an owned Image. Drawing does not mutate it. Particle code holds a ref via AcquireForParticle.
-		internal static Image ResolveImage(string artId, int frameIndex = 0)
-		{
-			string key = Key(artId);
-			if (key.Length == 0) return null;
-			lock (sLock)
+        internal static Image ResolveImage(string artId, int frameIndex = 0)
+        {
+            string key = Key(artId);
+            if (key.Length == 0) return null;
+            int colon = key.IndexOf(':');
+            if (colon > 0)
+            {
+                Image packImage;
+                if (Lawn.ResourcePacks.ResourcePackManager.TryGetImage(key.Substring(0, colon) + ":image/" + key.Substring(colon + 1), out packImage) && packImage != null) return packImage;
+            }
+            lock (sLock)
 			{
 				Entry e;
 				if (!sEntries.TryGetValue(key, out e)) return null;
@@ -304,10 +310,22 @@ namespace Lawn.Modding
 		}
 
 		// Dual source: owned art first, then the vanilla resource atlas. Increments the reference count for owned art.
-		internal static Image AcquireParticleImage(string imageId)
-		{
-			if (string.IsNullOrEmpty(imageId)) return null;
-			string key = Key(imageId);
+        internal static Image AcquireParticleImage(string imageId)
+        {
+            if (string.IsNullOrEmpty(imageId)) return null;
+            string trimmed = imageId.Trim();
+            Image packImage;
+            if (trimmed.StartsWith("IMAGE_", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Lawn.ResourcePacks.ResourcePackManager.TryGetImage("pvz:image/" + trimmed, out packImage) && packImage != null) return packImage;
+            }
+            else
+            {
+                int c = trimmed.IndexOf(':');
+                string logical = c > 0 ? (trimmed.StartsWith("pvz:", StringComparison.OrdinalIgnoreCase) && trimmed.Substring(c + 1).IndexOf("image/", StringComparison.OrdinalIgnoreCase) == 0 ? trimmed : trimmed.Substring(0, c) + ":image/" + trimmed.Substring(c + 1)) : Owner + ":image/" + trimmed;
+                if (Lawn.ResourcePacks.ResourcePackManager.TryGetImage(logical, out packImage) && packImage != null) return packImage;
+            }
+            string key = Key(imageId);
 			lock (sLock)
 			{
 				Entry e;
@@ -336,9 +354,18 @@ namespace Lawn.Modding
 		internal static Image AcquireImageForOwner(string imageId, string ownerId)
 		{
 			if (string.IsNullOrEmpty(imageId)) return null;
-			string raw = imageId.Trim();
-			if (raw.Length == 0) return null;
-			if (!string.IsNullOrEmpty(ownerId) && raw.IndexOf(':') < 0)
+            string raw = imageId.Trim();
+            if (raw.Length == 0) return null;
+            Image packImage;
+            if (raw.StartsWith("IMAGE_", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Lawn.ResourcePacks.ResourcePackManager.TryGetImage("pvz:image/" + raw, out packImage) && packImage != null) return packImage;
+            }
+            else if (!string.IsNullOrEmpty(ownerId) && raw.IndexOf(':') < 0)
+            {
+                if (Lawn.ResourcePacks.ResourcePackManager.TryGetImage(ownerId + ":image/" + raw, out packImage) && packImage != null) return packImage;
+            }
+            if (!string.IsNullOrEmpty(ownerId) && raw.IndexOf(':') < 0)
 			{
 				string ownerKey = ownerId + ":" + raw;
 				lock (sLock)

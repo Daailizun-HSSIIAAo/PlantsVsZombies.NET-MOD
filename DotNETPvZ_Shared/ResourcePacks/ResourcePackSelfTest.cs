@@ -1,0 +1,106 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using Lawn;
+using Lawn.Modding;
+using Sexy;
+using Sexy.TodLib;
+
+namespace Lawn.ResourcePacks
+{
+	internal static class ResourcePackSelfTest
+	{
+		private const string Owner = "resourcepack_selftest";
+		private static void Write(string root, string rel, string text) { string full = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)); Directory.CreateDirectory(Path.GetDirectoryName(full)); File.WriteAllText(full, text, new UTF8Encoding(false)); }
+		private static void WriteBytes(string root, string rel, byte[] bytes) { string full = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)); Directory.CreateDirectory(Path.GetDirectoryName(full)); File.WriteAllBytes(full, bytes); }
+
+		internal static bool Run(StringBuilder theReport)
+		{
+			int passed = 0, failed = 0; string fail = null;
+			Action<bool, string> Expect = (ok, name) => { if (ok) passed++; else { failed++; fail = (fail == null ? string.Empty : fail + ", ") + name; } };
+			string root = Path.Combine(Path.GetTempPath(), "pvz_resourcepack_selftest_" + System.Diagnostics.Process.GetCurrentProcess().Id);
+			string modOwnerRoot = Path.Combine(ModLoader.ModsDirectory ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods"), Owner);
+			string cachedRoot = ResourcePackManager.ResourcePacksRoot;
+			try
+			{
+				if (Directory.Exists(root)) Directory.Delete(root, true);
+				Directory.CreateDirectory(root);
+				Write(root, "pack_a/pack.json", "{\"id\":\"pack_a\",\"name\":\"Low A\",\"version\":\"1.0\",\"enabledByDefault\":true}");
+				Write(root, "pack_a/assets/pvz/text/msg.txt", "LOW_A");
+				Write(root, "pack_a/assets/pvz/image/IMAGE_TEST.png", "A");
+				Write(root, "pack_b/pack.json", "{\"id\":\"pack_b\",\"name\":\"High B\",\"version\":\"2.0\",\"enabledByDefault\":true,\"fontSize\":40}");
+				Write(root, "pack_b/assets/pvz/text/msg.txt", "HIGH_B");
+				Write(root, "pack_b/assets/pvz/sound/SOUND_TAP.wav", "RIFF");
+				Write(root, "pack_b/assets/pvz/reanim/REANIM_CATTAIL.json", "{\"id\":\"pack_cat\",\"fps\":14,\"tracks\":[{\"name\":\"pack_anim\",\"frames\":[{}]}]}");
+				Write(root, "pack_b/assets/resourcepack_selftest/reanim/demo.json", "{\"id\":\"demo\",\"fps\":10,\"tracks\":[{\"name\":\"pack_body\",\"frames\":[{}]}]}");
+				string sysFont = null;
+				foreach (string c in new[] { @"C:\Windows\Fonts\arial.ttf", @"C:\Windows\Fonts\segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" }) if (File.Exists(c)) { sysFont = c; break; }
+				if (sysFont != null)
+				{
+					byte[] ttf = File.ReadAllBytes(sysFont);
+					WriteBytes(root, "pack_b/assets/pvz/font/Yahei.ttf", ttf);
+					WriteBytes(root, "pack_b/assets/resourcepack_selftest/font/base.ttf", ttf);
+					Directory.CreateDirectory(Path.Combine(modOwnerRoot, "art", "fonts"));
+					File.WriteAllBytes(Path.Combine(modOwnerRoot, "art", "fonts", "base.ttf"), ttf);
+				}
+				string zipPath = Path.Combine(root, "zip_pack.zip");
+				using (FileStream fs = File.Create(zipPath))
+				using (ZipArchive za = new ZipArchive(fs, ZipArchiveMode.Create))
+				{
+					Action<string, string> add = (name, txt) => { ZipArchiveEntry e = za.CreateEntry(name); using (StreamWriter w = new StreamWriter(e.Open(), new UTF8Encoding(false))) w.Write(txt); };
+					add("pack.json", "{\"id\":\"zip_pack\",\"name\":\"Zip C\",\"version\":\"3.0\"}");
+					add("assets/pvz/text/msg.txt", "ZIP_C");
+					add("assets/../escape.txt", "BAD");
+				}
+				Write(root, "enabled.json", "{\"enabled\":[\"zip_pack\",\"pack_b\",\"pack_a\"]}");
+				ResourcePackManager.ResetForSelfTest(root);
+				Expect(ResourcePackManager.GetPacks().Length == 3 && ResourcePackManager.GetResolvedLogicalIds().Length >= 7, "discover dir/zip packs + assets");
+				string winner, rel; byte[] bytes;
+				Expect(ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winner, out rel) && Encoding.UTF8.GetString(bytes) == "ZIP_C" && winner == "zip_pack", "zip highest priority");
+				Expect(ResourcePackManager.TryResolveFile("pvz:image/image_test", out bytes, out winner, out rel) && Encoding.UTF8.GetString(bytes) == "A" && winner == "pack_a", "logical id case-insensitive fallback to low pack");
+				Expect(ResourcePackManager.TryResolveFile("pvz:sound/SOUND_TAP", out bytes, out winner, out rel) && winner == "pack_b" && !ResourcePackManager.TryResolveFile("pvz:text/escape", out bytes, out winner, out rel), "sound resolver / traversal ignored");
+				ResourcePackConflict[] conflicts = ResourcePackManager.GetConflicts();
+				bool foundText = false;
+				for (int i = 0; i < conflicts.Length; i++) if (conflicts[i].LogicalId == "pvz:text/msg" && conflicts[i].WinnerPackId == "zip_pack" && conflicts[i].CandidatePackIds.Length == 3) foundText = true;
+				Expect(foundText, "conflict viewer candidates order");
+				Expect(ResourcePackManager.SetPackEnabled("zip_pack", false), "disable zip pack");
+				Expect(ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winner, out rel) && Encoding.UTF8.GetString(bytes) == "HIGH_B" && winner == "pack_b", "hot disable -> next priority wins");
+				Expect(ResourcePackManager.MovePack("pack_a", -1) && ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winner, out rel) && winner == "pack_a", "move low pack up -> wins");
+				Expect(File.ReadAllText(Path.Combine(root, "enabled.json")).Contains("pack_a"), "priority persisted");
+				using (ModContext.Activate(new ModOwner(Owner, "ResourcePackSelfTest", typeof(ResourcePackSelfTest).Assembly)))
+				{
+					ModReanimRegistry.RegisterReanim(new ModReanimDefinition { Id = "demo", Fps = 12, Tracks = new List<ModReanimTrackDef> { new ModReanimTrackDef { Name = "base_body", Frames = new List<ModReanimFrame> { new ModReanimFrame { Duration = 0.1f } } } } });
+					ReanimatorDefinition eng;
+					bool reOk = ResourcePackManager.TryGetReanim(Owner + ":reanim/demo", out eng);
+					Expect(reOk && eng != null && Math.Abs(eng.mFPS - 10f) < 0.01f && eng.mTracks[0].mName == "pack_body", "MOD reanim file override [ok=" + reOk + " eng=" + (eng != null) + (eng != null ? " fps=" + eng.mFPS + " track=" + eng.mTracks[0].mName : "") + "]");
+					if (sysFont != null)
+					{
+						ModFontDefinition baseFont = ModFontRegistry.RegisterFontFromTrueType("base.ttf", "base", 16f);
+						Font baseWrapper = ModFontRegistry.ResolveFont(Owner + ":base");
+						int overW = baseWrapper != null ? baseWrapper.StringWidth("Hello") : 0;
+						Font reference16 = ModFontRegistry.CreatePackFont("reference16", ModFontKind.TrueType, File.ReadAllBytes(sysFont), null, 16f);
+						int refW = reference16 != null ? reference16.StringWidth("Hello") : 0;
+						Expect(baseFont != null && baseWrapper != null && refW > 0 && overW > refW, "MOD font TTF file override + size map [ref=" + refW + " over=" + overW + "]");
+						Font packFont; IModFontRenderer localized;
+						Expect(ResourcePackManager.TryGetFont("pvz:font/Yahei", out packFont) && packFont != null && packFont.StringWidth("Hello") > 0 && ResourcePackManager.TryGetLocalizedFontRenderer((int)Loc_Font.kYahei, out localized) && localized != null, "builtin/localized font logical mapping");
+					}
+					ReanimatorDefinition vanilla = ResourcePackManager.ResolveVanillaReanim((int)ReanimationType.REANIM_CATTAIL);
+					Expect(vanilla != null && Math.Abs(vanilla.mFPS - 14f) < 0.01f && vanilla.mTracks[0].mName == "pack_anim", "vanilla ReanimationType logical mapping [vanilla=" + (vanilla != null) + (vanilla != null ? " fps=" + vanilla.mFPS + " track=" + vanilla.mTracks[0].mName : "") + "]");
+				}
+			}
+			catch (Exception ex) { failed++; fail = ex.GetType().Name + ": " + ex.Message; }
+			finally
+			{
+				try { ModFontRegistry.RemoveFontsByOwner(Owner); } catch { }
+				try { ModReanimRegistry.RemoveReanimsByOwner(Owner); } catch { }
+				try { if (Directory.Exists(modOwnerRoot)) Directory.Delete(modOwnerRoot, true); } catch { }
+				try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
+				try { ResourcePackManager.ResetForSelfTest(cachedRoot); } catch { }
+			}
+			theReport.AppendLine("资源包系统自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（目录/ZIP 发现 / 逻辑 Id 解析 / 优先级与热切换 / 冲突链 / 持久化 / MOD重动画·字体覆盖 / 原版动画与字体映射）"));
+			return failed == 0;
+		}
+	}
+}

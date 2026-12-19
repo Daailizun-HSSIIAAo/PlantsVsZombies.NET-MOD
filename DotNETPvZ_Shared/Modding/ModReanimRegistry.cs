@@ -77,6 +77,7 @@ namespace Lawn.Modding
 			public readonly List<Image> Images = new List<Image>();
 			public string NativeFingerprint;
 			public bool NativeAssetsResolved;
+			public ReanimatorDefinition PackOverride;
 		}
 
 		internal sealed class Instance
@@ -843,7 +844,7 @@ namespace Lawn.Modding
 			Reanimation anim = null;
 			try
 			{
-				anim = holder.AllocModReanimation(theX, theY, theRenderOrder, theEntry.Engine, token);
+				anim = holder.AllocModReanimation(theX, theY, theRenderOrder, theEntry.PackOverride ?? theEntry.Engine, token);
 				if (anim == null) return 0;
 				if (theAttach)
 				{
@@ -890,6 +891,9 @@ namespace Lawn.Modding
 			{
 				if (!sEntries.TryGetValue(key, out theEntry)) return false;
 				if (theEntry.Engine == null && !BuildEngineLocked(theEntry)) { theEntry = null; return false; }
+				ReanimatorDefinition packEngine;
+				if (Lawn.ResourcePacks.ResourcePackManager.TryGetReanim(theEntry.OwnerId + ":reanim/" + theEntry.Def.Id, out packEngine)) theEntry.PackOverride = packEngine;
+				else theEntry.PackOverride = null;
 				if (!theEntry.NativeAssetsResolved && !string.IsNullOrEmpty(theEntry.Def.XnbPath))
 				{
 					theEntry.NativeAssetsResolved = ResolveNativeAssets(theEntry);
@@ -1130,6 +1134,40 @@ namespace Lawn.Modding
 			string[] names = new string[theEntry.Source.Count];
 			for (int i = 0; i < names.Length; i++) names[i] = theEntry.Source[i].Name;
 			return names;
+		}
+
+		/// <summary>资源包优先级/启用变化：清除 MOD 重动画覆盖缓存并结束受覆盖影响的旧实例（下次播放使用新包内容）。</summary>
+		internal static void OnResourcePacksChanged()
+		{
+			lock (sLock)
+			{
+				foreach (Entry e in sEntries.Values)
+				{
+					if (e == null || e.PackOverride == null) { if (e != null) e.PackOverride = null; continue; }
+					KillInstancesLocked(e);
+					e.PackOverride = null;
+				}
+			}
+		}
+
+		/// <summary>资源包文件（原生 XNB 或 JSON 配方）→ 独立引擎定义，不进入 MOD 注册表。</summary>
+		internal static ReanimatorDefinition BuildResourcePackReanim(byte[] theBytes, string theExtension, string theLogicalId)
+		{
+			if (theBytes == null || theBytes.Length == 0) throw new ArgumentException("empty reanimation resource: " + theLogicalId);
+			if (string.Equals(theExtension, ".xnb", StringComparison.OrdinalIgnoreCase))
+			{
+				ReanimatorDefinition engine; List<ModReanimTrackDef> source;
+				ModReanimXnb.ParseNative(theBytes, out engine, out source);
+				return engine;
+			}
+			if (!string.Equals(theExtension, ".json", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("unsupported reanimation resource extension: " + theExtension);
+			string json = Encoding.UTF8.GetString(theBytes);
+			List<JsonCandidate> candidates = ParseReanimJson(json, "ResourcePack " + theLogicalId, null, "pvz");
+			if (candidates.Count == 0) throw new ArgumentException("resource pack reanimation JSON has no definitions");
+			JsonCandidate c = candidates[0];
+			Entry entry = new Entry { Def = c.Def, OwnerId = "pvz", Source = c.Source };
+			if (!BuildEngineLocked(entry)) throw new ArgumentException("resource pack reanimation build failed: " + theLogicalId);
+			return entry.Engine;
 		}
 	}
 

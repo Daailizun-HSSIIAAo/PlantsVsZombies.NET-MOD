@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Sexy.TodLib
@@ -163,6 +163,16 @@ namespace Sexy.TodLib
 		
 		public static void ReanimatorEnsureDefinitionLoaded(ReanimationType theReanimType, bool theIsPreloading)
 		{
+			try
+			{
+				ReanimatorDefinition packOverride = Lawn.ResourcePacks.ResourcePackManager.ResolveVanillaReanim((int)theReanimType);
+				if (packOverride != null)
+				{
+					ReanimatorXnaHelpers.gReanimatorDefArray[(int)theReanimType] = packOverride;
+					return;
+				}
+			}
+			catch { }
 			ReanimatorDefinition reanimatorDefinition = ReanimatorXnaHelpers.gReanimatorDefArray[(int)theReanimType];
 			if (reanimatorDefinition != null && reanimatorDefinition.mTracks != null && reanimatorDefinition.mTrackCount != 0)
 			{

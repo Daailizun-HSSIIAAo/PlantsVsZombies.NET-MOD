@@ -253,6 +253,8 @@ namespace Sexy
 		public int GetLineSpacing()
 		{
 			if (this.mModRenderer != null) return (int)Math.Ceiling((double)this.mModRenderer.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
+			IModFontRenderer packLocalized = Font.GetPackLocalizedRenderer();
+			if (packLocalized != null) return (int)Math.Ceiling((double)packLocalized.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
 			int num = 0;
 			for (int i = 0; i < this.mFonts.Count; i++)
 			{
@@ -271,6 +273,12 @@ namespace Sexy
 			{
 				if (string.IsNullOrEmpty(theString)) return 0;
 				return (int)Math.Ceiling((double)this.mModRenderer.MeasureString(theString, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale).X);
+			}
+			IModFontRenderer packLocalized = Font.GetPackLocalizedRenderer();
+			if (packLocalized != null)
+			{
+				if (string.IsNullOrEmpty(theString)) return 0;
+				return (int)Math.Ceiling((double)packLocalized.MeasureString(theString, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale).X);
 			}
 			if (this.StringWidthCachingEnabled)
 			{
@@ -379,6 +387,12 @@ namespace Sexy
 				if (string.IsNullOrEmpty(theString)) return (int)Math.Ceiling((double)this.mModRenderer.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
 				return (int)Math.Ceiling((double)this.mModRenderer.MeasureString(theString, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale).Y);
 			}
+			IModFontRenderer packLocalized = Font.GetPackLocalizedRenderer();
+			if (packLocalized != null)
+			{
+				if (string.IsNullOrEmpty(theString)) return (int)Math.Ceiling((double)packLocalized.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
+				return (int)Math.Ceiling((double)packLocalized.MeasureString(theString, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale).Y);
+			}
 			int num = 0;
 			for (int i = 0; i < this.mFonts.Count; i++)
 			{
@@ -478,6 +492,12 @@ namespace Sexy
 				this.mModRenderer.DrawString(g, theX, theY, theString, theColor, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale);
 				return;
 			}
+			IModFontRenderer packLocalized = Font.GetPackLocalizedRenderer();
+			if (packLocalized != null)
+			{
+				packLocalized.DrawString(g, theX, theY, theString, theColor, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale);
+				return;
+			}
 			g.EndDrawImageTransformed();
 			SpriteFont font = GlobalStaticVars.mGlobalContent.GetLocalizedFont();
 			SpriteFont fallbackFont = GlobalStaticVars.mGlobalContent.GetLocalizedFallbackFont();
@@ -573,6 +593,12 @@ namespace Sexy
             if (this.mModRenderer != null)
             {
                 this.mModRenderer.DrawString(g, theX, theY, theString.ToString(), theColor, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale);
+                return;
+            }
+            IModFontRenderer packLocalized = Font.GetPackLocalizedRenderer();
+            if (packLocalized != null)
+            {
+                packLocalized.DrawString(g, theX, theY, theString.ToString(), theColor, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale);
                 return;
             }
             g.EndDrawImageTransformed();
@@ -682,6 +708,17 @@ namespace Sexy
 		private Dictionary<char, Vector2> mCharOffsets = new Dictionary<char, Vector2>();
 
 		internal IModFontRenderer mModRenderer;
+
+		private static IModFontRenderer GetPackLocalizedRenderer()
+		{
+			try
+			{
+				if (GlobalStaticVars.mGlobalContent == null) return null;
+				IModFontRenderer renderer;
+				return Lawn.ResourcePacks.ResourcePackManager.TryGetLocalizedFontRenderer((int)GlobalStaticVars.mGlobalContent.GetLocalizeFontId(), out renderer) ? renderer : null;
+			}
+			catch { return null; }
+		}
 
 		
 		public string SpaceChar = "k";

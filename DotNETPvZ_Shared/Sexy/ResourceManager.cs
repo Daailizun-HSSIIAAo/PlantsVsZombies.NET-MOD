@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -1203,6 +1203,7 @@ namespace Sexy
             if (!this.HadError())
             {
                 this.mLoadedGroups.Add(theResGroup);
+                try { Lawn.ResourcePacks.ResourcePackManager.EnsureBuiltinOverridesApplied(); } catch { }
                 return true;
             }
             return false;
@@ -1760,6 +1761,7 @@ namespace Sexy
                 return false;
             }
             this.mLoadedGroups.Add(theGroup);
+            try { Lawn.ResourcePacks.ResourcePackManager.EnsureBuiltinOverridesApplied(); } catch { }
             Math.Max((int)perfTimer.GetDuration(), 0);
             return true;
         }

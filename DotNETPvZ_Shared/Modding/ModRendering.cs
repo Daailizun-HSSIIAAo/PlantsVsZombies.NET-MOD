@@ -373,6 +373,11 @@ namespace Lawn.Modding
 		internal static Font ResolveFont(string fontId)
 		{
 			if (GlobalStaticVars.g == null || GlobalStaticVars.gSexyAppBase == null) return null;
+			if (!string.IsNullOrEmpty(fontId))
+			{
+				Font packFont;
+				if (Lawn.ResourcePacks.ResourcePackManager.TryGetFont("pvz:font/" + fontId, out packFont) && packFont != null) return packFont;
+			}
 			Font modFont = ModFontRegistry.ResolveFont(fontId);
 			if (modFont != null) return modFont;
 			if (string.IsNullOrEmpty(fontId)) return Resources.FONT_CONTINUUMBOLD14OUTLINE ?? Resources.FONT_CONTINUUMBOLD14;

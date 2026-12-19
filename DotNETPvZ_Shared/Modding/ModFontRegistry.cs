@@ -222,6 +222,9 @@ namespace Lawn.Modding
 		{
 			string key = Key(theFontId);
 			if (key.Length == 0) return null;
+			// 资源包可覆盖 MOD 字体：逻辑 Id = <owner>:font/<localId>
+			Font packFont;
+			if (Lawn.ResourcePacks.ResourcePackManager.TryGetFont(key.Replace(":", ":font/"), out packFont) && packFont != null) return packFont;
 			Entry entry;
 			lock (sLock)
 			{
@@ -260,6 +263,32 @@ namespace Lawn.Modding
 				}
 				return entry.Wrapper;
 			}
+		}
+
+		/// <summary>资源包字体工厂：TTF/OTF 字节走动态栅格化；XNB 从已落盘的缓存路径加载 SpriteFont。</summary>
+		internal static Font CreatePackFont(string theLogicalId, ModFontKind theKind, byte[] theBytes, string theXnbPath, float theSizePx)
+		{
+			try
+			{
+				ModFontDefinition def = new ModFontDefinition { OwnerId = "resourcepack", Id = theLogicalId, NamespacedId = theLogicalId, Name = theLogicalId, Kind = theKind, SizePx = theSizePx, IsActive = true };
+				IModFontRenderer renderer;
+				if (theKind == ModFontKind.SpriteFontXnb)
+				{
+					ContentManager cm = new ContentManager(SexyAppBase.XnaGame.Services);
+					cm.RootDirectory = System.IO.Path.GetDirectoryName(theXnbPath);
+					SpriteFont sf = cm.Load<SpriteFont>(System.IO.Path.GetFileNameWithoutExtension(theXnbPath));
+					renderer = new ModSpriteFontRenderer(sf, cm, def);
+				}
+				else
+				{
+					renderer = new ModTrueTypeRenderer(theBytes, theSizePx, def);
+				}
+				Font wrapper = new Sexy.Font();
+				wrapper.mModRenderer = renderer;
+				wrapper.mAscent = renderer.GetAscent(1f);
+				return wrapper;
+			}
+			catch (Exception ex) { Log("pack font load failed " + theLogicalId + ": " + ex.Message); return null; }
 		}
 
 		private sealed class ModSpriteFontRenderer : IModFontRenderer

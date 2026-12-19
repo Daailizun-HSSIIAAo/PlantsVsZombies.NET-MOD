@@ -65,6 +65,22 @@ foreach ($dir in $dirs) {
 # adb(shell) 创建的目录/文件权限受 umask 影响可能过严，应用进程读不到；统一放开
 & $Adb -s $Device shell "chmod -R 777 '$remoteRoot'" 2>&1 | Out-Null
 
+# 资源包系统独立于 MOD：同步工作区 ResourcePacks/ 到设备 files/ResourcePacks/（不放入 Mods/，不覆盖 enabled.json）
+$packSrc = Join-Path $root 'ResourcePacks'
+$remotePacks = "/sdcard/Android/data/$pkg/files/ResourcePacks"
+if (Test-Path $packSrc) {
+    & $Adb -s $Device shell "mkdir -p '$remotePacks'" | Out-Null
+    Get-ChildItem $packSrc -Force | Where-Object { $_.Name -notmatch '^\.' -and $_.Name -ne 'enabled.json' -and $_.Name -ne 'README.md' } | ForEach-Object {
+        $stageRoot = '/data/local/tmp/pvzrps_deploy'
+        & $Adb -s $Device shell "rm -rf '$stageRoot'; mkdir -p '$stageRoot'" | Out-Null
+        & $Adb -s $Device push $_.FullName "$stageRoot/" | Out-Null
+        $staged = "$stageRoot/$($_.Name)"
+        & $Adb -s $Device shell "rm -rf '$remotePacks/$($_.Name)'; cp -R '$staged' '$remotePacks/' && rm -rf '$stageRoot'" | Out-Null
+        Write-Host "已推送资源包 $($_.Name) -> $remotePacks" -ForegroundColor Green
+    }
+    & $Adb -s $Device shell "chmod -R 777 '$remotePacks'" 2>&1 | Out-Null
+}
+
 Write-Host "`n重启应用使 MOD 生效..." -ForegroundColor Cyan
 & $Adb -s $Device shell am force-stop $pkg
 & $Adb -s $Device shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 | Out-Null

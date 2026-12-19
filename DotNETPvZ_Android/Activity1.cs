@@ -34,6 +34,7 @@ namespace DotNETPvZ_Android
             {
                 // 首启即创建 MOD 根目录（应用属主），便于外部推送
                 System.IO.Directory.CreateDirectory(System.IO.Path.Combine(modsBase, Lawn.Modding.ModLoader.ModsFolderName));
+                System.IO.Directory.CreateDirectory(System.IO.Path.Combine(modsBase, "ResourcePacks"));
             }
             catch
             {

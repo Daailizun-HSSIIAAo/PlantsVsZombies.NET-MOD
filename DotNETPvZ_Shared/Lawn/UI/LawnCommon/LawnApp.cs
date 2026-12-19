@@ -407,6 +407,7 @@ namespace Lawn
         {
             if (!this.mMuteSoundsForCutscene)
             {
+                try { if (Lawn.ResourcePacks.ResourcePackManager.TryPlayVanillaSampleOverride(theSoundNum)) return; } catch { }
                 base.PlaySample(theSoundNum);
             }
         }
@@ -1973,6 +1974,7 @@ namespace Lawn
         {
             if (!this.mMuteSoundsForCutscene)
             {
+                try { if (Lawn.ResourcePacks.ResourcePackManager.TryPlayVanillaFoleyOverride(theFoleyType, 0f, 1f)) return; } catch { }
                 this.mSoundSystem.PlayFoley(theFoleyType);
             }
         }
@@ -1982,6 +1984,7 @@ namespace Lawn
         {
             if (!this.mMuteSoundsForCutscene)
             {
+                try { if (Lawn.ResourcePacks.ResourcePackManager.TryPlayVanillaFoleyOverride(theFoleyType, (float)Math.Pow(2.0, aPitch / 12.0), 1f)) return; } catch { }
                 this.mSoundSystem.PlayFoleyPitch(theFoleyType, aPitch);
             }
         }

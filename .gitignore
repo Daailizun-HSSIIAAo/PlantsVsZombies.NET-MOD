@@ -383,3 +383,6 @@ Mods/MOD_ANIM_TRACK_API_DESIGN.md
 Mods/MOD_ARMOR_API_DESIGN.md
 Mods/MOD_ART_FX_API_DESIGN.md
 Mods/MOD_PLANT_STATUS_API_DESIGN.md
+# Resource pack runtime cache / user priority state
+ResourcePacks/.cache/
+ResourcePacks/enabled.json
