@@ -23,7 +23,7 @@ namespace PlantStatusDemo
 				if (File.Exists(sLogPath)) File.Delete(sLogPath);
 				// 1) 定义植物专属减速状态：SpeedMultiplier=0.5 表示植物作用速率减半（开火/产阳光/动画同步减速）。
 				ModStatusDefinition slow = new ModStatusDefinition();
-				slow.Id = "frost_slow";
+				slow.Id = PlantStatusDemoMod.SlowStatusId;
 				slow.Name = "霜缚迟缓（植物减速）";
 				slow.TargetEntity = ModStatusTarget.Plant;
 				slow.DurationTicks = 420;
@@ -46,6 +46,9 @@ namespace PlantStatusDemo
 				bell.Behaviour = new FrostSlowAuraBehaviour();
 				int seedId = ModContentRegistry.RegisterPlant(bell);
 				Log("已注册植物 " + ModId + ":" + PlantLocalId + " 与状态 " + ModId + ":frost_slow (seedId=" + seedId + ")");
+				ModStatusDefinition resolved;
+				bool statusResolved = ModStatusRegistry.TryGetStatusDefinition(SlowStatusId, out resolved) && resolved != null && ReferenceEquals(resolved, slow);
+				Log("状态 Id 自检: " + (statusResolved ? "通过" : "失败") + " (" + SlowStatusId + " 目标=" + (resolved != null ? resolved.TargetEntity.ToString() : "null") + " 倍率=" + (resolved != null ? resolved.SpeedMultiplier.ToString() : "null") + ")");
 				Log("用法：选卡种下霜铃花，并在同行左右两格内再种任意攻击/产阳光植物；每 600 tick 霜铃花会给相邻植物施加 420 tick 的 0.5 倍速迟缓与蓝色着色，到期自动恢复。");
 			}
 			catch (Exception ex)
@@ -78,6 +81,7 @@ namespace PlantStatusDemo
 		public override void OnInitialize(ModPlantContext theCtx)
 		{
 			theCtx.Timer = InitialDelayTicks;
+			PlantStatusDemoMod.Log("霜铃花光环就绪：将在 " + InitialDelayTicks + " tick 后释放首次迟缓脉冲");
 		}
 
 		public override void OnTick(ModPlantContext theCtx)
@@ -96,7 +100,7 @@ namespace PlantStatusDemo
 				if (Math.Abs(view.Col - sourceCol) > RadiusCols) return;
 				if (ModStatusRegistry.ApplyStatus(view.Plant, PlantStatusDemoMod.SlowStatusId, -1, 1, sourcePlant)) applied++;
 			});
-			if (applied > 0) PlantStatusDemoMod.Log("霜铃花释放迟缓脉冲：影响 " + applied + " 株相邻植物");
+			PlantStatusDemoMod.Log("霜铃花释放迟缓脉冲：影响 " + applied + " 株相邻植物");
 		}
 	}
 }

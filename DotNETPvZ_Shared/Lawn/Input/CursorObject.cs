@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -236,6 +236,11 @@ namespace Lawn
                     plantReanim.mAnimTime = 1f;
                     //this.mReanimCursorID = this.mApp.ReanimationGetID(plantReanim);
                     SeedType theSeedType = mType;
+                    // 自定义植物复用原版视觉种子：待种植光标预览必须按视觉种子走同样的头部/多头附件分支，否则只有无头身体且不会眨眼。
+                    if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)theSeedType))
+                    {
+                        theSeedType = (SeedType)Lawn.Modding.ModContentRegistry.GetVisualSeedType((int)theSeedType);
+                    }
                     if (theSeedType == SeedType.SEED_PEASHOOTER || theSeedType == SeedType.SEED_SNOWPEA || theSeedType == SeedType.SEED_REPEATER || theSeedType == SeedType.SEED_LEFTPEATER || theSeedType == SeedType.SEED_GATLINGPEA)
                     {
                         plantReanim.mAnimRate = TodCommon.RandRangeFloat(15f, 20f);
