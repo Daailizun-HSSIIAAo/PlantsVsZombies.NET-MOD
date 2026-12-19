@@ -42,7 +42,7 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 | `shared` | 否 | 是否为可供其他 MOD 直接引用的共享 API 程序集（加载到默认 ALC，唯一实例），默认 false |
 | `interactions` | 否 | 联动 MOD 列表：字符串数组 `["mod_id"]` 或对象数组 `[{"mod":"mod_id","desc":"说明"}]`（`desc`/`description` 均可）。也接受别名键 `linkedMods`。显示在详情页「联动」行 |
 
-> `interactions` / `linkedMods` 仅用于详情页「联动」展示；`optionalDependencies` 与可选 API 的调用方式详见 [OPTIONAL_DEPENDENCIES.md](OPTIONAL_DEPENDENCIES.md)。
+> `interactions` / `linkedMods` 仅用于详情页「联动」展示；`optionalDependencies` 与可选 API 的调用方式详见 [OPTIONAL_DEPENDENCIES.md](../docs/OPTIONAL_DEPENDENCIES.md)。
 
 ## 编写 MOD（Mixin 式注入）
 
@@ -508,7 +508,7 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 
 ## P0 开发者 API 简化落地（add_all v2.1 + add_all_kit）
 
-- API 使用介绍：[ADD_ALL_API.md](ADD_ALL_API.md)。
+- API 使用介绍：[ADD_ALL_API.md](../docs/ADD_ALL_API.md)。
 - `add_all`（`shared=true`，v2.1.0）仍是纯 API；新增：`AddAll.Content / AddAll.Levels / AddAll.Scene` 统一入口、`PlantHandle/ProjectileHandle/ZombieHandle` 类型化句柄、`PlantBuilder/ProjectileBuilder/ZombieBuilder/FormBuilder` 流式构建器（支持字符串 Id 互引）、引擎公开 Id 解析/查询/状态/摘要、完整委托适配器（含 ref 回调）、`AddAllApi.Version/Capabilities/EnsureApi` 与 `[assembly: AddAllRequiresApi(2,1)]` 加载前预检。
 - `Mods\Official\addAllKit`（`AddAllKit.dll`，独立非 shared 工具包，随使用它的内容 MOD 部署并热重载）：`AddAllKit.Log / Config / Storage / Lifecycle / Verify / Behaviors`。行为配方含 `PeriodicFire/SunProducer/Summoner/DamageCap/Deathrattle/PeriodicProjectile/Compose`；Storage 按 owner（可选按玩家）JSON 原子存储；Config 薄封装复用 `ModConfigRegistry`；Logger 自带轮转/异常隔离；Lifecycle 接入引擎 `ModCleanupRegistry`；Verify 校验自有内容定义/引用与 API 能力。
 - 所有权/生命周期：`ModContext` 在 OnModLoaded/OnModUnloading 压入作用域；门面/工具包保持真实调用方归属；内容注册记录 `OwnerId`，跨 owner 同 Id 直接拒绝；热重载按 owner 清空行为/委托与配置/菜单/关卡注册并软停用内容，数字 Id 保留供同 Id 重载复用；配置持久化文件保留。
@@ -522,9 +522,9 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 
 `add_all_kit` 新增 `AddAllKit.ContentPacks.LoadFromString / LoadFromFile(path,dryRun)` 数据包加载器（白名单配方、完整校验、dry-run、异常回滚）。`schemaVersion: 2` 在 v1 的 `projectiles/plants/zombies` 基础上新增 `art[]`、`particles[]`、`sounds[]` 三个数组（**不含重动画**，v1 仍兼容）；`schemaVersion: 1` 与 v2 的原有字段完全兼容。字段、默认值、引用规则与 dry-run/回滚语义见 [ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md)「资源 JSON 与 addAll 内容包」。新增官方示例 MOD `Mods\Samples\ContentPackDemo`（`content_pack_demo`，数据文件 `content_pack.json`：1 子弹 / 2 植物 / 1 僵尸原型，为 v1 示例），实际 PC/Android 日志均 `PASS (projectiles=1, plants=2, zombies=1)`。
 
-**P1 美术/特效/音频/重动画/UI 门面已落地：** `ModArtRegistry`/`ModDrawApi`、`ModParticleRegistry`/`ModParticleApi`、`ModEffects`、`ModSoundRegistry`/`ModAudioApi`、`ModMusicApi`、`ModReanimRegistry`/`ModReanimApi`（原生管线 MOD 重动画 + 独立 `art/reanim/*.json` 配方）、`ModUIApi`/`ModDialogApi`（叠加控件与叠加模态框）、`ModNativeDialogApi`（原版 `LawnDialog` 外观的原生模态对话框）、`WidgetManager.TouchDrag`（原生控件拖动接缝）及按归属卸载清理均可用；示例 `Mods/Samples/ArtFxDemo` 已接入构建部署脚本。注册期严格校验文件存在性、格式、尺寸与帧整除，运行期失败写入 `mods_log.txt` 并安全降级。图鉴独立资源仍属于后续文档范围。用法见 [ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md) 与 [ADD_ALL_API.md](ADD_ALL_API.md)；`p0_selftest`、`content_pack_demo` 等既有示例保持独立。
+**P1 美术/特效/音频/重动画/UI 门面已落地：** `ModArtRegistry`/`ModDrawApi`、`ModParticleRegistry`/`ModParticleApi`、`ModEffects`、`ModSoundRegistry`/`ModAudioApi`、`ModMusicApi`、`ModReanimRegistry`/`ModReanimApi`（原生管线 MOD 重动画 + 独立 `art/reanim/*.json` 配方）、`ModUIApi`/`ModDialogApi`（叠加控件与叠加模态框）、`ModNativeDialogApi`（原版 `LawnDialog` 外观的原生模态对话框）、`WidgetManager.TouchDrag`（原生控件拖动接缝）及按归属卸载清理均可用；示例 `Mods/Samples/ArtFxDemo` 已接入构建部署脚本。注册期严格校验文件存在性、格式、尺寸与帧整除，运行期失败写入 `mods_log.txt` 并安全降级。图鉴独立资源仍属于后续文档范围。用法见 [ART_FX_AUDIO_API.md](../docs/ART_FX_AUDIO_API.md) 与 [ADD_ALL_API.md](../docs/ADD_ALL_API.md)；`p0_selftest`、`content_pack_demo` 等既有示例保持独立。
 
-**动画轨道控制门面已落地：** `ModAnimTrackApi`（显隐、渲染组分层、图像覆写、单轨/整体色、播放/变速/循环控制、附件挂接/脱离）与定义级 `ModTrackRule`（`ModZombieArchetypeDefinition.TrackRules` / `ModPlantDefinition.TrackRules`，刷出/种植/变形/读档后重施加）；示例 `Mods/Samples/AnimTrackDemo` 仅保留 GitHub 源码。用法见 [ANIM_TRACK_API.md](ANIM_TRACK_API.md)。
+**动画轨道控制门面已落地：** `ModAnimTrackApi`（显隐、渲染组分层、图像覆写、单轨/整体色、播放/变速/循环控制、附件挂接/脱离）与定义级 `ModTrackRule`（`ModZombieArchetypeDefinition.TrackRules` / `ModPlantDefinition.TrackRules`，刷出/种植/变形/读档后重施加）；示例 `Mods/Samples/AnimTrackDemo` 仅保留 GitHub 源码。用法见 [ANIM_TRACK_API.md](../docs/ANIM_TRACK_API.md)。
 
 ### 美术 / 特效 / 音频 / 重动画 / 界面 API 一览
 
@@ -548,17 +548,17 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 
 ## 精英出怪编排（elite_waves）
 
-独立官方玩法 MOD `Mods/Official/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 按每波原版僵尸点数预算与最低行贪心配平选怪（可弃置余额、可无限制超支），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，内容 MOD 也可在代码中调用 `EliteWavesApi.RegisterAllowed / RegisterRule / RegisterDefaultAllowed` 直接为自己的精英声明出怪关卡（Owner 隔离、热重载自动清理）；MOD 菜单可切换系统、预算倍率（默认 1/5）、随机概率（默认 1/5）、无限制开关与内置演示精英；默认配置与完整说明见 [ELITE_WAVES.md](ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。
+独立官方玩法 MOD `Mods/Official/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 按每波原版僵尸点数预算与最低行贪心配平选怪（可弃置余额、可无限制超支），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，内容 MOD 也可在代码中调用 `EliteWavesApi.RegisterAllowed / RegisterRule / RegisterDefaultAllowed` 直接为自己的精英声明出怪关卡（Owner 隔离、热重载自动清理）；MOD 菜单可切换系统、预算倍率（默认 1/5）、随机概率（默认 1/5）、无限制开关与内置演示精英；默认配置与完整说明见 [ELITE_WAVES.md](../docs/ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。
 
 ## MOD 自定义数据存档（ModSaveApi）
 
-引擎公开 `Lawn.Modding.ModSaveApi`：Board 与全部实体（Zombie/Plant/Projectile/Coin 及非 GameObject 的 LawnMower/GridItem）可按 owner/key/value(string) 写入自定义数据，游戏在原版存档点把追加的 MOD 数据段自动写入存档，读档时按实体持久化 id 自动还原并触发 `ModEvents.LevelLoaded`。写入/删除/清空严格 owner 隔离，读取与枚举全开放（任何 MOD 可读任意 owner）；单值≤64KB、单 owner 单载体≤256KB、单存档段≤1MB，超限/坏段/异常只记日志不影响原版存档；旧档兼容，原版字段与实体布局零改动。系统内置条目同时修复 Zombie 4 个 mMod* 字段与 Plant 4 个 mMod* 字段（精英原型/射击状态/植物形态与计时器）读档丢失，且读档后修复 `nextId`；卸载清内存保留存档数据，池化实体回收清空。使用方法与边界见 [MOD_SAVE_API.md](MOD_SAVE_API.md)；`elite_waves` 系统1已接入，让本波待转化队列与五行点数随存档恢复。
+引擎公开 `Lawn.Modding.ModSaveApi`：Board 与全部实体（Zombie/Plant/Projectile/Coin 及非 GameObject 的 LawnMower/GridItem）可按 owner/key/value(string) 写入自定义数据，游戏在原版存档点把追加的 MOD 数据段自动写入存档，读档时按实体持久化 id 自动还原并触发 `ModEvents.LevelLoaded`。写入/删除/清空严格 owner 隔离，读取与枚举全开放（任何 MOD 可读任意 owner）；单值≤64KB、单 owner 单载体≤256KB、单存档段≤1MB，超限/坏段/异常只记日志不影响原版存档；旧档兼容，原版字段与实体布局零改动。系统内置条目同时修复 Zombie 4 个 mMod* 字段与 Plant 4 个 mMod* 字段（精英原型/射击状态/植物形态与计时器）读档丢失，且读档后修复 `nextId`；卸载清内存保留存档数据，池化实体回收清空。使用方法与边界见 [MOD_SAVE_API.md](../docs/MOD_SAVE_API.md)；`elite_waves` 系统1已接入，让本波待转化队列与五行点数随存档恢复。
 
 ## 植物多形态切换体系
 
-引擎统一提供 Form/Carrier/Scope/Trigger 语言：官方只内置三种——点击已种下的植物（原行为）、关卡外选卡界面长按卡牌选择带入形态、关卡内长按卡槽选择该槽下一次种下的入场形态（植物放下后不能再长按切换）；自动条件（生命/连击/阳光/波次/相邻等）不内置，第三方通过 `ModPlantFormSwitch.RequestSwitch / TrySwitchToNext` 自定义 triggerId 调用。选卡 EntryForm 经 SeedBank/SeedPacket 扩展格式持久化且种下时单向初始化为植物当前形态，运行时切换不回写卡槽；详见 [PLANT_FORM_SWITCHING.md](PLANT_FORM_SWITCHING.md)。
+引擎统一提供 Form/Carrier/Scope/Trigger 语言：官方只内置三种——点击已种下的植物（原行为）、关卡外选卡界面长按卡牌选择带入形态、关卡内长按卡槽选择该槽下一次种下的入场形态（植物放下后不能再长按切换）；自动条件（生命/连击/阳光/波次/相邻等）不内置，第三方通过 `ModPlantFormSwitch.RequestSwitch / TrySwitchToNext` 自定义 triggerId 调用。选卡 EntryForm 经 SeedBank/SeedPacket 扩展格式持久化且种下时单向初始化为植物当前形态，运行时切换不回写卡槽；详见 [PLANT_FORM_SWITCHING.md](../docs/PLANT_FORM_SWITCHING.md)。
 
 ### 通用 FormPool 与精英系统1动态怪
 
-- 多形态新增 `ModPlantFormPoolDefinition` 与 `ModContentRegistry.RegisterPlantFormPool`：`LoadoutForms` 限定选卡主形态池，`SeedBankChildren` 将每个主形态映射到关卡内卡槽可选的次形态池，`ClickGroups` 定义各次形态的点击分支循环组；未配置仍为旧版全形态扁平循环。详见 [PLANT_FORM_SWITCHING.md](PLANT_FORM_SWITCHING.md)。
+- 多形态新增 `ModPlantFormPoolDefinition` 与 `ModContentRegistry.RegisterPlantFormPool`：`LoadoutForms` 限定选卡主形态池，`SeedBankChildren` 将每个主形态映射到关卡内卡槽可选的次形态池，`ClickGroups` 定义各次形态的点击分支循环组；未配置仍为旧版全形态扁平循环。详见 [PLANT_FORM_SWITCHING.md](../docs/PLANT_FORM_SWITCHING.md)。
 - 精英出怪系统1仅处理 `SpawnZombieWave` 按关卡初始 `mZombiesInWave` 计划直接出场的僵尸；关卡中动态出现的未预定僵尸（召唤、墓碑、空投、额外生成等）自动改用系统2随机规则，不消耗系统1待转化队列与行点数；新增 `ModWaveApi.IsPredeterminedWaveSpawn` 查询标记。

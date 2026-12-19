@@ -74,7 +74,7 @@ GetActiveStatusIds()
 
 ## 示例 MOD
 
-[`Mods/Samples/PlantStatusDemo`](Samples/PlantStatusDemo)（id `plant_status_demo`，仅作为 GitHub 示例，默认不部署）：
+[`Mods/Samples/PlantStatusDemo`](../Mods/Samples/PlantStatusDemo)（id `plant_status_demo`，仅作为 GitHub 示例，默认不部署）：
 
 - 注册植物专属减速状态 `plant_status_demo:frost_slow`：持续 420 tick、`SpeedMultiplier=0.5`、蓝色着色。
 - 注册新植物「霜铃花」`plant_status_demo:frost_bell`：视觉复用寒冰射手，每 600 tick 通过 `ModSceneApi.ForEachPlant` 找到同行左右两格内的其它植物并 `ApplyStatus` 施加迟缓。

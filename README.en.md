@@ -65,12 +65,12 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "My Mod" -Depends add_a
 ## Modding documentation
 
 - [MOD system documentation (Chinese)](Mods/README.md)
-- [AddAll API introduction](Mods/ADD_ALL_API.md)
-- [Elite Waves guide (Chinese)](Mods/ELITE_WAVES.md)
-- [Mod custom save data API guide (Chinese)](Mods/MOD_SAVE_API.md)
-- [Optional dependencies & optional API calls (Chinese)](Mods/OPTIONAL_DEPENDENCIES.md)
-- [Engine service contracts (Chinese)](Mods/SERVICE_CONTRACTS.md)
-- [Plant multi-form switching (Chinese)](Mods/PLANT_FORM_SWITCHING.md)
+- [AddAll API introduction](docs/ADD_ALL_API.md)
+- [Elite Waves guide (Chinese)](docs/ELITE_WAVES.md)
+- [Mod custom save data API guide (Chinese)](docs/MOD_SAVE_API.md)
+- [Optional dependencies & optional API calls (Chinese)](docs/OPTIONAL_DEPENDENCIES.md)
+- [Engine service contracts (Chinese)](docs/SERVICE_CONTRACTS.md)
+- [Plant multi-form switching (Chinese)](docs/PLANT_FORM_SWITCHING.md)
 
 Official mods live under `Mods/Official` (`modMenu`, `addAll`, `addAllKit`, `extraLevels`, `elite_waves`, `cheatDebug`). Samples under `Mods/Samples` include `AddAllDemo`, `EliteFormsDemo`, `ContentPackDemo`, `OptionalApiDemo`, `SunflowerBoost`, hook examples and the 73-check `AddAllP0SelfTest`.
 

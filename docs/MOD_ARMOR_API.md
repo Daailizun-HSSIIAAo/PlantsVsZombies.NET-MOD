@@ -1054,6 +1054,6 @@ public static bool TransformZombie(object theZombie, int theArchetypeId,
 
 - [MOD 系统文档](../Mods/README.md)
 - [美术 / 特效 / 音频 API 参考](ART_FX_AUDIO_API.md)（粒子、音效、重动画与图像解析）
-- [MOD 自定义数据存档 API（ModSaveApi）](../Mods/MOD_SAVE_API.md)（与防具存档相互独立）
-- [命名空间化内容与附加形态、存档标号映射](../Mods/NAMESPACED_CONTENT.md)
+- [MOD 自定义数据存档 API（ModSaveApi）](MOD_SAVE_API.md)（与防具存档相互独立）
+- [命名空间化内容与附加形态、存档标号映射](NAMESPACED_CONTENT.md)
 - 设计文档 `MOD_ARMOR_API_DESIGN.md`（仓库外；§4.7 的 `@engine` sys 方案已被实际实现的 v3 防具尾取代，见 §10.3）

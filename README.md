@@ -57,7 +57,7 @@
   - 只读实体视图 `ModSceneApi`（植物/僵尸/子弹枚举、行查询、附近查询、范围遍历与受控动作）；
   - 形态查询与直接设置 `GetFormCount / GetFormNames / SetForm`；
   - 出怪注入 `ModSpawnApi.OnSpawning`（可改类型/行/波次/取消）；
-- 状态效果系统 `ModStatusRegistry`（僵尸 **与植物** 双实体：刷新/延长/叠层、加速/减速/眩晕、周期伤害、植物回复/减伤、冰冻、临时着色、状态变化事件）；植物用法见 [Mods/PLANT_STATUS_API.md](Mods/PLANT_STATUS_API.md)；
+- 状态效果系统 `ModStatusRegistry`（僵尸 **与植物** 双实体：刷新/延长/叠层、加速/减速/眩晕、周期伤害、植物回复/减伤、冰冻、临时着色、状态变化事件）；植物用法见 [docs/PLANT_STATUS_API.md](docs/PLANT_STATUS_API.md)；
   - 子弹数据扩展：溅射、穿透、寿命、命中附加状态；
   - 僵尸变形 `TransformZombie`（保留生命百分比、重算上限、重新触发原型 OnSpawn）；
   - 图鉴：自定义植物/僵尸自动进入原版图鉴画廊，支持自定义标题/描述条目；
@@ -192,13 +192,13 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 开始前请阅读：
 
 - [MOD 系统文档](Mods/README.md)
-- [AddAll API 介绍](Mods/ADD_ALL_API.md)
-- [精英出怪编排（elite_waves）介绍](Mods/ELITE_WAVES.md)
-- [MOD 自定义数据存档 API（ModSaveApi）](Mods/MOD_SAVE_API.md)
-- [可选依赖与可选 API 调用（optionalDependencies）](Mods/OPTIONAL_DEPENDENCIES.md)
-- [引擎服务契约（ModServiceRegistry）](Mods/SERVICE_CONTRACTS.md)
-- [植物多形态切换体系（三种官方方式 + 第三方扩展）](Mods/PLANT_FORM_SWITCHING.md)
-- [命名空间化内容与附加形态、存档标号映射](Mods/NAMESPACED_CONTENT.md)
+- [AddAll API 介绍](docs/ADD_ALL_API.md)
+- [精英出怪编排（elite_waves）介绍](docs/ELITE_WAVES.md)
+- [MOD 自定义数据存档 API（ModSaveApi）](docs/MOD_SAVE_API.md)
+- [可选依赖与可选 API 调用（optionalDependencies）](docs/OPTIONAL_DEPENDENCIES.md)
+- [引擎服务契约（ModServiceRegistry）](docs/SERVICE_CONTRACTS.md)
+- [植物多形态切换体系（三种官方方式 + 第三方扩展）](docs/PLANT_FORM_SWITCHING.md)
+- [命名空间化内容与附加形态、存档标号映射](docs/NAMESPACED_CONTENT.md)
 - [MOD 防具 API（头饰与手持）](docs/MOD_ARMOR_API.md)
 
 ### 最小事件 MOD 示例
@@ -266,11 +266,13 @@ PlantsVsZombies.NET/
 ├── Mods/
 │   ├── Official/             官方外置 MOD 源码
 │   ├── Samples/              示例与自检 MOD
-│   ├── ADD_ALL_API.md        AddAll API 介绍
-│   ├── ELITE_WAVES.md        精英出怪编排说明
-│   ├── MOD_SAVE_API.md       MOD 自定义数据存档 API 介绍
-│   ├── OPTIONAL_DEPENDENCIES.md 可选依赖与可选 API 调用
 │   └── README.md             MOD 使用/制作文档
+├── docs/                      公开 API 与制作说明文档
+│   ├── ADD_ALL_API.md         AddAll API 介绍
+│   ├── ELITE_WAVES.md         精英出怪编排说明
+│   ├── MOD_SAVE_API.md        MOD 自定义数据存档 API 介绍
+│   ├── OPTIONAL_DEPENDENCIES.md 可选依赖与可选 API 调用
+│   └── （其余美术/音频/防具/状态/轨道/形态等 API 文档）
 ├── tools/                    构建、预补丁、Hook 生成、MOD 脚手架与部署脚本
 ├── Assets.zip                游戏资源包（版权归原权利方，不属于 MIT 授权）
 └── LICENSE                   MIT（Copyright © 2021 MnJS）
@@ -306,7 +308,7 @@ PlantsVsZombies.NET/
 - `--mod-verify` 内置「引擎服务契约自检」：覆盖 Typed 服务接口、委托操作、版本/优先级择优、Owner 覆盖与卸载清理。
 - `--mod-verify` 内置「关卡名/僵尸着色自检」：4 项，覆盖自定义关卡 HUD 名称查询、自定义冒险主界面 `6-1…6-10 → 7-1…` 逢十进一编号、僵尸原型着色的应用/清除与读档重套。
 - `--mod-verify` 内置「植物状态效果 API 自检」：**35 项**断言，覆盖僵尸/植物双实体目标过滤、植物 DoT 与治疗封顶、作用速率 0/0.5/2、最强减伤与 DoT 穿透、事件隔离、着色幂等还原、死亡兜底、owner 清理与视图透传；既有僵尸减速/DoT/冰冻/着色路径同步回归。
-- `--mod-verify` 内置「动画轨道控制 API 自检」：**30 项**断言，覆盖轨道/渲染组查询、单轨与前缀显隐、ShowOnlyTrack、图像覆写缺失降级、颜色与播放控制、定义级 `ModTrackRule`、僵尸/植物施加、读档重施加、附件挂接/脱离与卸载保持；用法见 [Mods/ANIM_TRACK_API.md](Mods/ANIM_TRACK_API.md)。
+- `--mod-verify` 内置「动画轨道控制 API 自检」：**30 项**断言，覆盖轨道/渲染组查询、单轨与前缀显隐、ShowOnlyTrack、图像覆写缺失降级、颜色与播放控制、定义级 `ModTrackRule`、僵尸/植物施加、读档重施加、附件挂接/脱离与卸载保持；用法见 [docs/ANIM_TRACK_API.md](docs/ANIM_TRACK_API.md)。
 - `anim_track_demo` 示例见 `Mods/Samples/AnimTrackDemo`（仅 GitHub 源码，默认不部署）。
 - 主界面自定义冒险关卡号统一显示为第 6 章 `6-1、6-2…`；多个 MOD 同时注册冒险模式时点击后弹出按 MOD 分类的选择面板（每页 4 项）。
 - `--mod-verify` 内置「命名空间内容/附加形态/读档标号重映射自检」：8 项，覆盖多 MOD 同名内容隔离、附加形态与多形态池合并、存档命名空间表重映射，以及自定义僵尸原型父子精英层级/有效基础类型/Behaviour 继承/循环检测。

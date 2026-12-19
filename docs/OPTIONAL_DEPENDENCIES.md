@@ -100,7 +100,7 @@ if (ModLoader.TryGetLoadedModAssembly("add_all", out asm))
 
 ## 4. 示例 MOD：`optional_api_demo`
 
-源码：[Mods/Samples/OptionalApiDemo](Samples/OptionalApiDemo/OptionalApiDemoMod.cs)
+源码：[Mods/Samples/OptionalApiDemo](../Mods/Samples/OptionalApiDemo/OptionalApiDemoMod.cs)
 
 - `mod.json`：`dependencies: []`，`optionalDependencies: ["add_all"]`。
 - 入口先检查 `ModLoader.IsModLoaded("add_all")`，再调用隔离的 `OptionalAddAllBridge.RegisterDemonstrationContent()`。

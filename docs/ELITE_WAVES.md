@@ -4,8 +4,8 @@
 
 - **MOD Id**：`elite_waves`
 - **当前版本**：1.0.0
-- **源码**：[Mods/Official/elite_waves](Official/elite_waves/)
-- **默认配置**：[config.json](Official/elite_waves/config.json)
+- **源码**：[Mods/Official/elite_waves](../Mods/Official/elite_waves/)
+- **默认配置**：[config.json](../Mods/Official/elite_waves/config.json)
 
 > `elite_waves` 只负责**出怪编排**，不并入 `add_all`，也不向 `add_all` 添加任何 API。精英原型由内容 MOD（例如 `elite_forms`、`add_all` 兼容的原型注册）提供；同时内置了两个低点数演示精英方便独立试玩，可在 MOD 菜单关闭。
 
@@ -208,4 +208,4 @@ MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量
 
 转化使用 `ModContentRegistry.TransformZombie(zombie, archetypeId, preserveHealthPercent: true, clearStatuses: false)`，会保留位置/行号、映射生命百分比、重新着色并触发精英原型的 `OnSpawn` 及其行为逻辑。精英的周期攻击、召唤、受伤封顶、死亡效果等完全由原型定义/内容 MOD 的行为决定。
 
-需要编写新的精英内容 MOD 时，可参考 [AddAll API 介绍](ADD_ALL_API.md) 与 [EliteFormsDemo](Samples/EliteFormsDemo/EliteFormsMod.cs)。
+需要编写新的精英内容 MOD 时，可参考 [AddAll API 介绍](ADD_ALL_API.md) 与 [EliteFormsDemo](../Mods/Samples/EliteFormsDemo/EliteFormsMod.cs)。
