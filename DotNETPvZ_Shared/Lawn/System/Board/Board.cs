@@ -24,7 +24,7 @@ namespace Lawn
 				b.WriteLong(this.mBoardRandSeed);
 				b.WriteLong(this.mBonusLawnMowersRemaining);
 				b.WriteBoolean(this.mCatapultPlantsUsed);
-				this.mChallenge.SaveToFile(b);
+			this.mChallenge.SaveToFile(b);
 				b.WriteLong(this.mChocolateCollected);
 				b.WriteLong(this.mCobCannonCursorDelayCounter);
 				b.WriteLong(this.mCobCannonMouseX);
@@ -38,7 +38,7 @@ namespace Lawn
 				b.WriteLong(this.mCoinsCollected);
 				b.WriteLong(this.mCollectedCoinStreak);
 				b.WriteLong(this.mCurrentWave);
-				this.mCursorObject.SaveToFile(b);
+			this.mCursorObject.SaveToFile(b);
 				b.WriteBoolean(this.mDaisyMode);
 				b.WriteBoolean(this.mDanceMode);
 				b.WriteLong(this.mDiamondsCollected);
@@ -75,23 +75,23 @@ namespace Lawn
 					}
 				}
 				b.WriteBooleanArray(this.mHelpDisplayed);
-				b.WriteLong((int)this.mHelpIndex);
+			b.WriteLong((int)this.mHelpIndex);
 				b.WriteLong(this.mHugeWaveCountDown);
 				b.WriteLongArray(this.mIceMinX);
-				b.WriteLongArray(this.mIceTimer);
+			b.WriteLongArray(this.mIceTimer);
 				b.WriteLong(this.mIceTrapCounter);
 				b.WriteBoolean(this.mIgnoreMouseUp);
 				b.WriteBoolean(this.mKilledYeti);
 				b.WriteLong(this.mLastBungeeWave);
 				b.WriteLong(this.mLastToolX);
 				b.WriteLong(this.mLastToolY);
-				b.WriteLong(base.mLastWMUpdateCount);
+			b.WriteLong(base.mLastWMUpdateCount);
 				b.WriteLong(this.mLawnMowers.Count);
 				for (int num7 = 0; num7 < this.mLawnMowers.Count; num7++)
 				{
 					this.mLawnMowers[num7].SaveToFile(b); 
 				}
-				b.WriteBoolean(this.mLevelAwardSpawned);
+			b.WriteBoolean(this.mLevelAwardSpawned);
 				b.WriteBoolean(this.mLevelComplete);
 				b.WriteLong(this.mLevelFadeCount);
 				b.WriteString(this.mLevelStr);
@@ -113,12 +113,12 @@ namespace Lawn
 				{
 					this.mPlants[num8].SaveToFile(b);
 				}
-				b.WriteLong(this.mPlantsEaten);
+			b.WriteLong(this.mPlantsEaten);
 				b.WriteLong(this.mPlantsShoveled);
 				b.WriteLong(this.mPlayTimeActiveLevel);
 				b.WriteLong(this.mPlayTimeInactiveLevel);
 				b.WriteLong(this.mPottedPlantsCollected);
-				b.WriteLong(this.mProgressMeterWidth);
+			b.WriteLong(this.mProgressMeterWidth);
 				b.WriteLong(this.mProjectiles.Count);
 				for (int num9 = 0; num9 < this.mProjectiles.Count; num9++) 
 				{
@@ -131,9 +131,9 @@ namespace Lawn
 					this.mRowPickingArray[ind].SaveToFile(b);
 				}
 
-				b.WriteLong(this.mScoreNextMowerCounter);
+			b.WriteLong(this.mScoreNextMowerCounter);
 				b.WriteBoolean(this.mShowShovel);
-				this.mSeedBank.SaveToFile(b);
+			this.mSeedBank.SaveToFile(b);
 				b.WriteLong(this.mSodPosition);
 				b.WriteLong(this.mSpecialGraveStoneX);
 				b.WriteLong(this.mSpecialGraveStoneY);
@@ -150,7 +150,7 @@ namespace Lawn
 				b.WriteLong(this.mZombieCountDown);
 				b.WriteLong(this.mZombieCountDownStart);
 				b.WriteLong(this.mZombieHealthToNextWave);
-				b.WriteLong(this.mZombieHealthWaveStart);
+			b.WriteLong(this.mZombieHealthWaveStart);
 				b.WriteLong(this.mZombies.Count);
 				for (int num11 = 0; num11 < this.mZombies.Count; num11++)
 				{
@@ -10401,8 +10401,11 @@ namespace Lawn
 					num20++;
 				}
 			}
-			if (b.ReadLong() != 0x309)
+			long modSaveCheckPos = b.mData != null ? b.mData.Position : -1;
+			int modSaveCheckValue = b.ReadLong();
+			if (modSaveCheckValue != 0x309)
 			{
+				Lawn.Modding.ModSavePersistence.Log("原版存档校验数不匹配: position=" + modSaveCheckPos + " read=0x" + modSaveCheckValue.ToString("X8") + " expected=0x00000309 fileLength=" + (b.mData != null ? b.mData.Length : -1));
 				throw new Exception("Check number mismatch while loading.");
 			}
 			// 读取追加的 MOD 数据段（旧档/损坏段安全降级为空，不抛出）。

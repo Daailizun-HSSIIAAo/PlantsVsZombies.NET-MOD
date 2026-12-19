@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -19,6 +19,8 @@ namespace Lawn
 			catch (Exception ex)
 			{
 				string message = ex.Message;
+				// 存档读取失败必须留下可见日志：此前异常只被吞掉并返回 false，玩家看到的是存档直接丢失。
+				Lawn.Modding.ModSavePersistence.Log("读档失败(" + theFilePath + "): " + ex);
 				EffectSystem.gEffectSystem.EffectSystemFreeAll();
 				return false;
 			}

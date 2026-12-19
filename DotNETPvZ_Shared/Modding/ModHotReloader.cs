@@ -298,6 +298,7 @@ namespace Lawn.Modding
 						ModAlmanacRegistry.UnregisterByOwner(old.Info.Id);
 						EliteWavesApi.RemoveByOwner(old.Info.Id);
 						ModSavePersistence.PurgeOwner(old.Info.Id);
+						ModServiceRegistry.RemoveByOwner(old.Info.Id);
 					}
 					ModEvents.RemoveHandlersFromAssembly(old.Assembly);
 					ModMenuRegistry.RemoveItemsByOwner(old.Info.Id);

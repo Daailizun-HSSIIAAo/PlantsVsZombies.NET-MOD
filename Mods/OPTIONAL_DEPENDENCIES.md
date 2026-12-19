@@ -117,5 +117,6 @@ PC 验证场景：
 ## 5. 与事件/注册表/开放数据的关系
 
 - **可选共享 API** 适合可选调用 `add_all` 这类 `shared: true` 的大型 API 程序集。
+- **引擎服务契约 `ModServiceRegistry`** 提供更自由的方案：引擎接口或标准 `Func/Action` 委托操作可插拔注册/可选查询，不需要直接引用提供方实现 DLL；详见 [SERVICE_CONTRACTS.md](SERVICE_CONTRACTS.md)。
 - 如果只是内容/事件/数据联动，用 `ModContentRegistry`、`ModEvents`、`ModSaveApi` 开放读取即可，完全不需要共享程序集依赖。
 - `ModMenuRegistry` 是引擎侧 UI 回调注册表，本身不属于可选共享 API 调用；功能 MOD 注册菜单项时也不需要依赖 `modMenu` 的 DLL。

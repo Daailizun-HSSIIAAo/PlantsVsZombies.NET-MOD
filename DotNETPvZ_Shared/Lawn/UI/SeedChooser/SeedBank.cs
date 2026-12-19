@@ -108,16 +108,24 @@ namespace Lawn
 			try
 			{
 				base.SaveToFile(b);
-				b.WriteLong(this.mConveyorBeltCounter);
-				b.WriteLong(this.mCutSceneDarken);
-				b.WriteLong(this.mNumPackets);
-				for (int i = 0; i < this.mSeedPackets.Length; i++)
+				int packetCount = this.mSeedPackets.Length;
+				if (packetCount == 9)
 				{
-					b.WriteBoolean(this.mSeedPackets[i] != null);
-					if (this.mSeedPackets[i] != null)
-					{
-						this.mSeedPackets[i].SaveToFile(b);
-					}
+					// 原生 9 槽布局保持旧格式逐字节不变。
+					b.WriteLong(this.mConveyorBeltCounter);
+					b.WriteLong(this.mCutSceneDarken);
+					b.WriteLong(this.mNumPackets);
+					for (int i = 0; i < packetCount; i++) this.SavePacketSlot(b, i);
+				}
+				else
+				{
+					// 扩容后的卡槽数组：写入魔数 + 实际槽位数，避免读档按默认 9 槽只读 9 个导致后续原版字段错位/丢档。
+					b.WriteLong(SeedBank.SaveMagicExtended);
+					b.WriteLong(packetCount);
+					b.WriteLong(this.mConveyorBeltCounter);
+					b.WriteLong(this.mCutSceneDarken);
+					b.WriteLong(this.mNumPackets);
+					for (int i = 0; i < packetCount; i++) this.SavePacketSlot(b, i);
 				}
 			}
 			catch (Exception ex)
@@ -128,16 +136,37 @@ namespace Lawn
 			return true;
 		}
 
+		private const int SaveMagicExtended = unchecked((int)0x53424B32);
+
+		private void SavePacketSlot(Sexy.Buffer b, int theIndex)
+		{
+			b.WriteBoolean(this.mSeedPackets[theIndex] != null);
+			if (this.mSeedPackets[theIndex] != null) this.mSeedPackets[theIndex].SaveToFile(b);
+		}
+
 		
 		public override bool LoadFromFile(Sexy.Buffer b)
 		{
 			try
 			{
 				base.LoadFromFile(b);
-				this.mConveyorBeltCounter = b.ReadLong();
+				int first = b.ReadLong();
+				int packetCount;
+				if (first == SeedBank.SaveMagicExtended)
+				{
+					packetCount = b.ReadLong();
+					this.EnsureCapacity(Math.Max(9, packetCount));
+					this.mConveyorBeltCounter = b.ReadLong();
+				}
+				else
+				{
+					// 旧存档（含未扩容的原始 9 槽格式）：首字段就是 mConveyorBeltCounter。
+					this.mConveyorBeltCounter = first;
+					packetCount = this.mSeedPackets.Length;
+				}
 				this.mCutSceneDarken = b.ReadLong();
 				this.mNumPackets = b.ReadLong();
-				for (int i = 0; i < this.mSeedPackets.Length; i++)
+				for (int i = 0; i < packetCount; i++)
 				{
 					bool flag = b.ReadBoolean();
 					if (flag)

@@ -38,6 +38,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSavePersistence.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSaveApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSaveSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModServiceRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModServiceSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLayoutConfig.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHooks.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDynamicHooks.cs" />

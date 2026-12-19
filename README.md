@@ -196,6 +196,7 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 - [精英出怪编排（elite_waves）介绍](Mods/ELITE_WAVES.md)
 - [MOD 自定义数据存档 API（ModSaveApi）](Mods/MOD_SAVE_API.md)
 - [可选依赖与可选 API 调用（optionalDependencies）](Mods/OPTIONAL_DEPENDENCIES.md)
+- [引擎服务契约（ModServiceRegistry）](Mods/SERVICE_CONTRACTS.md)
 
 ### 最小事件 MOD 示例
 
@@ -298,6 +299,7 @@ PlantsVsZombies.NET/
 - `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；当前共 **15 个 MOD**（含示例）成功加载。
 - `p0_selftest`：**73 项**断言，覆盖内容注册/句柄/构建器/生命周期/热重载清理、数据包校验、状态/子弹字段、图鉴条目、自定义入口等。
 - `--mod-verify` 内置「MOD 自定义存档自检」：**21 项**断言，覆盖存档段往返、全部实体类型、8 个 mMod* 字段还原、开放读取/写入隔离、64KB/256KB/1MB 上限、坏段降级、nextId 修复、卸载清理与 `LevelLoaded` 事件。
+- `--mod-verify` 内置「引擎服务契约自检」：覆盖 Typed 服务接口、委托操作、版本/优先级择优、Owner 覆盖与卸载清理。
 - Android：已在 MuMu 模拟器与 Android 16 实体手机验证完整管线构建、安装启动、MOD 加载与主要 UI 修复。
 
 自行测试时请以实际日志为准：PC 日志位于 `LAWN.exe` 所在输出目录的 `mods_log.txt`、`mod_verify_report.txt` 及 `Mods/<modId>/*_log.txt`；Android 可用 `adb logcat` 查看 `PVZ-MOD` / `PVZ-IME` / `DOTNET` 标签。
