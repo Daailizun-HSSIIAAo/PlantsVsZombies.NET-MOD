@@ -47,6 +47,8 @@ namespace EliteWaves
 		private static string sLastSummary = "尚未进入关卡";
 		private static Random sRng = new Random();
 		private static int sPoolRetryCooldown;
+		/// <summary>系统1精英点数预算的小数余量（跨波次累积，避免 0.x 点被 int 截断成 0 而永远不出精英）。</summary>
+		private static double sEliteBudgetCarry;
 
 		public static void OnModLoaded(ModInfo theInfo)
 		{
@@ -67,6 +69,7 @@ namespace EliteWaves
 			sCurrentWave = -1;
 			sDemoRegistered = false;
 			sPoolRetryCooldown = 0;
+			sEliteBudgetCarry = 0.0;
 
 			ModConfigRegistry.RegisterChoice(SystemId, "精英出怪系统", new string[] { "系统1：按波次编排", "系统2：随机出怪" }, 0, OnChoiceChanged);
 			ModConfigRegistry.RegisterChoice(BudgetRatioId, "系统1 精英预算倍率", sRatioLabels, 2, OnChoiceChanged);
@@ -106,6 +109,7 @@ namespace EliteWaves
 			sLastSummary = "尚未进入关卡";
 			sDemoRegistered = false;
 			sLoaded = false;
+			sEliteBudgetCarry = 0.0;
 		}
 
 		// ================= 配置读取（回调后下一次使用立即取最新值） =================
@@ -315,6 +319,7 @@ namespace EliteWaves
 			int waves = ModWaveApi.GetNumWaves(sBoard);
 			sEffective = ResolveEffectiveSystem(gm, waves, GetConfiguredSystemIndex());
 			sPoolRetryCooldown = 0;
+			sEliteBudgetCarry = 0.0;
 			sLastSummary = "关卡已开始，等待波次";
 			if (sEffective == EliteWavesEffective.Disabled)
 			{
@@ -338,9 +343,19 @@ namespace EliteWaves
 			{
 				ResolvePoolForBoard(ModSceneQuery.GameMode(sBoard), "WaveStarted 重试解析");
 			}
+			// 1) ModWaveApi 返回的该波僵尸点数已经乘过本关“僵尸点数倍率”；2) 先按系统1预算比例算出基础精英点数（保留小数）；3) 再乘本关“精英点数倍率”。
 			int originalPoints = ModWaveApi.GetWaveZombiePoints(sBoard, wave);
 			int ratioIdx = GetBudgetRatioIndex();
-			int budget = (int)((long)originalPoints * sRatioNum[ratioIdx] / sRatioDen[ratioIdx]);
+			float zMult, eliteMult, effectiveMult; string multOwner;
+			int gm = ModSceneQuery.GameMode(sBoard);
+			int level = ModSceneQuery.Level(sBoard);
+			ModLevelRegistry.TryGetEffectivePointMultipliersForContext(gm, level, ModLevelRegistry.CurrentLevelId, out zMult, out eliteMult, out effectiveMult, out multOwner);
+			if (float.IsNaN(eliteMult) || float.IsInfinity(eliteMult) || eliteMult < 0f) eliteMult = 1f;
+			double rawElitePoints = (double)originalPoints * sRatioNum[ratioIdx] / sRatioDen[ratioIdx];
+			double exactBudget = rawElitePoints * eliteMult + sEliteBudgetCarry;
+			int budget = (int)Math.Floor(exactBudget + 1e-9);
+			sEliteBudgetCarry = exactBudget - budget;
+			if (sEliteBudgetCarry < 0.0) sEliteBudgetCarry = 0.0;
 			int[] plan = ModWaveApi.GetWaveZombiePlan(sBoard, wave);
 			bool unlimited = GetUnlimited();
 			EliteWavesWavePlan result = EliteWavesSystem1.PlanWave(sPool, plan, budget, unlimited, NextUnit);
@@ -358,7 +373,7 @@ namespace EliteWaves
 				if (i > 0) selectedText.Append(", ");
 				selectedText.Append(result.Selected[i].Id).Append("(").Append(result.Selected[i].ElitePoints).Append("点,base=").Append(result.Selected[i].BaseZombieType).Append(")");
 			}
-			sLastSummary = "wave=" + wave + " originalPoints=" + originalPoints + " ratio=" + sRatioLabels[ratioIdx] + " budget=" + budget + " planCount=" + plan.Length + " selected=" + result.Selected.Count + " spent=" + result.Spent + " remaining=" + result.Remaining + " overdraw=" + result.Overdraw;
+			sLastSummary = "wave=" + wave + " zombiePointsAfterMult=" + originalPoints + " zombieMult=" + zMult + " eliteMult=" + eliteMult + " rawElitePoints=" + rawElitePoints.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " ratio=" + sRatioLabels[ratioIdx] + " budget=" + budget + " carry=" + sEliteBudgetCarry.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " planCount=" + plan.Length + " selected=" + result.Selected.Count + " spent=" + result.Spent + " remaining=" + result.Remaining + " overdraw=" + result.Overdraw;
 			EliteWavesLog.Info("[系统1 选怪] " + sLastSummary);
 			EliteWavesLog.Info("[系统1 波次详情] wave=" + wave + " plan=[" + countText.ToString().Trim() + "] selected=[" + selectedText + "] unlimited=" + unlimited + " safetyAborted=" + result.SafetyAborted);
 			SaveStateToBoard();
@@ -434,6 +449,7 @@ namespace EliteWaves
 			sRowPoints = new int[5];
 			sCurrentPlan = null;
 			sPoolRetryCooldown = 0;
+			sEliteBudgetCarry = 0.0;
 			int gm = ModSceneQuery.GameMode(sBoard);
 			int waves = ModWaveApi.GetNumWaves(sBoard);
 			sEffective = ResolveEffectiveSystem(gm, waves, GetConfiguredSystemIndex());
@@ -488,6 +504,7 @@ namespace EliteWaves
 					pending.Add(group);
 				}
 				root["pending"] = pending;
+				root["eliteBudgetCarry"] = sEliteBudgetCarry;
 				root["summary"] = sLastSummary ?? string.Empty;
 				string json = root.ToString(Newtonsoft.Json.Formatting.None);
 				ModSaveApi.SetBoardData(sBoard, StateKey, json);
@@ -547,6 +564,8 @@ namespace EliteWaves
 				sCurrentPlan = plan;
 				sCurrentWave = (int)(root["wave"] ?? -1);
 				sRowPoints = restoredRows;
+				sEliteBudgetCarry = root["eliteBudgetCarry"] != null ? (double)root["eliteBudgetCarry"] : 0.0;
+				if (double.IsNaN(sEliteBudgetCarry) || double.IsInfinity(sEliteBudgetCarry) || sEliteBudgetCarry < 0.0 || sEliteBudgetCarry >= 1.0) sEliteBudgetCarry = 0.0;
 				sLastSummary = (string)(root["summary"] ?? string.Empty);
 				EliteWavesLog.Info("LevelLoaded 已恢复系统1待转化状态: wave=" + sCurrentWave + " pending=" + restoredCount + " rowPoints=[" + string.Join(",", sRowPoints) + "]");
 				return true;
@@ -567,6 +586,7 @@ namespace EliteWaves
 			sEffective = EliteWavesEffective.Disabled;
 			sPool.Clear();
 			sCurrentWave = -1;
+			sEliteBudgetCarry = 0.0;
 		}
 
 		private static void CleanupPending(string theReason)

@@ -119,13 +119,14 @@ ModLevelRegistry.TryGetEffectivePointMultipliersForContext(gameMode, level, cust
 
 - **僵尸点数倍率 `ZombiePointsMultiplier`**：在 `Board.PickZombieWaves` / `ComputeWaveZombiePoints` 规划每波基础点数后、旗波预置与各模式倍率之前缩放每波 `ZombiePicker.mZombiePoints` 预算。原版随机选怪获得更多点数→更多/更强僵尸；`ModWaveApi.GetWaveZombiePoints` 返回缩放后的实际预算。只影响预计划点数预算，不改单个僵尸 `mZombieValue` 定义。
 - **精英点数独立倍率 `ElitePointsMultiplier`**：与僵尸点数分开配置。
-- **精英点数总倍率 = `ZombiePointsMultiplier × ElitePointsMultiplier`**；精英实际点数 = `round(BaseElitePoints × Z × E, AwayFromZero)`。例如两者都设 4：僵尸预算 ×4，1点精英变16点、2点变32点、4点变64点，总倍率16。设 `Z=2,E=3`：预算×2，精英点数×6。
+- **精英点数预算顺序**：先得到乘过僵尸点数倍率的 `scaledWavePoints = round(baseWavePoints × Z)`；再按系统1比例计算基础精英点数预算 `rawEliteBudget = scaledWavePoints × ratioNum / ratioDen`（使用浮点，不截断成0）；最后乘精英点数独立倍率 `E`：`exactBudget = rawEliteBudget × E + 上波小数余量`。因此**精英点数总预算倍率 = Z × E**（相对未乘倍率的原版预算），例如两者都设 4 时总预算 ×16：原始1点僵尸波基础点数为1 → 僵尸点数4 → 基础精英预算0.8 → 精英倍率后3.2，小数余量跨波累积并在读档时恢复，不再因 int 除法变成0。
+- **精英造价保持原版 1/2/4 点**（`ElitePoints`、`BaseElitePoints` 均为原始注册点数，不乘 Z/E）；倍率只放大预算池，所以点数倍率真正转化为更多/更强精英，而不是同时抬高价格互相抵消。系统2的 `1/精英点数` 权重同样使用原始点数。
 - 官方 `elite_waves` 已接入：允许池条目保留 `BaseElitePoints` 原始值，`ElitePoints` 为本关实际生效值（日志同时打印 basePoints/points 与倍率）；系统1预算/花费/行点数、系统2权重和日志全部使用生效值。
 - 两倍率必须为非负有限数值（允许 0；NaN/Infinity/负数抛 `ArgumentException` 且旧设置不变）。支持小数，缩放采用四舍五入 `AwayFromZero` 并防 int 溢出。
 - 同一 Owner+关卡键再次注册替换自己；不同 Owner 冲突时 `Priority` 大者胜，同 Priority 后注册者胜。优先顺序与出怪 API 一致：自定义关卡 Id > `pvz:adventure:<level>` > `pvz:mode:<GameMode>`。
 - `UnregisterByOwner` 同时清理该 MOD 的自定义关卡字段生成的倍率项与手动注册项；未注册默认 1/1（总倍率1）。
 - 倍率在进入/重开关卡生成波次计划时生效；已生成计划的当前盘不会回溯重算。
-- 查询/缩放工具：`TryGetPointMultipliers(levelKey,...)`、`TryGetPointMultipliersForContext(...)`、`TryGetEffectivePointMultipliersForContext(...)`、`ScaleZombiePoints(base,Z)`、`ScaleElitePoints(base,Z,E)`。自检 **16 passed**。
+- 查询/缩放工具：`TryGetPointMultipliers(levelKey,...)`、`TryGetPointMultipliersForContext(...)`、`TryGetEffectivePointMultipliersForContext(...)`、`ScaleZombiePoints(base,Z)`；`ScaleElitePoints(base,Z,E)` 保留为纯数学倍率工具（`base × Z × E`），不再用于系统1精英造价。自检 **16 passed**。
 
 ## 2B. 生成后按类型轮转替换（SetZombieTypes）
 

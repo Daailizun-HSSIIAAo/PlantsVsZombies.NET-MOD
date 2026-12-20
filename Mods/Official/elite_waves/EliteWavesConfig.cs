@@ -15,7 +15,7 @@ namespace EliteWaves
 		public int BaseZombieType;
 		/// <summary>原型自身注册的原始精英点数（未乘关卡倍率）。</summary>
 		public int BaseElitePoints;
-		/// <summary>本关实际生效的精英点数 = round(BaseElitePoints × 僵尸点数总倍率 × 精英点数倍率)。</summary>
+		/// <summary>精英原型自身花费的点数（原版 1/2/4 点制，不乘任何关卡倍率；关卡倍率作用于系统1的精英点数预算）。</summary>
 		public int ElitePoints;
 	}
 
@@ -263,7 +263,8 @@ namespace EliteWaves
 				e.ArchetypeId = archetypeId;
 				e.BaseZombieType = ModContentRegistry.GetZombieEffectiveBaseType(archetypeId);
 				e.BaseElitePoints = def.ElitePoints;
-				e.ElitePoints = ModLevelRegistry.ScaleElitePoints(def.ElitePoints, theZombiePointsMultiplier, theElitePointsMultiplier);
+				// 花费保持原型原始点数；关卡僵尸点数/精英点数倍率仅放大“精英点数预算”，不抬高单个精英的价格。
+				e.ElitePoints = def.ElitePoints;
 				pool.Add(e);
 			}
 			return pool;

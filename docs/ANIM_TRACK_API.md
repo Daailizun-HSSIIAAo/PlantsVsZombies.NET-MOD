@@ -210,7 +210,7 @@ ModProjectileDefinition shot = new ModProjectileDefinition { Id = "my_mod.custom
 ModContentRegistry.RegisterProjectile(shot);
 ```
 
-**选卡界面右侧僵尸预告（普通新僵尸 + 系统2精英预览）：** `ModLevelDefinition.PreviewZombieArchetypeIds` 或 `ModLevelRegistry.RegisterPreviewZombies(levelKey, ids...)` 可为自定义关卡/原版关卡额外注册预告中出现的自定义僵尸（普通新僵尸或精英原型均可）；`CutScene.PlaceStreetZombies` 会按基础原型在右侧预览街景中实例化它们（应用自定义重动画/头部/防具）。官方 `elite_waves` 注册 `EliteWavesApi.PreviewEliteResolver`：对每个预告僵尸按**系统2**机制用当前配置的 `1/N` 概率判定，命中后从本关允许池中按系统2的 `1/生效精英点数` 权重选一个同基础原型精英，以该精英原型展示（仅预览，不改实际波次计划/不占系统1队列）。未命中保持普通/自定义基础原型。
+**选卡界面右侧僵尸预告（普通新僵尸 + 系统2精英预览）：** `ModLevelDefinition.PreviewZombieArchetypeIds` 或 `ModLevelRegistry.RegisterPreviewZombies(levelKey, ids...)` 可为自定义关卡/原版关卡额外注册预告中出现的自定义僵尸（普通新僵尸或精英原型均可）；`CutScene.PlaceStreetZombies` 会按基础原型在右侧预览街景中实例化它们（应用自定义重动画/头部/防具）。官方 `elite_waves` 注册 `EliteWavesApi.PreviewEliteResolver`：对每个预告僵尸按**系统2**机制用当前配置的 `1/N` 概率判定，命中后从本关允许池中按系统2的 `1/原始精英点数` 权重选一个同基础原型精英，以该精英原型展示（仅预览，不改实际波次计划/不占系统1队列）。未命中保持普通/自定义基础原型。
 
 ### 任意自定义轨迹（sin / cos / 螺旋 / 追踪等）
 

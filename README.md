@@ -318,7 +318,7 @@ PlantsVsZombies.NET/
 
 **自定义子弹轨迹：** `ModProjectileDefinition.Trajectory` / `TrajectoryInitialize` / `TrajectoryUpdate`（或 `ModProjectileTrajectory` 子类）+ `ModProjectileContext.OriginX/Y/Z / X/Y/Z / Age / FromZombie` 支持 sin/cos/螺旋等任意函数轨迹，轨迹回调最终坐标后走原版命中/穿透/离屏检测；AddAll 提供 `.Trajectory(...)`。详见 [docs/ANIM_TRACK_API.md](docs/ANIM_TRACK_API.md)。
 
-**关卡点数倍率：** `ModLevelDefinition.ZombiePointsMultiplier / ElitePointsMultiplier` 与 `ModLevelRegistry.RegisterPointMultipliers / ClearPointMultipliers / TryGetEffectivePointMultipliersForContext` 支持自定义关卡与原版关卡分别设置僵尸点数倍率和精英点数倍率，精英总点数倍率=两者相乘（4×4=16）；`elite_waves` 已使用生效精英点数。详见 [docs/LEVEL_SPAWN_API.md](docs/LEVEL_SPAWN_API.md)。
+**关卡点数倍率：** `ModLevelDefinition.ZombiePointsMultiplier / ElitePointsMultiplier` 与 `ModLevelRegistry.RegisterPointMultipliers / ClearPointMultipliers / TryGetEffectivePointMultipliersForContext` 支持自定义关卡与原版关卡分别设置僵尸点数倍率和精英点数倍率；系统1精英预算在僵尸点数乘倍率后按比例计算并保留小数余量，再乘精英点数倍率（总预算倍率=两者相乘，4×4=16），精英造价保持原始1/2/4点。详见 [docs/LEVEL_SPAWN_API.md](docs/LEVEL_SPAWN_API.md)。
 - 原生 `.xnb` 重动画并行加载与 MOD 字体注册（SpriteFont XNB + TTF/OTF 运行时栅格化）已实现，详见 [docs/FONT_XNB_API.md](docs/FONT_XNB_API.md)。
 - 重动画现已同时支持社区原始 XML `.reanim` 与 PC `.reanim.compiled`（含 MOD `RegisterReanimFromFile` / `LoadNativeReanimFiles` 与资源包覆盖），详见 [docs/ART_FX_AUDIO_API.md](docs/ART_FX_AUDIO_API.md)。
 - 关卡出怪/精英类型修改 API：`ModLevelSpawnApi.SetAllowedZombieTypes` 自定义本关允许出怪表（原版加权随机池），`SetZombieTypes / SetWaveZombiePlan(s) / SetEliteTypes` 可针对原版关卡或自定义关卡覆盖普通波次类型、直接指定每波完整出怪列表与精英允许池，支持跨 MOD 修改、优先级与热重载清理，详见 [docs/LEVEL_SPAWN_API.md](docs/LEVEL_SPAWN_API.md)。

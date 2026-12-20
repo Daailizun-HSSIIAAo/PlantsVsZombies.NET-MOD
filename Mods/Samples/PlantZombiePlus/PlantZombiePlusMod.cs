@@ -338,7 +338,7 @@ namespace PlantZombiePlus
 				check(mini != null && mini.Name == "植物僵尸3" && mini.Category == ModLevelCategory.MiniGame && mini.TemplateGameMode == (int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2 && mini.ZombiePointsMultiplier == 4f && mini.ElitePointsMultiplier == 4f, "mini game 植物僵尸3 registered with 4x zombie points and 4x elite points");
 				float mz, me, meff; string mowner;
 				bool mhit = ModLevelRegistry.TryGetEffectivePointMultipliersForContext((int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2, 1, MiniGame3LevelId, out mz, out me, out meff, out mowner);
-				check(mhit && mowner == ModId && mz == 4f && me == 4f && meff == 16f && ModLevelRegistry.ScaleElitePoints(1, mz, me) == 16 && ModLevelRegistry.ScaleElitePoints(2, mz, me) == 32 && ModLevelRegistry.ScaleElitePoints(4, mz, me) == 64, "植物僵尸3 effective multipliers: zombie 4x, elite raw 4x, effective elite 16x (1/2/4 -> 16/32/64)");
+				check(mhit && mowner == ModId && mz == 4f && me == 4f && meff == 16f && ModLevelRegistry.ScaleZombiePoints(1, mz) == 4, "植物僵尸3 multipliers: zombiePoints 4x, elitePoints 4x, elite budget total 16x (elite costs stay base 1/2/4)");
 				string[] mAllowed; bool mAllowedOk = ModLevelRegistry.TryGetAllowedEliteIdsForLevel(MiniGame3LevelId, out mAllowed) && mAllowed != null && mAllowed.Length == 36;
 				if (mAllowedOk) foreach (string id in mAllowed) { if (!sEliteIds.Contains(id)) { mAllowedOk = false; break; } }
 				string[] mPreviewIds = ModLevelRegistry.GetPreviewZombieArchetypeIdsForContext((int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2, 1, MiniGame3LevelId);
