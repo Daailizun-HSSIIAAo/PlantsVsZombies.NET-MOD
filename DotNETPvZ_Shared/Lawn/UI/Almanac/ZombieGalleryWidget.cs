@@ -58,7 +58,11 @@ namespace Lawn
 		public Lawn.Modding.ModZombieArchetypeDefinition[] GetCustomZombies()
 		{
 			System.Collections.Generic.List<Lawn.Modding.ModZombieArchetypeDefinition> list = new System.Collections.Generic.List<Lawn.Modding.ModZombieArchetypeDefinition>();
-			foreach (Lawn.Modding.ModZombieArchetypeDefinition d in Lawn.Modding.ModContentRegistry.GetZombieArchetypes()) if (Lawn.Modding.ModAlmanacRegistry.IsZombieVisibleInAlmanac(d)) list.Add(d);
+			bool seedPreview = this.mDialog != null && this.mDialog.mShowSeedPreviewCustomZombies;
+			foreach (Lawn.Modding.ModZombieArchetypeDefinition d in Lawn.Modding.ModContentRegistry.GetZombieArchetypes())
+			{
+				if (seedPreview ? Lawn.Modding.ModAlmanacRegistry.IsZombieVisibleInSeedPreview(d) : Lawn.Modding.ModAlmanacRegistry.IsZombieVisibleInAlmanac(d)) list.Add(d);
+			}
 			return list.ToArray();
 		}
 

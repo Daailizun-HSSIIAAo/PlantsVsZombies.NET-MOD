@@ -278,6 +278,6 @@ def.TrackRules = new List<ModTrackRule>
 
 `LAWN.exe --mod-verify` 内置「动画轨道控制 API 自检」：**30 passed**，覆盖查询、单轨/前缀显隐、渲染组与 ShowOnly、图像缺失降级、单轨/整体色、变速/循环/播放/帧层、定义级规则、僵尸与植物施加、载档重施加、附件挂接脱离、卸载保持。
 
-「自定义实体动画 API 自检」：**16 passed**，覆盖自定义重动画注册/轨道查询、`SetBodyAnimation` 替换僵尸与植物主体、`AttachAnimation` 挂接自定义头部及偏移/镜像/旋转、附件层轨道查询与 `PlayAttachmentAnimation` 投掷层→待机层切换、二次替换回收旧轨道/旧附件、定义级 `Animations` 在 `ApplyZombieArchetype` / `InitPlant` 的集成、子精英继承、非法轨道/Id 安全拒绝。
+「自定义实体动画 API 自检」：**18 passed**，覆盖自定义重动画注册/轨道查询、`SetBodyAnimation` 替换僵尸与植物主体（保留 `mIsAttachment` 防止实体主体被 EffectSystem 在左上角重复绘制；按 `_ground` 是否存在选择行走层或回退 `mVelX` 位移）、`AttachAnimation` 挂接自定义头部及偏移/镜像/旋转、附件层轨道查询与 `PlayAttachmentAnimation` 投掷层→待机层切换、二次替换回收旧轨道/旧附件、定义级 `Animations` 在 `ApplyZombieArchetype` / `InitPlant` 的集成、子精英继承、非法轨道/Id 安全拒绝。
 
 「自定义子弹抛射行为自检」：**7 passed**（范围见上节）。原版式抛物线物理与落地/碰撞/格子高度使用引擎 `UpdateLobMotion()` 真实路径；自动瞄准与旋转仅为初始化覆盖，无窗口环境未对真实关卡渲染逐帧目测。

@@ -121,6 +121,8 @@ namespace PvZ.Modding.AddAll
 		public ZombieBuilder ShowInAlmanac(bool v = true) { this.mDef.AlmanacVisibility = v ? ModAlmanacVisibility.Show : ModAlmanacVisibility.Hide; return this; }
 		/// <summary>强制不在图鉴显示（新僵尸默认显示，可用此隐藏）。</summary>
 		public ZombieBuilder HideInAlmanac() { this.mDef.AlmanacVisibility = ModAlmanacVisibility.Hide; return this; }
+		/// <summary>是否在选卡界面僵尸预览中展示（普通新僵尸默认展示，可设 false 隐藏；精英默认仅图鉴可见时展示）。</summary>
+		public ZombieBuilder ShowInSeedPreview(bool v = true) { this.mDef.ShowInSeedPreview = v; return this; }
 		public ZombieBuilder HealthScale(float v) { this.mDef.HealthScale = v; return this; }
 		public ZombieBuilder BonusHealth(int v) { this.mDef.BonusHealth = v; return this; }
 		public ZombieBuilder Speed(float v) { this.mDef.SpeedScale = v; return this; }

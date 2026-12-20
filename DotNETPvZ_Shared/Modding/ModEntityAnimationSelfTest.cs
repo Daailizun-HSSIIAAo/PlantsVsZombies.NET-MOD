@@ -86,10 +86,15 @@ namespace Lawn.Modding
 				const string headJson = @"{""id"":""hero_head"",""fps"":18,""tracks"":[
 					{""name"":""anim_idle"",""frames"":[{""x"":5,""y"":-3,""duration"":0.1},{""x"":6,""y"":-3,""duration"":0.1}]},
 					{""name"":""anim_shooting"",""frames"":[{""x"":5,""y"":-3,""duration"":0.1},{""x"":5,""y"":-9,""duration"":0.1}]}]}";
+				const string walkJson = @"{""id"":""walk_body"",""fps"":12,""tracks"":[
+					{""name"":""anim_idle"",""frames"":[{""x"":0,""duration"":0.1},{""x"":1,""duration"":0.1}]},
+					{""name"":""anim_walk2"",""frames"":[{""x"":0,""duration"":0.1},{""x"":4,""duration"":0.1}]},
+					{""name"":""_ground"",""frames"":[{""x"":0,""duration"":0.1},{""x"":10,""duration"":0.1}]}]}";
 				using (ModContext.Activate(new ModOwner(Owner, "EntityAnimSelfTest", typeof(ModEntityAnimationSelfTest).Assembly)))
 				{
 					ModReanimRegistry.RegisterReanimFromJson(bodyJson);
 					ModReanimRegistry.RegisterReanimFromJson(headJson);
+					ModReanimRegistry.RegisterReanimFromJson(walkJson);
 				}
 				string bodyId = Owner + ":hero_body";
 				string headId = Owner + ":hero_head";
@@ -157,6 +162,14 @@ namespace Lawn.Modding
 				try { ModContentRegistry.InitPlant(pDef); plantInitOk = true; } catch { plantInitOk = false; }
 				finally { ModContentRegistry.SetFormTintEnabled(true); }
 				Expect(plantInitOk && HasTrack(pDef.mBodyReanimID, "anim_head_socket") && HasAttachment(pDef.mBodyReanimID, "anim_head_socket", "anim_idle", out attachedHead), "custom plant definition applies body/head Animations in InitPlant");
+
+				// 回归：主体重动画必须保留 mIsAttachment=true（否则 EffectSystem 会在左上角重复更新/绘制），并在有 _ground 时选择行走层。
+				Reanimation walkAnim = MakeAnim("anim_idle", "_ground"); walkAnim.mIsAttachment = true;
+				Zombie walkZombie = Carrier(walkAnim); walkZombie.mBoard = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
+				Expect(ModEntityAnimationApi.SetBodyAnimation(walkZombie, Owner + ":walk_body", "anim_idle") && walkAnim.mIsAttachment && walkZombie.mHasGroundTrack && HasTrack(walkAnim, "anim_walk2") && HasTrack(walkAnim, "_ground") && walkAnim.mLoopType == ReanimLoopType.REANIM_LOOP,
+					"zombie body replacement preserves mIsAttachment (no top-left EffectSystem ghost) and selects walk layer when _ground exists");
+				Expect(ModEntityAnimationApi.SetBodyAnimation(walkZombie, bodyId, "anim_idle") && walkAnim.mIsAttachment && !walkZombie.mHasGroundTrack && HasTrack(walkAnim, "anim_head_socket"),
+					"body without _ground clears mHasGroundTrack so movement falls back to mVelX and still preserves mIsAttachment");
 
 				// 再次替换主体时旧的自定义附件被清理，新定义成为当前主体
 				Expect(ModEntityAnimationApi.SetBodyAnimation(zDef, headId, "anim_idle", ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 24f) && HasTrack(zDefAnim, "anim_idle") && !HasTrack(zDefAnim, "anim_head_socket")

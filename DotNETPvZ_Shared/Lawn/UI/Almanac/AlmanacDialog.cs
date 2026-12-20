@@ -23,6 +23,8 @@ namespace Lawn
 		{
 			this.mApp = (LawnApp)GlobalStaticVars.gSexyAppBase;
 			this.mListener = theListener;
+			// 从选卡界面打开的图鉴同时承担“僵尸预览”：展示默认对图鉴隐藏的普通新僵尸（精英仍按图鉴可见性）。
+			this.mShowSeedPreviewCustomZombies = theListener is SeedChooserScreen;
 			this.mOpenPage = AlmanacPage.ALMANAC_PAGE_INDEX;
 			this.mSelectedSeed = SeedType.SEED_PEASHOOTER;
 			this.mSelectedZombie = ZombieType.ZOMBIE_NORMAL;
@@ -579,11 +581,17 @@ namespace Lawn
 			if (this.mSelectedCustomArchetypeId > 0)
 			{
 				Lawn.Modding.ModZombieArchetypeDefinition customDef = Lawn.Modding.ModContentRegistry.GetZombieArchetype(this.mSelectedCustomArchetypeId);
-				if (customDef == null || !Lawn.Modding.ModAlmanacRegistry.IsZombieVisibleInAlmanac(customDef)) { this.mSelectedCustomArchetypeId = 0; customDef = null; }
+				if (customDef == null || !this.IsCustomZombieSelectable(customDef)) { this.mSelectedCustomArchetypeId = 0; customDef = null; }
 				ZombieType visualBase = customDef != null ? (ZombieType)Math.Max(0, Math.Min((int)ZombieType.ZOMBIE_BOSS, customDef.BaseZombieType)) : this.mSelectedZombie;
 				this.mZombie.ZombieInitialize(0, visualBase, false, null, GameConstants.ZOMBIE_WAVE_UI);
 				if (customDef != null)
 				{
+					try
+					{
+						if (customDef.Animations != null && customDef.Animations.Count > 0) Lawn.Modding.ModEntityAnimationApi.ApplyBindings(this.mZombie, customDef.Animations, customDef.OwnerId);
+						if (customDef.TrackRules != null && customDef.TrackRules.Count > 0) Lawn.Modding.ModAnimTrackApi.ApplyTrackRules(this.mZombie, customDef.TrackRules);
+					}
+					catch { }
 					this.mZombie.mScaleZombie = 1f;
 					this.mZombie.mPosX = (float)Constants.Almanac_ZombiePosition.X;
 					this.mZombie.mPosY = (float)Constants.Almanac_ZombiePosition.Y;
@@ -742,10 +750,16 @@ namespace Lawn
 		public void CustomZombieSelected(int theArchetypeId)
 		{
 			Lawn.Modding.ModZombieArchetypeDefinition def = Lawn.Modding.ModContentRegistry.GetZombieArchetype(theArchetypeId);
-			if (def == null || !Lawn.Modding.ModAlmanacRegistry.IsZombieVisibleInAlmanac(def)) return;
+			if (def == null || !this.IsCustomZombieSelectable(def)) return;
 			this.mSelectedCustomArchetypeId = theArchetypeId;
 			this.SetupZombie();
 			this.mApp.PlaySample(Resources.SOUND_TAP);
+		}
+
+		private bool IsCustomZombieSelectable(Lawn.Modding.ModZombieArchetypeDefinition theDef)
+		{
+			if (theDef == null || !theDef.IsActive) return false;
+			return this.mShowSeedPreviewCustomZombies ? Lawn.Modding.ModAlmanacRegistry.IsZombieVisibleInSeedPreview(theDef) : Lawn.Modding.ModAlmanacRegistry.IsZombieVisibleInAlmanac(theDef);
 		}
 
 		
@@ -808,6 +822,7 @@ namespace Lawn
 
 		
 		public ZombieGalleryWidget mZombieGalleryWidget;
+		public bool mShowSeedPreviewCustomZombies;
 
 		
 		public GameButton mCloseButton;

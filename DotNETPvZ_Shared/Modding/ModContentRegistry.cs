@@ -190,6 +190,8 @@ namespace Lawn.Modding
 		public int ElitePoints = 1;
 		/// <summary>图鉴显示策略：Auto=精英默认不显示、普通新僵尸默认显示；Show=强制显示（可用自动文案或 ModAlmanacEntry 自写文案）；Hide=强制隐藏。</summary>
 		public ModAlmanacVisibility AlmanacVisibility = ModAlmanacVisibility.Auto;
+		/// <summary>是否出现在选卡界面的僵尸预览中：普通新僵尸默认显示（即使 AlmanacVisibility=Hide 不进图鉴，也可在选卡预览展示）；精英默认仅当在图鉴可见时出现。设为 false 可从预览隐藏。</summary>
+		public bool ShowInSeedPreview = true;
 		public float HealthScale = 1f;
 		public int BonusHealth;
 		public float SpeedScale = 1f;

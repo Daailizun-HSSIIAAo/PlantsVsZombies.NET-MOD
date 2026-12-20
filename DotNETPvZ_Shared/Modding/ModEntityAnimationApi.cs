@@ -152,7 +152,19 @@ namespace Lawn.Modding
 					anim = created;
 				}
 				anim.ReanimationReplaceDefinition(def, original, token);
-				PlayOn(anim, def, original, playTrack, loopType, animRate);
+				if (z != null)
+				{
+					// 原版僵尸行走位移由本体重动画的 _ground 轨道逐帧速度驱动；换成没有地面轨道的自定义动画时回退 mVelX 位移。
+					z.mHasGroundTrack = anim.TrackExists(Reanimation.ReanimTrackId__ground);
+				}
+				string chosenPlayTrack = playTrack;
+				if (z != null && z.mBoard != null && (string.IsNullOrWhiteSpace(chosenPlayTrack) || string.Equals(chosenPlayTrack, "anim_idle", StringComparison.OrdinalIgnoreCase)))
+				{
+					// 已上场的僵尸主体不能停在 idle 层：没有行走帧时 _ground 速度=0，会让整个僵尸看起来不移动。
+					if (anim.TrackExists("anim_walk2")) chosenPlayTrack = "anim_walk2";
+					else if (anim.TrackExists("anim_walk")) chosenPlayTrack = "anim_walk";
+				}
+				PlayOn(anim, def, original, chosenPlayTrack, loopType, animRate);
 				if (z != null) { z.mOrginalAnimRate = anim.mAnimRate; try { z.UpdateAnimSpeed(); } catch { } }
 				Log("SetBody", (z != null ? "zombie" : "plant") + " -> " + canonical + " play=" + (playTrack ?? "auto") + " rate=" + anim.mAnimRate);
 				return true;

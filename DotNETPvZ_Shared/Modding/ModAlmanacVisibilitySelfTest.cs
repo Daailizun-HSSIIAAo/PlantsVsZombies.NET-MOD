@@ -24,6 +24,12 @@ namespace Lawn.Modding
 					int childElite = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition { Id = "almanac_visibility_selftest.child_elite", Name = "子精英", ElitePoints = 0, ParentArchetypeId = "almanac_visibility_selftest.new_zombie" });
 					Expect(ModAlmanacRegistry.IsZombieVisibleInAlmanac(newZ) && !ModAlmanacRegistry.IsZombieVisibleInAlmanac(elite) && ModAlmanacRegistry.IsZombieVisibleInAlmanac(shownElite) && !ModAlmanacRegistry.IsZombieVisibleInAlmanac(hiddenNew) && !ModAlmanacRegistry.IsZombieVisibleInAlmanac(childElite),
 						"defaults: new zombie visible; elite/child elite hidden; explicit Show/Hide override");
+					Expect(ModAlmanacRegistry.IsZombieVisibleInSeedPreview(newZ) && ModAlmanacRegistry.IsZombieVisibleInSeedPreview(hiddenNew) && !ModAlmanacRegistry.IsZombieVisibleInSeedPreview(elite) && ModAlmanacRegistry.IsZombieVisibleInSeedPreview(shownElite) && !ModAlmanacRegistry.IsZombieVisibleInSeedPreview(childElite),
+						"seed preview independent from almanac: hidden new zombie still shown in preview; default hidden elite not shown; explicitly shown elite shown");
+					ModZombieArchetypeDefinition hiddenNewDef = ModContentRegistry.GetZombieArchetype(hiddenNew);
+					hiddenNewDef.ShowInSeedPreview = false;
+					Expect(!ModAlmanacRegistry.IsZombieVisibleInSeedPreview(hiddenNewDef) && !ModAlmanacRegistry.IsZombieVisibleInAlmanac(hiddenNewDef), "ShowInSeedPreview=false explicitly hides new zombie from preview without changing almanac flag");
+					hiddenNewDef.ShowInSeedPreview = true;
 					Expect(ModAlmanacRegistry.IsZombieVisibleInAlmanac(newZ) && ModAlmanacRegistry.IsEliteZombieArchetype(ModContentRegistry.GetZombieArchetype(elite)) && !ModAlmanacRegistry.IsEliteZombieArchetype(ModContentRegistry.GetZombieArchetype(newZ)) && ModAlmanacRegistry.IsEliteZombieArchetype(ModContentRegistry.GetZombieArchetype(childElite)),
 						"elite classification by ElitePoints>0 or ParentArchetypeId");
 					Expect(ModAlmanacRegistry.GetZombieTitle(newZ) == "新僵尸" && ModAlmanacRegistry.GetZombieDescription(newZ).Contains("普通新僵尸说明") && ModAlmanacRegistry.GetZombieTitle(elite) == "默认隐藏精英" && ModAlmanacRegistry.GetZombieDescription(elite).Contains("精英自动说明") && ModAlmanacRegistry.GetZombieDescription(elite).Contains("精英点数: 1"),
@@ -55,5 +61,6 @@ namespace Lawn.Modding
 			theReport.AppendLine("图鉴可见性默认与自定义文案自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（新僵尸默认显示 / 精英及子精英默认隐藏 / Show·Hide·Auto / ElitePoints与Parent判定 / 自动标题描述 / 自写条目全量或部分覆盖 / 运行时切换可见性 / 停用不可见）"));
 			return failed == 0;
 		}
+
 	}
 }

@@ -51,6 +51,22 @@ namespace Lawn.Modding
 			return IsZombieVisibleInAlmanac(def);
 		}
 
+		/// <summary>
+		/// 选卡界面僵尸预览的可见性（与主图鉴独立）：普通新僵尸默认展示，即使为避免进入图鉴而设为 Hide 也仍在预览展示；
+		/// 精英默认不展示（仅 AlmanacVisibility.Show 时可出现）；ShowInSeedPreview=false 明确从预览隐藏。
+		/// </summary>
+		public static bool IsZombieVisibleInSeedPreview(ModZombieArchetypeDefinition theDefinition)
+		{
+			if (theDefinition == null || !theDefinition.IsActive || !theDefinition.ShowInSeedPreview) return false;
+			if (IsEliteZombieArchetype(theDefinition)) return IsZombieVisibleInAlmanac(theDefinition);
+			return true;
+		}
+
+		public static bool IsZombieVisibleInSeedPreview(int theArchetypeId)
+		{
+			return IsZombieVisibleInSeedPreview(ModContentRegistry.GetZombieArchetype(theArchetypeId));
+		}
+
 		/// <summary>按命名空间 Id（或当前 Owner 的本地 Id）设置图鉴可见性；原型不存在返回 false。</summary>
 		public static bool SetZombieVisibility(string theZombieId, ModAlmanacVisibility theVisibility)
 		{

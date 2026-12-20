@@ -266,9 +266,19 @@ namespace Lawn
 				}
 				try
 				{
+					object oldBoard = this.mApp.mBoard;
+					object oldChooser = this.mApp.mSeedChooserScreen;
+					GameScenes oldScene = this.mApp.mGameScene;
 					if (featureItem.Callback != null)
 					{
 						featureItem.Callback();
+					}
+					// 功能项可能启动关卡/切换场景：此时必须关闭 MOD 详情（及主菜单）模态框，避免遮挡/抢占新场景的选卡界面导致卡槽与卡包不显示。
+					if (!object.ReferenceEquals(oldBoard, this.mApp.mBoard) || !object.ReferenceEquals(oldChooser, this.mApp.mSeedChooserScreen) || oldScene != this.mApp.mGameScene)
+					{
+						try { this.mApp.KillModDetailDialog(); } catch { }
+						try { this.mApp.KillModMenuDialog(); } catch { }
+						return;
 					}
 					this.SetStatus("已执行：" + featureItem.Label);
 				}

@@ -184,6 +184,7 @@ ModContentRegistry.TransformZombie(zombie, thrower, preserveHealthPercent: true,
 - `ModAlmanacVisibility.Auto`（默认）：**精英原型默认隐藏**（`ElitePoints > 0` 或设置了 `ParentArchetypeId` 的子精英）；普通新僵尸（`ElitePoints = 0` 且无父级）默认显示。
 - `ModAlmanacVisibility.Show`：强制显示（精英也可展示）。
 - `ModAlmanacVisibility.Hide`：强制隐藏（新僵尸也可不进图鉴）。
+- `ShowInSeedPreview`（默认 `true`）：选卡界面僵尸预览的独立开关。普通新僵尸即使在图鉴 `Hide` 也会默认出现在选卡预览；精英默认仅在图鉴可见（`Show`）时出现；设 `false` 可从预览隐藏。AddAll 构建器提供 `.ShowInSeedPreview(bool)`。
 
 ```csharp
 // 精英默认隐藏；想让它在图鉴展示：

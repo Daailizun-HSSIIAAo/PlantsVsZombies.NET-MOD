@@ -186,7 +186,8 @@ namespace Sexy.TodLib
             this.mLoopCount = 0;
             this.mFrameStart = 0;
             this.mFrameBasePose = -1;
-            this.mIsAttachment = false;
+            // 保留 mIsAttachment：僵尸/植物主体由实体自己的 UpdateReanim 驱动并绘制；
+            // 若误置为 false，EffectSystem 会把主体当成顶级特效在 (0,0) 额外更新/绘制。
             if (theDefinition.mTrackCount > 0 && theDefinition.mTracks != null && theDefinition.mTracks.Length > 0)
             {
                 this.EnsureTrackCapacity((int)theDefinition.mTrackCount);
