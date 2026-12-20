@@ -34,6 +34,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDebugApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelEliteSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelSpawnApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelSpawnSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModTextInputApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantDamageApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModContext.cs" />

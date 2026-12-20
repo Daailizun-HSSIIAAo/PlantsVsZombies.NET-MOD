@@ -1,0 +1,339 @@
+// Per-level spawn type overrides: ordinary ZombieType plans and elite archetype allowlists.
+// Rules are independent per contribution field, owner-scoped for cleanup, and may target
+// both vanilla levels and other MODs' custom levels (no level-owner restriction).
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Text;
+
+namespace Lawn.Modding
+{
+	/// <summary>Snapshot of one per-level spawn contribution (either ZombieTypes or EliteTypes is non-null).</summary>
+	public sealed class ModLevelSpawnRule
+	{
+		public string OwnerId = string.Empty;
+		public string LevelKey = string.Empty;
+		public int Priority;
+		/// <summary>Non-null: this rule replaces the level's ordinary wave zombie types (empty = no regular zombies).</summary>
+		public int[] ZombieTypes;
+		/// <summary>Non-null: this rule replaces the level's allowed elite archetype ids (empty = no elites).</summary>
+		public string[] EliteTypes;
+	}
+
+	/// <summary>
+	/// Public per-level spawn override registry.
+	/// Target keys: any registered/unregistered custom level id, or helper keys from
+	/// <see cref="AdventureLevelKey"/>/<see cref="GameModeKey"/>.
+	/// Ordinary zombie types and elite type lists resolve independently; among rules for the same
+	/// field, higher Priority wins, equal Priority means most recent registration wins.
+	/// </summary>
+	public static class ModLevelSpawnApi
+	{
+		public const string AdventureKeyPrefix = "pvz:adventure:";
+		public const string GameModeKeyPrefix = "pvz:mode:";
+
+		private sealed class Entry
+		{
+			public string OwnerId, LevelKey;
+			public bool IsElite;
+			public int Priority;
+			public long Sequence;
+			public int[] ZombieTypes;
+			public string[] EliteTypes;
+		}
+
+		private static readonly object sLock = new object();
+		private static readonly Dictionary<string, Entry> sEntries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+		private static long sNextSequence;
+
+		private static void Log(string msg) { try { ModDiagnostics.Log("Spawn", msg); } catch { } }
+
+		/// <summary>原版冒险/QuickPlay 1..50 关键："pvz:adventure:&lt;level&gt;"。</summary>
+		public static string AdventureLevelKey(int theLevel)
+		{
+			if (theLevel < 1 || theLevel > 50) throw new ArgumentOutOfRangeException(nameof(theLevel), "冒险/QuickPlay 关号必须在 1..50");
+			return AdventureKeyPrefix + theLevel.ToString(System.Globalization.CultureInfo.InvariantCulture);
+		}
+
+		/// <summary>原版 GameMode 关键："pvz:mode:&lt;GameMode枚举名&gt;"（覆盖该模式关卡；冒险/QuickPlay 更推荐按关号键）。</summary>
+		public static string GameModeKey(GameMode theMode)
+		{
+			if (!Enum.IsDefined(typeof(GameMode), theMode)) throw new ArgumentException("无效的 GameMode: " + theMode, nameof(theMode));
+			return GameModeKeyPrefix + theMode.ToString();
+		}
+
+		/// <summary>当前棋盘对应的关卡键：自定义关卡返回其注册 Id，原版冒险/QuickPlay 返回 pvz:adventure:level，其它返回 pvz:mode:模式名。</summary>
+		public static string GetLevelKeyForBoard(object theBoard)
+		{
+			Board board = theBoard as Board;
+			if (board == null || board.mApp == null) return null;
+			string custom = ModLevelRegistry.CurrentLevelId;
+			if (!string.IsNullOrEmpty(custom)) return custom.Trim();
+			GameMode mode = board.mApp.mGameMode;
+			if (mode == GameMode.GAMEMODE_ADVENTURE || (mode >= GameMode.GAMEMODE_QUICKPLAY_1 && mode <= GameMode.GAMEMODE_QUICKPLAY_50))
+			{
+				int lv = Math.Max(1, Math.Min(50, board.mLevel));
+				return AdventureLevelKey(lv);
+			}
+			return GameModeKey(mode);
+		}
+
+		private static string NormalizeLevelKey(string theLevelKey)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey)) throw new ArgumentException("关卡键不能为空", nameof(theLevelKey));
+			return theLevelKey.Trim();
+		}
+
+		private static string Owner()
+		{
+			return ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id;
+		}
+
+		private static int[] NormalizeZombieTypes(int[] theTypes)
+		{
+			if (theTypes == null) throw new ArgumentException("ZombieTypes 不能为 null；移除覆盖请用 ClearZombieTypes/ClearLevelOverride", nameof(theTypes));
+			List<int> result = new List<int>();
+			int max = (int)ZombieType.NUM_ZOMBIE_TYPES;
+			for (int i = 0; i < theTypes.Length; i++)
+			{
+				int v = theTypes[i];
+				if (v < 0 || v >= max) throw new ArgumentOutOfRangeException(nameof(theTypes), "出怪类型必须是有效的原版 ZombieType（0..NUM_ZOMBIE_TYPES-1），收到: " + v);
+				if (!result.Contains(v)) result.Add(v);
+			}
+			return result.ToArray();
+		}
+
+		private static string[] NormalizeEliteTypes(string[] theIds)
+		{
+			if (theIds == null) throw new ArgumentException("EliteTypes 不能为 null；移除覆盖请用 ClearEliteTypes/ClearLevelOverride", nameof(theIds));
+			List<string> result = new List<string>();
+			for (int i = 0; i < theIds.Length; i++)
+			{
+				string id = (theIds[i] ?? string.Empty).Trim();
+				if (id.Length == 0) throw new ArgumentException("EliteTypes 不能包含空 Id", nameof(theIds));
+				bool exists = false;
+				for (int j = 0; j < result.Count; j++) if (string.Equals(result[j], id, StringComparison.OrdinalIgnoreCase)) { exists = true; break; }
+				if (!exists) result.Add(id);
+			}
+			return result.ToArray();
+		}
+
+		private static string EntryKey(string owner, string levelKey, bool elite) { return owner + "\u0001" + levelKey.ToLowerInvariant() + (elite ? "\u0001E" : "\u0001Z"); }
+
+		/// <summary>
+		/// 声明本 MOD 对某关卡普通波次出怪类型的覆盖（替换该关全部预计划普通僵尸类型，替代原关卡模板/原版名单）。
+		/// 相同 Owner+关卡再次调用覆盖自己的旧值；传空数组表示该关不生成预计划普通波次（适合纯脚本出怪关）。
+		/// Priority 越高越优先；同 Priority 后注册者优先。不同 MOD 可对同一关卡（包括别人的自定义关卡）各自注册。
+		/// </summary>
+		public static ModLevelSpawnRule SetZombieTypes(string theLevelKey, int[] theZombieTypes, int priority = 0)
+		{
+			string levelKey = NormalizeLevelKey(theLevelKey);
+			int[] types = NormalizeZombieTypes(theZombieTypes);
+			string owner = Owner();
+			lock (sLock)
+			{
+				Entry e;
+				string key = EntryKey(owner, levelKey, false);
+				if (!sEntries.TryGetValue(key, out e)) { e = new Entry { OwnerId = owner, LevelKey = levelKey, IsElite = false }; sEntries[key] = e; }
+				e.Priority = priority; e.Sequence = ++sNextSequence; e.ZombieTypes = types; e.EliteTypes = null;
+				Log("SetZombieTypes owner=" + owner + " level=" + levelKey + " priority=" + priority + " types=" + types.Length);
+				return Snapshot(e);
+			}
+		}
+
+		/// <summary>
+		/// 声明本 MOD 对某关卡精英怪类型的覆盖（允许池白名单，最高优先级：替换关卡自身 AllowedEliteIds、精英自身规则、config 规则与 default）。
+		/// 相同 Owner+关卡再次调用覆盖自己的旧值；空数组=本关禁止所有精英。Priority 越高越优先；同 Priority 后注册者优先。
+		/// ID 为已注册僵尸原型命名空间 Id（如 elite_waves.demo_cone / my_mod.elite_captain）；运行时未激活 Id 会被忽略。
+		/// </summary>
+		public static ModLevelSpawnRule SetEliteTypes(string theLevelKey, string[] theEliteTypeIds, int priority = 0)
+		{
+			string levelKey = NormalizeLevelKey(theLevelKey);
+			string[] ids = NormalizeEliteTypes(theEliteTypeIds);
+			string owner = Owner();
+			lock (sLock)
+			{
+				Entry e;
+				string key = EntryKey(owner, levelKey, true);
+				if (!sEntries.TryGetValue(key, out e)) { e = new Entry { OwnerId = owner, LevelKey = levelKey, IsElite = true }; sEntries[key] = e; }
+				e.Priority = priority; e.Sequence = ++sNextSequence; e.EliteTypes = ids; e.ZombieTypes = null;
+				Log("SetEliteTypes owner=" + owner + " level=" + levelKey + " priority=" + priority + " elites=" + ids.Length);
+				return Snapshot(e);
+			}
+		}
+
+		/// <summary>移除本 MOD 对某关卡的普通出怪类型覆盖。</summary>
+		public static bool ClearZombieTypes(string theLevelKey)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
+			string owner = Owner(); string key = EntryKey(owner, theLevelKey.Trim(), false);
+			lock (sLock) return sEntries.Remove(key);
+		}
+
+		/// <summary>移除本 MOD 对某关卡的精英类型覆盖。</summary>
+		public static bool ClearEliteTypes(string theLevelKey)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
+			string owner = Owner(); string key = EntryKey(owner, theLevelKey.Trim(), true);
+			lock (sLock) return sEntries.Remove(key);
+		}
+
+		/// <summary>移除本 MOD 对某关卡的全部普通/精英类型覆盖（恢复低优先级 MOD 或关卡自身/原版规则）。</summary>
+		public static bool ClearLevelOverride(string theLevelKey)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
+			string owner = Owner();
+			bool a = ClearZombieTypes(theLevelKey);
+			bool b = ClearEliteTypes(theLevelKey);
+			return a || b;
+		}
+
+		/// <summary>热重载/卸载清理：移除指定 Owner 的全部关卡类型覆盖，返回移除条目数。</summary>
+		public static int RemoveByOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return 0;
+			List<string> keys = new List<string>();
+			lock (sLock)
+			{
+				foreach (KeyValuePair<string, Entry> kv in sEntries) if (string.Equals(kv.Value.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) keys.Add(kv.Key);
+				for (int i = 0; i < keys.Count; i++) sEntries.Remove(keys[i]);
+			}
+			return keys.Count;
+		}
+
+		/// <summary>全部有效覆盖快照（每条仅 ZombieTypes 或 EliteTypes 之一非 null）。</summary>
+		public static ModLevelSpawnRule[] GetRules()
+		{
+			lock (sLock)
+			{
+				List<ModLevelSpawnRule> list = new List<ModLevelSpawnRule>();
+				foreach (Entry e in sEntries.Values) list.Add(Snapshot(e));
+				return list.ToArray();
+			}
+		}
+
+		private static ModLevelSpawnRule Snapshot(Entry e)
+		{
+			return new ModLevelSpawnRule
+			{
+				OwnerId = e.OwnerId, LevelKey = e.LevelKey, Priority = e.Priority,
+				ZombieTypes = e.ZombieTypes != null ? (int[])e.ZombieTypes.Clone() : null,
+				EliteTypes = e.EliteTypes != null ? (string[])e.EliteTypes.Clone() : null
+			};
+		}
+
+		private static Entry WinningEntryLocked(string levelKey, bool elite)
+		{
+			Entry best = null;
+			foreach (KeyValuePair<string, Entry> kv in sEntries)
+			{
+				Entry e = kv.Value;
+				if (!string.Equals(e.LevelKey, levelKey, StringComparison.OrdinalIgnoreCase)) continue;
+				if (elite && e.EliteTypes == null) continue;
+				if (!elite && e.ZombieTypes == null) continue;
+				if (best == null || e.Priority > best.Priority || (e.Priority == best.Priority && e.Sequence > best.Sequence)) best = e;
+			}
+			return best;
+		}
+
+		/// <summary>查询某关卡键最终生效的普通出怪类型覆盖（供运行时/调试）。</summary>
+		public static bool TryGetEffectiveZombieTypes(string theLevelKey, out int[] theZombieTypes, out string theWinningOwner)
+		{
+			theZombieTypes = null; theWinningOwner = null;
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
+			string key = theLevelKey.Trim();
+			lock (sLock)
+			{
+				Entry e = WinningEntryLocked(key, false);
+				if (e == null) return false;
+				theZombieTypes = (int[])e.ZombieTypes.Clone(); theWinningOwner = e.OwnerId; return true;
+			}
+		}
+
+		/// <summary>查询某关卡键最终生效的精英类型覆盖（供运行时/调试）。</summary>
+		public static bool TryGetEffectiveEliteTypes(string theLevelKey, out string[] theEliteTypeIds, out string theWinningOwner)
+		{
+			theEliteTypeIds = null; theWinningOwner = null;
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
+			string key = theLevelKey.Trim();
+			lock (sLock)
+			{
+				Entry e = WinningEntryLocked(key, true);
+				if (e == null) return false;
+				theEliteTypeIds = (string[])e.EliteTypes.Clone(); theWinningOwner = e.OwnerId; return true;
+			}
+		}
+
+		private static IEnumerable<string> ContextKeys(int theGameMode, int theLevel, string theCustomLevelId)
+		{
+			if (!string.IsNullOrWhiteSpace(theCustomLevelId)) yield return theCustomLevelId.Trim();
+			GameMode mode = (GameMode)theGameMode;
+			if (!Enum.IsDefined(typeof(GameMode), mode)) yield break;
+			if ((mode == GameMode.GAMEMODE_ADVENTURE || (mode >= GameMode.GAMEMODE_QUICKPLAY_1 && mode <= GameMode.GAMEMODE_QUICKPLAY_50)) && theLevel >= 1 && theLevel <= 50)
+				yield return AdventureLevelKey(theLevel);
+			yield return GameModeKey(mode);
+		}
+
+		private static Entry WinningForContextLocked(int gameMode, int level, string customLevelId, bool elite)
+		{
+			foreach (string key in ContextKeys(gameMode, level, customLevelId))
+			{
+				Entry e = WinningEntryLocked(key, elite);
+				if (e != null) return e;
+			}
+			return null;
+		}
+
+		/// <summary>按上下文解析普通出怪类型覆盖：优先自定义关卡 Id，其次原版冒险关号键，最后 GameMode 键。</summary>
+		public static bool TryGetZombieTypesForContext(int theGameMode, int theLevel, string theCustomLevelId, out int[] theZombieTypes, out string theWinningOwner)
+		{
+			theZombieTypes = null; theWinningOwner = null;
+			lock (sLock)
+			{
+				Entry e = WinningForContextLocked(theGameMode, theLevel, theCustomLevelId, false);
+				if (e == null) return false;
+				theZombieTypes = (int[])e.ZombieTypes.Clone(); theWinningOwner = e.OwnerId; return true;
+			}
+		}
+
+		/// <summary>按上下文解析精英类型覆盖：优先自定义关卡 Id，其次原版冒险关号键，最后 GameMode 键；供 elite_waves 等运行时调用。</summary>
+		public static bool TryGetEliteTypesForContext(int theGameMode, int theLevel, string theCustomLevelId, out string[] theEliteTypeIds, out string theWinningOwner)
+		{
+			theEliteTypeIds = null; theWinningOwner = null;
+			lock (sLock)
+			{
+				Entry e = WinningForContextLocked(theGameMode, theLevel, theCustomLevelId, true);
+				if (e == null) return false;
+				theEliteTypeIds = (string[])e.EliteTypes.Clone(); theWinningOwner = e.OwnerId; return true;
+			}
+		}
+
+		internal static bool TryGetZombieTypesForBoard(Board theBoard, out int[] theZombieTypes, out string theWinningOwner)
+		{
+			theZombieTypes = null; theWinningOwner = null;
+			if (theBoard == null || theBoard.mApp == null) return false;
+			string custom = ModLevelRegistry.CurrentLevelId;
+			return TryGetZombieTypesForContext((int)theBoard.mApp.mGameMode, theBoard.mLevel, custom, out theZombieTypes, out theWinningOwner);
+		}
+
+		internal static bool TryGetEliteTypesForBoard(Board theBoard, out string[] theEliteTypeIds, out string theWinningOwner)
+		{
+			theEliteTypeIds = null; theWinningOwner = null;
+			if (theBoard == null || theBoard.mApp == null) return false;
+			string custom = ModLevelRegistry.CurrentLevelId;
+			return TryGetEliteTypesForContext((int)theBoard.mApp.mGameMode, theBoard.mLevel, custom, out theEliteTypeIds, out theWinningOwner);
+		}
+
+		/// <summary>内部/测试：将一组已计划的普通僵尸类型按覆盖列表重写；保留槽位数，按 (slot + waveIndex) 轮转分配，空列表=清空本波。</summary>
+		internal static int[] RewriteWavePlan(int[] theOriginalPlan, int[] theOverrideTypes, int theWaveIndex)
+		{
+			if (theOverrideTypes == null) return theOriginalPlan != null ? (int[])theOriginalPlan.Clone() : new int[0];
+			if (theOverrideTypes.Length == 0) return new int[0];
+			int length = theOriginalPlan != null ? theOriginalPlan.Length : 0;
+			int[] result = new int[length];
+			int offset = ((theWaveIndex % theOverrideTypes.Length) + theOverrideTypes.Length) % theOverrideTypes.Length;
+			for (int i = 0; i < length; i++) result[i] = theOverrideTypes[(offset + i) % theOverrideTypes.Length];
+			return result;
+		}
+	}
+}

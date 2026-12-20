@@ -92,14 +92,25 @@
 
 没有命中任何规则时使用 `defaultAllowed`；默认配置为空数组，即该关不出精英。
 
-### 优先级（最高层）：自定义关卡自己的允许精英白名单
+### 优先级（最高层）：其他 MOD 的按关卡精英类型覆盖
+
+`ModLevelSpawnApi.SetEliteTypes(levelKey, eliteIds, priority)` 可以为任意关卡（包括其他 MOD 的自定义关卡）覆盖精英允许池；同一字段多条贡献按 `Priority` 大者优先、同优先级后注册者优先。此层**替换**下面所有来源，清除后自动回落到下一层。完整 API、普通出怪类型覆盖及上下文键规则见 [LEVEL_SPAWN_API.md](LEVEL_SPAWN_API.md)。
+
+```csharp
+// 其他 MOD 修改自定义关卡的精英类型（无需是该关卡 Owner）
+ModLevelSpawnApi.SetEliteTypes("other_mod.elite_trial", new[] { "my_mod.elite_captain" }, priority: 10);
+ModLevelSpawnApi.ClearEliteTypes("other_mod.elite_trial");
+```
+
+### 次高层：自定义关卡自己的允许精英白名单
 
 自定义关卡可以直接声明"本关允许哪些精英"，优先级高于精英怪自身的允许规则、`config.json` 规则以及 `defaultAllowed`。解析顺序：
 
-1. **自定义关卡自己声明了 `AllowedEliteIds`（非 null）**：只使用这份白名单，**替换而不是合并**其它来源；即使精英自身规则只在别的关卡/模式生效，只要关卡白名单列出了它的原型 Id 就可在本关出现；未列出的精英即使自身规则命中或属于默认池也不会出现。
+1. **`ModLevelSpawnApi.SetEliteTypes` 生效的按关卡覆盖**（任意 MOD；最高优先级，替换下面全部来源）。
+2. **自定义关卡自己声明了 `AllowedEliteIds`（非 null）且没有更高优先级的 `SetEliteTypes` 覆盖**：只使用这份白名单，**替换而不是合并**其它来源；即使精英自身规则只在别的关卡/模式生效，只要关卡白名单列出了它的原型 Id 就可在本关出现；未列出的精英即使自身规则命中或属于默认池也不会出现。
    - 显式空数组 = 本关禁止所有精英（同样覆盖其它规则/默认池，便于做无精英的特殊关）。
-2. 关卡未声明（`AllowedEliteIds == null`）：保持原来的 `config.json` / `EliteWavesApi` 规则匹配，命中多条取并集。
-3. 仍无规则命中：`config.json defaultAllowed` 与 `EliteWavesApi.RegisterDefaultAllowed` 合并兜底。
+3. 关卡未声明（`AllowedEliteIds == null`）：保持原来的 `config.json` / `EliteWavesApi` 规则匹配，命中多条取并集。
+4. 仍无规则命中：`config.json defaultAllowed` 与 `EliteWavesApi.RegisterDefaultAllowed` 合并兜底。
 
 白名单只提供允许池，仍由 `elite_waves` 的系统1/系统2规则抽取；尚未注册/未激活的精英 Id 在解析池时跳过；只允许关卡所属 MOD 设置或清除白名单。
 
@@ -142,7 +153,7 @@ bool declared = ModLevelRegistry.TryGetAllowedEliteIdsForLevel("my_mod.elite_tri
 
 ## 在代码中注册允许池（开发者 API）
 
-内容 MOD 无需修改全局 `config.json`，可在自己的 `OnModLoaded` 中通过引擎公开 API `Lawn.Modding.EliteWavesApi` 声明**自己注册的精英**在哪些关卡出场。两种来源（`config.json` 与代码规则）会合并：只要任一规则命中，就将命中的全部允许 Id 取并集去重。若自定义关卡声明了自己的 `AllowedEliteIds`，则以关卡白名单为最高优先级（见上节），此时不再合并这些规则。
+内容 MOD 无需修改全局 `config.json`，可在自己的 `OnModLoaded` 中通过引擎公开 API `Lawn.Modding.EliteWavesApi` 声明**自己注册的精英**在哪些关卡出场。两种来源（`config.json` 与代码规则）会合并：只要任一规则命中，就将命中的全部允许 Id 取并集去重。若其他 MOD 使用 `ModLevelSpawnApi.SetEliteTypes` 或自定义关卡声明了自己的 `AllowedEliteIds`，则以更高优先级覆盖（见上节），此时不再合并这些规则。
 
 ### 声明单个精英
 

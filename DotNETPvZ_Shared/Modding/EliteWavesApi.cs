@@ -120,12 +120,19 @@ namespace Lawn.Modding
 		/// <summary>
 		/// 供 elite_waves 运行时调用：按当前关卡上下文汇总所有代码规则命中的允许精英 Id（并集去重）；
 		/// 若任一代码规则命中，anyRuleMatched=true。没有命中时应由调用方回退到 config/code 的 defaultAllowed。
-		/// 若 theCustomLevelId 对应的自定义关卡声明了自己的 AllowedEliteIds（含显式空数组），则直接返回该关卡白名单
-		/// （anyRuleMatched=true）并完全忽略精英自身规则/config/default；即关卡自己的允许列表优先级最高。
+		/// 最高优先级：ModLevelSpawnApi.SetEliteTypes 的按关卡精英覆盖（可来自任意 MOD，跨 MOD 修改自定义关卡）；
+		/// 其次：若 theCustomLevelId 对应的自定义关卡声明了自己的 AllowedEliteIds（含显式空数组），则直接返回该关卡白名单
+		/// （anyRuleMatched=true）并完全忽略精英自身规则/config/default；它低于 ModLevelSpawnApi 的跨 MOD 按关卡覆盖，高于精英自身规则。
 		/// </summary>
 		public static string[] GetAllowedIdsForContext(int theGameMode, int theLevel, string theCustomLevelId, out bool anyRuleMatched)
 		{
 			anyRuleMatched = false;
+			string[] spawnOverride; string spawnOwner;
+			if (ModLevelSpawnApi.TryGetEliteTypesForContext(theGameMode, theLevel, theCustomLevelId, out spawnOverride, out spawnOwner))
+			{
+				anyRuleMatched = true;
+				return (string[])spawnOverride.Clone();
+			}
 			string[] levelAllowed;
 			if (ModLevelRegistry.TryGetAllowedEliteIdsForLevel(theCustomLevelId, out levelAllowed))
 			{
