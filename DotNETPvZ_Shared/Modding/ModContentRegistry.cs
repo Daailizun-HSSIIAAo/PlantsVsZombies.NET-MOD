@@ -222,6 +222,14 @@ namespace Lawn.Modding
 		public string ArmorHeadId = string.Empty;
 		/// <summary>二类防具 Id（手持，刷出时自动装备；空=不装备）。本地 Id 按本原型 owner 解析。</summary>
 		public string ArmorHandId = string.Empty;
+		/// <summary>使用原版僵尸防具系统：原版头盔类型（如 HelmType.HELMTYPE_PAIL 铁桶，自带三段损伤贴图与掉落粒子）。NONE=不使用。</summary>
+		public HelmType OriginalHelmType = HelmType.HELMTYPE_NONE;
+		/// <summary>原版头盔初始/最大生命（铁桶=1100）。仅 OriginalHelmType 非 NONE 时生效。</summary>
+		public int OriginalHelmHealth;
+		/// <summary>使用原版僵尸防具系统：原版护盾类型（如 ShieldType.SHIELDTYPE_DOOR 铁门，自带三段损伤贴图、持门手臂与掉落粒子）。NONE=不使用。</summary>
+		public ShieldType OriginalShieldType = ShieldType.SHIELDTYPE_NONE;
+		/// <summary>原版护盾初始/最大生命（铁门=1100）。仅 OriginalShieldType 非 NONE 时生效。</summary>
+		public int OriginalShieldHealth;
 		/// <summary>定义级动画轨道规则：刷出/变形/读档恢复后按序施加（在 OnSpawn 前，便于 Behaviour 覆盖）。</summary>
 		public System.Collections.Generic.List<ModTrackRule> TrackRules;
 		/// <summary>定义级自定义实体动画绑定：可替换主体重动画并挂接多个附件；子精英未配置时继承父原型绑定。</summary>
@@ -1571,6 +1579,7 @@ internal static bool TickPlant(Plant thePlant)
 			if (!string.IsNullOrWhiteSpace(def.ArmorHandId) && zombie.mModArmorHand == null)
 				ModArmorApi.EquipToSlot(zombie, ModArmorSlot.Hand, QualifyOwnedId(def.OwnerId, def.ArmorHandId));
 			if (def.TrackRules != null && def.TrackRules.Count > 0) ModAnimTrackApi.ApplyTrackRules(zombie, def.TrackRules);
+			ApplyNativeArmorOnArchetype(zombie, def);
 			ModZombieBehaviour effectiveBehaviour = ResolveZombieBehaviour(def);
 			if (effectiveBehaviour != null)
 			{
@@ -1585,6 +1594,115 @@ internal static bool TickPlant(Plant thePlant)
 				catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnSpawn", ex); }
 			}
 			return true;
+		}
+
+		/// <summary>原型刷出/变形时装配声明使用的原版头盔/护盾（铁桶 HELMTYPE_PAIL / 铁门 SHIELDTYPE_DOOR），完全沿用原版三段损伤、格挡吸收与掉落。</summary>
+		internal static void ApplyNativeArmorOnArchetype(Zombie theZombie, ModZombieArchetypeDefinition theDef)
+		{
+			if (theZombie == null || theDef == null || theZombie.mApp == null) return;
+			bool wantHelm = theDef.OriginalHelmType == HelmType.HELMTYPE_PAIL && theDef.OriginalHelmHealth > 0;
+			bool wantShield = theDef.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && theDef.OriginalShieldHealth > 0;
+			if (!wantHelm && !wantShield) return;
+			try
+			{
+				// 迁移旧示例存档：旧版自定义槽防具与原生防具不能叠加。
+				if (theZombie.mModArmorHand != null) ModArmorApi.RemoveArmor(theZombie, ModArmorSlot.Hand, ModArmorRemoveReason.Replaced);
+				if (theZombie.mModArmorHead != null) ModArmorApi.RemoveArmor(theZombie, ModArmorSlot.Head, ModArmorRemoveReason.Replaced);
+				if (wantShield && (theZombie.mShieldType == ShieldType.SHIELDTYPE_NONE || !theZombie.mHasShield))
+				{
+					theZombie.mShieldType = ShieldType.SHIELDTYPE_DOOR;
+					theZombie.mShieldHealth = theZombie.mShieldMaxHealth = theDef.OriginalShieldHealth;
+					theZombie.mHasShield = true;
+				}
+				if (wantHelm && (theZombie.mHelmType != HelmType.HELMTYPE_PAIL || !theZombie.mHasHelm || theZombie.mHelmMaxHealth <= 0))
+				{
+					theZombie.mHelmType = HelmType.HELMTYPE_PAIL;
+					theZombie.mHelmHealth = theZombie.mHelmMaxHealth = theDef.OriginalHelmHealth;
+					theZombie.mHasHelm = true;
+				}
+				ApplyNativeArmorVisuals(theZombie);
+			}
+			catch (Exception ex) { LogBehaviourError("NativeArmor.Apply", ex); }
+		}
+
+		/// <summary>读档后恢复原生头盔/护盾类型、保存的生命值（已击破的不复活）并重施三段外观；旧版自定义防具槽会被清理。</summary>
+		internal static void RestoreNativeArmorAfterLoad(Zombie theZombie, ModZombieArchetypeDefinition theDef)
+		{
+			if (theZombie == null || theDef == null || theZombie.mApp == null) return;
+			bool wantHelm = theDef.OriginalHelmType == HelmType.HELMTYPE_PAIL && theDef.OriginalHelmHealth > 0;
+			bool wantShield = theDef.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && theDef.OriginalShieldHealth > 0;
+			if (!wantHelm && !wantShield) return;
+			try
+			{
+				if (theZombie.mModArmorHand != null) ModArmorApi.RemoveArmor(theZombie, ModArmorSlot.Hand, ModArmorRemoveReason.Replaced);
+				if (theZombie.mModArmorHead != null) ModArmorApi.RemoveArmor(theZombie, ModArmorSlot.Head, ModArmorRemoveReason.Replaced);
+				if (wantShield)
+				{
+					if (theZombie.mShieldMaxHealth <= 0)
+					{
+						theZombie.mShieldMaxHealth = theDef.OriginalShieldHealth;
+						theZombie.mShieldHealth = theDef.OriginalShieldHealth;
+						theZombie.mShieldType = ShieldType.SHIELDTYPE_DOOR;
+						theZombie.mHasShield = true;
+					}
+					else if (theZombie.mShieldHealth <= 0 || !theZombie.mHasShield)
+					{
+						theZombie.mShieldType = ShieldType.SHIELDTYPE_NONE;
+						theZombie.mShieldHealth = 0;
+						theZombie.mHasShield = false;
+					}
+					else
+					{
+						theZombie.mShieldType = ShieldType.SHIELDTYPE_DOOR;
+						theZombie.mHasShield = true;
+					}
+				}
+				if (wantHelm)
+				{
+					if (theZombie.mHelmMaxHealth <= 0)
+					{
+						theZombie.mHelmMaxHealth = theDef.OriginalHelmHealth;
+						theZombie.mHelmHealth = theDef.OriginalHelmHealth;
+						theZombie.mHelmType = HelmType.HELMTYPE_PAIL;
+						theZombie.mHasHelm = true;
+					}
+					else if (theZombie.mHelmHealth <= 0 || !theZombie.mHasHelm)
+					{
+						theZombie.mHelmType = HelmType.HELMTYPE_NONE;
+						theZombie.mHelmHealth = 0;
+						theZombie.mHasHelm = false;
+					}
+					else
+					{
+						theZombie.mHelmType = HelmType.HELMTYPE_PAIL;
+						theZombie.mHasHelm = true;
+					}
+				}
+				ApplyNativeArmorVisuals(theZombie);
+			}
+			catch (Exception ex) { LogBehaviourError("NativeArmor.Restore", ex); }
+		}
+
+		private static void ApplyNativeArmorVisuals(Zombie theZombie)
+		{
+			if (theZombie == null || theZombie.mApp == null) return;
+			Reanimation anim = theZombie.mApp.ReanimationTryToGet(theZombie.mBodyReanimID);
+			if (anim == null || anim.mDead) return;
+			if (theZombie.mShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mHasShield && theZombie.mShieldHealth > 0)
+			{
+				theZombie.AttachShield();
+				int stage = theZombie.GetShieldDamageIndex();
+				Image doorImage = stage == 1 ? AtlasResources.IMAGE_REANIM_ZOMBIE_SCREENDOOR2 : (stage == 2 ? AtlasResources.IMAGE_REANIM_ZOMBIE_SCREENDOOR3 : AtlasResources.IMAGE_REANIM_ZOMBIE_SCREENDOOR1);
+				try { anim.SetImageOverride("anim_screendoor", doorImage); } catch { }
+			}
+			if (theZombie.mHelmType == HelmType.HELMTYPE_PAIL && theZombie.mHasHelm && theZombie.mHelmHealth > 0)
+			{
+				theZombie.ReanimShowPrefix("anim_bucket", 0);
+				theZombie.ReanimShowPrefix("anim_hair", -1);
+				int stage = theZombie.GetHelmDamageIndex();
+				Image bucketImage = stage == 1 ? AtlasResources.IMAGE_REANIM_ZOMBIE_BUCKET2 : (stage == 2 ? AtlasResources.IMAGE_REANIM_ZOMBIE_BUCKET3 : AtlasResources.IMAGE_REANIM_ZOMBIE_BUCKET1);
+				try { anim.SetImageOverride("anim_bucket", bucketImage); } catch { }
+			}
 		}
 
 		private static string QualifyOwnedId(string theOwnerId, string theId)

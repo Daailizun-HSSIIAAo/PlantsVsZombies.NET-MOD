@@ -539,7 +539,8 @@ namespace Lawn
             }
             this.UpdateAbilities();
             this.Animate();
-            if (this.mPlantHealth < 0)
+            // 统一植物伤害入口可能把生命精确扣到 0；0 也是死亡，不能继续以 0 血存活（否则子弹永远打不死植物）。
+            if (this.mPlantHealth <= 0)
             {
                 this.Die();
             }

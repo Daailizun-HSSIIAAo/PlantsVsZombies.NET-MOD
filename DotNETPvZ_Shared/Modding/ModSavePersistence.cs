@@ -786,6 +786,7 @@ namespace Lawn.Modding
 								catch (Exception animEx) { Log("读档重施加自定义动画异常（已忽略）: " + animEx.Message); }
 							}
 							if (def.TrackRules != null && def.TrackRules.Count > 0) ModAnimTrackApi.ApplyTrackRules(z, def.TrackRules);
+							ModContentRegistry.RestoreNativeArmorAfterLoad(z, def);
 						}
 					}
 				}

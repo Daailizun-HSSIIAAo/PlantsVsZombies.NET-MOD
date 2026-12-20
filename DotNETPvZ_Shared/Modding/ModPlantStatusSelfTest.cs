@@ -151,12 +151,12 @@ namespace Lawn.Modding
 					ModStatusRegistry.ClearStatuses(z);
 					expect(removedEvents == 3, "ClearStatuses removed events");
 
-					// 死亡兜底：抑制中 DoT 到负数必须给 1 次 Update；health==0 严格不死保持
+					// 死亡兜底：抑制中 DoT 把生命打到 0 或负数都必须给 1 次 Update 触发 Plant.Update 的 <=0 Die()，修复子弹精确扣到0无法击杀。
 					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "lethal_dot", TargetEntity = ModStatusTarget.Plant, DurationTicks = 10, SpeedMultiplier = 0f, DamagePerTick = 50, TickIntervalTicks = 1 });
 					Plant pd = NewPlant(5, 100); ModStatusRegistry.ApplyStatus(pd, "lethal_dot");
 					expect(ModStatusRegistry.BeforePlantUpdate(pd) == 1 && pd.mPlantHealth == -45, "plant lethal DoT negative forces update 1");
 					Plant pz = NewPlant(50, 100); ModStatusRegistry.ApplyStatus(pz, "lethal_dot");
-					expect(ModStatusRegistry.BeforePlantUpdate(pz) == 0 && pz.mPlantHealth == 0, "plant health zero strict less not death");
+					expect(ModStatusRegistry.BeforePlantUpdate(pz) == 1 && pz.mPlantHealth == 0, "plant health zero forces update 1 so Plant.Update can Die");
 
 					// 定义失活清理 -> Removed 事件
 					Plant po = NewPlant(100, 100);

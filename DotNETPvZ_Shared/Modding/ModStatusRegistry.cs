@@ -481,8 +481,8 @@ namespace Lawn.Modding
 				rt.SpeedCredit -= updates;
 				updates = Math.Max(0, Math.Min(4, updates));
 			}
-			// 原版 Plant.Update 严格用 mPlantHealth < 0 判死：抑制/无更新次数时 DoT 把生命打到负数也必须给 1 次 Update 触发 Die()。
-			if (thePlant.mPlantHealth < 0 && updates < 1) updates = 1;
+			// Plant.Update 用 mPlantHealth <= 0 判死：抑制/无更新次数时 DoT 把生命打到 0 或负数也必须给 1 次 Update 触发 Die()。
+			if (thePlant.mPlantHealth <= 0 && updates < 1) updates = 1;
 			return updates;
 		}
 

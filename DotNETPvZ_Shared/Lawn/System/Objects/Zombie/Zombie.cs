@@ -8700,7 +8700,8 @@ namespace Lawn
             {
                 this.GetTrackPosition(ref GlobalMembersReanimIds.ReanimTrackId_anim_bucket, ref theX, ref theY);
                 this.ReanimShowPrefix("anim_bucket", -1);
-                this.ReanimShowPrefix("anim_hair", 0);
+                // MOD 原生防具原型通常挂有自定义植物头（或本身已隐藏头发），铁桶脱落后不要露出原版僵尸头发。
+                if (this.mModZombieDefId <= 0) this.ReanimShowPrefix("anim_hair", 0);
                 particleEffect = ParticleEffect.PARTICLE_ZOMBIE_PAIL;
             }
             else if (this.mHelmType == HelmType.HELMTYPE_FOOTBALL)

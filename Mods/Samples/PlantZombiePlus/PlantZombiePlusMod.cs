@@ -82,25 +82,7 @@ namespace PlantZombiePlus
 				int melonShot = RegisterProjectile("shot.melon", "西瓜子弹", 3, 80, true, 255, 255, 255, false, true, 20f, -1f, splashRadius: 100f, splashDamage: 26);
 				int winterMelonShot = RegisterProjectile("shot.winter_melon", "冰西瓜子弹", 5, 80, true, 255, 255, 255, true, true, 20f, -1f, plantChillTicks: 300, plantChillSpeedMultiplier: 0.5f, splashRadius: 100f, splashDamage: 26);
 
-				// ---------- 2) 手持防具（Hand 槽；铁门/铁桶/组合均使用原版门的轨道或桶的桶轨道） ----------
-				ModArmorDefinition door = ModArmorRegistry.RegisterArmor(new ModArmorDefinition
-				{
-					Id = "armor.hand_door", Name = "手持铁门", Slot = ModArmorSlot.Hand, Health = 1100, Stealable = false,
-					Description = "1 点精英手持防具：使用原版铁门/持门手臂轨道。",
-					Behaviour = new PlantZombieHandArmorBehaviour(true, false)
-				});
-				ModArmorDefinition bucket = ModArmorRegistry.RegisterArmor(new ModArmorDefinition
-				{
-					Id = "armor.hand_bucket", Name = "手持铁桶", Slot = ModArmorSlot.Hand, Health = 1100, Stealable = false,
-					Description = "2 点精英手持防具：使用原版铁桶轨道。",
-					Behaviour = new PlantZombieHandArmorBehaviour(false, true)
-				});
-				ModArmorDefinition both = ModArmorRegistry.RegisterArmor(new ModArmorDefinition
-				{
-					Id = "armor.hand_door_bucket", Name = "铁门铁桶", Slot = ModArmorSlot.Hand, Health = 2200, Stealable = false,
-					Description = "4 点精英组合防具：同时显示原版铁门与铁桶轨道。",
-					Behaviour = new PlantZombieHandArmorBehaviour(true, true)
-				});
+				// ---------- 2) 精英防具直接使用原版僵尸防具体系（HelmType.PAIL 铁桶 / ShieldType.DOOR 铁门，各1100生命），不再注册自定义槽防具 ----------
 
 				// ---------- 3) 六种新增植物僵尸：默认图鉴隐藏，使用原版僵尸动画 + 自定义子弹 ----------
 				NewZombieSpec[] newSpecs =
@@ -163,10 +145,10 @@ namespace PlantZombiePlus
 				// ---------- 4) 每种植物僵尸（12 种）× 3 种手持精英 = 36 个精英原型 ----------
 				foreach (PlantBase plant in bases)
 				{
-					// 精英不染色：固定白色 TintR/G/B=255,255,255（仅新增基础僵尸保留各自识别色）。
-					RegisterElite(plant, "door", "·铁门", "手持铁门", 1, door, 255, 255, 255);
-					RegisterElite(plant, "bucket", "·铁桶", "手持铁桶", 2, bucket, 255, 255, 255);
-					RegisterElite(plant, "door_bucket", "·铁门铁桶", "手持铁门与铁桶", 4, both, 255, 255, 255);
+					// 精英不染色；铁门/铁桶使用原版防具（三段损伤贴图、格挡伤害、掉落粒子/音效全部沿用原版）。
+					RegisterElite(plant, "door", "·铁门", "手持铁门", 1, 255, 255, 255);
+					RegisterElite(plant, "bucket", "·铁桶", "手持铁桶", 2, 255, 255, 255);
+					RegisterElite(plant, "door_bucket", "·铁门铁桶", "手持铁门与铁桶", 4, 255, 255, 255);
 				}
 
 				// ---------- 5) 现有精英出怪 API：通过全局兜底允许，供无规则命中的自定义关卡/模式出现；具体关卡可由其它 MOD 用 EliteWavesApi.RegisterAllowed 或 ModLevelSpawnApi.SetEliteTypes 编排 ----------
@@ -202,7 +184,7 @@ namespace PlantZombiePlus
 				RegisterSpawnItem("elite.snow_pea.bucket", "召唤：寒冰射手僵尸·铁桶(2点)");
 				RegisterSpawnItem("elite.snow_pea.door_bucket", "召唤：寒冰射手僵尸·铁门铁桶(4点)");
 
-				RunSelfCheck(newSpecs, new[] { door, bucket, both });
+				RunSelfCheck(newSpecs);
 				WriteLog("已加载：12 种植物僵尸 × 3 种手持精英（铁门1点/铁桶2点/铁门铁桶4点）=" + sEliteIds.Count + " 个精英；新增 6 种可射击植物僵尸（图鉴隐藏）；3 件手持防具；6 种僵尸阵营子弹。");
 			}
 			catch (Exception ex)
@@ -227,9 +209,11 @@ namespace PlantZombiePlus
 			return id;
 		}
 
-		private static void RegisterElite(PlantBase theBase, string theSuffix, string theArmorLabel, string theArmorName, int thePoints, ModArmorDefinition theArmor, int theTintR, int theTintG, int theTintB)
+		private static void RegisterElite(PlantBase theBase, string theSuffix, string theArmorLabel, string theArmorName, int thePoints, int theTintR, int theTintG, int theTintB)
 		{
 			string localId = "elite." + theBase.Key + "." + theSuffix;
+			bool hasDoor = theSuffix == "door" || theSuffix == "door_bucket";
+			bool hasBucket = theSuffix == "bucket" || theSuffix == "door_bucket";
 			ModZombieArchetypeDefinition def = new ModZombieArchetypeDefinition
 			{
 				Id = localId,
@@ -237,10 +221,13 @@ namespace PlantZombiePlus
 				BaseZombieType = (int)theBase.AnimationBase,
 				ParentArchetypeId = string.IsNullOrEmpty(theBase.CustomBaseId) ? string.Empty : theBase.CustomBaseId,
 				ElitePoints = thePoints,
-				ArmorHandId = theArmor.Id,
+				OriginalShieldType = hasDoor ? ShieldType.SHIELDTYPE_DOOR : ShieldType.SHIELDTYPE_NONE,
+				OriginalShieldHealth = hasDoor ? 1100 : 0,
+				OriginalHelmType = hasBucket ? HelmType.HELMTYPE_PAIL : HelmType.HELMTYPE_NONE,
+				OriginalHelmHealth = hasBucket ? 1100 : 0,
 				HealthScale = 1f, BonusHealth = 0, SpeedScale = 1f,
 				TintR = theTintR, TintG = theTintG, TintB = theTintB,
-				Description = thePoints + " 点精英植物僵尸：携带" + theArmorName + "（原版手持轨道动画）；原版动画基础=" + theBase.AnimationBase + "。",
+				Description = thePoints + " 点精英植物僵尸：携带" + theArmorName + "（原版铁桶/铁门防具体系，三段损伤切换与格挡）；原版动画基础=" + theBase.AnimationBase + "。",
 				AlmanacVisibility = ModAlmanacVisibility.Auto // 精英默认 Auto=隐藏；需要展示可用 Show
 			};
 			if (!string.IsNullOrEmpty(theBase.CustomBaseId))
@@ -257,7 +244,7 @@ namespace PlantZombiePlus
 			int id = ModContentRegistry.RegisterZombieArchetype(def);
 			sSpawnIds[localId] = id;
 			sEliteIds.Add(def.NamespacedId);
-			WriteLog("精英注册: " + def.NamespacedId + " 点数=" + def.ElitePoints + " 基础动画=" + def.BaseZombieType + " 父原型=" + (string.IsNullOrEmpty(def.ParentNamespacedId) ? "-" : def.ParentNamespacedId) + " 防具=" + theArmor.NamespacedId + " 图鉴=" + def.AlmanacVisibility);
+			WriteLog("精英注册: " + def.NamespacedId + " 点数=" + def.ElitePoints + " 基础动画=" + def.BaseZombieType + " 父原型=" + (string.IsNullOrEmpty(def.ParentNamespacedId) ? "-" : def.ParentNamespacedId) + " 原版防具=铁门:" + hasDoor + ",铁桶:" + hasBucket + " 图鉴=" + def.AlmanacVisibility);
 		}
 
 		private static void RegisterSpawnItem(string theLocalId, string theLabel)
@@ -308,7 +295,7 @@ namespace PlantZombiePlus
 			return id > 0 ? ModContentRegistry.GetZombieArchetype(id) : null;
 		}
 
-		private static void RunSelfCheck(NewZombieSpec[] theNewSpecs, ModArmorDefinition[] theArmors)
+		private static void RunSelfCheck(NewZombieSpec[] theNewSpecs)
 		{
 			int passed = 0, failed = 0; string firstFail = null;
 			Action<bool, string> check = delegate(bool ok, string name)
@@ -316,13 +303,13 @@ namespace PlantZombiePlus
 				if (ok) passed++; else { failed++; if (firstFail == null) firstFail = name; }
 			};
 			check(sEliteIds.Count == 36, "36 elite registrations");
-			check(theArmors.Length == 3 && theArmors[0].Slot == ModArmorSlot.Hand && theArmors[1].Slot == ModArmorSlot.Hand && theArmors[2].Slot == ModArmorSlot.Hand && theArmors[2].Health == 2200, "three hand armor definitions");
 			string[] allBase = { "pea_head", "wallnut_head", "jalapeno_head", "gatling_head", "squash_head", "tallnut_head", "snow_pea", "repeater", "cabbage_pult", "kernel_pult", "melon_pult", "winter_melon_pult" };
 			foreach (string baseKey in allBase)
 			{
-				check(FindZombie("elite." + baseKey + ".door") != null && FindZombie("elite." + baseKey + ".door").ElitePoints == 1 && FindZombie("elite." + baseKey + ".door").ArmorHandId.EndsWith("armor.hand_door", StringComparison.OrdinalIgnoreCase), baseKey + " door elite=1pt");
-				check(FindZombie("elite." + baseKey + ".bucket") != null && FindZombie("elite." + baseKey + ".bucket").ElitePoints == 2 && FindZombie("elite." + baseKey + ".bucket").ArmorHandId.EndsWith("armor.hand_bucket", StringComparison.OrdinalIgnoreCase), baseKey + " bucket elite=2pt");
-				check(FindZombie("elite." + baseKey + ".door_bucket") != null && FindZombie("elite." + baseKey + ".door_bucket").ElitePoints == 4 && FindZombie("elite." + baseKey + ".door_bucket").ArmorHandId.EndsWith("armor.hand_door_bucket", StringComparison.OrdinalIgnoreCase), baseKey + " door+bucket elite=4pt");
+				ModZombieArchetypeDefinition doorDef = FindZombie("elite." + baseKey + ".door"), bucketDef = FindZombie("elite." + baseKey + ".bucket"), bothDef = FindZombie("elite." + baseKey + ".door_bucket");
+				check(doorDef != null && doorDef.ElitePoints == 1 && doorDef.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && doorDef.OriginalShieldHealth == 1100 && doorDef.OriginalHelmType == HelmType.HELMTYPE_NONE && string.IsNullOrEmpty(doorDef.ArmorHandId), baseKey + " door elite=1pt uses native shield door 1100 (no custom armor)");
+				check(bucketDef != null && bucketDef.ElitePoints == 2 && bucketDef.OriginalHelmType == HelmType.HELMTYPE_PAIL && bucketDef.OriginalHelmHealth == 1100 && bucketDef.OriginalShieldType == ShieldType.SHIELDTYPE_NONE && string.IsNullOrEmpty(bucketDef.ArmorHandId), baseKey + " bucket elite=2pt uses native helm pail 1100 (no custom armor)");
+				check(bothDef != null && bothDef.ElitePoints == 4 && bothDef.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && bothDef.OriginalShieldHealth == 1100 && bothDef.OriginalHelmType == HelmType.HELMTYPE_PAIL && bothDef.OriginalHelmHealth == 1100 && string.IsNullOrEmpty(bothDef.ArmorHandId), baseKey + " door+bucket elite=4pt uses native shield 1100 + native helm 1100 (no custom armor)");
 				foreach (string suffix in new[] { "door", "bucket", "door_bucket" })
 				{
 					ModZombieArchetypeDefinition elite = FindZombie("elite." + baseKey + "." + suffix);

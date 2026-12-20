@@ -8,11 +8,13 @@
 
 覆盖 **12 种基础植物僵尸**（原版 6 种植物头僵尸 + 本 MOD 新增 6 种），每种 3 个精英原型，共 **36 个**：
 
-| 精英后缀 | 名称 | ElitePoints | 防具（Hand 槽） | 耐久 |
+| 精英后缀 | 名称 | ElitePoints | 原版防具字段 | 耐久 |
 |---|---|---:|---|---:|
-| `.door` | 手持铁门 | **1** | `armor.hand_door` 手持铁门 | 1100 |
-| `.bucket` | 手持铁桶 | **2** | `armor.hand_bucket` 手持铁桶 | 1100 |
-| `.door_bucket` | 铁门铁桶 | **4** | `armor.hand_door_bucket` 组合防具 | 2200 |
+| `.door` | 手持铁门 | **1** | `OriginalShieldType=SHIELDTYPE_DOOR`（原版铁门/护盾） | 1100 |
+| `.bucket` | 手持铁桶 | **2** | `OriginalHelmType=HELMTYPE_PAIL`（原版铁桶/头盔） | 1100 |
+| `.door_bucket` | 铁门铁桶 | **4** | 原版铁门护盾1100 + 原版铁桶头盔1100，伤害先经过铁门再经过铁桶 | 2200 |
+
+铁门/铁桶不再注册或挂载示例自定义的 Hand 槽防具，而是直接使用原版僵尸的 `mShieldType/mShieldHealth` 与 `mHelmType/mHelmHealth`：拥有原版三段损伤贴图切换（铁门 `SCREENDOOR1/2/3`、铁桶 `BUCKET1/2/3`，分别在低于2/3与1/3耐久时换图）、原版格挡吸收/溢出伤害结算、掉落粒子与音效、持门手臂动画；读档恢复时会按保存的生命值恢复相应阶段。
 
 原型 Id 形如 `plant_zombie_plus:elite.snow_pea.door`。原版植物僵尸基类：
 

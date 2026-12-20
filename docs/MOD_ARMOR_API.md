@@ -1057,3 +1057,22 @@ public static bool TransformZombie(object theZombie, int theArchetypeId,
 - [MOD 自定义数据存档 API（ModSaveApi）](MOD_SAVE_API.md)（与防具存档相互独立）
 - [命名空间化内容与附加形态、存档标号映射](NAMESPACED_CONTENT.md)
 - 设计文档 `MOD_ARMOR_API_DESIGN.md`（仓库外；§4.7 的 `@engine` sys 方案已被实际实现的 v3 防具尾取代，见 §10.3）
+# 原型直接使用原版防具体系（铁门 / 铁桶）
+
+`ModZombieArchetypeDefinition` 除自定义 `ArmorHeadId / ArmorHandId` 外，新增原版防具字段：
+
+| 字段 | 说明 |
+|---|---|
+| `OriginalHelmType` | 原版 `HelmType`；铁桶用 `HelmType.HELMTYPE_PAIL`，默认 NONE。 |
+| `OriginalHelmHealth` | 原版头盔初始/最大生命；铁桶为 1100。 |
+| `OriginalShieldType` | 原版 `ShieldType`；铁门用 `ShieldType.SHIELDTYPE_DOOR`，默认 NONE。 |
+| `OriginalShieldHealth` | 原版护盾初始/最大生命；铁门为 1100。 |
+
+`ApplyZombieArchetype`（刷出/变形）会设置 `mHelmType/mHelmHealth/mHelmMaxHealth/mHasHelm` 和 `mShieldType/mShieldHealth/mShieldMaxHealth/mHasShield`，并调用原版 `AttachShield()` / `ReanimShowPrefix("anim_bucket",0)`，生命变化完全由原版 `Zombie.TakeHelmDamage` / `TakeShieldDamage` 处理：
+
+- 三段损伤：铁门用 `IMAGE_REANIM_ZOMBIE_SCREENDOOR1/2/3`，铁桶用 `IMAGE_REANIM_ZOMBIE_BUCKET1/2/3`，在耐久低于 2/3、1/3 时自动切换；
+- 原版伤害池顺序：先铁门护盾、再铁桶头盔、再本体；击破时保留溢出伤害并触发原版掉落粒子/音效；铁桶脱落后不再对 MOD 僵尸显示原版僵尸头发；
+- 同时声明铁门+铁桶时两者独立结算，总耐久 2200；
+- 读档由原版保存的 `mHelmHealth/mHelmMaxHealth/mShieldHealth/mShieldMaxHealth/mHasHelm/mHasShield` 恢复数值，`RestoreNativeArmorAfterLoad` 恢复类型与阶段贴图（已击破的不复活），并清理旧版示例自定义槽防具避免叠加。
+
+示例 `plant_zombie_plus` 全部36个精英已改用原版铁门/铁桶防具，不再注册 `armor.hand_door / armor.hand_bucket / armor.hand_door_bucket`；自定义 `ModArmorApi` 保留供其它 MOD 使用。
