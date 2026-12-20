@@ -86,22 +86,21 @@ namespace Lawn.Modding
 			float fps = c.Single();
 			if (!Finite(fps) || fps <= 0f || fps > 240f) throw new ArgumentException("XNB reanim: Fps must be in (0,240]");
 			int trackCount = c.I32();
-			if (trackCount < 1 || trackCount > 100) throw new ArgumentException("XNB reanim: track count must be 1..100");
+			if (trackCount < 1 || trackCount > 256) throw new ArgumentException("XNB reanim: track count must be 1..256");
 			ReanimatorDefinition def = new ReanimatorDefinition();
 			def.mFPS = fps;
 			def.mTrackCount = (short)trackCount;
 			def.mTracks = new ReanimatorTrack[trackCount];
 			List<ModReanimTrackDef> metaTracks = new List<ModReanimTrackDef>();
-			HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			ReanimatorTransform previous = null;
 			for (int t = 0; t < trackCount; t++)
 			{
 				string trackName = c.RawString();
 				if (string.IsNullOrWhiteSpace(trackName)) throw new ArgumentException("XNB reanim: empty track name");
-				if (!names.Add(trackName)) throw new ArgumentException("XNB reanim: duplicate track name " + trackName);
 				int transformCount = c.I32();
-				if (transformCount < 1 || transformCount > 4096) throw new ArgumentException("XNB reanim: track '" + trackName + "' transform count must be 1..4096");
-				if (transformCount / fps > 60.0 + 0.001) throw new ArgumentException("XNB reanim: track '" + trackName + "' duration exceeds 60 seconds");
+				if (transformCount < 1 || transformCount > short.MaxValue) throw new ArgumentException("XNB reanim: track '" + trackName + "' transform count must be 1.." + short.MaxValue);
+				// 每帧至少 1 字节优化标记；先按剩余字节拒绝恶意超大声明，避免在截断文件上分配巨大轨道数组。
+				if (transformCount > c.Remaining) throw new ArgumentException("XNB reanim: track '" + trackName + "' declares more transforms than remaining bytes");
 				ReanimatorTrack track = new ReanimatorTrack(trackName, transformCount);
 				ModReanimTrackDef meta = new ModReanimTrackDef { Name = trackName };
 				for (int f = 0; f < transformCount; f++)
