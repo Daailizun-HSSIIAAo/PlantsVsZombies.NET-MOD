@@ -54,6 +54,8 @@ namespace PlantZombiePlus
 			public string ThrowAnimationTrack;
 			public int ThrowWindupTicks;
 			public float IdleAnimationRate = 12f;
+			// 子弹发射点：植物头重动画自身坐标系的局部发射口/投掷篮偏移（像素）；会随头部 Offset/Rotation/Scale 变换到实际位置。
+			public float FireLocalX, FireLocalY;
 		}
 
 		public static void OnModLoaded(ModInfo theInfo)
@@ -67,12 +69,13 @@ namespace PlantZombiePlus
 			try
 			{
 				// ---------- 1) 六种植物僵尸专属子弹（仅用公开 ModProjectileDefinition） ----------
-				int snowShot = RegisterProjectile("shot.snow_pea", "寒冰豌豆弹", 1, 20, true, 150, 220, 255, true);
-				int repeaterShot = RegisterProjectile("shot.repeater_pea", "双发豌豆弹", 0, 20, true, 150, 245, 140, false);
-				int cabbageShot = RegisterProjectile("shot.cabbage", "卷心菜子弹", 0, 40, true, 120, 220, 120, false, true, 30f, -1.5f);
-				int kernelShot = RegisterProjectile("shot.kernel", "玉米粒子弹", 0, 20, true, 255, 225, 100, false, true, 0f, -2f);
-				int melonShot = RegisterProjectile("shot.melon", "西瓜子弹", 0, 80, true, 90, 200, 90, false, true, 20f, -1f);
-				int winterMelonShot = RegisterProjectile("shot.winter_melon", "冰西瓜子弹", 1, 80, true, 150, 220, 255, true, true, 20f, -1f);
+				// 全部使用原版对应植物子弹外观（VisualType：0豌豆/1冰豌豆/2卷心菜/3西瓜/5冰西瓜/10玉米粒），白色不额外染色。
+				int snowShot = RegisterProjectile("shot.snow_pea", "寒冰豌豆弹", 1, 20, true, 255, 255, 255, true);
+				int repeaterShot = RegisterProjectile("shot.repeater_pea", "双发豌豆弹", 0, 20, true, 255, 255, 255, false);
+				int cabbageShot = RegisterProjectile("shot.cabbage", "卷心菜子弹", 2, 40, true, 255, 255, 255, false, true, 30f, -1.5f);
+				int kernelShot = RegisterProjectile("shot.kernel", "玉米粒子弹", 10, 20, true, 255, 255, 255, false, true, 0f, -2f);
+				int melonShot = RegisterProjectile("shot.melon", "西瓜子弹", 3, 80, true, 255, 255, 255, false, true, 20f, -1f);
+				int winterMelonShot = RegisterProjectile("shot.winter_melon", "冰西瓜子弹", 5, 80, true, 255, 255, 255, true, true, 20f, -1f);
 
 				// ---------- 2) 手持防具（Hand 槽；铁门/铁桶/组合均使用原版门的轨道或桶的桶轨道） ----------
 				ModArmorDefinition door = ModArmorRegistry.RegisterArmor(new ModArmorDefinition
@@ -97,17 +100,17 @@ namespace PlantZombiePlus
 				// ---------- 3) 六种新增植物僵尸：默认图鉴隐藏，使用原版僵尸动画 + 自定义子弹 ----------
 				NewZombieSpec[] newSpecs =
 				{
-					new NewZombieSpec { Key = "snow_pea", Name = "寒冰射手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_SNOWPEA", PlantHeadPlayTrack = "anim_head_idle", HeadOffsetX = 65, HeadOffsetY = -8, ProjectileType = snowShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255,
+					new NewZombieSpec { Key = "snow_pea", Name = "寒冰射手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_SNOWPEA", PlantHeadPlayTrack = "anim_head_idle", HeadOffsetX = 65, HeadOffsetY = -8, ProjectileType = snowShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255, FireLocalX = 24, FireLocalY = -33,
 						Description = "每约 2.5 秒发射一颗寒冰豌豆；原版普通僵尸身体重动画 + 原版 REANIM_SNOWPEA 头部动画挂件；不加入图鉴。" },
-					new NewZombieSpec { Key = "repeater", Name = "双发射手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_REPEATER", PlantHeadPlayTrack = "anim_head_idle", HeadOffsetX = 65, HeadOffsetY = -8, ProjectileType = repeaterShot, IntervalTicks = 150, ShotsPerAttack = 2, BurstSpacingTicks = 10, TintR = 150, TintG = 245, TintB = 140,
+					new NewZombieSpec { Key = "repeater", Name = "双发射手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_REPEATER", PlantHeadPlayTrack = "anim_head_idle", HeadOffsetX = 65, HeadOffsetY = -8, ProjectileType = repeaterShot, IntervalTicks = 150, ShotsPerAttack = 2, BurstSpacingTicks = 10, TintR = 150, TintG = 245, TintB = 140, FireLocalX = 24, FireLocalY = -33,
 						Description = "每次攻击连续发射两颗豌豆；原版普通僵尸身体重动画 + 原版 REANIM_REPEATER 头部动画挂件；不加入图鉴。" },
-					new NewZombieSpec { Key = "cabbage_pult", Name = "卷心菜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_CABBAGEPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = cabbageShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 120, TintG = 220, TintB = 120, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 31,
+					new NewZombieSpec { Key = "cabbage_pult", Name = "卷心菜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_CABBAGEPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = cabbageShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 120, TintG = 220, TintB = 120, FireLocalX = 5, FireLocalY = -12, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 31,
 						Description = "发射 40 伤害卷心菜子弹；原版普通僵尸身体 + 原版 REANIM_CABBAGEPULT 头部挂件；每次攻击播放原版 anim_shooting 投掷动画并在出手帧发射；不加入图鉴。" },
-					new NewZombieSpec { Key = "kernel_pult", Name = "玉米投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_KERNELPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = kernelShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 255, TintG = 225, TintB = 100, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 29,
+					new NewZombieSpec { Key = "kernel_pult", Name = "玉米投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_KERNELPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = kernelShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 255, TintG = 225, TintB = 100, FireLocalX = 19, FireLocalY = -37, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 29,
 						Description = "发射玉米粒子弹；原版普通僵尸身体 + 原版 REANIM_KERNELPULT 头部挂件；每次攻击播放原版 anim_shooting 投掷动画并在出手帧发射；不加入图鉴。" },
-					new NewZombieSpec { Key = "melon_pult", Name = "西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_MELONPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = melonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 90, TintG = 200, TintB = 90, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 35,
+					new NewZombieSpec { Key = "melon_pult", Name = "西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_MELONPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = melonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 90, TintG = 200, TintB = 90, FireLocalX = 25, FireLocalY = -46, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 35,
 						Description = "发射 80 伤害西瓜子弹；原版普通僵尸身体 + 原版 REANIM_MELONPULT 头部挂件；每次攻击播放原版 anim_shooting 投掷动画并在出手帧发射；不加入图鉴。" },
-					new NewZombieSpec { Key = "winter_melon_pult", Name = "冰西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_WINTER_MELON", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = winterMelonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 35,
+					new NewZombieSpec { Key = "winter_melon_pult", Name = "冰西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_WINTER_MELON", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = winterMelonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255, FireLocalX = 25, FireLocalY = -46, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 35,
 						Description = "发射 80 伤害冰西瓜子弹；原版普通僵尸身体 + 原版 REANIM_WINTER_MELON 头部挂件；每次攻击播放原版 anim_shooting 投掷动画并在出手帧发射；不加入图鉴。" }
 				};
 
@@ -131,7 +134,7 @@ namespace PlantZombiePlus
 						TintR = spec.TintR, TintG = spec.TintG, TintB = spec.TintB,
 						ProjectileType = spec.ProjectileType, ShootInterval = spec.IntervalTicks,
 						Behaviour = new PlantZombieRangedBehaviour(spec.ProjectileType, spec.IntervalTicks, spec.ShotsPerAttack, spec.BurstSpacingTicks, -42, 34,
-							"anim_head1", spec.ThrowAnimationTrack, string.IsNullOrEmpty(spec.ThrowAnimationTrack) ? null : "anim_idle", spec.ThrowWindupTicks, 35f, spec.IdleAnimationRate),
+							"anim_head1", spec.ThrowAnimationTrack, string.IsNullOrEmpty(spec.ThrowAnimationTrack) ? null : "anim_idle", spec.ThrowWindupTicks, 35f, spec.IdleAnimationRate, spec.FireLocalX, spec.FireLocalY),
 						Description = spec.Description, AlmanacVisibility = ModAlmanacVisibility.Hide,
 						Animations = new List<ModEntityAnimationBinding>
 						{

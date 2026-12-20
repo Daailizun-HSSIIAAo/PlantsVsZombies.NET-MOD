@@ -46,6 +46,7 @@
 - `HeadRotationDegrees`：头部倾斜角度（度；默认 `11.46f` ≈ 原版植物头 0.2 弧度）
 - `HeadScaleX / HeadScaleY`：头部缩放；`HeadScaleX = -1f` 为原版植物头镜像朝向，`HeadScaleY = 1f`；可微调为 `-0.95f` / `0.9f` 等
 - `PlantHeadPlayTrack`：头部待机轨道（射手 `anim_head_idle`、投手 `anim_idle`）
+- `FireLocalX / FireLocalY`：子弹发射口在植物头重动画局部坐标系的偏移（参考原版植物发射口：寒冰/双发 `24,-33`、卷心菜 `5,-12`、玉米 `19,-37`、西瓜/冰西瓜 `25,-46`）；发射时经附件矩阵自动跟随头部 `Offset/Rotation/Scale` 变化，若头部调节后发射点仍想微调可改这两个值
 
 修改后重新构建示例并部署（`dotnet build Mods\Samples\PlantZombiePlus\PlantZombiePlus.csproj -c Release`，再把 `PlantZombiePlus.dll` 推到设备 `Mods/plant_zombie_plus/` 重启游戏）。精英子原型继承父级 `Animations`，所以调整某个新僵尸基础项会同时作用于它的铁门/铁桶/铁门铁桶精英。新增精英固定白色 `Tint=255,255,255`，不染色；只有新增普通僵尸保留识别色。
 

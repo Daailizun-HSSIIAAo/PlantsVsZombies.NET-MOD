@@ -19,6 +19,8 @@ namespace PlantZombiePlus
 		private readonly int mAttackWindupTicks;
 		private readonly float mAttackAnimationRate;
 		private readonly float mIdleAnimationRate;
+		private readonly float mFireLocalX;
+		private readonly float mFireLocalY;
 
 		private sealed class RangedState
 		{
@@ -27,7 +29,8 @@ namespace PlantZombiePlus
 		}
 
 		public PlantZombieRangedBehaviour(int theProjectileType, int theIntervalTicks, int theShotsPerAttack = 1, int theBurstSpacingTicks = 0, int theOffsetX = -42, int theOffsetY = 34,
-			string theAnimationParentTrack = null, string theAttackAnimationTrack = null, string theIdleAnimationTrack = null, int theAttackWindupTicks = 0, float theAttackAnimationRate = 35f, float theIdleAnimationRate = 12f)
+			string theAnimationParentTrack = null, string theAttackAnimationTrack = null, string theIdleAnimationTrack = null, int theAttackWindupTicks = 0, float theAttackAnimationRate = 35f, float theIdleAnimationRate = 12f,
+			float theFireLocalX = 0f, float theFireLocalY = 0f)
 		{
 			this.mProjectileType = theProjectileType;
 			this.mIntervalTicks = Math.Max(1, theIntervalTicks);
@@ -41,6 +44,21 @@ namespace PlantZombiePlus
 			this.mAttackWindupTicks = Math.Max(0, theAttackWindupTicks);
 			this.mAttackAnimationRate = theAttackAnimationRate;
 			this.mIdleAnimationRate = theIdleAnimationRate;
+			this.mFireLocalX = theFireLocalX;
+			this.mFireLocalY = theFireLocalY;
+		}
+
+		/// <summary>发射位置：优先把植物头重动画坐标系的发射口/投掷篮局部点经附件矩阵变换到实际位置，与头部偏移/镜像/旋转/待机或投掷动画姿态匹配。</summary>
+		private void Fire(ModZombieContext theCtx)
+		{
+			int dx = this.mOffsetX, dy = this.mOffsetY;
+			float wx, wy;
+			if (!string.IsNullOrEmpty(this.mAnimationParentTrack) && ModEntityAnimationApi.TryGetAttachmentWorldPoint(theCtx.Zombie, this.mAnimationParentTrack, this.mFireLocalX, this.mFireLocalY, out wx, out wy))
+			{
+				dx = (int)System.Math.Round(wx - theCtx.X);
+				dy = (int)System.Math.Round(wy - theCtx.Y);
+			}
+			theCtx.FireProjectile(this.mProjectileType, dx, dy);
 		}
 
 		public override void OnSpawn(ModZombieContext theCtx)
@@ -81,7 +99,7 @@ namespace PlantZombiePlus
 				{
 					if (hasPlant)
 					{
-						theCtx.FireProjectile(this.mProjectileType, this.mOffsetX, this.mOffsetY);
+						this.Fire(theCtx);
 						st.BurstLeft = Math.Max(0, this.mShotsPerAttack - 1);
 						theCtx.Timer2 = this.mBurstSpacingTicks;
 					}
@@ -96,7 +114,7 @@ namespace PlantZombiePlus
 				if (theCtx.Timer2 > 0) theCtx.Timer2--;
 				if (theCtx.Timer2 <= 0 && hasPlant)
 				{
-					theCtx.FireProjectile(this.mProjectileType, this.mOffsetX, this.mOffsetY);
+					this.Fire(theCtx);
 					st.BurstLeft--;
 					theCtx.Timer2 = this.mBurstSpacingTicks;
 				}

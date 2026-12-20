@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using Lawn;
+using Microsoft.Xna.Framework;
+using Sexy;
 using Sexy.TodLib;
 
 namespace Lawn.Modding
@@ -339,6 +341,33 @@ namespace Lawn.Modding
 				return true;
 			}
 			catch (Exception ex) { Log("PlayAttachmentAnimation", ex.Message); return false; }
+		}
+
+		/// <summary>
+		/// 计算挂点附件上某局部坐标（附件自身重动画坐标系，像素单位）对应的世界/棋盘像素位置，用于让发射的子弹精确对齐口腔、投掷篮等动画位置。
+		/// localX/localY 例如原版植物发射口偏移：寒冰/双发约(24,-33)、卷心菜(5,-12)、玉米(19,-37)、西瓜/冰西瓜(25,-46)。
+		/// </summary>
+		public static bool TryGetAttachmentWorldPoint(object entity, string parentTrack, float localX, float localY, out float worldX, out float worldY)
+		{
+			worldX = 0f; worldY = 0f;
+			try
+			{
+				Reanimation child = GetAttachmentOnTrack(entity, parentTrack);
+				if (child == null || child.mDead) return false;
+				float baseX, baseY;
+				Zombie z = entity as Zombie;
+				Plant p = entity as Plant;
+				if (z != null) { baseX = z.mPosX; baseY = z.mPosY; }
+				else if (p != null) { baseX = p.mX; baseY = p.mY; }
+				else return false;
+				Matrix m = child.mOverlayMatrix.mMatrix;
+				float px = localX * m.M11 + localY * m.M21 + m.M41;
+				float py = localX * m.M12 + localY * m.M22 + m.M42;
+				worldX = baseX + px * Constants.IS;
+				worldY = baseY + py * Constants.IS;
+				return true;
+			}
+			catch (Exception ex) { Log("GetAttachmentWorldPoint", ex.Message); return false; }
 		}
 	}
 }

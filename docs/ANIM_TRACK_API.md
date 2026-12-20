@@ -156,6 +156,8 @@ ModEntityAnimationApi.PlayAttachmentAnimation(zombie, "anim_head1", "anim_idle",
 
 附件层播放说明：`PlayAttachmentAnimation` 只对主体 `ParentTrack` 挂点上的直接附件生效，不会命中僵尸身体上同名的 `anim_idle` 等轨道；`animRate=0` 沿用附件当前速率/原生 FPS。原版投手植物的 `REANIM_CABBAGEPULT / REANIM_KERNELPULT / REANIM_MELONPULT / REANIM_WINTER_MELON` 原生带 `anim_shooting` 投掷动作层和 `anim_idle`；Behaviour 可按原版节奏（约卷心菜32、玉米30、西瓜/冰西瓜36 tick）先播放 `anim_shooting`，到出手帧再生成子弹，然后切回 `anim_idle`。这只继承原版**投掷动画**；自定义子弹的飞行轨迹仍由子弹/弹道行为决定（默认直线或自定义 `ModProjectileBehaviour`）。
 
+**动画对齐发射点：** `ModEntityAnimationApi.TryGetAttachmentWorldPoint(entity, parentTrack, localX, localY, out worldX, out worldY)` 把挂点附件自身重动画坐标系里的局部点（如植物发射口/投掷篮偏移）经附件矩阵（已包含头部 `OffsetX/Y`、`RotationDegrees`、`ScaleX/Y` 与动画姿态）换算为棋盘像素位置；Behaviour 可据此计算 `ctx.FireProjectile(type, (int)(worldX - ctx.X), (int)(worldY - ctx.Y))`，让子弹从动画中的口腔/投掷篮发出而不是固定偏移。示例新植物僵尸的 `FireLocalX/FireLocalY` 参考原版植物发射口：寒冰/双发 `(24,-33)`、卷心菜 `(5,-12)`、玉米 `(19,-37)`、西瓜/冰西瓜 `(25,-46)`。
+
 ## 自定义子弹抛射（抛物线）与旋转动画
 
 `ModProjectileDefinition` 新增原生抛物线弹道字段，不使用脚本逐帧硬改坐标，而是复用引擎的 `MOTION_LOBBED` 物理与碰撞/落地/格子高度处理：
@@ -196,6 +198,8 @@ AddAll.Content.Projectile("my_mod.lob_bomb").Name("抛射炸弹").Damage(60).Fro
 ```
 
 自定义原生自检 **7 passed**：僵尸阵营自动瞄准左侧最近植物、偏移/初速度/重力、前 10 tick 上升抛物线且 posZ 变负、初始旋转与角速度、无目标兜底距离、植物阵营自动瞄准右侧最近存活僵尸、Lob 初始化早于 `Behaviour.OnInitialize`、定义字段。
+
+**自定义子弹外观（VisualType）：** `ModProjectileDefinition.VisualType` 支持原版对应子弹图像：`0` 豌豆、`1` 冰豌豆、`2` 卷心菜、`3` 西瓜、`5` 冰西瓜、`7` 星星、`8` 仙人掌刺、`9` 篮球、`10` 玉米粒、`12` 黄油；不再只显示豌豆/冰豌豆。`TintR/G/B=255` 时保持原图本色。
 
 ### 任意自定义轨迹（sin / cos / 螺旋 / 追踪等）
 

@@ -335,10 +335,19 @@ namespace Lawn
 			bool modTinted = false;
 			if (modProjDraw != null)
 			{
-				if (modProjDraw.VisualType == 1) image = AtlasResources.IMAGE_PROJECTILESNOWPEA;
-				else if (modProjDraw.VisualType == 7) image = AtlasResources.IMAGE_PROJECTILE_STAR;
-				else if (modProjDraw.VisualType == 8) image = AtlasResources.IMAGE_PROJECTILECACTUS;
-				else image = AtlasResources.IMAGE_PROJECTILEPEA;
+				switch (modProjDraw.VisualType)
+				{
+					case 1: image = AtlasResources.IMAGE_PROJECTILESNOWPEA; break;
+					case 2: image = AtlasResources.IMAGE_REANIM_CABBAGEPULT_CABBAGE; break;
+					case 3: image = AtlasResources.IMAGE_REANIM_MELONPULT_MELON; break;
+					case 5: image = AtlasResources.IMAGE_REANIM_WINTERMELON_PROJECTILE; break;
+					case 7: image = AtlasResources.IMAGE_PROJECTILE_STAR; break;
+					case 8: image = AtlasResources.IMAGE_PROJECTILECACTUS; break;
+					case 9: image = AtlasResources.IMAGE_REANIM_ZOMBIE_CATAPULT_BASKETBALL; break;
+					case 10: image = AtlasResources.IMAGE_REANIM_CORNPULT_KERNAL; num = 0.95f; break;
+					case 12: image = AtlasResources.IMAGE_REANIM_CORNPULT_BUTTER; num = 0.8f; break;
+					default: image = AtlasResources.IMAGE_PROJECTILEPEA; break;
+				}
 				if (modProjDraw.TintR != 255 || modProjDraw.TintG != 255 || modProjDraw.TintB != 255)
 				{
 					g.SetColorizeImages(true);
