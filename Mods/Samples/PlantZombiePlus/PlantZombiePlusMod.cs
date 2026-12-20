@@ -4,7 +4,8 @@
 //   · 为全部植物僵尸（原版 6 种植物头僵尸 + 新 6 种）各新增 3 种精英：
 //       手持铁门 = 1 点；手持铁桶 = 2 点；铁门 + 铁桶 = 4 点。
 //   · 新增六种可发射子弹的植物僵尸：寒冰射手、双发射手、卷心菜投手、玉米投手、
-//     西瓜投手、冰西瓜投手；BaseZombieType 复用原版僵尸动画，不引入自定义美术。
+//     西瓜投手、冰西瓜投手；通过 ModEntityAnimationApi / Animations 使用原版普通僵尸身体重动画，
+//     再把原版对应植物重动画（REANIM_SNOWPEA 等）作为头部附件挂到 anim_head1，并使用原版轨道动画。
 //   · 图鉴：精英使用默认 Auto（默认隐藏）；新增普通僵尸显式 Hide（本 MOD 不加入图鉴）；
 //     若想展示，可改为 ModAlmanacVisibility.Show，标题/描述可用自动生成或注册自写 ModAlmanacEntry。
 // ============================================================================
@@ -13,6 +14,7 @@ using System.Collections.Generic;
 using System.IO;
 using Lawn;
 using Lawn.Modding;
+using Sexy.TodLib;
 
 namespace PlantZombiePlus
 {
@@ -39,6 +41,10 @@ namespace PlantZombiePlus
 			public ZombieType AnimationBase;
 			public int ProjectileType, IntervalTicks, ShotsPerAttack, BurstSpacingTicks;
 			public int TintR = 255, TintG = 255, TintB = 255;
+			public string PlantHeadReanimation, PlantHeadPlayTrack;
+			public int HeadOffsetX, HeadOffsetY;
+			public float HeadRotationDegrees = 11.46f;
+			public float HeadScaleX = -1f, HeadScaleY = 1f;
 		}
 
 		public static void OnModLoaded(ModInfo theInfo)
@@ -82,18 +88,18 @@ namespace PlantZombiePlus
 				// ---------- 3) 六种新增植物僵尸：默认图鉴隐藏，使用原版僵尸动画 + 自定义子弹 ----------
 				NewZombieSpec[] newSpecs =
 				{
-					new NewZombieSpec { Key = "snow_pea", Name = "寒冰射手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD, ProjectileType = snowShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255,
-						Description = "每秒约 2.5 秒发射一颗寒冰豌豆，使用原版豌豆头僵尸动画并呈冰蓝着色；不加入图鉴。" },
-					new NewZombieSpec { Key = "repeater", Name = "双发射手僵尸", AnimationBase = ZombieType.ZOMBIE_GATLING_HEAD, ProjectileType = repeaterShot, IntervalTicks = 150, ShotsPerAttack = 2, BurstSpacingTicks = 10, TintR = 150, TintG = 245, TintB = 140,
-						Description = "每次攻击连续发射两颗豌豆，使用原版机枪豌豆头僵尸动画；不加入图鉴。" },
-					new NewZombieSpec { Key = "cabbage_pult", Name = "卷心菜投手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD, ProjectileType = cabbageShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 120, TintG = 220, TintB = 120,
-						Description = "发射 40 伤害卷心菜子弹的投手植物僵尸，绿色原版豌豆头僵尸动画；不加入图鉴。" },
-					new NewZombieSpec { Key = "kernel_pult", Name = "玉米投手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD, ProjectileType = kernelShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 255, TintG = 225, TintB = 100,
-						Description = "发射玉米粒子弹的投手植物僵尸，金黄色原版豌豆头僵尸动画；不加入图鉴。" },
-					new NewZombieSpec { Key = "melon_pult", Name = "西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD, ProjectileType = melonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 90, TintG = 200, TintB = 90,
-						Description = "发射 80 伤害西瓜子弹的投手植物僵尸，深绿色原版豌豆头僵尸动画；不加入图鉴。" },
-					new NewZombieSpec { Key = "winter_melon_pult", Name = "冰西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD, ProjectileType = winterMelonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255,
-						Description = "发射 80 伤害冰西瓜子弹的投手植物僵尸，冰蓝原版豌豆头僵尸动画；不加入图鉴。" }
+					new NewZombieSpec { Key = "snow_pea", Name = "寒冰射手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_SNOWPEA", PlantHeadPlayTrack = "anim_head_idle", HeadOffsetX = 65, HeadOffsetY = -8, ProjectileType = snowShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255,
+						Description = "每约 2.5 秒发射一颗寒冰豌豆；原版普通僵尸身体重动画 + 原版 REANIM_SNOWPEA 头部动画挂件；不加入图鉴。" },
+					new NewZombieSpec { Key = "repeater", Name = "双发射手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_REPEATER", PlantHeadPlayTrack = "anim_head_idle", HeadOffsetX = 65, HeadOffsetY = -8, ProjectileType = repeaterShot, IntervalTicks = 150, ShotsPerAttack = 2, BurstSpacingTicks = 10, TintR = 150, TintG = 245, TintB = 140,
+						Description = "每次攻击连续发射两颗豌豆；原版普通僵尸身体重动画 + 原版 REANIM_REPEATER 头部动画挂件；不加入图鉴。" },
+					new NewZombieSpec { Key = "cabbage_pult", Name = "卷心菜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_CABBAGEPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = cabbageShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 120, TintG = 220, TintB = 120,
+						Description = "发射 40 伤害卷心菜子弹；原版普通僵尸身体 + 原版 REANIM_CABBAGEPULT 卷心菜投手动画作为头部挂件；不加入图鉴。" },
+					new NewZombieSpec { Key = "kernel_pult", Name = "玉米投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_KERNELPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = kernelShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 255, TintG = 225, TintB = 100,
+						Description = "发射玉米粒子弹；原版普通僵尸身体 + 原版 REANIM_KERNELPULT 玉米投手动画作为头部挂件；不加入图鉴。" },
+					new NewZombieSpec { Key = "melon_pult", Name = "西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_MELONPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = melonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 90, TintG = 200, TintB = 90,
+						Description = "发射 80 伤害西瓜子弹；原版普通僵尸身体 + 原版 REANIM_MELONPULT 西瓜投手动画作为头部挂件；不加入图鉴。" },
+					new NewZombieSpec { Key = "winter_melon_pult", Name = "冰西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_WINTER_MELON", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = winterMelonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255,
+						Description = "发射 80 伤害冰西瓜子弹；原版普通僵尸身体 + 原版 REANIM_WINTER_MELON 冰西瓜投手动画作为头部挂件；不加入图鉴。" }
 				};
 
 				List<PlantBase> bases = new List<PlantBase>
@@ -116,7 +122,18 @@ namespace PlantZombiePlus
 						TintR = spec.TintR, TintG = spec.TintG, TintB = spec.TintB,
 						ProjectileType = spec.ProjectileType, ShootInterval = spec.IntervalTicks,
 						Behaviour = new PlantZombieRangedBehaviour(spec.ProjectileType, spec.IntervalTicks, spec.ShotsPerAttack, spec.BurstSpacingTicks),
-						Description = spec.Description, AlmanacVisibility = ModAlmanacVisibility.Hide
+						Description = spec.Description, AlmanacVisibility = ModAlmanacVisibility.Hide,
+						Animations = new List<ModEntityAnimationBinding>
+						{
+							new ModEntityAnimationBinding { ReanimationId = "REANIM_ZOMBIE", PlayTrack = "anim_idle" },
+							new ModEntityAnimationBinding { ParentTrack = "anim_head1", ReanimationId = spec.PlantHeadReanimation, OffsetX = spec.HeadOffsetX, OffsetY = spec.HeadOffsetY, PlayTrack = spec.PlantHeadPlayTrack, LoopType = ReanimLoopType.REANIM_LOOP, ScaleX = spec.HeadScaleX, ScaleY = spec.HeadScaleY, RotationDegrees = spec.HeadRotationDegrees }
+						},
+						TrackRules = new List<ModTrackRule>
+						{
+							new ModTrackRule { TrackName = "anim_head1", ImageOverrideId = "IMAGE_BLANK" },
+							new ModTrackRule { TrackName = "anim_head2", Hide = true },
+							new ModTrackRule { TrackName = "anim_hair", Hide = true }
+						}
 					};
 					int id = ModContentRegistry.RegisterZombieArchetype(def);
 					sSpawnIds["new." + spec.Key] = id;
@@ -188,6 +205,16 @@ namespace PlantZombiePlus
 				Description = thePoints + " 点精英植物僵尸：携带" + theArmorName + "（原版手持轨道动画）；原版动画基础=" + theBase.AnimationBase + "。",
 				AlmanacVisibility = ModAlmanacVisibility.Auto // 精英默认 Auto=隐藏；需要展示可用 Show
 			};
+			if (!string.IsNullOrEmpty(theBase.CustomBaseId))
+			{
+				// 新增植物僵尸的精英继承父级 Animations；轨道隐藏规则不继承，这里同样盖上原版头轨避免双头。
+				def.TrackRules = new List<ModTrackRule>
+				{
+					new ModTrackRule { TrackName = "anim_head1", ImageOverrideId = "IMAGE_BLANK" },
+					new ModTrackRule { TrackName = "anim_head2", Hide = true },
+					new ModTrackRule { TrackName = "anim_hair", Hide = true }
+				};
+			}
 			int id = ModContentRegistry.RegisterZombieArchetype(def);
 			sSpawnIds[localId] = id;
 			sEliteIds.Add(def.NamespacedId);
@@ -255,7 +282,16 @@ namespace PlantZombiePlus
 			}
 			ModZombieArchetypeDefinition snow = FindZombie("new.snow_pea");
 			ModZombieArchetypeDefinition repeater = FindZombie("new.repeater");
-			check(snow != null && snow.BaseZombieType == (int)ZombieType.ZOMBIE_PEA_HEAD && repeater != null && repeater.BaseZombieType == (int)ZombieType.ZOMBIE_GATLING_HEAD, "new zombies use original animation base types");
+			check(snow != null && snow.BaseZombieType == (int)ZombieType.ZOMBIE_NORMAL && repeater != null && repeater.BaseZombieType == (int)ZombieType.ZOMBIE_NORMAL, "new zombies use normal zombie body as original animation base");
+			string[] expectedHeads = { "REANIM_SNOWPEA", "REANIM_REPEATER", "REANIM_CABBAGEPULT", "REANIM_KERNELPULT", "REANIM_MELONPULT", "REANIM_WINTER_MELON" };
+			for (int hi = 0; hi < theNewSpecs.Length; hi++)
+			{
+				ModZombieArchetypeDefinition nd = FindZombie("new." + theNewSpecs[hi].Key);
+				bool hasHeadBinding = nd != null && nd.Animations != null && nd.Animations.Count == 2 && nd.Animations[1].ParentTrack == "anim_head1" && nd.Animations[1].ReanimationId == expectedHeads[hi];
+				ReanimationType parsedType;
+				bool originalTypeValid = Enum.TryParse<ReanimationType>(expectedHeads[hi], false, out parsedType) && parsedType != ReanimationType.REANIM_NONE;
+				check(hasHeadBinding && originalTypeValid && nd.TrackRules != null && nd.TrackRules.Count == 3 && nd.Animations[1].ScaleX < 0f, theNewSpecs[hi].Key + " has original plant reanim head binding and hides default zombie head");
+			}
 			WriteLog("示例自检: " + (failed == 0 ? "PASS" : "FAIL") + " (" + passed + " passed, " + failed + " failed)" + (firstFail != null ? " firstFail=" + firstFail : ""));
 			Console.WriteLine("[plant_zombie_plus] 示例自检: " + (failed == 0 ? "PASS" : "FAIL") + " (" + passed + " passed, " + failed + " failed)");
 		}

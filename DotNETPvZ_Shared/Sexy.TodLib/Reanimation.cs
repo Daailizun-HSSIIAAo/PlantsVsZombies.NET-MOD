@@ -155,6 +155,51 @@ namespace Sexy.TodLib
             this.ReanimationInitialize(theX, theY, (int)theReanimType);
         }
 
+        /// <summary>
+        /// 运行时把已存活的重动画替换为另一份定义（自定义 MOD 重动画或原版 ReanimationType），保留位置/着色/渲染顺序。
+        /// 旧轨道的附件先安全销毁，轨道实例回收到对象池；新轨道重置为干净状态。
+        /// </summary>
+        internal void ReanimationReplaceDefinition(ReanimatorDefinition theDefinition, ReanimationType theReanimType, long theToken)
+        {
+            if (theDefinition == null) return;
+            if (this.mTrackInstances != null)
+            {
+                int oldCount = this.mDefinition != null ? Math.Min((int)this.mDefinition.mTrackCount, this.mTrackInstances.Length) : 0;
+                for (int i = 0; i < oldCount; i++)
+                {
+                    ReanimatorTrackInstance old = this.mTrackInstances[i];
+                    if (old == null) continue;
+                    try { GlobalMembersAttachment.AttachmentDie(ref old.mAttachmentID); } catch { }
+                    try { old.PrepareForReuse(); } catch { }
+                    this.mTrackInstances[i] = null;
+                }
+            }
+            this.mDefinition = theDefinition;
+            this.mReanimationType = theReanimType;
+            this.mModToken = theToken;
+            this.mDead = false;
+            this.mActive = true;
+            this.mAnimTime = 0f;
+            this.mLastFrameTime = -1f;
+            this.mAnimRate = theDefinition.mFPS;
+            this.mLoopType = ReanimLoopType.REANIM_LOOP;
+            this.mLoopCount = 0;
+            this.mFrameStart = 0;
+            this.mFrameBasePose = -1;
+            this.mIsAttachment = false;
+            if (theDefinition.mTrackCount > 0 && theDefinition.mTracks != null && theDefinition.mTracks.Length > 0)
+            {
+                this.EnsureTrackCapacity((int)theDefinition.mTrackCount);
+                int count = Math.Min((int)theDefinition.mTrackCount, theDefinition.mTracks.Length);
+                for (int i = 0; i < count; i++) this.mTrackInstances[i] = ReanimatorTrackInstance.GetNewReanimatorTrackInstance();
+                this.mFrameCount = theDefinition.mTracks[0].mTransformCount;
+            }
+            else
+            {
+                this.mFrameCount = 0;
+            }
+        }
+
 
         public void ReanimationDie()
         {

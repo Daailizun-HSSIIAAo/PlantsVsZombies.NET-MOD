@@ -1,0 +1,265 @@
+using System;
+using System.Collections.Generic;
+using Lawn;
+using Sexy.TodLib;
+
+namespace Lawn.Modding
+{
+	/// <summary>
+	/// 定义级自定义实体动画绑定：ParentTrack 为空表示替换实体主体重动画（Body）；非空表示把动画作为附件挂到该轨道。
+	/// ReanimationId 可为已注册 MOD 重动画 Id（如 "my_mod:zombie.armored"），或原版 ReanimationType 名（如 "REANIM_SNOWPEA"）。
+	/// </summary>
+	public sealed class ModEntityAnimationBinding
+	{
+		public string ReanimationId = string.Empty;
+		/// <summary>为空=替换僵尸/植物主体重动画；非空=挂到主体（或附件链）的该名称轨道作为附件。</summary>
+		public string ParentTrack = string.Empty;
+		public int OffsetX;
+		public int OffsetY;
+		/// <summary>初始播放的轨道/动画层名；为空时优先 anim_idle，其次 anim_walk，再退回首轨道。</summary>
+		public string PlayTrack = string.Empty;
+		public ReanimLoopType LoopType = ReanimLoopType.REANIM_LOOP;
+		/// <summary>播放速率；0 使用该重动画定义的原生 FPS。</summary>
+		public float AnimRate;
+		/// <summary>附件缩放（仅 ParentTrack 非空时生效）；默认 1。</summary>
+		public float ScaleX = 1f;
+		public float ScaleY = 1f;
+		/// <summary>附件旋转角度（度，仅 ParentTrack 非空时生效）；默认 0。</summary>
+		public float RotationDegrees;
+	}
+
+	/// <summary>
+	/// 新增僵尸/植物（以及任意存活 Zombie/Plant 实体）的自定义重动画门面。
+	/// 支持两类动画源：ModReanimRegistry 注册的自定义重动画（JSON/XNB/legacy），以及原版 ReanimationType。
+	/// 定义级通过 ModZombieArchetypeDefinition.Animations / ModPlantDefinition.Animations 声明；运行时可直接调用本类。
+	/// </summary>
+	public static class ModEntityAnimationApi
+	{
+		private static bool Finite(float v) { return !float.IsNaN(v) && !float.IsInfinity(v); }
+		private static void Log(string method, string message) { try { ModDiagnostics.Log("EntityAnim", method + ": " + message); } catch { } }
+
+		internal static bool TryResolveAnimation(string theId, string theOwnerId, out ReanimatorDefinition theDefinition, out ReanimationType theOriginalType, out long theToken, out string theCanonicalId, out ModReanimRegistry.Entry theEntry)
+		{
+			theDefinition = null; theOriginalType = ReanimationType.REANIM_NONE; theToken = 0; theCanonicalId = null; theEntry = null;
+			if (string.IsNullOrWhiteSpace(theId)) return false;
+			string raw = theId.Trim();
+			ReanimationType original;
+			if (raw.StartsWith("REANIM_", StringComparison.OrdinalIgnoreCase) && Enum.TryParse<ReanimationType>(raw, true, out original) && original != ReanimationType.REANIM_NONE)
+			{
+				try
+				{
+					ReanimatorXnaHelpers.ReanimatorEnsureDefinitionLoaded(original, false);
+					theDefinition = ReanimatorXnaHelpers.gReanimatorDefArray[(int)original];
+					theOriginalType = original;
+					theCanonicalId = original.ToString();
+					return theDefinition != null;
+				}
+				catch (Exception ex) { Log("resolve-original", raw + " -> " + ex.Message); return false; }
+			}
+			string key = raw;
+			if (key.IndexOf(':') < 0 && !string.IsNullOrEmpty(theOwnerId)) key = theOwnerId + ":" + key;
+			ModReanimRegistry.Entry entry;
+			if (ModReanimRegistry.TryResolveDefinition(key, out entry) && entry != null)
+			{
+				theDefinition = entry.PackOverride ?? entry.Engine;
+				theEntry = entry;
+				theOriginalType = ReanimationType.REANIM_NONE;
+				theToken = 0;
+				theCanonicalId = entry.Def != null ? entry.Def.NamespacedId : key;
+				return theDefinition != null;
+			}
+			Log("resolve", "动画不存在或未激活: " + raw);
+			return false;
+		}
+
+		private static string ChoosePlayTrack(Reanimation theAnim, ReanimatorDefinition theDef, string thePreferred, ReanimationType theOriginalType)
+		{
+			if (!string.IsNullOrWhiteSpace(thePreferred)) return thePreferred.Trim();
+			if (theAnim.TrackExists("anim_idle")) return "anim_idle";
+			if (theAnim.TrackExists("anim_walk")) return "anim_walk";
+			// 原版僵尸/植物主体仍会按原版动画层名驱动；缺失时 FindTrackIndex 自动回退轨道 0。
+			if (theOriginalType != ReanimationType.REANIM_NONE) return "anim_idle";
+			if (theDef != null && theDef.mTrackCount > 0 && theDef.mTracks != null && theDef.mTracks.Length > 0) return theDef.mTracks[0].mName;
+			return null;
+		}
+
+		private static void PlayOn(Reanimation theAnim, ReanimatorDefinition theDef, ReanimationType theOriginalType, string thePreferredTrack, ReanimLoopType theLoop, float theRate)
+		{
+			float rate = Finite(theRate) && Math.Abs(theRate) > 0.0001f ? theRate : (theDef != null && Finite(theDef.mFPS) && Math.Abs(theDef.mFPS) > 0.0001f ? theDef.mFPS : 12f);
+			theAnim.mLoopType = theLoop;
+			theAnim.mAnimRate = rate;
+			string trackName = ChoosePlayTrack(theAnim, theDef, thePreferredTrack, theOriginalType);
+			if (string.IsNullOrEmpty(trackName))
+			{
+				theAnim.mAnimTime = 0f; theAnim.mLastFrameTime = -1f; theAnim.mLoopCount = 0;
+				return;
+			}
+			theAnim.PlayReanim(trackName, theLoop, 0, rate);
+			theAnim.mAnimRate = rate;
+		}
+
+		private static bool TryGetPrimaryAnimation(object entity, out Reanimation anim)
+		{
+			anim = null;
+			try
+			{
+				Zombie z = entity as Zombie;
+				if (z != null) { anim = z.mBodyReanimID; return anim != null; }
+				Plant p = entity as Plant;
+				if (p != null) { anim = p.mBodyReanimID; return anim != null; }
+			}
+			catch { }
+			return false;
+		}
+
+		private static bool SetBodyCore(object entity, string animationId, string ownerId, string playTrack, ReanimLoopType loopType, float animRate)
+		{
+			try
+			{
+				if (entity == null || string.IsNullOrWhiteSpace(animationId)) return false;
+				ReanimatorDefinition def; ReanimationType original; long token; string canonical; ModReanimRegistry.Entry entry;
+				if (!TryResolveAnimation(animationId, ownerId, out def, out original, out token, out canonical, out entry)) return false;
+				Zombie z = entity as Zombie;
+				Plant p = entity as Plant;
+				if (z == null && p == null) { Log("SetBody", "目标不是 Zombie/Plant"); return false; }
+				if (z != null)
+				{
+					// 替换主体时去掉原版植物头等旧附件，避免残留旧外观。
+					if (z.mSpecialHeadReanimID != null && z.mApp != null) { z.mApp.RemoveReanimation(ref z.mSpecialHeadReanimID); z.mSpecialHeadReanimID = null; }
+				}
+				else
+				{
+					// 原版植物有独立头部/闪烁/光照/睡眠重动画 ID；自定义主体时一并移除，改由主体+Animations 附件定义外观。
+					if (p.mApp != null)
+					{
+						if (p.mHeadReanimID != null) { p.mApp.RemoveReanimation(ref p.mHeadReanimID); p.mHeadReanimID = null; }
+						if (p.mHeadReanimID2 != null) { p.mApp.RemoveReanimation(ref p.mHeadReanimID2); p.mHeadReanimID2 = null; }
+						if (p.mHeadReanimID3 != null) { p.mApp.RemoveReanimation(ref p.mHeadReanimID3); p.mHeadReanimID3 = null; }
+						if (p.mBlinkReanimID != null) { p.mApp.RemoveReanimation(ref p.mBlinkReanimID); p.mBlinkReanimID = null; }
+						if (p.mLightReanimID != null) { p.mApp.RemoveReanimation(ref p.mLightReanimID); p.mLightReanimID = null; }
+						if (p.mSleepingReanimID != null) { p.mApp.RemoveReanimation(ref p.mSleepingReanimID); p.mSleepingReanimID = null; }
+					}
+				}
+				Reanimation anim;
+				if (!TryGetPrimaryAnimation(entity, out anim))
+				{
+					if (p == null || p.mApp == null) return false;
+					// 罕见的无主体重动画植物：创建一个可替换的原版宿主再替换为自定义定义。
+					Reanimation created = p.mApp.AddReanimation(p.mX, p.mY, p.mRenderOrder + 1, ReanimationType.REANIM_PEASHOOTER);
+					if (created == null) return false;
+					created.mIsAttachment = true;
+					p.mBodyReanimID = p.mApp.ReanimationGetID(created);
+					anim = created;
+				}
+				anim.ReanimationReplaceDefinition(def, original, token);
+				PlayOn(anim, def, original, playTrack, loopType, animRate);
+				if (z != null) { z.mOrginalAnimRate = anim.mAnimRate; try { z.UpdateAnimSpeed(); } catch { } }
+				Log("SetBody", (z != null ? "zombie" : "plant") + " -> " + canonical + " play=" + (playTrack ?? "auto") + " rate=" + anim.mAnimRate);
+				return true;
+			}
+			catch (Exception ex) { Log("SetBody", "异常: " + ex.Message); return false; }
+		}
+
+		/// <summary>
+		/// 运行时替换僵尸/植物的主体重动画。animationId 可为 MOD 重动画 Id（本地 Id 按当前 Owner 解析）或原版 ReanimationType 名。
+		/// playTrack 为空时自动选择 anim_idle/anim_walk/首轨；animRate=0 使用定义原生 FPS。
+		/// </summary>
+		public static bool SetBodyAnimation(object entity, string animationId, string playTrack = null, ReanimLoopType loopType = ReanimLoopType.REANIM_LOOP, float animRate = 0f)
+		{
+			return SetBodyCore(entity, animationId, null, playTrack, loopType, animRate) || (string.IsNullOrEmpty(ModContext.CurrentOwnerId) ? false : SetBodyCore(entity, animationId, ModContext.CurrentOwnerId, playTrack, loopType, animRate));
+		}
+
+		private static bool AttachCore(object entity, string parentTrack, string animationId, string ownerId, int dx, int dy, string playTrack, ReanimLoopType loopType, float animRate, float scaleX = 1f, float scaleY = 1f, float rotationDegrees = 0f)
+		{
+			try
+			{
+				if (entity == null || string.IsNullOrWhiteSpace(parentTrack) || string.IsNullOrWhiteSpace(animationId)) return false;
+				ReanimatorDefinition def; ReanimationType original; long token; string canonical; ModReanimRegistry.Entry entry;
+				if (!TryResolveAnimation(animationId, ownerId, out def, out original, out token, out canonical, out entry)) return false;
+				Reanimation parent;
+				if (!TryGetPrimaryAnimation(entity, out parent)) { Log("Attach", "父实体无主体重动画"); return false; }
+				string trackName = parentTrack.Trim();
+				if (!parent.TrackExists(trackName)) { Log("Attach", "父轨道不存在: " + trackName); return false; }
+				ReanimatorTrackInstance track = parent.GetTrackInstanceByName(trackName);
+				if (track == null) return false;
+				if (track.mAttachmentID != null)
+				{
+					try { GlobalMembersAttachment.AttachmentDetach(ref track.mAttachmentID); } catch { }
+				}
+				Reanimation child = null;
+				if (original != ReanimationType.REANIM_NONE)
+				{
+					Zombie z = entity as Zombie;
+					Plant p = entity as Plant;
+					LawnApp app = z != null ? z.mApp : (p != null ? p.mApp : null);
+					if (app == null) return false;
+					child = app.AddReanimation(0f, 0f, parent.mRenderOrder, original);
+					if (child == null) return false;
+					AttachEffect attach = GlobalMembersAttachment.AttachReanim(ref track.mAttachmentID, child, dx, dy);
+					if (track.mAttachmentID == null) return false;
+					if (attach != null && (Math.Abs(scaleX - 1f) > 0.0001f || Math.Abs(scaleY - 1f) > 0.0001f || Math.Abs(rotationDegrees) > 0.0001f))
+					{
+						TodCommon.TodScaleRotateTransformMatrix(ref attach.mOffset.mMatrix, dx, dy, rotationDegrees * (float)Math.PI / 180f, Math.Abs(scaleX) > 0.0001f ? scaleX : 1f, Math.Abs(scaleY) > 0.0001f ? scaleY : 1f);
+					}
+				}
+				else
+				{
+					int handle = ModReanimRegistry.CreateInstance(entry, 0f, 0f, parent.mRenderOrder, true, parent, track, dx, dy, scaleX, scaleY, rotationDegrees * (float)Math.PI / 180f);
+					if (handle <= 0) return false;
+					ModReanimRegistry.Instance inst;
+					if (!ModReanimRegistry.TryResolveHandle(handle, out inst) || inst == null) return false;
+					child = inst.Anim;
+				}
+				if (child == null) return false;
+				PlayOn(child, def, original, playTrack, loopType, animRate);
+				Log("Attach", "parent=" + (entity.GetType().Name) + " track=" + trackName + " -> " + canonical + " rate=" + child.mAnimRate);
+				return true;
+			}
+			catch (Exception ex) { Log("Attach", "异常: " + ex.Message); return false; }
+		}
+
+		/// <summary>向僵尸/植物主体的指定轨道挂接一个自定义或原版重动画附件；返回是否成功。</summary>
+		public static bool AttachAnimation(object entity, string parentTrack, string animationId, int dx = 0, int dy = 0, string playTrack = null, ReanimLoopType loopType = ReanimLoopType.REANIM_LOOP, float animRate = 0f, float scaleX = 1f, float scaleY = 1f, float rotationDegrees = 0f)
+		{
+			if (AttachCore(entity, parentTrack, animationId, null, dx, dy, playTrack, loopType, animRate, scaleX, scaleY, rotationDegrees)) return true;
+			string owner = ModContext.CurrentOwnerId;
+			return !string.IsNullOrEmpty(owner) && AttachCore(entity, parentTrack, animationId, owner, dx, dy, playTrack, loopType, animRate, scaleX, scaleY, rotationDegrees);
+		}
+
+		/// <summary>应用定义级动画绑定列表：先应用首个主体替换（ParentTrack 为空），再按顺序挂接所有附件。</summary>
+		public static bool ApplyBindings(object entity, IList<ModEntityAnimationBinding> bindings, string ownerId = null)
+		{
+			if (entity == null || bindings == null || bindings.Count == 0) return false;
+			bool anyBody = false, anyAttach = false; bool allOk = true;
+			for (int i = 0; i < bindings.Count; i++)
+			{
+				ModEntityAnimationBinding b = bindings[i];
+				if (b == null || string.IsNullOrWhiteSpace(b.ReanimationId)) continue;
+				if (string.IsNullOrWhiteSpace(b.ParentTrack))
+				{
+					if (anyBody) { Log("ApplyBindings", "忽略重复的主体动画绑定: " + b.ReanimationId); continue; }
+					anyBody = true;
+					bool ok = SetBodyCore(entity, b.ReanimationId, ownerId, b.PlayTrack, b.LoopType, b.AnimRate);
+					allOk &= ok;
+					if (!ok) Log("ApplyBindings", "主体动画绑定失败: " + b.ReanimationId);
+				}
+			}
+			for (int i = 0; i < bindings.Count; i++)
+			{
+				ModEntityAnimationBinding b = bindings[i];
+				if (b == null || string.IsNullOrWhiteSpace(b.ReanimationId) || string.IsNullOrWhiteSpace(b.ParentTrack)) continue;
+				anyAttach = true;
+				bool ok = AttachCore(entity, b.ParentTrack, b.ReanimationId, ownerId, b.OffsetX, b.OffsetY, b.PlayTrack, b.LoopType, b.AnimRate, b.ScaleX, b.ScaleY, b.RotationDegrees);
+				allOk &= ok;
+				if (!ok) Log("ApplyBindings", "附件动画绑定失败: track=" + b.ParentTrack + " id=" + b.ReanimationId);
+			}
+			return (anyBody || anyAttach) && allOk;
+		}
+
+		/// <summary>对实体所有重动画（主体、特殊头、附件链）播放指定轨道，等价于 ModAnimTrackApi.PlayTrackAnimation 的语义。</summary>
+		public static bool PlayEntityAnimation(object entity, string trackName, ReanimLoopType loopType = ReanimLoopType.REANIM_LOOP, int blendTicks = 0, float animRate = 0f)
+		{
+			return ModAnimTrackApi.PlayTrackAnimation(entity, trackName, loopType, blendTicks, animRate);
+		}
+	}
+}

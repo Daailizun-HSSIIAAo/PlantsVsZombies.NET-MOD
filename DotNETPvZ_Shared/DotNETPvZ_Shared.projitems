@@ -47,7 +47,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusEvents.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAnimTrackApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModEntityAnimationApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAnimTrackSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModEntityAnimationSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModFontRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModReanimXnb.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLegacyReanim.cs" />

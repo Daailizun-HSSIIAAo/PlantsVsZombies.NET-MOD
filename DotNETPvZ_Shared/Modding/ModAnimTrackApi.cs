@@ -427,6 +427,49 @@ namespace Lawn.Modding
 			return false;
 		}
 
+		/// <summary>列出实体当前所有重动画（主体/特殊头/附件链）的轨道名（去重，保留首次出现顺序）。</summary>
+		public static string[] GetTrackNames(object entity)
+		{
+			List<string> names = new List<string>();
+			HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			try
+			{
+				foreach (Reanimation anim in ResolveReanimations(entity))
+				{
+					if (anim == null || anim.mDefinition == null || anim.mDefinition.mTracks == null) continue;
+					int count = Math.Min((int)anim.mDefinition.mTrackCount, anim.mDefinition.mTracks.Length);
+					for (int i = 0; i < count; i++)
+					{
+						string name = anim.mDefinition.mTracks[i] != null ? anim.mDefinition.mTracks[i].mName : null;
+						if (!string.IsNullOrEmpty(name) && seen.Add(name)) names.Add(name);
+					}
+				}
+			}
+			catch { }
+			return names.ToArray();
+		}
+
+		/// <summary>按动画 Id 查询轨道名：支持 MOD 重动画 Id（当前 Owner 的本地 Id 或 owner:local）及原版 ReanimationType 名（如 REANIM_SNOWPEA）。</summary>
+		public static string[] GetAnimationTrackNames(string animationId)
+		{
+			List<string> names = new List<string>();
+			try
+			{
+				ReanimatorDefinition def; ReanimationType original; long token; string canonical; ModReanimRegistry.Entry entry;
+				string owner = ModContext.CurrentOwnerId;
+				if (!ModEntityAnimationApi.TryResolveAnimation(animationId, owner, out def, out original, out token, out canonical, out entry)) return names.ToArray();
+				if (def == null || def.mTracks == null) return names.ToArray();
+				int count = Math.Min((int)def.mTrackCount, def.mTracks.Length);
+				for (int i = 0; i < count; i++)
+				{
+					string name = def.mTracks[i] != null ? def.mTracks[i].mName : null;
+					if (!string.IsNullOrEmpty(name)) names.Add(name);
+				}
+			}
+			catch { }
+			return names.ToArray();
+		}
+
 		public static bool AttachReanimToTrack(object parentEntity, string trackName, object childEntity, int dx = 0, int dy = 0)
 		{
 			try

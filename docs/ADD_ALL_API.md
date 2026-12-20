@@ -64,7 +64,7 @@ public static class MyMod
 | `ModZombieDamageApi` / `ModPlantDamageApi` | 统一伤害事件与受控伤害入口 |
 | `ModSpawnApi` | 僵尸生成前注入（改类型/行/波次或取消） |
 | `ModStatusRegistry` | 状态效果注册、施加、移除与查询 |
-| `ModAlmanacRegistry` | 自定义图鉴条目标题/描述、僵尸原型图鉴可见性（精英默认隐藏/新僵尸默认显示，可显式 Show/Hide） |
+| `ModAlmanacRegistry` / `ModEntityAnimationApi` | 图鉴标题/描述与僵尸可见性；新增僵尸/植物自定义主体重动画与附件动画绑定 |
 | `ModHooks` / `ModDynamicHooks` | 运行时 Hook 与自动全量 Hook |
 
 所有注册内容都带有调用方 MOD 的 `OwnerId`；同 Owner 重复 Id 覆盖自己的旧注册，跨 Owner 冲突会被拒绝。MOD 卸载/热重载时框架自动清理其事件、内容、菜单、关卡、状态与配置。
@@ -215,6 +215,10 @@ AddAllContentApi.RegisterAlmanacEntry(new ModAlmanacEntry
 ```
 
 条目按 Owner 清理，不修改原版图鉴数据。
+
+### 3.6 新增僵尸/植物的自定义动画（可选）
+
+`ModPlantDefinition.Animations` 与 `ModZombieArchetypeDefinition.Animations` 接受 `List<ModEntityAnimationBinding>`：可把主体替换为 `ModReanimRegistry` 注册的自定义重动画或原版 `ReanimationType` 名，并把多个自定义/原版重动画挂到主体轨道作为头部、手臂、武器等附件，支持偏移、缩放、旋转、播放轨道、循环方式与速度。AddAll 构建器提供 `.Animation(binding)`、`.BodyAnimation(id, ...)`、`.AttachAnimation(parentTrack, id, dx, dy, playTrack, loopType, animRate, scaleX, scaleY, rotationDegrees)`；运行时可用 `ModEntityAnimationApi.SetBodyAnimation / AttachAnimation / ApplyBindings`。详见 [ANIM_TRACK_API.md](ANIM_TRACK_API.md)。
 
 ---
 

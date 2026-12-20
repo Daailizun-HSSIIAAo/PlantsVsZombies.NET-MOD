@@ -99,6 +99,8 @@ namespace Lawn.Modding
 		public ModPlantBehaviour Behaviour;
 		/// <summary>定义级动画轨道规则：植物放置/初始化后按序施加（隐藏/换图/分层/播放/单轨色）。</summary>
 		public System.Collections.Generic.List<ModTrackRule> TrackRules;
+		/// <summary>定义级自定义实体动画绑定（P2 动画扩展）：可替换主体重动画并挂接多个附件；支持 MOD 注册重动画或原版 ReanimationType。</summary>
+		public System.Collections.Generic.List<ModEntityAnimationBinding> Animations;
 	}
 
 	/// <summary>植物形态定义：可独立设计原版风格的各项数值与机制。</summary>
@@ -181,6 +183,8 @@ namespace Lawn.Modding
 		public string ArmorHandId = string.Empty;
 		/// <summary>定义级动画轨道规则：刷出/变形/读档恢复后按序施加（在 OnSpawn 前，便于 Behaviour 覆盖）。</summary>
 		public System.Collections.Generic.List<ModTrackRule> TrackRules;
+		/// <summary>定义级自定义实体动画绑定：可替换主体重动画并挂接多个附件；子精英未配置时继承父原型绑定。</summary>
+		public System.Collections.Generic.List<ModEntityAnimationBinding> Animations;
 	}
 
 	/// <summary>植物形态切换事件参数。</summary>
@@ -717,6 +721,22 @@ namespace Lawn.Modding
 			}
 		}
 
+		/// <summary>解析原型实际使用的自定义动画绑定：自身未提供时沿父链继承最近父级列表（子级可完整覆盖）。</summary>
+		internal static System.Collections.Generic.List<ModEntityAnimationBinding> ResolveZombieAnimations(ModZombieArchetypeDefinition theDef)
+		{
+			lock (sLock)
+			{
+				ModZombieArchetypeDefinition cur = theDef;
+				HashSet<ModZombieArchetypeDefinition> visited = new HashSet<ModZombieArchetypeDefinition>();
+				while (cur != null && visited.Add(cur))
+				{
+					if (cur.Animations != null && cur.Animations.Count > 0) return cur.Animations;
+					cur = GetZombieParentLocked(cur);
+				}
+				return null;
+			}
+		}
+
 		public static bool IsCustomPlant(int theSeedType)
 		{
 			if (sPlants.Count == 0) return false;
@@ -1125,9 +1145,17 @@ namespace Lawn.Modding
 				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnInitialize", ex); }
 			}
 			ModPlantDefinition plantDef = GetPlantDefinition((int)thePlant.mSeedType);
-			if (plantDef != null && plantDef.TrackRules != null && plantDef.TrackRules.Count > 0)
+			if (plantDef != null)
 			{
-				ModAnimTrackApi.ApplyTrackRules(thePlant, plantDef.TrackRules);
+				if (plantDef.Animations != null && plantDef.Animations.Count > 0)
+				{
+					try { ModEntityAnimationApi.ApplyBindings(thePlant, plantDef.Animations, plantDef.OwnerId); }
+					catch (Exception ex) { LogBehaviourError("PlantAnimations", ex); }
+				}
+				if (plantDef.TrackRules != null && plantDef.TrackRules.Count > 0)
+				{
+					ModAnimTrackApi.ApplyTrackRules(thePlant, plantDef.TrackRules);
+				}
 			}
 		}
 
@@ -1487,6 +1515,13 @@ internal static bool TickPlant(Plant thePlant)
 			// 持久原型着色写入 Zombie 字段，由 Zombie.Draw 每帧与基础颜色相乘；不再只写一次 reanim.mColorOverride（会被原版绘制覆盖）。
 			SetZombieArchetypeTint(zombie, def);
 			Console.WriteLine("[mod_content] 僵尸原型应用: " + def.Name + " 精英点数=" + def.ElitePoints + " 生命=" + zombie.mBodyHealth + " 远程子弹=" + def.ProjectileType + " 间隔=" + zombie.mModShootInterval);
+			// 自定义实体动画：先替换主体/挂接附件，再让声明式 TrackRules/防具/Behaviour 在此动画上继续控制轨道。
+			System.Collections.Generic.List<ModEntityAnimationBinding> animationBindings = ResolveZombieAnimations(def);
+			if (animationBindings != null && animationBindings.Count > 0)
+			{
+				try { ModEntityAnimationApi.ApplyBindings(zombie, animationBindings, def.OwnerId); }
+				catch (Exception ex) { LogBehaviourError("ZombieAnimations", ex); }
+			}
 			// 声明式防具：刷出时两个槽各装一件；变形时只补空槽，已装配实例及当前 HP 保留。
 			if (!string.IsNullOrWhiteSpace(def.ArmorHeadId) && zombie.mModArmorHead == null)
 				ModArmorApi.EquipToSlot(zombie, ModArmorSlot.Head, QualifyOwnedId(def.OwnerId, def.ArmorHeadId));

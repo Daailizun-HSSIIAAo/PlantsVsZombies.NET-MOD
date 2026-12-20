@@ -59,6 +59,95 @@ ModAnimTrackApi.DetachReanimFromTrack(parentEntity, "zombie_flaghand");
 - 图像覆写优先查 `ModArtRegistry`，其次原版 `AtlasResources` 图集字符串；均失败时不修改现有覆写并记日志。
 - 附件挂接要求父轨道尚无附件、子重动画未是附件且不是父重动画本身；解除后子重动画不再标为附件，实体自身更新/生命周期仍由其所有者管理。
 
+## 真正自定义的新增僵尸 / 新增植物动画（`ModEntityAnimationApi`）
+
+新增僵尸/植物不再只能复用原版 `ZombieType`/`SeedType` 的整套外观：可先通过 `ModReanimRegistry`（JSON / XNB / legacy `.reanim` / `.compiled`）注册任意自定义重动画，然后在定义里用 `Animations` 替换主体并挂接多个附件；也可以直接引用原版 `ReanimationType` 名（如 `REANIM_SNOWPEA`、`REANIM_CABBAGEPULT`）作为主体或附件。
+
+```csharp
+// 1) 自定义重动画可来自 ModReanimRegistry.RegisterReanimFromJson / RegisterReanimFromFile / RegisterReanimFromXnbFile
+// id 在定义里可写本地 Id（按原型 Owner 解析）或完整 "owner:local"。
+ModZombieArchetypeDefinition def = new ModZombieArchetypeDefinition
+{
+    Id = "frost_knight", Name = "霜甲僵尸", BaseZombieType = 0,
+    AlmanacVisibility = ModAlmanacVisibility.Auto, // 普通新僵尸默认显示；精英默认隐藏
+    Animations = new List<ModEntityAnimationBinding>
+    {
+        // ParentTrack 为空：替换 zombie.mBodyReanimID 的主体定义（保留存活对象/位置/渲染顺序）
+        new ModEntityAnimationBinding { ReanimationId = "REANIM_ZOMBIE", PlayTrack = "anim_idle" },
+        // 也可以替换为自定义重动画：new ModEntityAnimationBinding { ReanimationId = "my_mod:frost_knight_body", PlayTrack = "anim_idle" },
+        // ParentTrack 非空：把动画作为附件挂到主体/附件轨道
+        new ModEntityAnimationBinding
+        {
+            ParentTrack = "anim_head1", ReanimationId = "REANIM_SNOWPEA",
+            OffsetX = 65, OffsetY = -8, RotationDegrees = 11.46f, ScaleX = -1f, ScaleY = 1f,
+            PlayTrack = "anim_head_idle", LoopType = ReanimLoopType.REANIM_LOOP
+        }
+    },
+    TrackRules = new List<ModTrackRule>
+    {
+        // 保留 anim_head1 轨道用于绘制附件，仅把原版僵尸头图片换成空白
+        new ModTrackRule { TrackName = "anim_head1", ImageOverrideId = "IMAGE_BLANK" },
+        new ModTrackRule { TrackName = "anim_hair", Hide = true }
+    }
+};
+ModContentRegistry.RegisterZombieArchetype(def);
+
+// 新增植物同样可替换主体、挂接自定义/原版头部或武器重动画（PlantDefinition.Animations）
+ModPlantDefinition plant = new ModPlantDefinition { Id = "frost_flower", Name = "霜甲花", VisualSeedType = 0 };
+plant.Animations = new List<ModEntityAnimationBinding>
+{
+    new ModEntityAnimationBinding { ReanimationId = "my_mod:frost_flower_body", PlayTrack = "anim_idle" },
+    new ModEntityAnimationBinding { ParentTrack = "anim_head", ReanimationId = "my_mod:frost_orb", PlayTrack = "anim_spin", ScaleX = 0.8f, ScaleY = 0.8f }
+};
+ModContentRegistry.RegisterPlant(plant);
+```
+
+`ModEntityAnimationBinding` 字段：
+
+| 字段 | 含义 |
+|---|---|
+| `ReanimationId` | `ModReanimRegistry` 注册的自定义重动画 Id，或原版 `ReanimationType` 名（大小写不敏感，如 `REANIM_CABBAGEPULT`） |
+| `ParentTrack` | 空=替换主体；非空=挂到实体主体的该轨道名（如 `anim_head1`、自定义主体里的任意挂点轨道） |
+| `OffsetX / OffsetY` | 附件相对挂点的偏移 |
+| `ScaleX / ScaleY` | 附件缩放，默认 `1`；可负值镜像（原版植物头常用 `ScaleX=-1`） |
+| `RotationDegrees` | 附件旋转角度（度） |
+| `PlayTrack` | 初始播放轨道；空时优先 `anim_idle`、其次 `anim_walk`、再退回首轨/原版逻辑回退 |
+| `LoopType` | `REANIM_LOOP`（默认）/ 单次 / 单次保持等原版 `ReanimLoopType` |
+| `AnimRate` | 播放速度；`0` 使用注册重动画的原生 FPS |
+
+定义级生命周期：
+
+- 僵尸：`ApplyZombieArchetype`（刷出、变形、读档重施加）先应用 `Animations` → 再 `TrackRules` → 防具/Behaviour；子精英 `Animations` 为空时沿父链继承最近父级的列表，`TrackRules` 仍只应用自身定义。
+- 植物：`InitPlant`（种下/初始化/读档恢复）应用 `Animations` 后再应用 `TrackRules`。
+- 主体替换会移除旧的原版特殊头/原版植物的独立头、闪烁、光照、睡眠重动画，并销毁旧主体轨道上的旧附件；二次替换会回收轨道实例。
+- 多附件按 `Animations` 列表顺序挂接；重复的主体绑定只取第一条，重复挂同一父轨道会先断开旧附件再挂新附件。
+- 失败安全降级：动画 Id 不存在、父轨道不存在、目标不是 `Zombie/Plant` 返回 `false` 并写 `[EntityAnim]` 日志，不抛异常；无效绑定不影响原版主体渲染。
+- 既可在运行时调用 `SetBodyAnimation/AttachAnimation` 动态换装；`ModAnimTrackApi` 的所有轨道显隐/换图/颜色/播放/查询（含 `GetTrackNames(entity)`、`GetAnimationTrackNames(id)`）随后都可作用于自定义主体及附件链。
+
+AddAll 构建器对应流式方法：
+
+```csharp
+AddAll.Content.Zombie("frost_knight").Name("霜甲僵尸").Base(0)
+    .BodyAnimation("my_mod:frost_knight_body", "anim_idle")
+    .AttachAnimation("anim_head1", "REANIM_SNOWPEA", dx: 65, dy: -8, playTrack: "anim_head_idle", scaleX: -1f, scaleY: 1f, rotationDegrees: 11.46f)
+    .Register();
+
+AddAll.Content.Plant("frost_flower").Name("霜甲花")
+    .BodyAnimation("my_mod:frost_flower_body", "anim_idle")
+    .AttachAnimation("anim_head", "my_mod:frost_orb", playTrack: "anim_spin", scaleX: 0.8f, scaleY: 0.8f)
+    .Register();
+```
+
+运行时直接控制：
+
+```csharp
+ModEntityAnimationApi.SetBodyAnimation(zombieOrPlant, "my_mod:body", "anim_idle");
+ModEntityAnimationApi.AttachAnimation(zombieOrPlant, "anim_head1", "REANIM_CABBAGEPULT", dx: 55, dy: -5, playTrack: "anim_idle", scaleX: -1f, scaleY: 1f, rotationDegrees: 11.46f);
+ModEntityAnimationApi.ApplyBindings(zombieOrPlant, bindings, ownerId);
+ModAnimTrackApi.GetTrackNames(entity);
+ModAnimTrackApi.GetAnimationTrackNames("my_mod:body");
+```
+
 ## 定义级规则 `ModTrackRule`
 
 ```csharp
@@ -88,3 +177,5 @@ def.TrackRules = new List<ModTrackRule>
 ## 自检
 
 `LAWN.exe --mod-verify` 内置「动画轨道控制 API 自检」：**30 passed**，覆盖查询、单轨/前缀显隐、渲染组与 ShowOnly、图像缺失降级、单轨/整体色、变速/循环/播放/帧层、定义级规则、僵尸与植物施加、载档重施加、附件挂接脱离、卸载保持。
+
+「自定义实体动画 API 自检」：**14 passed**，覆盖自定义重动画注册/轨道查询、`SetBodyAnimation` 替换僵尸与植物主体、`AttachAnimation` 挂接自定义头部、二次替换回收旧轨道/旧附件、定义级 `Animations` 在 `ApplyZombieArchetype` / `InitPlant` 的集成、子精英继承、非法轨道/Id 安全拒绝。

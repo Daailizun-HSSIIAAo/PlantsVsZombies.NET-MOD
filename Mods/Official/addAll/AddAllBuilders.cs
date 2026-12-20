@@ -43,6 +43,19 @@ namespace PvZ.Modding.AddAll
 		public PlantBuilder Attack(int every, int shots, string projectileId) { this.mDef.AttackInterval = every; this.mDef.ShotsPerAttack = shots; this.mProjectileId = projectileId; this.mProjectileHandle = ProjectileHandle.None; return this; }
 		public PlantBuilder AlwaysAvailable(bool v = true) { this.mDef.AlwaysAvailable = v; return this; }
 		public PlantBuilder Behaviour(ModPlantBehaviour v) { this.mDef.Behaviour = v; return this; }
+		/// <summary>追加一条定义级动画绑定（主体或附件）。ReanimationId 支持 MOD 注册重动画 Id 或原版 ReanimationType 名。</summary>
+		public PlantBuilder Animation(ModEntityAnimationBinding binding) { if (binding != null) { if (this.mDef.Animations == null) this.mDef.Animations = new List<ModEntityAnimationBinding>(); this.mDef.Animations.Add(binding); } return this; }
+		public PlantBuilder Animations(params ModEntityAnimationBinding[] bindings) { if (bindings != null) foreach (ModEntityAnimationBinding b in bindings) this.Animation(b); return this; }
+		/// <summary>替换植物主体重动画（自定义 MOD 重动画或原版 ReanimationType 名）。</summary>
+		public PlantBuilder BodyAnimation(string reanimationId, string playTrack = null, Sexy.TodLib.ReanimLoopType loopType = Sexy.TodLib.ReanimLoopType.REANIM_LOOP, float animRate = 0f)
+		{
+			return this.Animation(new ModEntityAnimationBinding { ReanimationId = reanimationId, PlayTrack = playTrack, LoopType = loopType, AnimRate = animRate });
+		}
+		/// <summary>向植物主体指定轨道挂接原版或自定义重动画附件。</summary>
+		public PlantBuilder AttachAnimation(string parentTrack, string reanimationId, int dx = 0, int dy = 0, string playTrack = null, Sexy.TodLib.ReanimLoopType loopType = Sexy.TodLib.ReanimLoopType.REANIM_LOOP, float animRate = 0f, float scaleX = 1f, float scaleY = 1f, float rotationDegrees = 0f)
+		{
+			return this.Animation(new ModEntityAnimationBinding { ParentTrack = parentTrack, ReanimationId = reanimationId, OffsetX = dx, OffsetY = dy, PlayTrack = playTrack, LoopType = loopType, AnimRate = animRate, ScaleX = scaleX, ScaleY = scaleY, RotationDegrees = rotationDegrees });
+		}
 		public PlantHandle Register()
 		{
 			string resolvedId;
@@ -99,6 +112,19 @@ namespace PvZ.Modding.AddAll
 		public ZombieBuilder Tint(int r, int g, int b) { this.mDef.TintR = r; this.mDef.TintG = g; this.mDef.TintB = b; return this; }
 		public ZombieBuilder Description(string v) { this.mDef.Description = v; return this; }
 		public ZombieBuilder Behaviour(ModZombieBehaviour v) { this.mDef.Behaviour = v; return this; }
+		/// <summary>追加一条定义级动画绑定（主体或附件）；子精英未配置时继承父级整个列表。</summary>
+		public ZombieBuilder Animation(ModEntityAnimationBinding binding) { if (binding != null) { if (this.mDef.Animations == null) this.mDef.Animations = new List<ModEntityAnimationBinding>(); this.mDef.Animations.Add(binding); } return this; }
+		public ZombieBuilder Animations(params ModEntityAnimationBinding[] bindings) { if (bindings != null) foreach (ModEntityAnimationBinding b in bindings) this.Animation(b); return this; }
+		/// <summary>替换僵尸主体重动画（自定义 MOD 重动画或原版 ReanimationType 名）。</summary>
+		public ZombieBuilder BodyAnimation(string reanimationId, string playTrack = null, Sexy.TodLib.ReanimLoopType loopType = Sexy.TodLib.ReanimLoopType.REANIM_LOOP, float animRate = 0f)
+		{
+			return this.Animation(new ModEntityAnimationBinding { ReanimationId = reanimationId, PlayTrack = playTrack, LoopType = loopType, AnimRate = animRate });
+		}
+		/// <summary>向僵尸主体（自定义主体）指定轨道挂接原版或自定义重动画附件，如自定义头部。</summary>
+		public ZombieBuilder AttachAnimation(string parentTrack, string reanimationId, int dx = 0, int dy = 0, string playTrack = null, Sexy.TodLib.ReanimLoopType loopType = Sexy.TodLib.ReanimLoopType.REANIM_LOOP, float animRate = 0f, float scaleX = 1f, float scaleY = 1f, float rotationDegrees = 0f)
+		{
+			return this.Animation(new ModEntityAnimationBinding { ParentTrack = parentTrack, ReanimationId = reanimationId, OffsetX = dx, OffsetY = dy, PlayTrack = playTrack, LoopType = loopType, AnimRate = animRate, ScaleX = scaleX, ScaleY = scaleY, RotationDegrees = rotationDegrees });
+		}
 		public ZombieBuilder Throws(int projectileType, int every) { this.mDef.ProjectileType = projectileType; this.mDef.ShootInterval = every; this.mProjectileId = null; this.mProjectileHandle = ProjectileHandle.None; return this; }
 		public ZombieBuilder Throws(ProjectileHandle projectile, int every) { this.mDef.ShootInterval = every; this.mProjectileHandle = projectile; this.mProjectileId = null; return this; }
 		public ZombieBuilder Throws(string projectileId, int every) { this.mDef.ShootInterval = every; this.mProjectileId = projectileId; this.mProjectileHandle = ProjectileHandle.None; return this; }

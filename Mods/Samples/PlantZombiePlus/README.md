@@ -27,18 +27,18 @@
 
 ### 2. 六种新增植物僵尸（可发射子弹）
 
-均注册为普通新僵尸（`ElitePoints = 0`），使用原版植物头僵尸动画基础 + 着色区分，通过自定义 `PlantZombieRangedBehaviour`（`ModZombieBehaviour`）在左侧有植物时发射僵尸阵营自定义子弹：
+均注册为普通新僵尸（`ElitePoints = 0`）。使用 `ModEntityAnimationApi` 的定义级 `Animations`：主体复用原版 `REANIM_ZOMBIE` 普通僵尸重动画，再把**对应原版植物重动画**作为头部附件挂到 `anim_head1`（原版轨道播放、偏移/旋转/镜像缩放；`TrackRules` 把原版僵尸头图替换为 `IMAGE_BLANK` 并隐藏头发/第二头轨道）。通过自定义 `PlantZombieRangedBehaviour`（`ModZombieBehaviour`）在左侧有植物时发射僵尸阵营自定义子弹：
 
 | Id（本地） | 名称 | 原版动画基础 | 子弹 | 伤害 | 攻击方式 |
 |---|---|---|---|---:|---|
-| `new.snow_pea` | 寒冰射手僵尸 | `ZOMBIE_PEA_HEAD` 冰蓝着色 | `shot.snow_pea` 寒冰豌豆视觉/Chill | 20 | 150 tick 单发 |
-| `new.repeater` | 双发射手僵尸 | `ZOMBIE_GATLING_HEAD` 绿色着色 | `shot.repeater_pea` | 20×2 | 150 tick 一次攻击连续两发（间隔10tick） |
-| `new.cabbage_pult` | 卷心菜投手僵尸 | `ZOMBIE_PEA_HEAD` 卷心菜绿 | `shot.cabbage` 绿色子弹 | 40 | 180 tick 单发 |
-| `new.kernel_pult` | 玉米投手僵尸 | `ZOMBIE_PEA_HEAD` 玉米黄 | `shot.kernel` 黄色子弹 | 20 | 150 tick 单发 |
-| `new.melon_pult` | 西瓜投手僵尸 | `ZOMBIE_PEA_HEAD` 西瓜绿 | `shot.melon` 深绿子弹 | 80 | 180 tick 单发 |
-| `new.winter_melon_pult` | 冰西瓜投手僵尸 | `ZOMBIE_PEA_HEAD` 冰蓝着色 | `shot.winter_melon` 寒冰豌豆视觉/Chill | 80 | 180 tick 单发 |
+| `new.snow_pea` | 寒冰射手僵尸 | `REANIM_ZOMBIE` 身体 + `REANIM_SNOWPEA` 头部 | `shot.snow_pea` 寒冰豌豆视觉/Chill | 20 | 150 tick 单发 |
+| `new.repeater` | 双发射手僵尸 | `REANIM_ZOMBIE` 身体 + `REANIM_REPEATER` 头部 | `shot.repeater_pea` | 20×2 | 150 tick 一次攻击连续两发（间隔10tick） |
+| `new.cabbage_pult` | 卷心菜投手僵尸 | `REANIM_ZOMBIE` 身体 + `REANIM_CABBAGEPULT` 头部 | `shot.cabbage` 绿色子弹 | 40 | 180 tick 单发 |
+| `new.kernel_pult` | 玉米投手僵尸 | `REANIM_ZOMBIE` 身体 + `REANIM_KERNELPULT` 头部 | `shot.kernel` 黄色子弹 | 20 | 150 tick 单发 |
+| `new.melon_pult` | 西瓜投手僵尸 | `REANIM_ZOMBIE` 身体 + `REANIM_MELONPULT` 头部 | `shot.melon` 深绿子弹 | 80 | 180 tick 单发 |
+| `new.winter_melon_pult` | 冰西瓜投手僵尸 | `REANIM_ZOMBIE` 身体 + `REANIM_WINTER_MELON` 头部 | `shot.winter_melon` 寒冰豌豆视觉/Chill | 80 | 180 tick 单发 |
 
-说明：由于只用公开 API，不新增自定义 PNG/重动画；投手类使用原版豌豆头僵尸动画配合不同着色与自定义射击行为/子弹类型，寒冰/双发分别复用原版豌豆头/机枪豌豆头僵尸动画。
+说明：不新增自定义 PNG/重动画，全部使用原版身体与对应原版植物头部重动画；头部偏移/镜像/角度参考原版植物头僵尸挂法。精英子原型继承父级的 `Animations`，并各自带有同样的头部隐藏 `TrackRules`。该挂接外观依赖实机加载原版重动画后的实际显示，建议进入关卡用菜单召唤检查。
 
 ### 3. 精英可出怪
 
@@ -54,4 +54,4 @@
 
 ### 5. MOD 菜单演示
 
-加载后 MOD 菜单提供六个新僵尸的召唤入口，以及“寒冰射手僵尸·铁门/铁桶/铁门铁桶”的三种精英召唤入口（进入关卡后可用）。日志写入 `Mods/plant_zombie_plus/plant_zombie_plus_log.txt`，包含示例自检结果（PASS 87 passed）与注册摘要。
+加载后 MOD 菜单提供六个新僵尸的召唤入口，以及“寒冰射手僵尸·铁门/铁桶/铁门铁桶”的三种精英召唤入口（进入关卡后可用）。日志写入 `Mods/plant_zombie_plus/plant_zombie_plus_log.txt`，包含示例自检结果（PASS 93 passed）与注册摘要。

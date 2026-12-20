@@ -915,7 +915,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		internal static int CreateInstance(Entry theEntry, float theX, float theY, int theRenderOrder, bool theAttach, Reanimation theParent, ReanimatorTrackInstance theParentTrack, float theOffsetX, float theOffsetY)
+		internal static int CreateInstance(Entry theEntry, float theX, float theY, int theRenderOrder, bool theAttach, Reanimation theParent, ReanimatorTrackInstance theParentTrack, float theOffsetX, float theOffsetY, float theScaleX = 1f, float theScaleY = 1f, float theRotationRadians = 0f)
 		{
 			ReanimationHolder holder = EffectSystem.gEffectSystem != null ? EffectSystem.gEffectSystem.mReanimationHolder : null;
 			if (holder == null)
@@ -933,7 +933,11 @@ namespace Lawn.Modding
 				if (anim == null) return 0;
 				if (theAttach)
 				{
-					GlobalMembersAttachment.AttachReanim(ref theParentTrack.mAttachmentID, anim, theOffsetX, theOffsetY);
+					AttachEffect attached = GlobalMembersAttachment.AttachReanim(ref theParentTrack.mAttachmentID, anim, theOffsetX, theOffsetY);
+					if (attached != null && ((Math.Abs(theScaleX - 1f) > 0.0001f) || (Math.Abs(theScaleY - 1f) > 0.0001f) || Math.Abs(theRotationRadians) > 0.0001f))
+					{
+						TodCommon.TodScaleRotateTransformMatrix(ref attached.mOffset.mMatrix, theOffsetX, theOffsetY, theRotationRadians, Math.Abs(theScaleX) > 0.0001f ? theScaleX : 1f, Math.Abs(theScaleY) > 0.0001f ? theScaleY : 1f);
+					}
 					if (!anim.mIsAttachment) return 0;
 				}
 			}
