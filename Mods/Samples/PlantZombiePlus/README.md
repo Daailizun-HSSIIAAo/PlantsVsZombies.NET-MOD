@@ -52,6 +52,8 @@
 
 **投手投掷动画与抛射弹道**：四个投手僵尸（卷心菜/玉米/西瓜/冰西瓜）的远程行为 `PlantZombieRangedBehaviour` 不只循环待机：每次攻击会通过 `ModEntityAnimationApi.PlayAttachmentAnimation` 对 `anim_head1` 上的植物头挂件播放原版 `anim_shooting`（`PLAY_ONCE_AND_HOLD`，35fps），按原版出手节奏等待卷心菜31 / 玉米29 / 西瓜35 / 冰西瓜35 tick 后在出手帧生成子弹，然后切回 `anim_idle`（`REANIM_LOOP`，12fps）。这继承的是原版**投手投掷动画**，不是向前的射手射击姿势；寒冰射手/双发射手仍直接采用待机头部的普通发射节奏。四个投手的自定义子弹通过 `ModProjectileDefinition.Lobbed=true` 使用引擎 `MOTION_LOBBED` 抛物线弹道，自动瞄准同排左侧最近的存活植物，并通过 `InitialRotationDegrees/SpinDegreesPerTick` 让菜/玉米/瓜翻滚自旋，不再直线平射。该弹道为纯公开 API 配置，不改游戏源码。
 
+**子弹命中特效**：寒冰射手与冰西瓜子弹带 `PlantChillTicks=300 / PlantChillSpeedMultiplier=0.5`，被击中植物进入约半速状态（通过植物更新速率实现）；西瓜与冰西瓜带 `SplashRadius=100 / SplashDamage=26`，命中主目标时对同排近距离其它存活植物造成溅射并播放原版瓜子溅射粒子，冰西瓜溅射也会附加减速。玉米粒/卷心菜/铁门等其余攻击保持各自原版外观与基础伤害。读档恢复时 `ApplyLoadedTrackRules` 会先重施自定义主体/头部附件再施加隐藏轨规则，修复保存重进后新植物僵尸无头的问题。
+
 ### 3. 精英可出怪
 
 通过公开 `EliteWavesApi.RegisterDefaultAllowed(eliteIds)` 把这些精英加入全局兜底允许池；具体冒险关/自定义关卡可由 `elite_waves/config.json`、`EliteWavesApi.RegisterAllowed/RegisterRule` 或 `ModLevelSpawnApi.SetEliteTypes(levelKey, ...)` 配置。示例不强制写入冒险规则，避免覆盖/污染其它 MOD 的按关卡出怪编排。

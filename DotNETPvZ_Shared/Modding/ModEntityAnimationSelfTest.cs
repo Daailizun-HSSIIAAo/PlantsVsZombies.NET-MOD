@@ -176,6 +176,16 @@ namespace Lawn.Modding
 				Expect(ModEntityAnimationApi.SetBodyAnimation(walkZombie, bodyId, "anim_idle") && walkAnim.mIsAttachment && !walkZombie.mHasGroundTrack && HasTrack(walkAnim, "anim_head_socket"),
 					"body without _ground clears mHasGroundTrack so movement falls back to mVelX and still preserves mIsAttachment");
 
+				// 回归：读档重建的僵尸只有原版基础外观，ApplyLoadedTrackRules 必须先重施自定义主体/头部附件再施加隐藏轨规则，避免读档后无头。
+				Reanimation loadedAnim = MakeAnim("anim_walk"); Zombie loadedZ = Carrier(loadedAnim); loadedZ.mModZombieDefId = parentId;
+				Board loadedBoard = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
+				loadedBoard.mZombies = new List<Zombie> { loadedZ }; loadedBoard.mPlants = null;
+				var applyLoaded = typeof(ModSavePersistence).GetMethod("ApplyLoadedTrackRules", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+				bool loadedInvoked = applyLoaded != null;
+				if (loadedInvoked) try { applyLoaded.Invoke(null, new object[] { loadedBoard }); } catch { loadedInvoked = false; }
+				Expect(loadedInvoked && HasTrack(loadedAnim, "anim_head_socket") && HasAttachment(loadedAnim, "anim_head_socket", "anim_idle", out attachedHead),
+					"save-load reapply restores custom body/attached plant head animation before TrackRules (no headless zombies after reload)");
+
 				// 再次替换主体时旧的自定义附件被清理，新定义成为当前主体
 				Expect(ModEntityAnimationApi.SetBodyAnimation(zDef, headId, "anim_idle", ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 24f) && HasTrack(zDefAnim, "anim_idle") && !HasTrack(zDefAnim, "anim_head_socket")
 					&& zDefAnim.mLoopType == ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD && Math.Abs(zDefAnim.mAnimRate - 24f) < 0.001f && zDefAnim.mTrackInstances[0] != null && zDefAnim.mTrackInstances[1] != null && zDefAnim.mTrackInstances[2] == null, "second body replacement replaces all tracks/old attachments and applies explicit loop/rate");

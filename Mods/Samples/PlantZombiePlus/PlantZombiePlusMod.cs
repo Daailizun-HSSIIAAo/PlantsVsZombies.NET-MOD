@@ -72,12 +72,12 @@ namespace PlantZombiePlus
 			{
 				// ---------- 1) 六种植物僵尸专属子弹（仅用公开 ModProjectileDefinition） ----------
 				// 全部使用原版对应植物子弹外观（VisualType：0豌豆/1冰豌豆/2卷心菜/3西瓜/5冰西瓜/10玉米粒），白色不额外染色。
-				int snowShot = RegisterProjectile("shot.snow_pea", "寒冰豌豆弹", 1, 20, true, 255, 255, 255, true);
+				int snowShot = RegisterProjectile("shot.snow_pea", "寒冰豌豆弹", 1, 20, true, 255, 255, 255, true, plantChillTicks: 300, plantChillSpeedMultiplier: 0.5f);
 				int repeaterShot = RegisterProjectile("shot.repeater_pea", "双发豌豆弹", 0, 20, true, 255, 255, 255, false);
 				int cabbageShot = RegisterProjectile("shot.cabbage", "卷心菜子弹", 2, 40, true, 255, 255, 255, false, true, 30f, -1.5f);
 				int kernelShot = RegisterProjectile("shot.kernel", "玉米粒子弹", 10, 20, true, 255, 255, 255, false, true, 0f, -2f);
-				int melonShot = RegisterProjectile("shot.melon", "西瓜子弹", 3, 80, true, 255, 255, 255, false, true, 20f, -1f);
-				int winterMelonShot = RegisterProjectile("shot.winter_melon", "冰西瓜子弹", 5, 80, true, 255, 255, 255, true, true, 20f, -1f);
+				int melonShot = RegisterProjectile("shot.melon", "西瓜子弹", 3, 80, true, 255, 255, 255, false, true, 20f, -1f, splashRadius: 100f, splashDamage: 26);
+				int winterMelonShot = RegisterProjectile("shot.winter_melon", "冰西瓜子弹", 5, 80, true, 255, 255, 255, true, true, 20f, -1f, plantChillTicks: 300, plantChillSpeedMultiplier: 0.5f, splashRadius: 100f, splashDamage: 26);
 
 				// ---------- 2) 手持防具（Hand 槽；铁门/铁桶/组合均使用原版门的轨道或桶的桶轨道） ----------
 				ModArmorDefinition door = ModArmorRegistry.RegisterArmor(new ModArmorDefinition
@@ -208,13 +208,15 @@ namespace PlantZombiePlus
 			}
 		}
 
-		private static int RegisterProjectile(string theId, string theName, int theVisualType, int theDamage, bool theFromZombie, int theR, int theG, int theB, bool theChill, bool theLobbed = false, float theInitialRotationDegrees = 0f, float theSpinDegreesPerTick = 0f)
+		private static int RegisterProjectile(string theId, string theName, int theVisualType, int theDamage, bool theFromZombie, int theR, int theG, int theB, bool theChill, bool theLobbed = false, float theInitialRotationDegrees = 0f, float theSpinDegreesPerTick = 0f,
+			int plantChillTicks = 0, float plantChillSpeedMultiplier = 0.5f, float splashRadius = 0f, int splashDamage = 0)
 		{
 			ModContentRegistry.RegisterProjectile(new ModProjectileDefinition
 			{
 				Id = theId, Name = theName, VisualType = theVisualType, Damage = theDamage, FromZombie = theFromZombie,
 				TintR = theR, TintG = theG, TintB = theB, Chill = theChill,
-				Lobbed = theLobbed, InitialRotationDegrees = theInitialRotationDegrees, SpinDegreesPerTick = theSpinDegreesPerTick
+				Lobbed = theLobbed, InitialRotationDegrees = theInitialRotationDegrees, SpinDegreesPerTick = theSpinDegreesPerTick,
+				PlantChillTicks = plantChillTicks, PlantChillSpeedMultiplier = plantChillSpeedMultiplier, SplashRadius = splashRadius, SplashDamage = splashDamage
 			});
 			int id;
 			if (!ModContentRegistry.TryGetProjectileTypeById(ModId + ":" + theId, out id)) throw new InvalidOperationException("子弹注册查找失败: " + theId);

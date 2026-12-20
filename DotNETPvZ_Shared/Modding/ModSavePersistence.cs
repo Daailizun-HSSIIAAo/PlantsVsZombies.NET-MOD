@@ -776,7 +776,17 @@ namespace Lawn.Modding
 						Zombie z = theBoard.mZombies[i];
 						if (z == null || z.mModZombieDefId <= 0) continue;
 						ModZombieArchetypeDefinition def = ModContentRegistry.GetZombieArchetype(z.mModZombieDefId);
-						if (def != null && def.IsActive && def.TrackRules != null && def.TrackRules.Count > 0) ModAnimTrackApi.ApplyTrackRules(z, def.TrackRules);
+						if (def != null && def.IsActive)
+						{
+							// 读档重建的僵尸只有原版基础外观：先重新套用自定义主体/头部/附件动画（否则 TrackRules 隐藏头轨后会变成无头），再施加 TrackRules。
+							System.Collections.Generic.List<ModEntityAnimationBinding> animations = ModContentRegistry.ResolveZombieAnimations(def);
+							if (animations != null && animations.Count > 0)
+							{
+								try { ModEntityAnimationApi.ApplyBindings(z, animations, def.OwnerId); }
+								catch (Exception animEx) { Log("读档重施加自定义动画异常（已忽略）: " + animEx.Message); }
+							}
+							if (def.TrackRules != null && def.TrackRules.Count > 0) ModAnimTrackApi.ApplyTrackRules(z, def.TrackRules);
+						}
 					}
 				}
 				if (theBoard.mPlants != null)

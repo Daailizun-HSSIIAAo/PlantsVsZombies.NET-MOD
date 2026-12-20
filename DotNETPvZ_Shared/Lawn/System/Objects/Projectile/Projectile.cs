@@ -861,6 +861,7 @@ namespace Lawn
 					Lawn.Modding.ModContentRegistry.DispatchProjectilePlantHit(this, plantTarget, ref modProjDamage);
 					int modPlantDealt = Lawn.Modding.ModPlantDamageApi.Apply(plantTarget, modProjDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
 					if (modPlantDealt > 0) Lawn.Modding.ModContentRegistry.NotifyZombieBulletHit(modPlantDealt, plantTarget.mPlantHealth);
+					this.ApplyCustomZombiePlantHitEffects(modProjZombie, plantTarget);
 					plantTarget.mEatenFlashCountdown = Math.Max(plantTarget.mEatenFlashCountdown, 25);
 					this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
 					this.mApp.AddTodParticle(this.mPosX - 3f, this.mPosY + 17f, this.mRenderOrder + 1, ParticleEffect.PARTICLE_PEA_SPLAT);
@@ -1036,6 +1037,8 @@ namespace Lawn
 				{
 					ProjectileDefinition projectileDef = this.GetProjectileDef();
 					Lawn.Modding.ModPlantDamageApi.Apply(plant, projectileDef.mDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
+					Lawn.Modding.ModProjectileDefinition modLobPlantDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+					if (modLobPlantDef != null && modLobPlantDef.FromZombie) this.ApplyCustomZombiePlantHitEffects(modLobPlantDef, plant);
 					plant.mEatenFlashCountdown = Math.Max(plant.mEatenFlashCountdown, 25);
 					this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
 				}
@@ -1101,6 +1104,42 @@ namespace Lawn
 		}
 
 		
+		/// <summary>僵尸阵营自定义子弹命中植物后的植物版特效：冰冻减速与横向溅射伤害（含溅射目标的减速）。</summary>
+		private void ApplyCustomZombiePlantHitEffects(Lawn.Modding.ModProjectileDefinition theDef, Plant theMainTarget)
+		{
+			if (theDef == null || !theDef.FromZombie || theMainTarget == null) return;
+			float chillMult = theDef.PlantChillSpeedMultiplier;
+			if (float.IsNaN(chillMult) || float.IsInfinity(chillMult) || chillMult <= 0f) chillMult = 0.5f;
+			if (chillMult > 1f) chillMult = 1f;
+			if (theDef.PlantChillTicks > 0)
+			{
+				theMainTarget.mModChilledCounter = Math.Max(theMainTarget.mModChilledCounter, theDef.PlantChillTicks);
+				theMainTarget.mModChilledSpeedMultiplier = chillMult;
+			}
+			if (theDef.SplashRadius > 0f && this.mBoard != null && this.mBoard.mPlants != null)
+			{
+				int splashDamage = theDef.SplashDamage > 0 ? theDef.SplashDamage : Math.Max(1, theDef.Damage / 2);
+				for (int i = 0; i < this.mBoard.mPlants.Count; i++)
+				{
+					Plant other = this.mBoard.mPlants[i];
+					if (other == null || other == theMainTarget || other.mDead || other.mRow != theMainTarget.mRow || other.mPlantHealth <= 0) continue;
+					if (Math.Abs((float)other.mX - (float)theMainTarget.mX) > theDef.SplashRadius) continue;
+					int dealt = Lawn.Modding.ModPlantDamageApi.Apply(other, splashDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
+					if (dealt > 0) Lawn.Modding.ModContentRegistry.NotifyZombieBulletHit(dealt, other.mPlantHealth);
+					if (theDef.PlantChillTicks > 0)
+					{
+						other.mModChilledCounter = Math.Max(other.mModChilledCounter, theDef.PlantChillTicks);
+						other.mModChilledSpeedMultiplier = chillMult;
+					}
+				}
+				try
+				{
+					if (this.mApp != null) this.mApp.AddTodParticle((float)theMainTarget.mX + 30f, (float)theMainTarget.mY + 30f, this.mRenderOrder + 1, ParticleEffect.PARTICLE_MELONSPLASH);
+				}
+				catch { }
+			}
+		}
+
 		public void DoSplashDamage(Zombie theZombie)
 		{
 			ProjectileDefinition projectileDef = this.GetProjectileDef();

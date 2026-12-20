@@ -66,6 +66,8 @@ namespace Lawn
             this.mStartRow = 0;
             this.mParticleID = null;
             this.mShootingCounter = 0;
+            this.mModChilledCounter = 0;
+            this.mModChilledSpeedMultiplier = 1f;
             this.mBodyReanimID = null;
             this.mHeadReanimID = null;
             this.mHeadReanimID2 = null;
@@ -137,6 +139,8 @@ namespace Lawn
             this.mAnimPing = true;
             this.mFrame = 0;
             this.mShootingCounter = 0;
+            this.mModChilledCounter = 0;
+            this.mModChilledSpeedMultiplier = 1f;
             this.mFrameLength = TodCommon.RandRangeInt(12, 18);
             this.mNumFrames = 5;
             this.mState = PlantState.STATE_NOTREADY;
@@ -6091,6 +6095,10 @@ namespace Lawn
 
 
         public int mShootingCounter;
+        /// <summary>MOD 僵尸冰弹造成的植物减速剩余 tick（0=无）。</summary>
+        public int mModChilledCounter;
+        /// <summary>MOD 植物减速倍率（作用于 Plant.Update 执行速率，默认 1）。</summary>
+        public float mModChilledSpeedMultiplier = 1f;
 
 
         public Reanimation mBodyReanimID;

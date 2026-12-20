@@ -293,6 +293,8 @@ def.TrackRules = new List<ModTrackRule>
 
 `LAWN.exe --mod-verify` 内置「动画轨道控制 API 自检」：**30 passed**，覆盖查询、单轨/前缀显隐、渲染组与 ShowOnly、图像缺失降级、单轨/整体色、变速/循环/播放/帧层、定义级规则、僵尸与植物施加、载档重施加、附件挂接脱离、卸载保持。
 
-「自定义实体动画 API 自检」：**19 passed**，覆盖自定义重动画注册/轨道查询、`SetBodyAnimation` 替换僵尸与植物主体（保留 `mIsAttachment` 防止实体主体被 EffectSystem 在左上角重复绘制；按 `_ground` 是否存在选择行走层或回退 `mVelX` 位移；替换后重套 `Zombie.SetupReanimLayers` 并隐藏 `zombie_butter`，防止原版路障/铁桶/黄油等隐藏图层默认露出）、`AttachAnimation` 挂接自定义头部及偏移/镜像/旋转、附件层轨道查询与 `PlayAttachmentAnimation` 投掷层→待机层切换、二次替换回收旧轨道/旧附件、定义级 `Animations` 在 `ApplyZombieArchetype` / `InitPlant` 的集成、子精英继承、非法轨道/Id 安全拒绝。
+「自定义实体动画 API 自检」：**20 passed**，覆盖自定义重动画注册/轨道查询、`SetBodyAnimation` 替换僵尸与植物主体（保留 `mIsAttachment` 防止实体主体被 EffectSystem 在左上角重复绘制；按 `_ground` 是否存在选择行走层或回退 `mVelX` 位移；替换后重套 `Zombie.SetupReanimLayers` 并隐藏 `zombie_butter`，防止原版路障/铁桶/黄油等隐藏图层默认露出）、`AttachAnimation` 挂接自定义头部及偏移/镜像/旋转、附件层轨道查询与 `PlayAttachmentAnimation` 投掷层→待机层切换、二次替换回收旧轨道/旧附件、定义级 `Animations` 在 `ApplyZombieArchetype` / `InitPlant` 的集成、读档 `ApplyLoadedTrackRules` 先重施自定义主体/头部再施规则（修复读档后无头）、子精英继承、非法轨道/Id 安全拒绝。
+
+**僵尸阵营自定义子弹命中植物特效：** `ModProjectileDefinition` 新增 `PlantChillTicks`（命中植物后减速持续 tick，0 关闭）与 `PlantChillSpeedMultiplier`（默认0.5=半速）；`SplashRadius / SplashDamage` 对 `FromZombie=true` 子弹同样生效于同排邻近植物并附带同款减速。示例：寒冰射手/冰西瓜 `PlantChillTicks=300, Speed=0.5`；西瓜/冰西瓜 `SplashRadius=100, SplashDamage=26` 并播放 `PARTICLE_MELONSPLASH`。植物更新循环通过 `ModStatusRegistry.BeforePlantUpdate` 按累积速率减少或跳过 `Plant.Update` 次数实现减速（与植物状态系统兼容）。
 
 「自定义子弹抛射行为自检」：**7 passed**（范围见上节）。原版式抛物线物理与落地/碰撞/格子高度使用引擎 `UpdateLobMotion()` 真实路径；自动瞄准与旋转仅为初始化覆盖，无窗口环境未对真实关卡渲染逐帧目测。

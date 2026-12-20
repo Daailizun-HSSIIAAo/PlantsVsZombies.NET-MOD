@@ -365,9 +365,24 @@ namespace Lawn.Modding
 		/// <summary>由 Board 植物更新循环调用：结算植物状态（DoT/治疗/作用速率/着色），返回本帧执行 Plant.Update 的次数（0=抑制，小数速率累积，>1=加速，上限4）。</summary>
 		internal static int BeforePlantUpdate(Plant thePlant)
 		{
-			Runtime rt;
-			if (thePlant == null || !sPlantRuntime.TryGetValue(thePlant, out rt) || rt.Active.Count == 0) return 1;
-			float speed = 1f;
+			Runtime rt = null;
+			if (thePlant == null) return 1;
+			bool hasRuntime = sPlantRuntime.TryGetValue(thePlant, out rt);
+			bool chillActive = thePlant.mModChilledCounter > 0;
+			if (chillActive) thePlant.mModChilledCounter--;
+			float chillSpeed = chillActive ? Math.Max(0f, thePlant.mModChilledSpeedMultiplier) : 1f;
+			if (!hasRuntime || rt.Active.Count == 0)
+			{
+				if (!chillActive) return 1;
+				rt = sPlantRuntime.GetOrCreateValue(thePlant);
+				rt.SpeedCredit += chillSpeed;
+				int chilledUpdates = (int)Math.Floor(rt.SpeedCredit);
+				rt.SpeedCredit -= chilledUpdates;
+				chilledUpdates = Math.Max(0, Math.Min(4, chilledUpdates));
+				if (thePlant.mPlantHealth < 0 && chilledUpdates < 1) chilledUpdates = 1;
+				return chilledUpdates;
+			}
+			float speed = chillSpeed;
 			SexyColor? tint = null;
 			for (int i = rt.Active.Count - 1; i >= 0; i--)
 			{

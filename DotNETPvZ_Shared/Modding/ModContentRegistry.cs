@@ -71,6 +71,10 @@ namespace Lawn.Modding
 		public int LifetimeTicks;
 		/// <summary>命中时施加的已注册状态 Id（空/未注册则不施加）。</summary>
 		public string StatusEffectId;
+		/// <summary>FromZombie=true 击中植物时施加的冰冻减速持续 tick（0=不减速；默认减速倍率0.5）。</summary>
+		public int PlantChillTicks;
+		/// <summary>植物冰冻减速倍率（1=正常速度，0.5=半速；仅 PlantChillTicks&gt;0 生效）。</summary>
+		public float PlantChillSpeedMultiplier = 0.5f;
 		/// <summary>状态持续时间覆盖（&lt;=0 用状态定义默认值）。</summary>
 		public int StatusDurationTicks;
 		// ---- 自定义抛射/旋转动画（默认关闭，保持既有直线弹道与原版行为） ----
