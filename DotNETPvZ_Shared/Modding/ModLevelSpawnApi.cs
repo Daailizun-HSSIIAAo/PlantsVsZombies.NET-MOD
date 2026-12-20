@@ -18,6 +18,10 @@ namespace Lawn.Modding
 		public int[] ZombieTypes;
 		/// <summary>Non-null: this rule replaces the level's allowed elite archetype ids (empty = no elites).</summary>
 		public string[] EliteTypes;
+		/// <summary>非负：本规则是某一波（0 起始）的精确出怪列表。</summary>
+		public int WaveIndex = -1;
+		/// <summary>非 null：该波精确出怪列表（可含重复类型，保留数量与顺序；空数组=清空该波）。</summary>
+		public int[] WaveZombiePlan;
 	}
 
 	/// <summary>
@@ -40,6 +44,8 @@ namespace Lawn.Modding
 			public long Sequence;
 			public int[] ZombieTypes;
 			public string[] EliteTypes;
+			public int WaveIndex = -1;
+			public int[] WaveZombiePlan;
 		}
 
 		private static readonly object sLock = new object();
@@ -84,11 +90,6 @@ namespace Lawn.Modding
 			return theLevelKey.Trim();
 		}
 
-		private static string Owner()
-		{
-			return ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id;
-		}
-
 		private static int[] NormalizeZombieTypes(int[] theTypes)
 		{
 			if (theTypes == null) throw new ArgumentException("ZombieTypes 不能为 null；移除覆盖请用 ClearZombieTypes/ClearLevelOverride", nameof(theTypes));
@@ -118,7 +119,28 @@ namespace Lawn.Modding
 			return result.ToArray();
 		}
 
+		private static int[] NormalizeExactWavePlan(int[] theTypes)
+		{
+			if (theTypes == null) throw new ArgumentOutOfRangeException(nameof(theTypes), "精确波次出怪列表不能为 null；清空该波请传空数组");
+			if (theTypes.Length > 49) throw new ArgumentOutOfRangeException(nameof(theTypes), "每波精确出怪列表最多 49 个僵尸（预留终止槽位）");
+			int max = (int)ZombieType.NUM_ZOMBIE_TYPES;
+			int[] result = new int[theTypes.Length];
+			for (int i = 0; i < theTypes.Length; i++)
+			{
+				int v = theTypes[i];
+				if (v < 0 || v >= max) throw new ArgumentOutOfRangeException(nameof(theTypes), "出怪类型必须是有效的原版 ZombieType（0..NUM_ZOMBIE_TYPES-1），收到: " + v);
+				result[i] = v;
+			}
+			return result;
+		}
+
+		private static void ValidateWaveIndex(int theWaveIndex)
+		{
+			if (theWaveIndex < 0 || theWaveIndex >= 100) throw new ArgumentOutOfRangeException(nameof(theWaveIndex), "波次索引（0 起始）必须在 0..99");
+		}
+
 		private static string EntryKey(string owner, string levelKey, bool elite) { return owner + "\u0001" + levelKey.ToLowerInvariant() + (elite ? "\u0001E" : "\u0001Z"); }
+		private static string WaveEntryKey(string owner, string levelKey, int waveIndex) { return owner + "\u0001" + levelKey.ToLowerInvariant() + "\u0001W" + waveIndex.ToString(System.Globalization.CultureInfo.InvariantCulture); }
 
 		/// <summary>
 		/// 声明本 MOD 对某关卡普通波次出怪类型的覆盖（替换该关全部预计划普通僵尸类型，替代原关卡模板/原版名单）。
@@ -129,7 +151,7 @@ namespace Lawn.Modding
 		{
 			string levelKey = NormalizeLevelKey(theLevelKey);
 			int[] types = NormalizeZombieTypes(theZombieTypes);
-			string owner = Owner();
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id;
 			lock (sLock)
 			{
 				Entry e;
@@ -150,7 +172,7 @@ namespace Lawn.Modding
 		{
 			string levelKey = NormalizeLevelKey(theLevelKey);
 			string[] ids = NormalizeEliteTypes(theEliteTypeIds);
-			string owner = Owner();
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id;
 			lock (sLock)
 			{
 				Entry e;
@@ -162,11 +184,92 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>移除本 MOD 对某关卡的普通出怪类型覆盖。</summary>
+		/// <summary>
+		/// 直接替换某关卡指定波次（0 起始）的完整出怪列表：数组元素顺序和重复次数即实际生成顺序/数量（0..49 个）。
+		/// 空数组清空该波；精确波次列表优先于 SetZombieTypes 的类型轮转（无论优先级）。同一 Owner+关卡+波次再次调用替换自己的旧列表；不同 MOD 按 Priority、同优先级后注册胜出。
+		/// </summary>
+		public static ModLevelSpawnRule SetWaveZombiePlan(string theLevelKey, int theWaveIndex, int[] theZombieTypes, int priority = 0)
+		{
+			string levelKey = NormalizeLevelKey(theLevelKey);
+			ValidateWaveIndex(theWaveIndex);
+			int[] plan = NormalizeExactWavePlan(theZombieTypes);
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				Entry e;
+				string key = WaveEntryKey(owner, levelKey, theWaveIndex);
+				if (!sEntries.TryGetValue(key, out e)) { e = new Entry { OwnerId = owner, LevelKey = levelKey }; sEntries[key] = e; }
+				e.Priority = priority; e.Sequence = ++sNextSequence; e.WaveIndex = theWaveIndex; e.WaveZombiePlan = plan; e.ZombieTypes = null; e.EliteTypes = null;
+				Log("SetWaveZombiePlan owner=" + owner + " level=" + levelKey + " wave=" + theWaveIndex + " priority=" + priority + " count=" + plan.Length);
+				return Snapshot(e);
+			}
+		}
+
+		/// <summary>
+		/// 一次设置某关卡多波精确出怪列表：plans[i] 对应第 i 波（0 起始），null 表示该波不设置精确列表（回落 SetZombieTypes 或原版计划）。
+		/// 本调用替换此 Owner 在该关卡的全部旧精确波次列表；返回已设置的非 null 波次规则快照。
+		/// </summary>
+		public static ModLevelSpawnRule[] SetWaveZombiePlans(string theLevelKey, int[][] theWavePlans, int priority = 0)
+		{
+			string levelKey = NormalizeLevelKey(theLevelKey);
+			if (theWavePlans == null) throw new ArgumentNullException(nameof(theWavePlans));
+			if (theWavePlans.Length > 100) throw new ArgumentOutOfRangeException(nameof(theWavePlans), "波次列表长度不能超过 100");
+			int[][] prepared = new int[theWavePlans.Length][];
+			for (int i = 0; i < theWavePlans.Length; i++) if (theWavePlans[i] != null) prepared[i] = NormalizeExactWavePlan(theWavePlans[i]);
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				List<string> oldKeys = new List<string>();
+				foreach (KeyValuePair<string, Entry> kv in sEntries)
+				{
+					Entry old = kv.Value;
+					if (old.WaveZombiePlan != null && string.Equals(old.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && string.Equals(old.LevelKey, levelKey, StringComparison.OrdinalIgnoreCase)) oldKeys.Add(kv.Key);
+				}
+				for (int i = 0; i < oldKeys.Count; i++) sEntries.Remove(oldKeys[i]);
+				List<ModLevelSpawnRule> result = new List<ModLevelSpawnRule>();
+				for (int i = 0; i < prepared.Length; i++)
+				{
+					if (prepared[i] == null) continue;
+					Entry e = new Entry { OwnerId = owner, LevelKey = levelKey, Priority = priority, Sequence = ++sNextSequence, WaveIndex = i, WaveZombiePlan = prepared[i] };
+					sEntries[WaveEntryKey(owner, levelKey, i)] = e;
+					result.Add(Snapshot(e));
+				}
+				Log("SetWaveZombiePlans owner=" + owner + " level=" + levelKey + " priority=" + priority + " exactWaves=" + result.Count);
+				return result.ToArray();
+			}
+		}
+
+		/// <summary>移除本 MOD 对某关卡某一波的精确出怪列表。</summary>
+		public static bool ClearWaveZombiePlan(string theLevelKey, int theWaveIndex)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey) || theWaveIndex < 0 || theWaveIndex >= 100) return false;
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id; string key = WaveEntryKey(owner, theLevelKey.Trim(), theWaveIndex);
+			lock (sLock) return sEntries.Remove(key);
+		}
+
+		/// <summary>移除本 MOD 对某关卡的全部精确波次出怪列表，返回移除数量。</summary>
+		public static int ClearWaveZombiePlans(string theLevelKey)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return 0;
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id; string levelKey = theLevelKey.Trim(); int removed = 0;
+			lock (sLock)
+			{
+				List<string> keys = new List<string>();
+				foreach (KeyValuePair<string, Entry> kv in sEntries)
+				{
+					Entry e = kv.Value;
+					if (e.WaveZombiePlan != null && string.Equals(e.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && string.Equals(e.LevelKey, levelKey, StringComparison.OrdinalIgnoreCase)) keys.Add(kv.Key);
+				}
+				for (int i = 0; i < keys.Count; i++) { sEntries.Remove(keys[i]); removed++; }
+			}
+			return removed;
+		}
+
+		/// <summary>移除本 MOD 对某关卡的普通出怪类型覆盖（不含精确波次列表，后者用 ClearWaveZombiePlans/ClearLevelOverride）。</summary>
 		public static bool ClearZombieTypes(string theLevelKey)
 		{
 			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
-			string owner = Owner(); string key = EntryKey(owner, theLevelKey.Trim(), false);
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id; string key = EntryKey(owner, theLevelKey.Trim(), false);
 			lock (sLock) return sEntries.Remove(key);
 		}
 
@@ -174,18 +277,29 @@ namespace Lawn.Modding
 		public static bool ClearEliteTypes(string theLevelKey)
 		{
 			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
-			string owner = Owner(); string key = EntryKey(owner, theLevelKey.Trim(), true);
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id; string key = EntryKey(owner, theLevelKey.Trim(), true);
 			lock (sLock) return sEntries.Remove(key);
 		}
 
-		/// <summary>移除本 MOD 对某关卡的全部普通/精英类型覆盖（恢复低优先级 MOD 或关卡自身/原版规则）。</summary>
+		/// <summary>移除本 MOD 对某关卡的全部普通类型、精英类型与精确波次列表覆盖（恢复低优先级 MOD 或关卡自身/原版规则）。</summary>
 		public static bool ClearLevelOverride(string theLevelKey)
 		{
 			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
-			string owner = Owner();
-			bool a = ClearZombieTypes(theLevelKey);
-			bool b = ClearEliteTypes(theLevelKey);
-			return a || b;
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id;
+			string levelKey = theLevelKey.Trim();
+			lock (sLock)
+			{
+				bool a = sEntries.Remove(EntryKey(owner, levelKey, false));
+				bool b = sEntries.Remove(EntryKey(owner, levelKey, true));
+				List<string> keys = new List<string>();
+				foreach (KeyValuePair<string, Entry> kv in sEntries)
+				{
+					Entry e = kv.Value;
+					if (e.WaveZombiePlan != null && string.Equals(e.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && string.Equals(e.LevelKey, levelKey, StringComparison.OrdinalIgnoreCase)) keys.Add(kv.Key);
+				}
+				for (int i = 0; i < keys.Count; i++) sEntries.Remove(keys[i]);
+				return a || b || keys.Count > 0;
+			}
 		}
 
 		/// <summary>热重载/卸载清理：移除指定 Owner 的全部关卡类型覆盖，返回移除条目数。</summary>
@@ -201,7 +315,7 @@ namespace Lawn.Modding
 			return keys.Count;
 		}
 
-		/// <summary>全部有效覆盖快照（每条仅 ZombieTypes 或 EliteTypes 之一非 null）。</summary>
+		/// <summary>全部有效覆盖快照（每条仅 ZombieTypes、EliteTypes 或 WaveZombiePlan 之一非 null）。</summary>
 		public static ModLevelSpawnRule[] GetRules()
 		{
 			lock (sLock)
@@ -218,7 +332,9 @@ namespace Lawn.Modding
 			{
 				OwnerId = e.OwnerId, LevelKey = e.LevelKey, Priority = e.Priority,
 				ZombieTypes = e.ZombieTypes != null ? (int[])e.ZombieTypes.Clone() : null,
-				EliteTypes = e.EliteTypes != null ? (string[])e.EliteTypes.Clone() : null
+				EliteTypes = e.EliteTypes != null ? (string[])e.EliteTypes.Clone() : null,
+				WaveIndex = e.WaveIndex,
+				WaveZombiePlan = e.WaveZombiePlan != null ? (int[])e.WaveZombiePlan.Clone() : null
 			};
 		}
 
@@ -229,11 +345,38 @@ namespace Lawn.Modding
 			{
 				Entry e = kv.Value;
 				if (!string.Equals(e.LevelKey, levelKey, StringComparison.OrdinalIgnoreCase)) continue;
+				if (e.WaveZombiePlan != null) continue;
 				if (elite && e.EliteTypes == null) continue;
 				if (!elite && e.ZombieTypes == null) continue;
 				if (best == null || e.Priority > best.Priority || (e.Priority == best.Priority && e.Sequence > best.Sequence)) best = e;
 			}
 			return best;
+		}
+
+		private static Entry WinningWaveEntryLocked(string levelKey, int waveIndex)
+		{
+			Entry best = null;
+			foreach (KeyValuePair<string, Entry> kv in sEntries)
+			{
+				Entry e = kv.Value;
+				if (e.WaveZombiePlan == null || e.WaveIndex != waveIndex) continue;
+				if (!string.Equals(e.LevelKey, levelKey, StringComparison.OrdinalIgnoreCase)) continue;
+				if (best == null || e.Priority > best.Priority || (e.Priority == best.Priority && e.Sequence > best.Sequence)) best = e;
+			}
+			return best;
+		}
+
+		/// <summary>查询某关卡键、某一波最终生效的精确出怪列表覆盖。</summary>
+		public static bool TryGetEffectiveWaveZombiePlan(string theLevelKey, int theWaveIndex, out int[] theZombieTypes, out string theWinningOwner)
+		{
+			theZombieTypes = null; theWinningOwner = null;
+			if (string.IsNullOrWhiteSpace(theLevelKey) || theWaveIndex < 0 || theWaveIndex >= 100) return false;
+			lock (sLock)
+			{
+				Entry e = WinningWaveEntryLocked(theLevelKey.Trim(), theWaveIndex);
+				if (e == null) return false;
+				theZombieTypes = (int[])e.WaveZombiePlan.Clone(); theWinningOwner = e.OwnerId; return true;
+			}
 		}
 
 		/// <summary>查询某关卡键最终生效的普通出怪类型覆盖（供运行时/调试）。</summary>
@@ -308,6 +451,23 @@ namespace Lawn.Modding
 			}
 		}
 
+		/// <summary>按上下文解析指定波次的精确出怪列表：优先自定义关卡 Id，其次冒险/QuickPlay 关号键，最后 GameMode 键；同键按 Priority/后注册。</summary>
+		public static bool TryGetWaveZombiePlanForContext(int theGameMode, int theLevel, string theCustomLevelId, int theWaveIndex, out int[] theZombieTypes, out string theWinningOwner)
+		{
+			theZombieTypes = null; theWinningOwner = null;
+			if (theWaveIndex < 0 || theWaveIndex >= 100) return false;
+			lock (sLock)
+			{
+				foreach (string key in ContextKeys(theGameMode, theLevel, theCustomLevelId))
+				{
+					Entry e = WinningWaveEntryLocked(key, theWaveIndex);
+					if (e == null) continue;
+					theZombieTypes = (int[])e.WaveZombiePlan.Clone(); theWinningOwner = e.OwnerId; return true;
+				}
+			}
+			return false;
+		}
+
 		internal static bool TryGetZombieTypesForBoard(Board theBoard, out int[] theZombieTypes, out string theWinningOwner)
 		{
 			theZombieTypes = null; theWinningOwner = null;
@@ -324,6 +484,14 @@ namespace Lawn.Modding
 			return TryGetEliteTypesForContext((int)theBoard.mApp.mGameMode, theBoard.mLevel, custom, out theEliteTypeIds, out theWinningOwner);
 		}
 
+		internal static bool TryGetWaveZombiePlanForBoard(Board theBoard, int theWaveIndex, out int[] theZombieTypes, out string theWinningOwner)
+		{
+			theZombieTypes = null; theWinningOwner = null;
+			if (theBoard == null || theBoard.mApp == null) return false;
+			string custom = ModLevelRegistry.CurrentLevelId;
+			return TryGetWaveZombiePlanForContext((int)theBoard.mApp.mGameMode, theBoard.mLevel, custom, theWaveIndex, out theZombieTypes, out theWinningOwner);
+		}
+
 		/// <summary>内部/测试：将一组已计划的普通僵尸类型按覆盖列表重写；保留槽位数，按 (slot + waveIndex) 轮转分配，空列表=清空本波。</summary>
 		internal static int[] RewriteWavePlan(int[] theOriginalPlan, int[] theOverrideTypes, int theWaveIndex)
 		{
@@ -334,6 +502,13 @@ namespace Lawn.Modding
 			int offset = ((theWaveIndex % theOverrideTypes.Length) + theOverrideTypes.Length) % theOverrideTypes.Length;
 			for (int i = 0; i < length; i++) result[i] = theOverrideTypes[(offset + i) % theOverrideTypes.Length];
 			return result;
+		}
+
+		/// <summary>内部/测试：单波最终列表优先采用精确列表（higher specificity），否则使用 SetZombieTypes 的轮转重写，否则保留原计划。</summary>
+		internal static int[] ResolveWavePlan(int[] theOriginalPlan, int[] theBroadOverrideTypes, int theWaveIndex, int[] theExactPlan)
+		{
+			if (theExactPlan != null) return (int[])theExactPlan.Clone();
+			return RewriteWavePlan(theOriginalPlan, theBroadOverrideTypes, theWaveIndex);
 		}
 	}
 }

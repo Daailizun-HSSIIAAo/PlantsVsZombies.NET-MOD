@@ -139,11 +139,76 @@ namespace Lawn.Modding
 				bool zCtx = ModLevelSpawnApi.TryGetZombieTypesForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, null, out int[] zCtxTypes, out string zCtxOwner);
 				Expect(zCtx && zCtxOwner == OwnerA && Join(zCtxTypes) == ((int)ZombieType.ZOMBIE_DOOR).ToString(), "ordinary zombie types also resolve by adventure level context");
 
+				// ---- exact per-wave spawn list overrides ----
+				string exactKey = "spawn_owner_a_selftest.exact_stage";
+				int[] exactInput = { (int)ZombieType.ZOMBIE_NORMAL, (int)ZombieType.ZOMBIE_PAIL, (int)ZombieType.ZOMBIE_PAIL };
+				ModLevelSpawnRule exactRule;
+				using (ModContext.Activate(Owner(OwnerA))) exactRule = ModLevelSpawnApi.SetWaveZombiePlan(exactKey, 0, exactInput, 0);
+				exactInput[0] = (int)ZombieType.ZOMBIE_GARGANTUAR;
+				int[] exactOut; string exactOwner;
+				bool exactOk = ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 0, out exactOut, out exactOwner);
+				Expect(exactOk && exactOwner == OwnerA && Join(exactOut) == Join(new[] { (int)ZombieType.ZOMBIE_NORMAL, (int)ZombieType.ZOMBIE_PAIL, (int)ZombieType.ZOMBIE_PAIL })
+					&& exactRule.WaveIndex == 0 && Join(exactRule.WaveZombiePlan) == Join(exactOut) && exactRule.ZombieTypes == null && exactRule.EliteTypes == null,
+					"SetWaveZombiePlan keeps exact order/duplicates/count and clones snapshot; other fields null");
+				Expect(!ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 1, out exactOut, out exactOwner), "unset wave has no exact-plan override");
+				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.SetWaveZombiePlan(exactKey, 0, new[] { (int)ZombieType.ZOMBIE_TRAFFIC_CONE }, 0);
+				ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 0, out exactOut, out exactOwner);
+				Expect(exactOwner == OwnerB && Join(exactOut) == ((int)ZombieType.ZOMBIE_TRAFFIC_CONE).ToString(), "exact wave plan equal priority later registration wins");
+				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.SetWaveZombiePlan(exactKey, 0, new[] { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_FOOTBALL }, 5);
+				ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 0, out exactOut, out exactOwner);
+				Expect(exactOwner == OwnerC && Join(exactOut) == Join(new[] { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_FOOTBALL }), "exact wave plan higher priority wins");
+				ModLevelSpawnRule[] multiRules;
+				using (ModContext.Activate(Owner(OwnerA))) multiRules = ModLevelSpawnApi.SetWaveZombiePlans(exactKey, new[] { null, new[] { (int)ZombieType.ZOMBIE_NORMAL, (int)ZombieType.ZOMBIE_FLAG }, new int[0] }, 2);
+				int[] wave0Plan, wave1Plan, wave2Plan;
+				string waveOwner;
+				ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 0, out wave0Plan, out exactOwner);
+				ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 1, out wave1Plan, out waveOwner);
+				string wave1Owner = waveOwner;
+				ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 2, out wave2Plan, out waveOwner);
+				Expect(multiRules.Length == 2 && exactOwner == OwnerC && Join(wave1Plan) == Join(new[] { (int)ZombieType.ZOMBIE_NORMAL, (int)ZombieType.ZOMBIE_FLAG })
+					&& wave1Owner == OwnerA && wave2Plan.Length == 0 && waveOwner == OwnerA,
+					"SetWaveZombiePlans replaces owner's old exact waves; null falls back, empty exact plan clears that wave");
+
+				// exact list is more specific than broad SetZombieTypes rewrite regardless of priority
+				int[] broadPlan = { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_WALLNUT_HEAD };
+				int[] exactWin = { (int)ZombieType.ZOMBIE_DOOR, (int)ZombieType.ZOMBIE_DOOR, (int)ZombieType.ZOMBIE_PAIL };
+				int[] resolvedExact = ModLevelSpawnApi.ResolveWavePlan(orig, broadPlan, 0, exactWin);
+				int[] resolvedBroad = ModLevelSpawnApi.ResolveWavePlan(orig, broadPlan, 0, null);
+				int[] resolvedPlain = ModLevelSpawnApi.ResolveWavePlan(orig, null, 0, null);
+				resolvedExact[0] = (int)ZombieType.ZOMBIE_BOSS;
+				Expect(Join(resolvedExact) == Join(new[] { (int)ZombieType.ZOMBIE_BOSS, (int)ZombieType.ZOMBIE_DOOR, (int)ZombieType.ZOMBIE_PAIL })
+					&& Join(resolvedBroad) == Join(new[] { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_WALLNUT_HEAD, (int)ZombieType.ZOMBIE_PEA_HEAD })
+					&& Join(resolvedPlain) == Join(orig) && exactWin[0] == (int)ZombieType.ZOMBIE_DOOR,
+					"exact wave plan beats broad type rotation regardless priority; broad fallback and original fallback preserved; result is copy");
+
+				bool badExact = false;
+				using (ModContext.Activate(Owner(OwnerA)))
+				{
+					try { ModLevelSpawnApi.SetWaveZombiePlan(exactKey, 1, null); } catch (ArgumentOutOfRangeException) { badExact = true; }
+					try { ModLevelSpawnApi.SetWaveZombiePlan(exactKey, 1, new int[50]); } catch (ArgumentOutOfRangeException) { badExact = true; }
+					try { ModLevelSpawnApi.SetWaveZombiePlan(exactKey, 1, new[] { (int)ZombieType.ZOMBIE_INVALID }); } catch (ArgumentOutOfRangeException) { badExact = true; }
+					try { ModLevelSpawnApi.SetWaveZombiePlan(exactKey, 100, new[] { (int)ZombieType.ZOMBIE_NORMAL }); } catch (ArgumentOutOfRangeException) { badExact = true; }
+				}
+				ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 1, out wave1Plan, out waveOwner);
+				Expect(badExact && Join(wave1Plan) == Join(new[] { (int)ZombieType.ZOMBIE_NORMAL, (int)ZombieType.ZOMBIE_FLAG }) && waveOwner == OwnerA, "invalid exact wave list/null/too many/invalid id/wave index rejected atomically");
+				bool clearWave;
+				using (ModContext.Activate(Owner(OwnerA))) clearWave = ModLevelSpawnApi.ClearWaveZombiePlan(exactKey, 1);
+				Expect(clearWave && !ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 1, out wave1Plan, out waveOwner), "ClearWaveZombiePlan removes that owner/wave only");
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.SetWaveZombiePlan(exactKey, 3, new[] { (int)ZombieType.ZOMBIE_GARGANTUAR }, 0);
+				ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 3, out int[] wave3, out waveOwner);
+				bool dHadWave3 = waveOwner == OwnerD && wave3.Length == 1;
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.ClearLevelOverride(exactKey);
+				Expect(dHadWave3 && !ModLevelSpawnApi.TryGetEffectiveWaveZombiePlan(exactKey, 3, out wave3, out waveOwner), "ClearLevelOverride also removes exact wave plans");
+				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.SetWaveZombiePlan(advKey, 2, new[] { (int)ZombieType.ZOMBIE_DOOR });
+				int[] ctxExact; string ctxExactOwner;
+				bool exactCtx = ModLevelSpawnApi.TryGetWaveZombiePlanForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, null, 2, out ctxExact, out ctxExactOwner);
+				Expect(exactCtx && ctxExactOwner == OwnerB && Join(ctxExact) == ((int)ZombieType.ZOMBIE_DOOR).ToString(), "exact wave plans resolve by adventure level context independently from broad types");
+
 				int removed = 0;
 				for (int i = 0; i < owners.Length; i++) removed += ModLevelSpawnApi.RemoveByOwner(owners[i]);
 				bool noneLeft = true;
 				foreach (ModLevelSpawnRule r in ModLevelSpawnApi.GetRules()) if (Array.IndexOf(owners, r.OwnerId) >= 0) noneLeft = false;
-				Expect(removed > 0 && noneLeft, "RemoveByOwner clears all zombie/elite override entries");
+				Expect(removed > 0 && noneLeft, "RemoveByOwner clears all broad zombie/elite/exact wave override entries");
 			}
 			catch (Exception ex) { failed++; fail = "exception: " + ex.GetType().Name + ": " + ex.Message; }
 			finally
@@ -152,7 +217,7 @@ namespace Lawn.Modding
 				for (int i = 0; i < owners.Length; i++) { try { ModLevelSpawnApi.RemoveByOwner(owners[i]); } catch { } try { ModLevelRegistry.UnregisterByOwner(owners[i]); } catch { } }
 				try { ModLevelRegistry.UnregisterByOwner(LevelOwner); } catch { }
 			}
-			theReport.AppendLine("关卡出怪/精英类型修改 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（关卡键 / 普通类型与精英类型独立覆盖 / 优先级与同优先级后注册胜出 / 归一化与快照隔离 / 无效输入原子拒绝 / 显式空列表禁用 / Clear与Owner清理 / 上下文自定义ID>关号>模式 / 其他MOD覆盖自定义关卡精英白名单并可恢复 / 普通波次计划重写）"));
+			theReport.AppendLine("关卡出怪/精英类型修改 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（关卡键 / 普通类型与精英类型独立覆盖 / 精确每波出怪列表顺序数量与快照 / 精确列表优先于宽类型轮转 / 批量波次设置与清除 / 优先级与同优先级后注册胜出 / 归一化与无效输入原子拒绝 / 显式空列表禁用 / Clear与Owner清理 / 上下文自定义ID>关号>模式 / 其他MOD覆盖自定义关卡精英白名单并可恢复）"));
 			return failed == 0;
 		}
 	}

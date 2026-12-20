@@ -6307,26 +6307,38 @@ namespace Lawn
 			this.ApplyLevelSpawnTypeOverrides();
 		}
 
-		/// <summary>应用 ModLevelSpawnApi 对当前关卡的普通僵尸类型覆盖：保留每波槽位数，只替换预计划僵尸类型。</summary>
+		private bool mModSpawnPlanOverridden;
+
+		/// <summary>应用 ModLevelSpawnApi：每波优先使用精确出怪列表 SetWaveZombiePlan(s)，否则使用 SetZombieTypes 轮转重写；保留预计划机制与预算。</summary>
 		private void ApplyLevelSpawnTypeOverrides()
 		{
+			this.mModSpawnPlanOverridden = false;
 			int[] overrideTypes; string winner;
-			if (!Lawn.Modding.ModLevelSpawnApi.TryGetZombieTypesForBoard(this, out overrideTypes, out winner)) return;
+			bool hasBroad = Lawn.Modding.ModLevelSpawnApi.TryGetZombieTypesForBoard(this, out overrideTypes, out winner);
 			if (this.mZombiesInWave == null) return;
 			int waves = Math.Min(this.mNumWaves, Math.Min(100, this.mZombiesInWave.GetLength(0)));
 			int max = Math.Min(50, this.mZombiesInWave.GetLength(1));
+			int exactWaves = 0;
 			for (int w = 0; w < waves; w++)
 			{
+				int[] exactPlan; string exactOwner;
+				bool hasExact = Lawn.Modding.ModLevelSpawnApi.TryGetWaveZombiePlanForBoard(this, w, out exactPlan, out exactOwner);
+				if (!hasExact && !hasBroad) continue;
 				int length = 0;
 				while (length < max && this.mZombiesInWave[w, length] != ZombieType.ZOMBIE_INVALID) length++;
 				int[] original = new int[length];
 				for (int i = 0; i < length; i++) original[i] = (int)this.mZombiesInWave[w, i];
-				int[] rewritten = Lawn.Modding.ModLevelSpawnApi.RewriteWavePlan(original, overrideTypes, w);
+				int[] rewritten = Lawn.Modding.ModLevelSpawnApi.ResolveWavePlan(original, hasBroad ? overrideTypes : null, w, hasExact ? exactPlan : null);
+				if (hasExact) exactWaves++;
 				int keep = Math.Min(rewritten.Length, max - 1);
 				for (int i = 0; i < keep; i++) this.mZombiesInWave[w, i] = (ZombieType)rewritten[i];
 				this.mZombiesInWave[w, keep] = ZombieType.ZOMBIE_INVALID;
+				this.mModSpawnPlanOverridden = true;
 			}
-			try { Lawn.Modding.ModDiagnostics.Log("Spawn", "level spawn types override owner=" + winner + " mode=" + (GameMode)this.mApp.mGameMode + " level=" + this.mLevel + " waves=" + waves + " types=" + overrideTypes.Length); } catch { }
+			if (this.mModSpawnPlanOverridden)
+			{
+				try { Lawn.Modding.ModDiagnostics.Log("Spawn", "level spawn override applied mode=" + (GameMode)this.mApp.mGameMode + " level=" + this.mLevel + " waves=" + waves + " exactWaves=" + exactWaves + " broadOwner=" + (hasBroad ? winner : "-") + " broadTypes=" + (hasBroad ? overrideTypes.Length : 0)); } catch { }
+			}
 		}
 
 		private void ResetWaveZombiePoints()
@@ -6732,7 +6744,7 @@ namespace Lawn
 		public bool IsZombieWaveDistributionOk()
 		{
 			int[] ignoredTypes; string ignoredOwner;
-			if (Lawn.Modding.ModLevelSpawnApi.TryGetZombieTypesForBoard(this, out ignoredTypes, out ignoredOwner)) return true;
+			if (this.mModSpawnPlanOverridden || Lawn.Modding.ModLevelSpawnApi.TryGetZombieTypesForBoard(this, out ignoredTypes, out ignoredOwner)) return true;
 			if (!this.mApp.IsAdventureMode() && !this.mApp.IsQuickPlayMode())
 			{
 				return true;
