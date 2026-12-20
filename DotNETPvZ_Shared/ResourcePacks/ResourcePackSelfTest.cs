@@ -23,16 +23,21 @@ namespace Lawn.ResourcePacks
 			string root = Path.Combine(Path.GetTempPath(), "pvz_resourcepack_selftest_" + System.Diagnostics.Process.GetCurrentProcess().Id);
 			string modOwnerRoot = Path.Combine(ModLoader.ModsDirectory ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods"), Owner);
 			string cachedRoot = ResourcePackManager.ResourcePacksRoot;
+			int oldTapId = Resources.SOUND_TAP;
 			try
 			{
+				// 无头自检未启动原版 ResourceManager 时这些静态采样 ID 仍为 0；给被测槽位一个独立值以验证真实 ID→字段名映射。
+				Resources.SOUND_TAP = 590119;
 				if (Directory.Exists(root)) Directory.Delete(root, true);
 				Directory.CreateDirectory(root);
 				Write(root, "pack_a/pack.json", "{\"id\":\"pack_a\",\"name\":\"Low A\",\"version\":\"1.0\",\"enabledByDefault\":true}");
 				Write(root, "pack_a/assets/pvz/text/msg.txt", "LOW_A");
 				Write(root, "pack_a/assets/pvz/image/IMAGE_TEST.png", "A");
+				Write(root, "pack_a/assets/pvz/sound/SOUND_TAP.wav", "RIFF");
 				Write(root, "pack_b/pack.json", "{\"id\":\"pack_b\",\"name\":\"High B\",\"version\":\"2.0\",\"enabledByDefault\":true,\"fontSize\":40}");
 				Write(root, "pack_b/assets/pvz/text/msg.txt", "HIGH_B");
 				Write(root, "pack_b/assets/pvz/sound/SOUND_TAP.wav", "RIFF");
+				Write(root, "pack_b/assets/pvz/sound/FOLEY_TESTLOOP.wav", "RIFF");
 				Write(root, "pack_b/assets/pvz/reanim/REANIM_CATTAIL.json", "{\"id\":\"pack_cat\",\"fps\":14,\"tracks\":[{\"name\":\"pack_anim\",\"frames\":[{}]}]}");
 				Write(root, "pack_b/assets/resourcepack_selftest/reanim/demo.json", "{\"id\":\"demo\",\"fps\":10,\"tracks\":[{\"name\":\"pack_body\",\"frames\":[{}]}]}");
 				string sysFont = null;
@@ -61,6 +66,11 @@ namespace Lawn.ResourcePacks
 				Expect(ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winner, out rel) && Encoding.UTF8.GetString(bytes) == "ZIP_C" && winner == "zip_pack", "zip highest priority");
 				Expect(ResourcePackManager.TryResolveFile("pvz:image/image_test", out bytes, out winner, out rel) && Encoding.UTF8.GetString(bytes) == "A" && winner == "pack_a", "logical id case-insensitive fallback to low pack");
 				Expect(ResourcePackManager.TryResolveFile("pvz:sound/SOUND_TAP", out bytes, out winner, out rel) && winner == "pack_b" && !ResourcePackManager.TryResolveFile("pvz:text/escape", out bytes, out winner, out rel), "sound resolver / traversal ignored");
+				string sampleLogical, samplePack;
+				Expect(ResourcePackManager.TryResolveFoleySampleLogicalId((uint)Resources.SOUND_TAP, "pvz:sound/FOLEY_TESTLOOP", out sampleLogical, out samplePack)
+					&& string.Equals(sampleLogical, "pvz:sound/SOUND_TAP", StringComparison.OrdinalIgnoreCase) && samplePack == "pack_b", "Foley selected variation resolves SOUND_* sample override by priority");
+				Expect(ResourcePackManager.TryResolveFoleySampleLogicalId(uint.MaxValue, "pvz:sound/FOLEY_TESTLOOP", out sampleLogical, out samplePack)
+					&& string.Equals(sampleLogical, "pvz:sound/FOLEY_TESTLOOP", StringComparison.OrdinalIgnoreCase) && samplePack == "pack_b", "Foley FOLEY_* alias fallback");
 				ResourcePackConflict[] conflicts = ResourcePackManager.GetConflicts();
 				bool foundText = false;
 				for (int i = 0; i < conflicts.Length; i++) if (conflicts[i].LogicalId == "pvz:text/msg" && conflicts[i].WinnerPackId == "zip_pack" && conflicts[i].CandidatePackIds.Length == 3) foundText = true;
@@ -68,6 +78,7 @@ namespace Lawn.ResourcePacks
 				Expect(ResourcePackManager.SetPackEnabled("zip_pack", false), "disable zip pack");
 				Expect(ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winner, out rel) && Encoding.UTF8.GetString(bytes) == "HIGH_B" && winner == "pack_b", "hot disable -> next priority wins");
 				Expect(ResourcePackManager.MovePack("pack_a", -1) && ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winner, out rel) && winner == "pack_a", "move low pack up -> wins");
+				Expect(ResourcePackManager.TryResolveFoleySampleLogicalId((uint)Resources.SOUND_TAP, "pvz:sound/FOLEY_TESTLOOP", out sampleLogical, out samplePack) && samplePack == "pack_a", "Foley sample priority hot-follows reorder");
 				Expect(File.ReadAllText(Path.Combine(root, "enabled.json")).Contains("pack_a"), "priority persisted");
 				using (ModContext.Activate(new ModOwner(Owner, "ResourcePackSelfTest", typeof(ResourcePackSelfTest).Assembly)))
 				{
@@ -93,6 +104,7 @@ namespace Lawn.ResourcePacks
 			catch (Exception ex) { failed++; fail = ex.GetType().Name + ": " + ex.Message; }
 			finally
 			{
+				try { Resources.SOUND_TAP = oldTapId; } catch { }
 				try { ModFontRegistry.RemoveFontsByOwner(Owner); } catch { }
 				try { ModReanimRegistry.RemoveReanimsByOwner(Owner); } catch { }
 				try { if (Directory.Exists(modOwnerRoot)) Directory.Delete(modOwnerRoot, true); } catch { }

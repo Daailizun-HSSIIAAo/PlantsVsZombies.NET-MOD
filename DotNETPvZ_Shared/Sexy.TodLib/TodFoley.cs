@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using Microsoft.Xna.Framework.Audio;
 
 namespace Sexy.TodLib
 {
@@ -121,7 +122,18 @@ namespace Sexy.TodLib
 			int num3 = TodCommon.TodPickFromArray(this.aVariationsArray, num);
 			foleyTypeData.mLastVariationPlayed = num3;
 			int theSfxID = foleyParams.mSfxID[num3];
-			SoundInstance soundInstance = GlobalStaticVars.gSexyAppBase.mSoundManager.GetSoundInstance((uint)theSfxID);
+			SoundInstance soundInstance = null;
+			SoundEffect packFoleyEffect;
+			Sexy.XNASoundManager xnaSoundManager = GlobalStaticVars.gSexyAppBase.mSoundManager as Sexy.XNASoundManager;
+			if (xnaSoundManager != null && Lawn.ResourcePacks.ResourcePackManager.TryGetSoundEffectForFoley((uint)theSfxID, "pvz:sound/" + theFoleyType, out packFoleyEffect) && packFoleyEffect != null)
+			{
+				// 采样层替换：沿用同一 XNASoundInstance 与下方全部 Foley 控制（循环/变体/防重复/引用计数/停止/音量音高）。
+				soundInstance = xnaSoundManager.CreatePackSoundInstance((uint)theSfxID, packFoleyEffect);
+			}
+			else
+			{
+				soundInstance = GlobalStaticVars.gSexyAppBase.mSoundManager.GetSoundInstance((uint)theSfxID);
+			}
 			if (soundInstance == null)
 			{
 				return;

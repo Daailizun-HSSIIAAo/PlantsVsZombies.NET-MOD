@@ -129,6 +129,8 @@ namespace Lawn.ResourcePacks
 		private static readonly Dictionary<string, int> sFoleySfxToSoundName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<int, string> sSoundNumNames = new Dictionary<int, string>();
 		private static readonly List<SoundEffectInstance> sPackSoundVoices = new List<SoundEffectInstance>();
+		// 原版 Foley 实例可能在资源包热切换后仍持有旧采样直到自然结束/被 Stop；旧的 SoundEffect 保留到进程退出，避免释放仍在播放的句柄。
+		private static readonly List<SoundEffect> sRetiredSounds = new List<SoundEffect>();
 		private static string sCacheRoot;
 		private static bool sSoundNamesBuilt;
 
@@ -409,7 +411,7 @@ namespace Lawn.ResourcePacks
 		{
 			for (int i = sPackSoundVoices.Count - 1; i >= 0; i--) { try { sPackSoundVoices[i].Stop(); sPackSoundVoices[i].Dispose(); } catch { } }
 			sPackSoundVoices.Clear();
-			foreach (SoundEffect e in sSounds.Values) { try { e.Dispose(); } catch { } }
+			foreach (SoundEffect e in sSounds.Values) { if (e != null) sRetiredSounds.Add(e); }
 			sSounds.Clear();
 		}
 
@@ -666,33 +668,58 @@ namespace Lawn.ResourcePacks
 			}
 		}
 
-		public static bool TryPlayVanillaSampleOverride(int theSoundNum)
+		// ===== 采样层覆盖：原版 Foley / PlaySample 保留循环、变体、防重复、句柄停止等全部行为 =====
+		// 只按“原版选中的采样 ID”解析替换的 SoundEffect；绝不在这里直接播放。
+		internal static bool TryGetSoundEffectForSampleId(uint theSfxId, out SoundEffect effect)
 		{
-			EnsureInitialized(); string n;
-			lock (sLock) { BuildSoundNamesLocked(); if (!sSoundNumNames.TryGetValue(theSoundNum, out n)) return false; }
-			return TryPlaySoundOverride("pvz:sound/" + n, 1f, 1f);
+			EnsureInitialized(); effect = null;
+			lock (sLock)
+			{
+				if (sResolved.Count == 0) return false;
+				BuildSoundNamesLocked();
+				string sampleName;
+				if (!sSoundNumNames.TryGetValue(unchecked((int)theSfxId), out sampleName) || string.IsNullOrEmpty(sampleName)) return false;
+				string key = Key("pvz:sound/" + sampleName);
+				if (!sResolved.ContainsKey(key)) return false;
+				effect = GetSoundLocked(key);
+				return effect != null;
+			}
 		}
 
-		public static bool TryPlayVanillaFoleyOverride(FoleyType theType, float thePitch, float theVolume)
+		/// <summary>Foley 采样选择：优先精确覆盖该变体的 SOUND_*；槽位未覆盖时可选 FOLEY_* 别名（仍由原版选变体、循环与计数）。</summary>
+		internal static bool TryGetSoundEffectForFoley(uint theSelectedSfxId, string theFoleyLogicalId, out SoundEffect effect)
 		{
-			EnsureInitialized();
-			string name = theType.ToString();
-			if (TryPlaySoundOverride("pvz:sound/" + name, thePitch <= 0f ? 1f : (float)Math.Pow(2.0, thePitch / 12.0), theVolume)) return true;
-			try
+			EnsureInitialized(); effect = null;
+			lock (sLock)
 			{
-				if (TodFoley.gFoleyParamArray != null && TodFoley.gFoleyParamArraySize > (int)theType)
-				{
-					FoleyParams fp = TodFoley.gFoleyParamArray[(int)theType];
-					for (int i = 0; i < 10 && i < fp.mSfxID.Length; i++)
-					{
-						int id = fp.mSfxID[i]; if (id < 0) continue;
-						string sn; lock (sLock) { BuildSoundNamesLocked(); sSoundNumNames.TryGetValue(id, out sn); }
-						if (sn != null && TryPlaySoundOverride("pvz:sound/" + sn, thePitch <= 0f ? 1f : (float)Math.Pow(2.0, thePitch / 12.0), theVolume)) return true;
-					}
-				}
+				if (sResolved.Count == 0) return false;
+				if (TryGetSoundEffectForSampleId(theSelectedSfxId, out effect)) return true;
+				string key = Key(theFoleyLogicalId);
+				if (!sResolved.ContainsKey(key)) return false;
+				effect = GetSoundLocked(key);
+				return effect != null;
 			}
-			catch { }
-			return false;
+		}
+
+		/// <summary>测试/诊断用：返回某个原版采样最终命中的覆盖逻辑 Id 与提供包；不解码音频。</summary>
+		internal static bool TryResolveFoleySampleLogicalId(uint theSelectedSfxId, string theFoleyLogicalId, out string logicalId, out string winningPackId)
+		{
+			EnsureInitialized(); logicalId = null; winningPackId = null;
+			lock (sLock)
+			{
+				if (sResolved.Count == 0) return false;
+				BuildSoundNamesLocked();
+				string sampleName;
+				if (sSoundNumNames.TryGetValue(unchecked((int)theSelectedSfxId), out sampleName))
+				{
+					ResourcePackAsset a;
+					string sampleKey = Key("pvz:sound/" + sampleName);
+					if (sResolved.TryGetValue(sampleKey, out a)) { logicalId = "pvz:sound/" + sampleName; winningPackId = a.Pack.Id; return true; }
+				}
+				ResourcePackAsset fa;
+				if (sResolved.TryGetValue(Key(theFoleyLogicalId), out fa)) { logicalId = theFoleyLogicalId; winningPackId = fa.Pack.Id; return true; }
+				return false;
+			}
 		}
 
 		// ================= reanimation =================

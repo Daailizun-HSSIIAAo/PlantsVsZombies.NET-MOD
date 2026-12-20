@@ -50,7 +50,7 @@ Android 设备根同样是 `files/ResourcePacks/`（与 `files/Mods/` 同级）�
 | image | `assets/<ns>/image/` | `pvz:image/IMAGE_REANIM_ZOMBIE_CONE2` | 原版图集字段同名图片；或 `my_mod:image/fx_star` 覆盖 MOD 美术 |
 | font | `assets/<ns>/font/` | `pvz:font/FONT_CONTINUUMBOLD14OUTLINE`、`pvz:font/Yahei`、`pvz:font/Arial`、`my_mod:font/body` | `FONT_*` 对应内置 Font 字段；`Yahei/Arial` 对应本地化主字体；`my_mod:font/body` 覆盖 `ModFontRegistry` 字体 |
 | reanim | `assets/<ns>/reanim/` | `pvz:reanim/REANIM_CATTAIL`（也可用去掉 `REANIM_` 名如 `CATTAIL`）、`my_mod:reanim/wave` | 文件可为 JSON 配方（含单定义）或原生 XNB；替换原版重动画或 MOD `ModReanimRegistry` 的 `my_mod:wave` |
-| sound | `assets/<ns>/sound/` | `pvz:sound/SOUND_TAP`、`pvz:sound/FOLEY_ZOMBIE_ATTACK`、`my_mod:sound/freeze` | 原版 `LawnApp.PlaySample`/`PlayFoley`；MOD `ModAudioApi` / `ModSoundRegistry` 的 `my_mod:freeze` |
+| sound | `assets/<ns>/sound/` | `pvz:sound/SOUND_TAP`、`pvz:sound/FOLEY_ZOMBIE_ATTACK`、`my_mod:sound/freeze` | 原版采样层替换（`SOUND_*` 精确到变体，`FOLEY_*` 为槽位别名）；MOD `ModAudioApi` / `ModSoundRegistry` 的 `my_mod:freeze` |
 | text | `assets/<ns>/text/` | `pvz:text/msg`、`my_mod:text/intro` | 通过 `ResourcePackManager.TryResolveFile` 读取的通用文本/JSON；MOD 可自由使用 |
 
 ## 解析与优先级
@@ -65,6 +65,11 @@ Android 设备根同样是 `files/ResourcePacks/`（与 `files/Mods/` 同级）�
 8. MOD 图片：`ModArtRegistry.ResolveImage/AcquireParticleImage/AcquireImageForOwner` 在返回注册图之前先查资源包 `owner:image/<local>`。
 9. MOD 字体：`ModFontRegistry.ResolveFont` 在返回注册字体前查资源包 `owner:font/<local>`；TTF/OTF 按包 `fontSize/fontSizes` 动态栅格化，XNB 走 SpriteFont。
 10. MOD 音效：`ModAudioApi.Play` / `ModSoundRegistry.PlayInternal` 优先播放资源包 `owner:sound/<local>`。
+11. 原版音效（采样层）：`XNASoundManager.GetSoundInstance` 与 `TodFoley.PlayFoleyPitch` 仍由原版逻辑选择变体、计算防重复、循环标记、音高/音量、Foley 实例与引用计数；只把最终选中的采样创建成资源包替换音频的 `SoundEffectInstance`，并交给同一个 `XNASoundInstance`。因此：
+    - `pvz:sound/SOUND_*` 精确替换某一个原版采样变体：原版照常随机选择、防重复；若多个变体各自都有覆盖文件，每个变体保留自己的替换音频；
+    - `pvz:sound/FOLEY_*` 是该 Foley 类型所有变体的兜底别名（仅当被选中的 `SOUND_*` 没有精确覆盖时生效）：所有变体播同一份替换文件，但变体选择/防重复/循环/停止仍由原版执行；
+    - 循环 Foley 保持循环、暂停恢复（`IsLooped`/`Stop`/再次 `Play`），不再是一次性直放；
+    - 热切换资源包时旧采样 `SoundEffect` 会延迟到进程退出才释放，仍在播放/被引用的旧实例不会提前失效；新实例使用新优先级资源。
 
 运行时清单/开关/重排保存到 `ResourcePacks/enabled.json`（`{"enabled":["最高","次高",...]}`），不写玩家存档，不影响游戏进度隔离。
 
@@ -78,7 +83,8 @@ ResourcePackManager.MovePack("pack_id", -1);         // 上移提高优先级（
 ResourcePackManager.GetConflicts();                  // 每个被多包覆盖逻辑 Id 的生效包+候选链
 ResourcePackManager.GetResolvedLogicalIds();
 ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winnerPackId, out relativePath);
-ResourcePackManager.TryPlaySoundOverride("pvz:sound/SOUND_TAP", 1f, 1f);
+// 原版采样/Foley 自动在采样层替换，无需手调；下面仅用于 MOD 自己的轻量一次性音效池（保留为公开辅助 API）。
+ResourcePackManager.TryPlaySoundOverride("my_mod:sound/freeze", 1f, 1f);
 
 // 原生/字体/动画资源包的解析由各既有注册表自动接入，无需 MOD 手动调用。
 ```
@@ -94,10 +100,10 @@ ResourcePackManager.TryPlaySoundOverride("pvz:sound/SOUND_TAP", 1f, 1f);
 
 - 支持图片（PNG/JPG/JPEG，≤32MB/文件，运行时解码需 GraphicsDevice）、字体（TTF/OTF/SpriteFont XNB）、重动画（JSON/XNB）、音效（WAV/MP3/WMA，经 `SoundEffect.FromStream`）、通用文本。
 - 不执行资源包内脚本/程序集；不改变碰撞、AI、伤害或关卡数值。
-- 资源包替换的音效为一次性播放（非原版 Foley 循环/最近防刷新区）；`ModAudioApi` 的音效同样按覆盖文件播放。音乐/粒子图像覆盖仍走既有 `ModMusicApi`/`ModParticleRegistry` 逻辑，未虚拟化整个音乐系统。
+- 原版 `PlaySample` 与 Foley 走采样层替换，完整保留原版循环/变体/防重复/引用计数/停止；MOD 自己的 `ModAudioApi.Play` 是独立的轻量一次性播放池，仍按覆盖文件一次性播放，不接入原版枚举 Foley 表。音乐/粒子图像覆盖仍走既有 `ModMusicApi`/`ModParticleRegistry` 逻辑，未虚拟化整个音乐系统。
 - 由 `Art/效果` 的 MOD 运行时单体轨道覆写保持显式优先；静态定义级 `ModTrackRule` 与资源包 reanim 替换次序为资源包提供定义 → MOD 规则/回调再作用。
 - 原始明文 `.reanim` 不支持；须提供 JSON 配方或编译后的 XNB。
 
 ## 自检
 
-`LAWN.exe --mod-verify` 新增「资源包系统自检」**13 passed**：目录与 zip 发现、大小写不敏感逻辑 Id、优先级热切换/持久化、冲突候选链、路径逃逸拒绝、MOD 重动画替换、MOD 字体 TTF 替换+字号、原版重动画类型映射、内置/Yahei 字体映射；测试结束恢复原环境根目录。
+`LAWN.exe --mod-verify` 新增「资源包系统自检」**16 passed**：目录与 zip 发现、大小写不敏感逻辑 Id、优先级热切换/持久化、冲突候选链、路径逃逸拒绝、MOD 重动画替换、MOD 字体 TTF 替换+字号、原版重动画类型映射、内置/Yahei 字体映射、Foley 选中采样 `SOUND_*` 精确映射/`FOLEY_*` 别名兜底/重排后优先级热跟随；测试结束恢复原环境根目录。

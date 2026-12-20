@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework.Audio;
 using Microsoft.Xna.Framework.Content;
@@ -132,7 +132,26 @@ namespace Sexy
 			{
 				return null;
 			}
+			SoundEffect packEffect;
+			if (Lawn.ResourcePacks.ResourcePackManager.TryGetSoundEffectForSampleId(theSfxID, out packEffect) && packEffect != null)
+			{
+				return this.CreatePackSoundInstance(theSfxID, packEffect);
+			}
+			if ((int)((UIntPtr)theSfxID) < 0 || (int)((UIntPtr)theSfxID) >= this.mSounds.Length || this.mSounds[(int)((UIntPtr)theSfxID)] == null || this.mSounds[(int)((UIntPtr)theSfxID)].mSound == null)
+			{
+				return null;
+			}
 			SoundEffectInstance instance = this.mSounds[(int)((UIntPtr)theSfxID)].mSound.CreateInstance();
+			XNASoundInstance newXNASoundInstance = XNASoundInstance.GetNewXNASoundInstance(theSfxID, instance);
+			this.mInstances.Add(newXNASoundInstance);
+			return newXNASoundInstance;
+		}
+
+		/// <summary>用资源包替换的采样创建普通原版/原生 Foley 实例；调用方仍是原来的 XNASoundInstance，循环/变体/停止行为不变。</summary>
+		internal SoundInstance CreatePackSoundInstance(uint theSfxID, SoundEffect thePackEffect)
+		{
+			if (this.mInstances.Count >= 16 || thePackEffect == null) return null;
+			SoundEffectInstance instance = thePackEffect.CreateInstance();
 			XNASoundInstance newXNASoundInstance = XNASoundInstance.GetNewXNASoundInstance(theSfxID, instance);
 			this.mInstances.Add(newXNASoundInstance);
 			return newXNASoundInstance;
