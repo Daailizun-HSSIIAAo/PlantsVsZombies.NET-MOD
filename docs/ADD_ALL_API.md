@@ -242,6 +242,11 @@ AddAll.Levels.RegisterCustomEntry(
     "my_mod.demo",
     "从 MOD 菜单直达自定义关卡");
 
+// 本自定义关卡自己的精英允许白名单（最高优先级：替换精英自身规则/config/default）
+// 也支持在 ModLevelDefinition.AllowedEliteIds 中初始化
+AddAll.Levels.RegisterAllowedElites("my_mod.demo", "elite_forms.elite_summoner", "my_mod.elite_captain");
+// AddAll.Levels.ClearAllowedElites("my_mod.demo"); // 清除覆盖，恢复普通精英规则
+
 // 也支持完全自定义点击行为
 AddAll.Levels.RegisterCustomEntry(
     "my_mod.entry_action",

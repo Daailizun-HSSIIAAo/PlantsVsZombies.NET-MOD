@@ -120,10 +120,18 @@ namespace Lawn.Modding
 		/// <summary>
 		/// 供 elite_waves 运行时调用：按当前关卡上下文汇总所有代码规则命中的允许精英 Id（并集去重）；
 		/// 若任一代码规则命中，anyRuleMatched=true。没有命中时应由调用方回退到 config/code 的 defaultAllowed。
+		/// 若 theCustomLevelId 对应的自定义关卡声明了自己的 AllowedEliteIds（含显式空数组），则直接返回该关卡白名单
+		/// （anyRuleMatched=true）并完全忽略精英自身规则/config/default；即关卡自己的允许列表优先级最高。
 		/// </summary>
 		public static string[] GetAllowedIdsForContext(int theGameMode, int theLevel, string theCustomLevelId, out bool anyRuleMatched)
 		{
 			anyRuleMatched = false;
+			string[] levelAllowed;
+			if (ModLevelRegistry.TryGetAllowedEliteIdsForLevel(theCustomLevelId, out levelAllowed))
+			{
+				anyRuleMatched = true;
+				return (string[])levelAllowed.Clone();
+			}
 			List<string> result = new List<string>();
 			GameMode mode = (GameMode)theGameMode;
 			bool adventureLike = mode == GameMode.GAMEMODE_ADVENTURE || (mode >= GameMode.GAMEMODE_QUICKPLAY_1 && mode <= GameMode.GAMEMODE_QUICKPLAY_50);

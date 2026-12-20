@@ -33,6 +33,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModBehaviours.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDebugApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelEliteSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModTextInputApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantDamageApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModContext.cs" />

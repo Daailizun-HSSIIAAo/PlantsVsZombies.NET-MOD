@@ -35,6 +35,12 @@ namespace Lawn.Modding
 		public int AdventureTemplateLevel = 1;
 		/// <summary>冒险模式通关奖励植物（SeedType int；原版基础植物或商店植物；-1=无奖励）。首次通关自动解锁并保存。</summary>
 		public int RewardPlantSeedType = -1;
+		/// <summary>
+		/// 本自定义关卡自己的精英允许白名单（最高优先级，替换而不是合并其它来源）：
+		/// null=未声明，按原有精英自身规则/config/defaultAllowed 解析；非 null=仅允许此列表中的精英（空数组=本关禁止所有精英）。
+		/// 可在此初始化，或注册关卡后调用 ModLevelRegistry.RegisterAllowedElites / ClearAllowedElites。
+		/// </summary>
+		public string[] AllowedEliteIds;
 	}
 
 	/// <summary>自定义关卡入口：不依赖原版四类选关页，直接注册为指定 MOD 的功能项（标签/作用域/需作弊模式可配）。</summary>
@@ -100,6 +106,7 @@ namespace Lawn.Modding
 		public static ModLevelDefinition Register(ModLevelDefinition theDefinition)
 		{
 			if (theDefinition == null || string.IsNullOrEmpty(theDefinition.Id)) throw new ArgumentException("关卡定义与 Id 不能为空");
+			string[] allowedEliteIds = NormalizeAllowedEliteIds(theDefinition.AllowedEliteIds);
 			if (string.IsNullOrEmpty(theDefinition.Name)) theDefinition.Name = theDefinition.Id;
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			int[] vals = (int[])Enum.GetValues(typeof(GameMode));
@@ -122,13 +129,80 @@ namespace Lawn.Modding
 					existing.Description = theDefinition.Description; existing.OnReady = theDefinition.OnReady;
 					existing.AdventureTemplateLevel = theDefinition.AdventureTemplateLevel;
 					existing.RewardPlantSeedType = theDefinition.RewardPlantSeedType;
+					existing.AllowedEliteIds = allowedEliteIds;
 					return existing;
 				}
 				theDefinition.OwnerId = owner;
+				theDefinition.AllowedEliteIds = allowedEliteIds;
 				sLevels.Add(theDefinition);
 				Console.WriteLine("[mod_level] 注册自定义关卡 " + theDefinition.Id + " (" + theDefinition.Name + ") 类别=" + theDefinition.Category + " 模板模式=" + theDefinition.TemplateGameMode);
 				return theDefinition;
 			}
+		}
+
+		/// <summary>
+		/// 为已注册的自定义关卡声明自己的精英允许白名单（最高优先级：覆盖精英自身定义、config/code 规则与兜底池）。
+		/// 只允许该关卡所属 MOD 修改；空列表表示本关明确禁止所有精英。列表去重并保留副本，运行时修改传入数组不会生效。
+		/// </summary>
+		public static ModLevelDefinition RegisterAllowedElites(string theLevelId, params string[] theEliteIds)
+		{
+			if (string.IsNullOrEmpty(theLevelId)) throw new ArgumentException("自定义关卡 Id 不能为空", nameof(theLevelId));
+			string[] normalized = NormalizeAllowedEliteIds(theEliteIds ?? new string[0]);
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				ModLevelDefinition def = sLevels.FirstOrDefault(l => l != null && string.Equals(l.Id, theLevelId, StringComparison.OrdinalIgnoreCase));
+				if (def == null) throw new ArgumentException("未注册的自定义关卡: " + theLevelId, nameof(theLevelId));
+				if (!string.IsNullOrEmpty(def.OwnerId) && !string.Equals(def.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+					throw new InvalidOperationException("自定义关卡 " + def.Id + " 属于 MOD " + def.OwnerId + "，拒绝 " + owner + " 修改允许精英列表");
+				def.AllowedEliteIds = normalized;
+				return def;
+			}
+		}
+
+		/// <summary>清除本自定义关卡的精英白名单覆盖（恢复为 null，回到精英自身规则/config/defaultAllowed）；只允许关卡所属 MOD 调用。</summary>
+		public static bool ClearAllowedElites(string theLevelId)
+		{
+			if (string.IsNullOrEmpty(theLevelId)) return false;
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				ModLevelDefinition def = sLevels.FirstOrDefault(l => l != null && string.Equals(l.Id, theLevelId, StringComparison.OrdinalIgnoreCase));
+				if (def == null) return false;
+				if (!string.IsNullOrEmpty(def.OwnerId) && !string.Equals(def.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+					throw new InvalidOperationException("自定义关卡 " + def.Id + " 属于 MOD " + def.OwnerId + "，拒绝 " + owner + " 清除允许精英列表");
+				def.AllowedEliteIds = null;
+				return true;
+			}
+		}
+
+		/// <summary>查询自定义关卡是否声明了自己的精英白名单；true 时 ids 为克隆列表（可为空数组=禁止精英），false 表示未声明或关卡不存在。</summary>
+		public static bool TryGetAllowedEliteIdsForLevel(string theLevelId, out string[] theEliteIds)
+		{
+			theEliteIds = null;
+			if (string.IsNullOrEmpty(theLevelId)) return false;
+			lock (sLock)
+			{
+				ModLevelDefinition def = sLevels.FirstOrDefault(l => l != null && string.Equals(l.Id, theLevelId, StringComparison.OrdinalIgnoreCase));
+				if (def == null || def.AllowedEliteIds == null) return false;
+				theEliteIds = (string[])def.AllowedEliteIds.Clone();
+				return true;
+			}
+		}
+
+		private static string[] NormalizeAllowedEliteIds(string[] theIds)
+		{
+			if (theIds == null) return null;
+			List<string> result = new List<string>();
+			for (int i = 0; i < theIds.Length; i++)
+			{
+				string id = (theIds[i] ?? string.Empty).Trim();
+				if (id.Length == 0) throw new ArgumentException("AllowedEliteIds 不能包含空 Id", "AllowedEliteIds");
+				bool exists = false;
+				for (int j = 0; j < result.Count; j++) if (string.Equals(result[j], id, StringComparison.OrdinalIgnoreCase)) { exists = true; break; }
+				if (!exists) result.Add(id);
+			}
+			return result.ToArray();
 		}
 
 		public static IReadOnlyList<ModLevelDefinition> AllLevels

@@ -92,6 +92,44 @@
 
 没有命中任何规则时使用 `defaultAllowed`；默认配置为空数组，即该关不出精英。
 
+### 优先级（最高层）：自定义关卡自己的允许精英白名单
+
+自定义关卡可以直接声明"本关允许哪些精英"，优先级高于精英怪自身的允许规则、`config.json` 规则以及 `defaultAllowed`。解析顺序：
+
+1. **自定义关卡自己声明了 `AllowedEliteIds`（非 null）**：只使用这份白名单，**替换而不是合并**其它来源；即使精英自身规则只在别的关卡/模式生效，只要关卡白名单列出了它的原型 Id 就可在本关出现；未列出的精英即使自身规则命中或属于默认池也不会出现。
+   - 显式空数组 = 本关禁止所有精英（同样覆盖其它规则/默认池，便于做无精英的特殊关）。
+2. 关卡未声明（`AllowedEliteIds == null`）：保持原来的 `config.json` / `EliteWavesApi` 规则匹配，命中多条取并集。
+3. 仍无规则命中：`config.json defaultAllowed` 与 `EliteWavesApi.RegisterDefaultAllowed` 合并兜底。
+
+白名单只提供允许池，仍由 `elite_waves` 的系统1/系统2规则抽取；尚未注册/未激活的精英 Id 在解析池时跳过；只允许关卡所属 MOD 设置或清除白名单。
+
+```csharp
+// 方式 A：注册关卡时直接声明（null/省略=不覆盖，沿用普通规则）
+ModLevelRegistry.Register(new ModLevelDefinition
+{
+    Id = "my_mod.elite_trial",
+    Name = "精英试炼",
+    Category = ModLevelCategory.MiniGame,
+    TemplateGameMode = 0,
+    AllowedEliteIds = new[] { "elite_forms.elite_summoner", "my_mod.elite_captain" }
+});
+
+// 方式 B：关卡注册后由所属 MOD 设置（列表去重、保存快照，后续修改传入数组不影响已注册值）
+ModLevelRegistry.RegisterAllowedElites("my_mod.elite_trial", "my_mod.elite_captain");
+
+// 显式空列表：本关禁止所有精英
+ModLevelRegistry.RegisterAllowedElites("my_mod.elite_trial");
+
+// 清除关卡覆盖，恢复精英自身规则/config/default 的正常解析
+ModLevelRegistry.ClearAllowedElites("my_mod.elite_trial");
+
+// 只读查询：true 表示该关有白名单覆盖（ids 可为空数组），false 表示未声明/关卡不存在
+string[] allowedForLevel;
+bool declared = ModLevelRegistry.TryGetAllowedEliteIdsForLevel("my_mod.elite_trial", out allowedForLevel);
+```
+
+`AddAll.Levels` 门面同样提供 `RegisterAllowedElites(levelId, params string[] eliteIds)`、`ClearAllowedElites(levelId)`、`TryGetAllowedElites(levelId, out ids)`。同 Id 重新注册关卡时按新定义的 `AllowedEliteIds` 替换（新定义省略/null 会清除旧白名单）；关卡所属 MOD 卸载/热重载会一并清理。
+
 ### 校验与回退
 
 - `allowed` 中尚未注册的 id 会被跳过并写入日志。
@@ -104,7 +142,7 @@
 
 ## 在代码中注册允许池（开发者 API）
 
-内容 MOD 无需修改全局 `config.json`，可在自己的 `OnModLoaded` 中通过引擎公开 API `Lawn.Modding.EliteWavesApi` 声明**自己注册的精英**在哪些关卡出场。两种来源（`config.json` 与代码规则）会合并：只要任一规则命中，就将命中的全部允许 Id 取并集去重。
+内容 MOD 无需修改全局 `config.json`，可在自己的 `OnModLoaded` 中通过引擎公开 API `Lawn.Modding.EliteWavesApi` 声明**自己注册的精英**在哪些关卡出场。两种来源（`config.json` 与代码规则）会合并：只要任一规则命中，就将命中的全部允许 Id 取并集去重。若自定义关卡声明了自己的 `AllowedEliteIds`，则以关卡白名单为最高优先级（见上节），此时不再合并这些规则。
 
 ### 声明单个精英
 

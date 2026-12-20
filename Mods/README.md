@@ -548,7 +548,7 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 
 ## 精英出怪编排（elite_waves）
 
-独立官方玩法 MOD `Mods/Official/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 按每波原版僵尸点数预算与最低行贪心配平选怪（可弃置余额、可无限制超支），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，内容 MOD 也可在代码中调用 `EliteWavesApi.RegisterAllowed / RegisterRule / RegisterDefaultAllowed` 直接为自己的精英声明出怪关卡（Owner 隔离、热重载自动清理）；MOD 菜单可切换系统、预算倍率（默认 1/5）、随机概率（默认 1/5）、无限制开关与内置演示精英；默认配置与完整说明见 [ELITE_WAVES.md](../docs/ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。
+独立官方玩法 MOD `Mods/Official/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 按每波原版僵尸点数预算与最低行贪心配平选怪（可弃置余额、可无限制超支），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，内容 MOD 也可在代码中调用 `EliteWavesApi.RegisterAllowed / RegisterRule / RegisterDefaultAllowed` 直接为自己的精英声明出怪关卡（Owner 隔离、热重载自动清理）；**自定义关卡还可在 `ModLevelDefinition.AllowedEliteIds` 或 `ModLevelRegistry.RegisterAllowedElites(levelId, ...)` 声明本关自己的精英白名单，优先级最高（替换精英自身规则/config/default，空列表=本关禁精英，`ClearAllowedElites` 恢复普通规则；`AddAll.Levels` 同步提供门面）**；MOD 菜单可切换系统、预算倍率（默认 1/5）、随机概率（默认 1/5）、无限制开关与内置演示精英；默认配置与完整说明见 [ELITE_WAVES.md](../docs/ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。
 
 ## MOD 自定义数据存档（ModSaveApi）
 

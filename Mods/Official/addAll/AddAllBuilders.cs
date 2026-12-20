@@ -220,6 +220,19 @@ namespace PvZ.Modding.AddAll
 			ModOwner owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly());
 			using (ModContext.Activate(owner)) return ModLevelRegistry.Register(theDefinition);
 		}
+		/// <summary>为已注册自定义关卡声明自己的精英允许白名单（最高优先级；空列表=禁止所有精英）。</summary>
+		public ModLevelDefinition RegisterAllowedElites(string levelId, params string[] eliteIds)
+		{
+			ModOwner owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly());
+			using (ModContext.Activate(owner)) return ModLevelRegistry.RegisterAllowedElites(levelId, eliteIds);
+		}
+		/// <summary>清除自定义关卡的精英白名单覆盖并恢复普通规则解析。</summary>
+		public bool ClearAllowedElites(string levelId)
+		{
+			ModOwner owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly());
+			using (ModContext.Activate(owner)) return ModLevelRegistry.ClearAllowedElites(levelId);
+		}
+		public bool TryGetAllowedElites(string levelId, out string[] eliteIds) { return ModLevelRegistry.TryGetAllowedEliteIdsForLevel(levelId, out eliteIds); }
 		public ModLevelDefinition RegisterMiniGame(string id, string name, int templateGameMode, Action<object> onReady = null, string description = null) { return this.Register(this.Make(id, name, ModLevelCategory.MiniGame, templateGameMode, onReady, description)); }
 		public ModLevelDefinition RegisterIZombie(string id, string name, int templateGameMode, Action<object> onReady = null, string description = null) { return this.Register(this.Make(id, name, ModLevelCategory.IZombie, templateGameMode, onReady, description)); }
 		public ModLevelDefinition RegisterVasebreaker(string id, string name, int templateGameMode, Action<object> onReady = null, string description = null) { return this.Register(this.Make(id, name, ModLevelCategory.Vasebreaker, templateGameMode, onReady, description)); }
