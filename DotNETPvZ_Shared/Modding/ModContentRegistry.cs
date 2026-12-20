@@ -1705,6 +1705,52 @@ internal static bool TickPlant(Plant thePlant)
 			}
 		}
 
+		/// <summary>
+		/// 每帧轻量维护 MOD 僵尸的原生铁门/铁桶外观：池水切换/行走动画切换若重置了轨道渲染组或损伤贴图，
+		/// 这里会重新确保铁门处于 RENDER_GROUP_SHIELD、持门手臂可见（进食时除外）以及铁桶/铁门当前阶段贴图正确。
+		/// </summary>
+		internal static void MaintainNativeArmorVisuals(Zombie theZombie)
+		{
+			if (theZombie == null || theZombie.mApp == null || theZombie.mModZombieDefId <= 0) return;
+			ModZombieArchetypeDefinition def;
+			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || !def.IsActive) return;
+			if (def.OriginalShieldType != ShieldType.SHIELDTYPE_DOOR && def.OriginalHelmType != HelmType.HELMTYPE_PAIL) return;
+			try
+			{
+				Reanimation anim = theZombie.mApp.ReanimationTryToGet(theZombie.mBodyReanimID);
+				if (anim == null || anim.mDead) return;
+				if (def.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mHasShield && theZombie.mShieldHealth > 0 && anim.TrackExists("anim_screendoor"))
+				{
+					ReanimatorTrackInstance doorTrack = anim.GetTrackInstanceByName("anim_screendoor");
+					if (doorTrack != null)
+					{
+						int stage = theZombie.GetShieldDamageIndex();
+						Image expected = stage == 1 ? AtlasResources.IMAGE_REANIM_ZOMBIE_SCREENDOOR2 : (stage == 2 ? AtlasResources.IMAGE_REANIM_ZOMBIE_SCREENDOOR3 : AtlasResources.IMAGE_REANIM_ZOMBIE_SCREENDOOR1);
+						if (doorTrack.mRenderGroup != GameConstants.RENDER_GROUP_SHIELD) doorTrack.mRenderGroup = GameConstants.RENDER_GROUP_SHIELD;
+						if (!ReferenceEquals(doorTrack.mImageOverride, expected)) doorTrack.mImageOverride = expected;
+					}
+					if (!theZombie.mIsEating)
+					{
+						theZombie.ShowDoorArms(true);
+						anim.AssignRenderGroupToPrefix("Zombie_outerarm_screendoor", GameConstants.RENDER_GROUP_OVER_SHIELD);
+					}
+				}
+				if (def.OriginalHelmType == HelmType.HELMTYPE_PAIL && theZombie.mHelmType == HelmType.HELMTYPE_PAIL && theZombie.mHasHelm && theZombie.mHelmHealth > 0 && anim.TrackExists("anim_bucket"))
+				{
+					theZombie.ReanimShowPrefix("anim_bucket", 0);
+					theZombie.ReanimShowPrefix("anim_hair", -1);
+					ReanimatorTrackInstance bucketTrack = anim.GetTrackInstanceByName("anim_bucket");
+					if (bucketTrack != null)
+					{
+						int stage = theZombie.GetHelmDamageIndex();
+						Image expected = stage == 1 ? AtlasResources.IMAGE_REANIM_ZOMBIE_BUCKET2 : (stage == 2 ? AtlasResources.IMAGE_REANIM_ZOMBIE_BUCKET3 : AtlasResources.IMAGE_REANIM_ZOMBIE_BUCKET1);
+						if (!ReferenceEquals(bucketTrack.mImageOverride, expected)) bucketTrack.mImageOverride = expected;
+					}
+				}
+			}
+			catch { }
+		}
+
 		private static string QualifyOwnedId(string theOwnerId, string theId)
 		{
 			string id = (theId ?? string.Empty).Trim();

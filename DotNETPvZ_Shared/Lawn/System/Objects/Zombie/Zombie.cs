@@ -6209,6 +6209,8 @@ namespace Lawn
             }
             // 原版附件挂点（自定义植物头等）每帧重新写回声明的偏移/镜像/旋转，防止读档恢复把 offset 重置后植物头朝右。
             Lawn.Modding.ModEntityAnimationApi.EnforceAttachmentTransforms(this);
+            // MOD 原生防具：行走/入水/游泳动画切换后确保铁门/铁桶渲染组与三段损伤贴图不被重置隐藏。
+            Lawn.Modding.ModContentRegistry.MaintainNativeArmorVisuals(this);
         }
 
 

@@ -1074,5 +1074,6 @@ public static bool TransformZombie(object theZombie, int theArchetypeId,
 - 原版伤害池顺序：先铁门护盾、再铁桶头盔、再本体；击破时保留溢出伤害并触发原版掉落粒子/音效；铁桶脱落后不再对 MOD 僵尸显示原版僵尸头发；
 - 同时声明铁门+铁桶时两者独立结算，总耐久 2200；
 - 读档由原版保存的 `mHelmHealth/mHelmMaxHealth/mShieldHealth/mShieldMaxHealth/mHasHelm/mHasShield` 恢复数值，`RestoreNativeArmorAfterLoad` 恢复类型与阶段贴图（已击破的不复活），并清理旧版示例自定义槽防具避免叠加。
+- `Zombie.UpdateReanim` 每帧调用 `ModContentRegistry.MaintainNativeArmorVisuals`：进入泳池/离开泳池、行走或游泳动画切换后重新确保原版铁门轨道处于 `RENDER_GROUP_SHIELD`、持门手臂显示（进食时除外）、铁桶层 `anim_bucket` 为0且`anim_hair`隐藏，并按当前耐久重设 `SCREENDOOR1/2/3` 或 `BUCKET1/2/3` 阶段贴图，修复持铁门进入水池时铁门被重置隐藏。
 
 示例 `plant_zombie_plus` 全部36个精英已改用原版铁门/铁桶防具，不再注册 `armor.hand_door / armor.hand_bucket / armor.hand_door_bucket`；自定义 `ModArmorApi` 保留供其它 MOD 使用。
