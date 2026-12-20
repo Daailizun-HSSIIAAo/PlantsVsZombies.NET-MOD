@@ -310,6 +310,7 @@ PlantsVsZombies.NET/
 - `--mod-verify` 内置「植物状态效果 API 自检」：**35 项**断言，覆盖僵尸/植物双实体目标过滤、植物 DoT 与治疗封顶、作用速率 0/0.5/2、最强减伤与 DoT 穿透、事件隔离、着色幂等还原、死亡兜底、owner 清理与视图透传；既有僵尸减速/DoT/冰冻/着色路径同步回归。
 - `--mod-verify` 内置「动画轨道控制 API 自检」：**30 项**断言，覆盖轨道/渲染组查询、单轨与前缀显隐、ShowOnlyTrack、图像覆写缺失降级、颜色与播放控制、定义级 `ModTrackRule`、僵尸/植物施加、读档重施加、附件挂接/脱离与卸载保持；用法见 [docs/ANIM_TRACK_API.md](docs/ANIM_TRACK_API.md)。
 - `anim_track_demo` 示例见 `Mods/Samples/AnimTrackDemo`（仅 GitHub 源码，默认不部署）。
+- **`plant_zombie_plus`（植物僵尸加强）示例**见 [Mods/Samples/PlantZombiePlus/README.md](Mods/Samples/PlantZombiePlus/README.md)：纯公开 API 为全部植物僵尸新增铁门(1点)/铁桶(2点)/铁门铁桶(4点)精英，新增六种可发射子弹的植物僵尸；图鉴精英默认隐藏、新僵尸默认显示，示例新增僵尸显式隐藏。
 - 原生 `.xnb` 重动画并行加载与 MOD 字体注册（SpriteFont XNB + TTF/OTF 运行时栅格化）已实现，详见 [docs/FONT_XNB_API.md](docs/FONT_XNB_API.md)。
 - 重动画现已同时支持社区原始 XML `.reanim` 与 PC `.reanim.compiled`（含 MOD `RegisterReanimFromFile` / `LoadNativeReanimFiles` 与资源包覆盖），详见 [docs/ART_FX_AUDIO_API.md](docs/ART_FX_AUDIO_API.md)。
 - 关卡出怪/精英类型修改 API：`ModLevelSpawnApi.SetAllowedZombieTypes` 自定义本关允许出怪表（原版加权随机池），`SetZombieTypes / SetWaveZombiePlan(s) / SetEliteTypes` 可针对原版关卡或自定义关卡覆盖普通波次类型、直接指定每波完整出怪列表与精英允许池，支持跨 MOD 修改、优先级与热重载清理，详见 [docs/LEVEL_SPAWN_API.md](docs/LEVEL_SPAWN_API.md)。

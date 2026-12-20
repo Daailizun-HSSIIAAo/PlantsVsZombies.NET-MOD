@@ -63,6 +63,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSceneApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSpawnApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAlmanacRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAlmanacVisibilitySelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModWaveApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\EliteWavesApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSavePersistence.cs" />

@@ -87,6 +87,12 @@ namespace PvZ.Modding.AddAll
 		public ZombieBuilder Name(string v) { this.mDef.Name = v; return this; }
 		public ZombieBuilder Base(int v) { this.mDef.BaseZombieType = v; return this; }
 		public ZombieBuilder ElitePoints(int v) { this.mDef.ElitePoints = v; return this; }
+		/// <summary>图鉴显示策略：Auto=精英默认隐藏/新僵尸默认显示；Show 强制显示；Hide 强制隐藏。</summary>
+		public ZombieBuilder AlmanacVisibility(ModAlmanacVisibility v) { this.mDef.AlmanacVisibility = v; return this; }
+		/// <summary>强制在图鉴显示（省略=true）；精英也可使用自动文案或配合自写 ModAlmanacEntry。</summary>
+		public ZombieBuilder ShowInAlmanac(bool v = true) { this.mDef.AlmanacVisibility = v ? ModAlmanacVisibility.Show : ModAlmanacVisibility.Hide; return this; }
+		/// <summary>强制不在图鉴显示（新僵尸默认显示，可用此隐藏）。</summary>
+		public ZombieBuilder HideInAlmanac() { this.mDef.AlmanacVisibility = ModAlmanacVisibility.Hide; return this; }
 		public ZombieBuilder HealthScale(float v) { this.mDef.HealthScale = v; return this; }
 		public ZombieBuilder BonusHealth(int v) { this.mDef.BonusHealth = v; return this; }
 		public ZombieBuilder Speed(float v) { this.mDef.SpeedScale = v; return this; }

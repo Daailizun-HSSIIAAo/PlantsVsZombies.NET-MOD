@@ -1,0 +1,57 @@
+# 植物僵尸加强（示例 MOD，`plant_zombie_plus`）
+
+本示例只引用游戏项目并调用公开 API，不包含补丁类、不修改任何游戏源码；源码保留在 GitHub `Mods/Samples`，默认不部署，开发时用 `tools/build_mod_samples.ps1 -IncludeSamples` 构建。
+
+## 功能
+
+### 1. 全部植物僵尸的手持防具精英
+
+覆盖 **12 种基础植物僵尸**（原版 6 种植物头僵尸 + 本 MOD 新增 6 种），每种 3 个精英原型，共 **36 个**：
+
+| 精英后缀 | 名称 | ElitePoints | 防具（Hand 槽） | 耐久 |
+|---|---|---:|---|---:|
+| `.door` | 手持铁门 | **1** | `armor.hand_door` 手持铁门 | 1100 |
+| `.bucket` | 手持铁桶 | **2** | `armor.hand_bucket` 手持铁桶 | 1100 |
+| `.door_bucket` | 铁门铁桶 | **4** | `armor.hand_door_bucket` 组合防具 | 2200 |
+
+原型 Id 形如 `plant_zombie_plus:elite.snow_pea.door`。原版植物僵尸基类：
+
+- 豌豆射手僵尸 `ZOMBIE_PEA_HEAD`
+- 坚果墙僵尸 `ZOMBIE_WALLNUT_HEAD`
+- 火爆辣椒僵尸 `ZOMBIE_JALAPENO_HEAD`
+- 机枪射手僵尸 `ZOMBIE_GATLING_HEAD`
+- 窝瓜僵尸 `ZOMBIE_SQUASH_HEAD`
+- 高坚果僵尸 `ZOMBIE_TALLNUT_HEAD`
+
+防具通过 `ModArmorBehaviour` 在 `OnEquip/OnBreak` 调用公开 `ModAnimTrackApi` 显示/隐藏**原版僵尸本体重动画**里的门/桶轨道（`anim_screendoor`、`Zombie_outerarm_screendoor`、`Zombie_innerarm_screendoor*`、`anim_bucket`），破甲/卸下时恢复普通手臂。没有修改原版资源或注入代码。
+
+### 2. 六种新增植物僵尸（可发射子弹）
+
+均注册为普通新僵尸（`ElitePoints = 0`），使用原版植物头僵尸动画基础 + 着色区分，通过自定义 `PlantZombieRangedBehaviour`（`ModZombieBehaviour`）在左侧有植物时发射僵尸阵营自定义子弹：
+
+| Id（本地） | 名称 | 原版动画基础 | 子弹 | 伤害 | 攻击方式 |
+|---|---|---|---|---:|---|
+| `new.snow_pea` | 寒冰射手僵尸 | `ZOMBIE_PEA_HEAD` 冰蓝着色 | `shot.snow_pea` 寒冰豌豆视觉/Chill | 20 | 150 tick 单发 |
+| `new.repeater` | 双发射手僵尸 | `ZOMBIE_GATLING_HEAD` 绿色着色 | `shot.repeater_pea` | 20×2 | 150 tick 一次攻击连续两发（间隔10tick） |
+| `new.cabbage_pult` | 卷心菜投手僵尸 | `ZOMBIE_PEA_HEAD` 卷心菜绿 | `shot.cabbage` 绿色子弹 | 40 | 180 tick 单发 |
+| `new.kernel_pult` | 玉米投手僵尸 | `ZOMBIE_PEA_HEAD` 玉米黄 | `shot.kernel` 黄色子弹 | 20 | 150 tick 单发 |
+| `new.melon_pult` | 西瓜投手僵尸 | `ZOMBIE_PEA_HEAD` 西瓜绿 | `shot.melon` 深绿子弹 | 80 | 180 tick 单发 |
+| `new.winter_melon_pult` | 冰西瓜投手僵尸 | `ZOMBIE_PEA_HEAD` 冰蓝着色 | `shot.winter_melon` 寒冰豌豆视觉/Chill | 80 | 180 tick 单发 |
+
+说明：由于只用公开 API，不新增自定义 PNG/重动画；投手类使用原版豌豆头僵尸动画配合不同着色与自定义射击行为/子弹类型，寒冰/双发分别复用原版豌豆头/机枪豌豆头僵尸动画。
+
+### 3. 精英可出怪
+
+通过公开 `EliteWavesApi.RegisterDefaultAllowed(eliteIds)` 把这些精英加入全局兜底允许池；具体冒险关/自定义关卡可由 `elite_waves/config.json`、`EliteWavesApi.RegisterAllowed/RegisterRule` 或 `ModLevelSpawnApi.SetEliteTypes(levelKey, ...)` 配置。示例不强制写入冒险规则，避免覆盖/污染其它 MOD 的按关卡出怪编排。
+
+### 4. 图鉴行为
+
+- 36 个精英原型保持 `AlmanacVisibility = ModAlmanacVisibility.Auto`：按新默认规则精英默认**不进入僵尸图鉴画廊**。
+- 6 个新增普通僵尸显式设置 `AlmanacVisibility = ModAlmanacVisibility.Hide`：本 MOD 的新增植物僵尸不显示在图鉴里（包括图鉴自动布局/点击/详情路径）。
+- 如需在图鉴展示某个精英：设置 `AlmanacVisibility = ModAlmanacVisibility.Show`；标题/描述可留空使用通用自动生成文案（名称、说明、精英点数、基础原型），或注册 `ModAlmanacEntry`（`Kind="zombie"`, `TargetContentId=命名空间Id`, 自定义 `Title/Description`；留空的字段仍回退自动文案）。
+
+可用 `AddAll.ZombieBuilder` 的 `.AlmanacVisibility(...)` / `.ShowInAlmanac()` / `.HideInAlmanac()`，或直接设置 `ModZombieArchetypeDefinition.AlmanacVisibility`，运行时可用 `ModAlmanacRegistry.SetZombieVisibility(id, visibility)`。
+
+### 5. MOD 菜单演示
+
+加载后 MOD 菜单提供六个新僵尸的召唤入口，以及“寒冰射手僵尸·铁门/铁桶/铁门铁桶”的三种精英召唤入口（进入关卡后可用）。日志写入 `Mods/plant_zombie_plus/plant_zombie_plus_log.txt`，包含示例自检结果（PASS 87 passed）与注册摘要。

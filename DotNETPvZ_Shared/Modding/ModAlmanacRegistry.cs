@@ -24,6 +24,45 @@ namespace Lawn.Modding
 		private static readonly object sLock = new object();
 		private static readonly Dictionary<string, ModAlmanacEntry> sEntries = new Dictionary<string, ModAlmanacEntry>(StringComparer.OrdinalIgnoreCase);
 
+		/// <summary>参与精英体系的僵尸原型（ElitePoints&gt;0 或声明了 ParentArchetypeId 的子精英）。</summary>
+		public static bool IsEliteZombieArchetype(ModZombieArchetypeDefinition theDefinition)
+		{
+			return theDefinition != null && (theDefinition.ElitePoints > 0 || !string.IsNullOrEmpty(theDefinition.ParentArchetypeId));
+		}
+
+		/// <summary>
+		/// 是否在僵尸图鉴画廊显示：仅活跃自定义原型；Auto 时精英默认隐藏、普通新僵尸默认显示；
+		/// Show/Hide 可显式覆盖。显示后的标题/描述优先使用同 Id 的 ModAlmanacEntry，字段为空时回退通用自动生成文案。
+		/// </summary>
+		public static bool IsZombieVisibleInAlmanac(ModZombieArchetypeDefinition theDefinition)
+		{
+			if (theDefinition == null || !theDefinition.IsActive) return false;
+			switch (theDefinition.AlmanacVisibility)
+			{
+				case ModAlmanacVisibility.Show: return true;
+				case ModAlmanacVisibility.Hide: return false;
+				default: return !IsEliteZombieArchetype(theDefinition);
+			}
+		}
+
+		public static bool IsZombieVisibleInAlmanac(int theArchetypeId)
+		{
+			ModZombieArchetypeDefinition def = ModContentRegistry.GetZombieArchetype(theArchetypeId);
+			return IsZombieVisibleInAlmanac(def);
+		}
+
+		/// <summary>按命名空间 Id（或当前 Owner 的本地 Id）设置图鉴可见性；原型不存在返回 false。</summary>
+		public static bool SetZombieVisibility(string theZombieId, ModAlmanacVisibility theVisibility)
+		{
+			if (string.IsNullOrWhiteSpace(theZombieId)) return false;
+			int id;
+			if (!ModContentRegistry.TryGetZombieArchetypeId(theZombieId.Trim(), out id)) return false;
+			ModZombieArchetypeDefinition def = ModContentRegistry.GetZombieArchetype(id);
+			if (def == null || !def.IsActive) return false;
+			def.AlmanacVisibility = theVisibility;
+			return true;
+		}
+
 		public static ModAlmanacEntry RegisterEntry(ModAlmanacEntry theEntry)
 		{
 			if (theEntry == null || string.IsNullOrEmpty(theEntry.Id)) throw new ArgumentException("图鉴条目与 Id 不能为空");

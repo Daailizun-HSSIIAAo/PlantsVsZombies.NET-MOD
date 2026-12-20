@@ -579,7 +579,7 @@ namespace Lawn
 			if (this.mSelectedCustomArchetypeId > 0)
 			{
 				Lawn.Modding.ModZombieArchetypeDefinition customDef = Lawn.Modding.ModContentRegistry.GetZombieArchetype(this.mSelectedCustomArchetypeId);
-				if (customDef == null || !customDef.IsActive) { this.mSelectedCustomArchetypeId = 0; customDef = null; }
+				if (customDef == null || !Lawn.Modding.ModAlmanacRegistry.IsZombieVisibleInAlmanac(customDef)) { this.mSelectedCustomArchetypeId = 0; customDef = null; }
 				ZombieType visualBase = customDef != null ? (ZombieType)Math.Max(0, Math.Min((int)ZombieType.ZOMBIE_BOSS, customDef.BaseZombieType)) : this.mSelectedZombie;
 				this.mZombie.ZombieInitialize(0, visualBase, false, null, GameConstants.ZOMBIE_WAVE_UI);
 				if (customDef != null)
@@ -742,7 +742,7 @@ namespace Lawn
 		public void CustomZombieSelected(int theArchetypeId)
 		{
 			Lawn.Modding.ModZombieArchetypeDefinition def = Lawn.Modding.ModContentRegistry.GetZombieArchetype(theArchetypeId);
-			if (def == null || !def.IsActive) return;
+			if (def == null || !Lawn.Modding.ModAlmanacRegistry.IsZombieVisibleInAlmanac(def)) return;
 			this.mSelectedCustomArchetypeId = theArchetypeId;
 			this.SetupZombie();
 			this.mApp.PlaySample(Resources.SOUND_TAP);

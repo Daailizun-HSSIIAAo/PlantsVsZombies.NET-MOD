@@ -1,0 +1,277 @@
+// ============================================================================
+// 示例 MOD「植物僵尸加强」(id: plant_zombie_plus)
+// 仅使用游戏公开 API，不修改/不补丁任何游戏源码：
+//   · 为全部植物僵尸（原版 6 种植物头僵尸 + 新 6 种）各新增 3 种精英：
+//       手持铁门 = 1 点；手持铁桶 = 2 点；铁门 + 铁桶 = 4 点。
+//   · 新增六种可发射子弹的植物僵尸：寒冰射手、双发射手、卷心菜投手、玉米投手、
+//     西瓜投手、冰西瓜投手；BaseZombieType 复用原版僵尸动画，不引入自定义美术。
+//   · 图鉴：精英使用默认 Auto（默认隐藏）；新增普通僵尸显式 Hide（本 MOD 不加入图鉴）；
+//     若想展示，可改为 ModAlmanacVisibility.Show，标题/描述可用自动生成或注册自写 ModAlmanacEntry。
+// ============================================================================
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Lawn;
+using Lawn.Modding;
+
+namespace PlantZombiePlus
+{
+	public static class PlantZombiePlusMod
+	{
+		private const string ModId = "plant_zombie_plus";
+		private static bool sLoaded;
+		private static string sLogPath;
+		private static object sCurrentBoard;
+		private static readonly List<string> sEliteIds = new List<string>();
+		private static readonly Dictionary<string, int> sSpawnIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+		private sealed class PlantBase
+		{
+			public string Key, Name;
+			public ZombieType AnimationBase;
+			public string CustomBaseId;
+			public int TintR = 255, TintG = 255, TintB = 255;
+		}
+
+		private sealed class NewZombieSpec
+		{
+			public string Key, Name, Description;
+			public ZombieType AnimationBase;
+			public int ProjectileType, IntervalTicks, ShotsPerAttack, BurstSpacingTicks;
+			public int TintR = 255, TintG = 255, TintB = 255;
+		}
+
+		public static void OnModLoaded(ModInfo theInfo)
+		{
+			if (sLoaded) return;
+			sLoaded = true;
+			string modsRoot = ModLoader.ModsDirectory;
+			if (string.IsNullOrEmpty(modsRoot)) modsRoot = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods");
+			sLogPath = Path.Combine(modsRoot, ModId, "plant_zombie_plus_log.txt");
+
+			try
+			{
+				// ---------- 1) 六种植物僵尸专属子弹（仅用公开 ModProjectileDefinition） ----------
+				int snowShot = RegisterProjectile("shot.snow_pea", "寒冰豌豆弹", 1, 20, true, 150, 220, 255, true);
+				int repeaterShot = RegisterProjectile("shot.repeater_pea", "双发豌豆弹", 0, 20, true, 150, 245, 140, false);
+				int cabbageShot = RegisterProjectile("shot.cabbage", "卷心菜子弹", 0, 40, true, 120, 220, 120, false);
+				int kernelShot = RegisterProjectile("shot.kernel", "玉米粒子弹", 0, 20, true, 255, 225, 100, false);
+				int melonShot = RegisterProjectile("shot.melon", "西瓜子弹", 0, 80, true, 90, 200, 90, false);
+				int winterMelonShot = RegisterProjectile("shot.winter_melon", "冰西瓜子弹", 1, 80, true, 150, 220, 255, true);
+
+				// ---------- 2) 手持防具（Hand 槽；铁门/铁桶/组合均使用原版门的轨道或桶的桶轨道） ----------
+				ModArmorDefinition door = ModArmorRegistry.RegisterArmor(new ModArmorDefinition
+				{
+					Id = "armor.hand_door", Name = "手持铁门", Slot = ModArmorSlot.Hand, Health = 1100, Stealable = false,
+					Description = "1 点精英手持防具：使用原版铁门/持门手臂轨道。",
+					Behaviour = new PlantZombieHandArmorBehaviour(true, false)
+				});
+				ModArmorDefinition bucket = ModArmorRegistry.RegisterArmor(new ModArmorDefinition
+				{
+					Id = "armor.hand_bucket", Name = "手持铁桶", Slot = ModArmorSlot.Hand, Health = 1100, Stealable = false,
+					Description = "2 点精英手持防具：使用原版铁桶轨道。",
+					Behaviour = new PlantZombieHandArmorBehaviour(false, true)
+				});
+				ModArmorDefinition both = ModArmorRegistry.RegisterArmor(new ModArmorDefinition
+				{
+					Id = "armor.hand_door_bucket", Name = "铁门铁桶", Slot = ModArmorSlot.Hand, Health = 2200, Stealable = false,
+					Description = "4 点精英组合防具：同时显示原版铁门与铁桶轨道。",
+					Behaviour = new PlantZombieHandArmorBehaviour(true, true)
+				});
+
+				// ---------- 3) 六种新增植物僵尸：默认图鉴隐藏，使用原版僵尸动画 + 自定义子弹 ----------
+				NewZombieSpec[] newSpecs =
+				{
+					new NewZombieSpec { Key = "snow_pea", Name = "寒冰射手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD, ProjectileType = snowShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255,
+						Description = "每秒约 2.5 秒发射一颗寒冰豌豆，使用原版豌豆头僵尸动画并呈冰蓝着色；不加入图鉴。" },
+					new NewZombieSpec { Key = "repeater", Name = "双发射手僵尸", AnimationBase = ZombieType.ZOMBIE_GATLING_HEAD, ProjectileType = repeaterShot, IntervalTicks = 150, ShotsPerAttack = 2, BurstSpacingTicks = 10, TintR = 150, TintG = 245, TintB = 140,
+						Description = "每次攻击连续发射两颗豌豆，使用原版机枪豌豆头僵尸动画；不加入图鉴。" },
+					new NewZombieSpec { Key = "cabbage_pult", Name = "卷心菜投手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD, ProjectileType = cabbageShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 120, TintG = 220, TintB = 120,
+						Description = "发射 40 伤害卷心菜子弹的投手植物僵尸，绿色原版豌豆头僵尸动画；不加入图鉴。" },
+					new NewZombieSpec { Key = "kernel_pult", Name = "玉米投手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD, ProjectileType = kernelShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 255, TintG = 225, TintB = 100,
+						Description = "发射玉米粒子弹的投手植物僵尸，金黄色原版豌豆头僵尸动画；不加入图鉴。" },
+					new NewZombieSpec { Key = "melon_pult", Name = "西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD, ProjectileType = melonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 90, TintG = 200, TintB = 90,
+						Description = "发射 80 伤害西瓜子弹的投手植物僵尸，深绿色原版豌豆头僵尸动画；不加入图鉴。" },
+					new NewZombieSpec { Key = "winter_melon_pult", Name = "冰西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD, ProjectileType = winterMelonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255,
+						Description = "发射 80 伤害冰西瓜子弹的投手植物僵尸，冰蓝原版豌豆头僵尸动画；不加入图鉴。" }
+				};
+
+				List<PlantBase> bases = new List<PlantBase>
+				{
+					new PlantBase { Key = "pea_head", Name = "豌豆射手僵尸", AnimationBase = ZombieType.ZOMBIE_PEA_HEAD },
+					new PlantBase { Key = "wallnut_head", Name = "坚果墙僵尸", AnimationBase = ZombieType.ZOMBIE_WALLNUT_HEAD },
+					new PlantBase { Key = "jalapeno_head", Name = "火爆辣椒僵尸", AnimationBase = ZombieType.ZOMBIE_JALAPENO_HEAD },
+					new PlantBase { Key = "gatling_head", Name = "机枪射手僵尸", AnimationBase = ZombieType.ZOMBIE_GATLING_HEAD },
+					new PlantBase { Key = "squash_head", Name = "窝瓜僵尸", AnimationBase = ZombieType.ZOMBIE_SQUASH_HEAD },
+					new PlantBase { Key = "tallnut_head", Name = "高坚果僵尸", AnimationBase = ZombieType.ZOMBIE_TALLNUT_HEAD }
+				};
+
+				foreach (NewZombieSpec spec in newSpecs)
+				{
+					string localId = "new." + spec.Key;
+					ModZombieArchetypeDefinition def = new ModZombieArchetypeDefinition
+					{
+						Id = localId, Name = spec.Name, BaseZombieType = (int)spec.AnimationBase, ElitePoints = 0,
+						HealthScale = 1f, BonusHealth = 0, SpeedScale = 1f,
+						TintR = spec.TintR, TintG = spec.TintG, TintB = spec.TintB,
+						ProjectileType = spec.ProjectileType, ShootInterval = spec.IntervalTicks,
+						Behaviour = new PlantZombieRangedBehaviour(spec.ProjectileType, spec.IntervalTicks, spec.ShotsPerAttack, spec.BurstSpacingTicks),
+						Description = spec.Description, AlmanacVisibility = ModAlmanacVisibility.Hide
+					};
+					int id = ModContentRegistry.RegisterZombieArchetype(def);
+					sSpawnIds["new." + spec.Key] = id;
+					bases.Add(new PlantBase { Key = spec.Key, Name = spec.Name, AnimationBase = spec.AnimationBase, CustomBaseId = localId, TintR = spec.TintR, TintG = spec.TintG, TintB = spec.TintB });
+				}
+
+				// ---------- 4) 每种植物僵尸（12 种）× 3 种手持精英 = 36 个精英原型 ----------
+				foreach (PlantBase plant in bases)
+				{
+					RegisterElite(plant, "door", "·铁门", "手持铁门", 1, door, plant.TintR, plant.TintG, plant.TintB);
+					RegisterElite(plant, "bucket", "·铁桶", "手持铁桶", 2, bucket, plant.TintR, plant.TintG, plant.TintB);
+					RegisterElite(plant, "door_bucket", "·铁门铁桶", "手持铁门与铁桶", 4, both, plant.TintR, plant.TintG, plant.TintB);
+				}
+
+				// ---------- 5) 现有精英出怪 API：通过全局兜底允许，供无规则命中的自定义关卡/模式出现；具体关卡可由其它 MOD 用 EliteWavesApi.RegisterAllowed 或 ModLevelSpawnApi.SetEliteTypes 编排 ----------
+				string[] eliteArray = sEliteIds.ToArray();
+				EliteWavesApi.RegisterDefaultAllowed(eliteArray);
+
+				// ---------- 6) MOD 菜单演示入口 ----------
+				ModEvents.LevelStarted += OnLevelStarted;
+				ModEvents.LevelLoaded += OnLevelStarted;
+				ModEvents.LevelWon += OnLevelEnded;
+				ModEvents.LevelLost += OnLevelEnded;
+				RegisterSpawnItem("new.snow_pea", "召唤：寒冰射手僵尸");
+				RegisterSpawnItem("new.repeater", "召唤：双发射手僵尸");
+				RegisterSpawnItem("new.cabbage_pult", "召唤：卷心菜投手僵尸");
+				RegisterSpawnItem("new.kernel_pult", "召唤：玉米投手僵尸");
+				RegisterSpawnItem("new.melon_pult", "召唤：西瓜投手僵尸");
+				RegisterSpawnItem("new.winter_melon_pult", "召唤：冰西瓜投手僵尸");
+				RegisterSpawnItem("elite.snow_pea.door", "召唤：寒冰射手僵尸·铁门(1点)");
+				RegisterSpawnItem("elite.snow_pea.bucket", "召唤：寒冰射手僵尸·铁桶(2点)");
+				RegisterSpawnItem("elite.snow_pea.door_bucket", "召唤：寒冰射手僵尸·铁门铁桶(4点)");
+
+				RunSelfCheck(newSpecs, new[] { door, bucket, both });
+				WriteLog("已加载：12 种植物僵尸 × 3 种手持精英（铁门1点/铁桶2点/铁门铁桶4点）=" + sEliteIds.Count + " 个精英；新增 6 种可射击植物僵尸（图鉴隐藏）；3 件手持防具；6 种僵尸阵营子弹。");
+			}
+			catch (Exception ex)
+			{
+				WriteLog("初始化失败: " + ex);
+				Console.WriteLine("[plant_zombie_plus] 初始化失败: " + ex);
+			}
+		}
+
+		private static int RegisterProjectile(string theId, string theName, int theVisualType, int theDamage, bool theFromZombie, int theR, int theG, int theB, bool theChill)
+		{
+			ModContentRegistry.RegisterProjectile(new ModProjectileDefinition
+			{
+				Id = theId, Name = theName, VisualType = theVisualType, Damage = theDamage, FromZombie = theFromZombie,
+				TintR = theR, TintG = theG, TintB = theB, Chill = theChill
+			});
+			int id;
+			if (!ModContentRegistry.TryGetProjectileTypeById(ModId + ":" + theId, out id)) throw new InvalidOperationException("子弹注册查找失败: " + theId);
+			return id;
+		}
+
+		private static void RegisterElite(PlantBase theBase, string theSuffix, string theArmorLabel, string theArmorName, int thePoints, ModArmorDefinition theArmor, int theTintR, int theTintG, int theTintB)
+		{
+			string localId = "elite." + theBase.Key + "." + theSuffix;
+			ModZombieArchetypeDefinition def = new ModZombieArchetypeDefinition
+			{
+				Id = localId,
+				Name = theBase.Name + theArmorLabel,
+				BaseZombieType = (int)theBase.AnimationBase,
+				ParentArchetypeId = string.IsNullOrEmpty(theBase.CustomBaseId) ? string.Empty : theBase.CustomBaseId,
+				ElitePoints = thePoints,
+				ArmorHandId = theArmor.Id,
+				HealthScale = 1f, BonusHealth = 0, SpeedScale = 1f,
+				TintR = theTintR, TintG = theTintG, TintB = theTintB,
+				Description = thePoints + " 点精英植物僵尸：携带" + theArmorName + "（原版手持轨道动画）；原版动画基础=" + theBase.AnimationBase + "。",
+				AlmanacVisibility = ModAlmanacVisibility.Auto // 精英默认 Auto=隐藏；需要展示可用 Show
+			};
+			int id = ModContentRegistry.RegisterZombieArchetype(def);
+			sSpawnIds[localId] = id;
+			sEliteIds.Add(def.NamespacedId);
+			WriteLog("精英注册: " + def.NamespacedId + " 点数=" + def.ElitePoints + " 基础动画=" + def.BaseZombieType + " 父原型=" + (string.IsNullOrEmpty(def.ParentNamespacedId) ? "-" : def.ParentNamespacedId) + " 防具=" + theArmor.NamespacedId + " 图鉴=" + def.AlmanacVisibility);
+		}
+
+		private static void RegisterSpawnItem(string theLocalId, string theLabel)
+		{
+			string key = theLocalId;
+			ModMenuRegistry.RegisterItem("plant_zombie_plus.spawn." + key.Replace('.', '_'), theLabel, delegate
+			{
+				int archetypeId;
+				if (!sSpawnIds.TryGetValue(key, out archetypeId)) return;
+				SpawnArchetype(archetypeId, theLabel);
+			}, ModMenuScope.InGame);
+		}
+
+		private static void SpawnArchetype(int theArchetypeId, string theLabel)
+		{
+			if (sCurrentBoard == null) { WriteLog("召唤失败（不在关卡中）: " + theLabel); return; }
+			try
+			{
+				object z = ModContentRegistry.SpawnZombie(sCurrentBoard, 2, theArchetypeId);
+				WriteLog("召唤 " + theLabel + " row=2: " + (z != null ? "成功" : "失败"));
+			}
+			catch (Exception ex) { WriteLog("召唤失败 " + theLabel + ": " + ex.Message); }
+		}
+
+		private static void OnLevelStarted(object sender, ModBoardEventArgs e) { sCurrentBoard = e != null ? e.Board : null; }
+		private static void OnLevelEnded(object sender, ModBoardEventArgs e) { sCurrentBoard = null; }
+
+		private static ModZombieArchetypeDefinition FindZombie(string theLocalId)
+		{
+			string full = theLocalId.IndexOf(':') >= 0 ? theLocalId : ModId + ":" + theLocalId;
+			int id = ModContentRegistry.GetZombieArchetypeId(full);
+			return id > 0 ? ModContentRegistry.GetZombieArchetype(id) : null;
+		}
+
+		private static void RunSelfCheck(NewZombieSpec[] theNewSpecs, ModArmorDefinition[] theArmors)
+		{
+			int passed = 0, failed = 0; string firstFail = null;
+			Action<bool, string> check = delegate(bool ok, string name)
+			{
+				if (ok) passed++; else { failed++; if (firstFail == null) firstFail = name; }
+			};
+			check(sEliteIds.Count == 36, "36 elite registrations");
+			check(theArmors.Length == 3 && theArmors[0].Slot == ModArmorSlot.Hand && theArmors[1].Slot == ModArmorSlot.Hand && theArmors[2].Slot == ModArmorSlot.Hand && theArmors[2].Health == 2200, "three hand armor definitions");
+			string[] allBase = { "pea_head", "wallnut_head", "jalapeno_head", "gatling_head", "squash_head", "tallnut_head", "snow_pea", "repeater", "cabbage_pult", "kernel_pult", "melon_pult", "winter_melon_pult" };
+			foreach (string baseKey in allBase)
+			{
+				check(FindZombie("elite." + baseKey + ".door") != null && FindZombie("elite." + baseKey + ".door").ElitePoints == 1 && FindZombie("elite." + baseKey + ".door").ArmorHandId.EndsWith("armor.hand_door", StringComparison.OrdinalIgnoreCase), baseKey + " door elite=1pt");
+				check(FindZombie("elite." + baseKey + ".bucket") != null && FindZombie("elite." + baseKey + ".bucket").ElitePoints == 2 && FindZombie("elite." + baseKey + ".bucket").ArmorHandId.EndsWith("armor.hand_bucket", StringComparison.OrdinalIgnoreCase), baseKey + " bucket elite=2pt");
+				check(FindZombie("elite." + baseKey + ".door_bucket") != null && FindZombie("elite." + baseKey + ".door_bucket").ElitePoints == 4 && FindZombie("elite." + baseKey + ".door_bucket").ArmorHandId.EndsWith("armor.hand_door_bucket", StringComparison.OrdinalIgnoreCase), baseKey + " door+bucket elite=4pt");
+				foreach (string suffix in new[] { "door", "bucket", "door_bucket" })
+				{
+					ModZombieArchetypeDefinition elite = FindZombie("elite." + baseKey + "." + suffix);
+					check(elite != null && ModAlmanacRegistry.IsZombieVisibleInAlmanac(elite) == false && ModAlmanacRegistry.IsEliteZombieArchetype(elite), baseKey + "." + suffix + " hidden by default (Auto elite)");
+				}
+			}
+			foreach (NewZombieSpec spec in theNewSpecs)
+			{
+				ModZombieArchetypeDefinition def = FindZombie("new." + spec.Key);
+				check(def != null && def.ElitePoints == 0 && def.AlmanacVisibility == ModAlmanacVisibility.Hide && !ModAlmanacRegistry.IsZombieVisibleInAlmanac(def), spec.Key + " new zombie hidden from almanac");
+				check(def != null && def.Behaviour is PlantZombieRangedBehaviour && def.ProjectileType >= 200 && def.ShootInterval > 0, spec.Key + " ranged behaviour/projectile configured");
+			}
+			ModZombieArchetypeDefinition snow = FindZombie("new.snow_pea");
+			ModZombieArchetypeDefinition repeater = FindZombie("new.repeater");
+			check(snow != null && snow.BaseZombieType == (int)ZombieType.ZOMBIE_PEA_HEAD && repeater != null && repeater.BaseZombieType == (int)ZombieType.ZOMBIE_GATLING_HEAD, "new zombies use original animation base types");
+			WriteLog("示例自检: " + (failed == 0 ? "PASS" : "FAIL") + " (" + passed + " passed, " + failed + " failed)" + (firstFail != null ? " firstFail=" + firstFail : ""));
+			Console.WriteLine("[plant_zombie_plus] 示例自检: " + (failed == 0 ? "PASS" : "FAIL") + " (" + passed + " passed, " + failed + " failed)");
+		}
+
+		private static void WriteLog(string theLine)
+		{
+			try
+			{
+				if (!string.IsNullOrEmpty(sLogPath))
+				{
+					Directory.CreateDirectory(Path.GetDirectoryName(sLogPath));
+					File.AppendAllText(sLogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + theLine + "\r\n");
+				}
+			}
+			catch { }
+			try { Console.WriteLine("[plant_zombie_plus] " + theLine); } catch { }
+		}
+	}
+}

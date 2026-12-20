@@ -64,7 +64,7 @@ public static class MyMod
 | `ModZombieDamageApi` / `ModPlantDamageApi` | 统一伤害事件与受控伤害入口 |
 | `ModSpawnApi` | 僵尸生成前注入（改类型/行/波次或取消） |
 | `ModStatusRegistry` | 状态效果注册、施加、移除与查询 |
-| `ModAlmanacRegistry` | 自定义图鉴条目标题/描述 |
+| `ModAlmanacRegistry` | 自定义图鉴条目标题/描述、僵尸原型图鉴可见性（精英默认隐藏/新僵尸默认显示，可显式 Show/Hide） |
 | `ModHooks` / `ModDynamicHooks` | 运行时 Hook 与自动全量 Hook |
 
 所有注册内容都带有调用方 MOD 的 `OwnerId`；同 Owner 重复 Id 覆盖自己的旧注册，跨 Owner 冲突会被拒绝。MOD 卸载/热重载时框架自动清理其事件、内容、菜单、关卡、状态与配置。
@@ -179,7 +179,29 @@ ModContentRegistry.TransformZombie(zombie, thrower, preserveHealthPercent: true,
 
 ### 3.5 图鉴条目（可选）
 
-自定义植物与僵尸原型会自动出现在原版图鉴对应画廊中；可覆盖标题与描述：
+自定义植物自动出现在原版植物图鉴。自定义僵尸原型按 `ModZombieArchetypeDefinition.AlmanacVisibility` 决定是否进入僵尸图鉴：
+
+- `ModAlmanacVisibility.Auto`（默认）：**精英原型默认隐藏**（`ElitePoints > 0` 或设置了 `ParentArchetypeId` 的子精英）；普通新僵尸（`ElitePoints = 0` 且无父级）默认显示。
+- `ModAlmanacVisibility.Show`：强制显示（精英也可展示）。
+- `ModAlmanacVisibility.Hide`：强制隐藏（新僵尸也可不进图鉴）。
+
+```csharp
+// 精英默认隐藏；想让它在图鉴展示：
+eliteDef.AlmanacVisibility = ModAlmanacVisibility.Show;
+
+// 普通新僵尸默认显示；本示例希望不放入图鉴：
+newZombieDef.AlmanacVisibility = ModAlmanacVisibility.Hide;
+
+// AddAll 构建器：
+var h = AddAll.Content.Zombie("my_mod.elite_guard").Name("铁门守卫").ElitePoints(1).HideInAlmanac().Register();
+var h2 = AddAll.Content.Zombie("my_mod.elite_captain").Name("铁桶队长").ElitePoints(2).ShowInAlmanac().Register();
+
+// 运行时调整（本地 Id 或 owner:local）：
+ModAlmanacRegistry.SetZombieVisibility("my_mod.elite_guard", ModAlmanacVisibility.Show);
+bool visible = ModAlmanacRegistry.IsZombieVisibleInAlmanac(archetypeId);
+```
+
+显示后的标题/描述默认自动生成（名称、说明、精英点数、基础原型等）；可注册 `ModAlmanacEntry` 自写标题/描述覆盖，只写部分字段时其余仍回退自动文案：
 
 ```csharp
 AddAllContentApi.RegisterAlmanacEntry(new ModAlmanacEntry

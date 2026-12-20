@@ -1,0 +1,9 @@
+{
+  "id": "plant_zombie_plus",
+  "name": "植物僵尸加强",
+  "version": "1.0.0",
+  "assembly": "PlantZombiePlus.dll",
+  "order": 55,
+  "author": "PlantsVsZombies.NET sample",
+  "description": "示例：仅用公开 API 为所有植物僵尸注册手持铁门(1点)/铁桶(2点)/铁门铁桶(4点)精英，并新增六种可发射子弹的植物僵尸（隐藏图鉴，使用原版僵尸动画）。"
+}

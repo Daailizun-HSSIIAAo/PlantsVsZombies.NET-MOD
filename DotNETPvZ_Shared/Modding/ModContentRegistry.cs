@@ -134,6 +134,14 @@ namespace Lawn.Modding
 		public ModPlantBehaviour Behaviour;
 	}
 
+	/// <summary>自定义僵尸原型在图鉴中的显示策略。Auto：普通新僵尸默认显示、精英原型默认隐藏。</summary>
+	public enum ModAlmanacVisibility
+	{
+		Auto = 0,
+		Show = 1,
+		Hide = 2
+	}
+
 	/// <summary>自定义僵尸原型 / 精英怪定义。</summary>
 	public sealed class ModZombieArchetypeDefinition
 	{
@@ -151,6 +159,8 @@ namespace Lawn.Modding
 		public string ParentNamespacedId = string.Empty;
 		/// <summary>精英点数：模仿原版“精英点数/威胁值”的注册元数据，供后续出现机制按点数编排。</summary>
 		public int ElitePoints = 1;
+		/// <summary>图鉴显示策略：Auto=精英默认不显示、普通新僵尸默认显示；Show=强制显示（可用自动文案或 ModAlmanacEntry 自写文案）；Hide=强制隐藏。</summary>
+		public ModAlmanacVisibility AlmanacVisibility = ModAlmanacVisibility.Auto;
 		public float HealthScale = 1f;
 		public int BonusHealth;
 		public float SpeedScale = 1f;
