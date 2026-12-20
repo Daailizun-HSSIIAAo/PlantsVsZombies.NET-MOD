@@ -204,6 +204,50 @@ namespace Lawn.Modding
 				bool exactCtx = ModLevelSpawnApi.TryGetWaveZombiePlanForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, null, 2, out ctxExact, out ctxExactOwner);
 				Expect(exactCtx && ctxExactOwner == OwnerB && Join(ctxExact) == ((int)ZombieType.ZOMBIE_DOOR).ToString(), "exact wave plans resolve by adventure level context independently from broad types");
 
+				// ---- original weighted-picker allowed zombie table override ----
+				string allowedKey = "spawn_owner_a_selftest.allowed_stage";
+				int[] allowedInput = { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_TRAFFIC_CONE, (int)ZombieType.ZOMBIE_TRAFFIC_CONE };
+				ModLevelSpawnRule allowedRule;
+				using (ModContext.Activate(Owner(OwnerA))) allowedRule = ModLevelSpawnApi.SetAllowedZombieTypes(allowedKey, allowedInput, 0);
+				allowedInput[0] = (int)ZombieType.ZOMBIE_BOSS;
+				int[] allowedOut; string allowedOwner;
+				bool allowedOk = ModLevelSpawnApi.TryGetEffectiveAllowedZombieTypes(allowedKey, out allowedOut, out allowedOwner);
+				Expect(allowedOk && allowedOwner == OwnerA && Join(allowedOut) == Join(new[] { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_TRAFFIC_CONE })
+					&& allowedRule.AllowedZombieTypes.Length == 2 && allowedRule.ZombieTypes == null && allowedRule.EliteTypes == null && allowedRule.WaveZombiePlan == null,
+					"SetAllowedZombieTypes normalized snapshot independent of other fields");
+				bool[] table = ModLevelSpawnApi.BuildAllowedZombieTable(allowedOut);
+				Expect(table[(int)ZombieType.ZOMBIE_PEA_HEAD] && table[(int)ZombieType.ZOMBIE_TRAFFIC_CONE] && !table[(int)ZombieType.ZOMBIE_NORMAL] && !table[(int)ZombieType.ZOMBIE_PAIL] && !table[(int)ZombieType.ZOMBIE_FLAG],
+					"allowed table bool[100] contains exactly listed types; normal not implicitly allowed");
+				using (ModContext.Activate(Owner(OwnerA))) ModLevelSpawnApi.SetZombieTypes(allowedKey, new[] { (int)ZombieType.ZOMBIE_PAIL }, 0);
+				ModLevelSpawnApi.TryGetEffectiveAllowedZombieTypes(allowedKey, out allowedOut, out allowedOwner);
+				bool allowedStillA = allowedOwner == OwnerA && Join(allowedOut) == Join(new[] { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_TRAFFIC_CONE });
+				ModLevelSpawnApi.TryGetEffectiveZombieTypes(allowedKey, out int[] broadStill, out string broadOwner);
+				Expect(allowedStillA && broadOwner == OwnerA && Join(broadStill) == ((int)ZombieType.ZOMBIE_PAIL).ToString(), "SetZombieTypes broad rewrite and allowed table fields are independent");
+				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.SetAllowedZombieTypes(allowedKey, new[] { (int)ZombieType.ZOMBIE_FOOTBALL }, 0);
+				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.SetAllowedZombieTypes(allowedKey, new[] { (int)ZombieType.ZOMBIE_DOOR }, 5);
+				ModLevelSpawnApi.TryGetEffectiveAllowedZombieTypes(allowedKey, out allowedOut, out allowedOwner);
+				Expect(allowedOwner == OwnerC && Join(allowedOut) == ((int)ZombieType.ZOMBIE_DOOR).ToString(), "allowed table priority and same-priority later registration win");
+				bool badAllowed = false;
+				using (ModContext.Activate(Owner(OwnerA)))
+				{
+					try { ModLevelSpawnApi.SetAllowedZombieTypes(allowedKey, new[] { (int)ZombieType.ZOMBIE_TRAFFIC_CONE, (int)ZombieType.ZOMBIE_INVALID }, 99); } catch (ArgumentException) { badAllowed = true; }
+					ModLevelSpawnApi.SetAllowedZombieTypes(allowedKey, new int[0], 10);
+				}
+				ModLevelSpawnApi.TryGetEffectiveAllowedZombieTypes(allowedKey, out allowedOut, out allowedOwner);
+				bool[] emptyTable = ModLevelSpawnApi.BuildAllowedZombieTable(allowedOut);
+				bool tableAllFalse = true; for (int i = 0; i < emptyTable.Length; i++) if (emptyTable[i]) tableAllFalse = false;
+				Expect(badAllowed && allowedOwner == OwnerA && allowedOut.Length == 0 && tableAllFalse, "invalid allowed types rejected atomically; explicit empty allowed table disables all preplanned zombies");
+				using (ModContext.Activate(Owner(OwnerA))) ModLevelSpawnApi.ClearAllowedZombieTypes(allowedKey);
+				ModLevelSpawnApi.TryGetEffectiveAllowedZombieTypes(allowedKey, out allowedOut, out allowedOwner);
+				Expect(allowedOwner == OwnerC && Join(allowedOut) == ((int)ZombieType.ZOMBIE_DOOR).ToString(), "ClearAllowedZombieTypes falls back to lower priority rule");
+				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.ClearAllowedZombieTypes(allowedKey);
+				ModLevelSpawnApi.TryGetEffectiveAllowedZombieTypes(allowedKey, out allowedOut, out allowedOwner);
+				Expect(allowedOwner == OwnerB && Join(allowedOut) == ((int)ZombieType.ZOMBIE_FOOTBALL).ToString(), "clearing top allowed tables falls back to next MOD");
+				string allowedAdvKey = ModLevelSpawnApi.AdventureLevelKey(9);
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.SetAllowedZombieTypes(allowedAdvKey, new[] { (int)ZombieType.ZOMBIE_DIGGER }, 0);
+				bool allowedCtx = ModLevelSpawnApi.TryGetAllowedZombieTypesForContext((int)GameMode.GAMEMODE_ADVENTURE, 9, null, out int[] allowedCtxTypes, out string allowedCtxOwner);
+				Expect(allowedCtx && allowedCtxOwner == OwnerD && Join(allowedCtxTypes) == ((int)ZombieType.ZOMBIE_DIGGER).ToString(), "allowed table resolves by adventure/quickplay level context");
+
 				int removed = 0;
 				for (int i = 0; i < owners.Length; i++) removed += ModLevelSpawnApi.RemoveByOwner(owners[i]);
 				bool noneLeft = true;
@@ -217,7 +261,7 @@ namespace Lawn.Modding
 				for (int i = 0; i < owners.Length; i++) { try { ModLevelSpawnApi.RemoveByOwner(owners[i]); } catch { } try { ModLevelRegistry.UnregisterByOwner(owners[i]); } catch { } }
 				try { ModLevelRegistry.UnregisterByOwner(LevelOwner); } catch { }
 			}
-			theReport.AppendLine("关卡出怪/精英类型修改 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（关卡键 / 普通类型与精英类型独立覆盖 / 精确每波出怪列表顺序数量与快照 / 精确列表优先于宽类型轮转 / 批量波次设置与清除 / 优先级与同优先级后注册胜出 / 归一化与无效输入原子拒绝 / 显式空列表禁用 / Clear与Owner清理 / 上下文自定义ID>关号>模式 / 其他MOD覆盖自定义关卡精英白名单并可恢复）"));
+			theReport.AppendLine("关卡出怪/精英类型修改 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（关卡键 / 允许出怪表bool映射与空表禁用 / 普通类型与精英类型独立覆盖 / 精确每波出怪列表顺序数量与快照 / 精确列表优先于宽类型轮转 / 批量波次设置与清除 / 优先级与同优先级后注册胜出 / 归一化与无效输入原子拒绝 / Clear与Owner清理 / 上下文自定义ID>关号>模式 / 其他MOD覆盖自定义关卡精英白名单并可恢复）"));
 			return failed == 0;
 		}
 	}

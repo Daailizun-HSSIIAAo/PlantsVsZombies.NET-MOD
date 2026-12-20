@@ -16,6 +16,8 @@ namespace Lawn.Modding
 		public int Priority;
 		/// <summary>Non-null: this rule replaces the level's ordinary wave zombie types (empty = no regular zombies).</summary>
 		public int[] ZombieTypes;
+		/// <summary>Non-null: this rule replaces the level's original weighted picker allowed-type table (empty = no randomly picked/forced preplanned zombies).</summary>
+		public int[] AllowedZombieTypes;
 		/// <summary>Non-null: this rule replaces the level's allowed elite archetype ids (empty = no elites).</summary>
 		public string[] EliteTypes;
 		/// <summary>非负：本规则是某一波（0 起始）的精确出怪列表。</summary>
@@ -43,6 +45,7 @@ namespace Lawn.Modding
 			public int Priority;
 			public long Sequence;
 			public int[] ZombieTypes;
+			public int[] AllowedZombieTypes;
 			public string[] EliteTypes;
 			public int WaveIndex = -1;
 			public int[] WaveZombiePlan;
@@ -140,6 +143,7 @@ namespace Lawn.Modding
 		}
 
 		private static string EntryKey(string owner, string levelKey, bool elite) { return owner + "\u0001" + levelKey.ToLowerInvariant() + (elite ? "\u0001E" : "\u0001Z"); }
+		private static string AllowedEntryKey(string owner, string levelKey) { return owner + "\u0001" + levelKey.ToLowerInvariant() + "\u0001A"; }
 		private static string WaveEntryKey(string owner, string levelKey, int waveIndex) { return owner + "\u0001" + levelKey.ToLowerInvariant() + "\u0001W" + waveIndex.ToString(System.Globalization.CultureInfo.InvariantCulture); }
 
 		/// <summary>
@@ -160,6 +164,40 @@ namespace Lawn.Modding
 				e.Priority = priority; e.Sequence = ++sNextSequence; e.ZombieTypes = types; e.EliteTypes = null;
 				Log("SetZombieTypes owner=" + owner + " level=" + levelKey + " priority=" + priority + " types=" + types.Length);
 				return Snapshot(e);
+			}
+		}
+
+		/// <summary>
+		/// 自定义本关"允许出现的出怪表"：覆盖原版 Board.mZombieAllowed 加权随机候选表，在 Board.PickZombieWaves 规划前生效。
+		/// 原版会继续按预算/波次权重从这份表随机选怪；表中未列出的类型不会被随机选中，原版固定插入的预计划僵尸也会被过滤。
+		/// 保留原版各波随机数量与预算节奏（不同于 SetZombieTypes 的生成后数量轮转替换，也不同于 SetWaveZombiePlan 的逐波精确列表）。
+		/// 自动去重并保存副本；空数组=本关不允许任何普通预计划僵尸。Priority 越高越优先，同优先级后注册者优先。
+		/// </summary>
+		public static ModLevelSpawnRule SetAllowedZombieTypes(string theLevelKey, int[] theAllowedZombieTypes, int priority = 0)
+		{
+			string levelKey = NormalizeLevelKey(theLevelKey);
+			int[] types = NormalizeZombieTypes(theAllowedZombieTypes);
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				Entry e;
+				string key = AllowedEntryKey(owner, levelKey);
+				if (!sEntries.TryGetValue(key, out e)) { e = new Entry { OwnerId = owner, LevelKey = levelKey, IsElite = false }; sEntries[key] = e; }
+				e.Priority = priority; e.Sequence = ++sNextSequence; e.AllowedZombieTypes = types; e.ZombieTypes = null; e.EliteTypes = null;
+				Log("SetAllowedZombieTypes owner=" + owner + " level=" + levelKey + " priority=" + priority + " allowed=" + types.Length);
+				return Snapshot(e);
+			}
+		}
+
+		/// <summary>移除本 MOD 对某关卡的允许出怪表覆盖（恢复下层 MOD 覆盖或原版/模板 mZombieAllowed）。</summary>
+		public static bool ClearAllowedZombieTypes(string theLevelKey)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
+			string owner = ModContext.ResolveOwner(Assembly.GetCallingAssembly()).Id;
+			string key = AllowedEntryKey(owner, theLevelKey.Trim());
+			lock (sLock)
+			{
+				return sEntries.Remove(key);
 			}
 		}
 
@@ -291,6 +329,7 @@ namespace Lawn.Modding
 			{
 				bool a = sEntries.Remove(EntryKey(owner, levelKey, false));
 				bool b = sEntries.Remove(EntryKey(owner, levelKey, true));
+				bool allowed = sEntries.Remove(AllowedEntryKey(owner, levelKey));
 				List<string> keys = new List<string>();
 				foreach (KeyValuePair<string, Entry> kv in sEntries)
 				{
@@ -298,7 +337,7 @@ namespace Lawn.Modding
 					if (e.WaveZombiePlan != null && string.Equals(e.OwnerId, owner, StringComparison.OrdinalIgnoreCase) && string.Equals(e.LevelKey, levelKey, StringComparison.OrdinalIgnoreCase)) keys.Add(kv.Key);
 				}
 				for (int i = 0; i < keys.Count; i++) sEntries.Remove(keys[i]);
-				return a || b || keys.Count > 0;
+				return a || b || allowed || keys.Count > 0;
 			}
 		}
 
@@ -315,7 +354,7 @@ namespace Lawn.Modding
 			return keys.Count;
 		}
 
-		/// <summary>全部有效覆盖快照（每条仅 ZombieTypes、EliteTypes 或 WaveZombiePlan 之一非 null）。</summary>
+		/// <summary>全部有效覆盖快照（每条仅 ZombieTypes、AllowedZombieTypes、EliteTypes 或 WaveZombiePlan 之一非 null）。</summary>
 		public static ModLevelSpawnRule[] GetRules()
 		{
 			lock (sLock)
@@ -333,6 +372,7 @@ namespace Lawn.Modding
 				OwnerId = e.OwnerId, LevelKey = e.LevelKey, Priority = e.Priority,
 				ZombieTypes = e.ZombieTypes != null ? (int[])e.ZombieTypes.Clone() : null,
 				EliteTypes = e.EliteTypes != null ? (string[])e.EliteTypes.Clone() : null,
+				AllowedZombieTypes = e.AllowedZombieTypes != null ? (int[])e.AllowedZombieTypes.Clone() : null,
 				WaveIndex = e.WaveIndex,
 				WaveZombiePlan = e.WaveZombiePlan != null ? (int[])e.WaveZombiePlan.Clone() : null
 			};
@@ -364,6 +404,31 @@ namespace Lawn.Modding
 				if (best == null || e.Priority > best.Priority || (e.Priority == best.Priority && e.Sequence > best.Sequence)) best = e;
 			}
 			return best;
+		}
+
+		private static Entry WinningAllowedEntryLocked(string levelKey)
+		{
+			Entry best = null;
+			foreach (KeyValuePair<string, Entry> kv in sEntries)
+			{
+				Entry e = kv.Value;
+				if (e.AllowedZombieTypes == null || !string.Equals(e.LevelKey, levelKey, StringComparison.OrdinalIgnoreCase)) continue;
+				if (best == null || e.Priority > best.Priority || (e.Priority == best.Priority && e.Sequence > best.Sequence)) best = e;
+			}
+			return best;
+		}
+
+		/// <summary>查询某关卡键最终生效的"允许出怪表"覆盖（原版加权随机候选表）。</summary>
+		public static bool TryGetEffectiveAllowedZombieTypes(string theLevelKey, out int[] theAllowedZombieTypes, out string theWinningOwner)
+		{
+			theAllowedZombieTypes = null; theWinningOwner = null;
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
+			lock (sLock)
+			{
+				Entry e = WinningAllowedEntryLocked(theLevelKey.Trim());
+				if (e == null) return false;
+				theAllowedZombieTypes = (int[])e.AllowedZombieTypes.Clone(); theWinningOwner = e.OwnerId; return true;
+			}
 		}
 
 		/// <summary>查询某关卡键、某一波最终生效的精确出怪列表覆盖。</summary>
@@ -466,6 +531,43 @@ namespace Lawn.Modding
 				}
 			}
 			return false;
+		}
+
+		/// <summary>按上下文解析本关"允许出怪表"覆盖：优先自定义关卡 Id，其次冒险/QuickPlay 关号键，最后 GameMode 键。</summary>
+		public static bool TryGetAllowedZombieTypesForContext(int theGameMode, int theLevel, string theCustomLevelId, out int[] theAllowedZombieTypes, out string theWinningOwner)
+		{
+			theAllowedZombieTypes = null; theWinningOwner = null;
+			lock (sLock)
+			{
+				foreach (string key in ContextKeys(theGameMode, theLevel, theCustomLevelId))
+				{
+					Entry e = WinningAllowedEntryLocked(key);
+					if (e == null) continue;
+					theAllowedZombieTypes = (int[])e.AllowedZombieTypes.Clone(); theWinningOwner = e.OwnerId; return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>内部/测试：将允许类型列表转为原版 mZombieAllowed 风格的 bool[100] 表。</summary>
+		internal static bool[] BuildAllowedZombieTable(int[] theAllowedTypes)
+		{
+			bool[] table = new bool[100];
+			if (theAllowedTypes == null) return table;
+			for (int i = 0; i < theAllowedTypes.Length; i++)
+			{
+				int v = theAllowedTypes[i];
+				if (v >= 0 && v < (int)ZombieType.NUM_ZOMBIE_TYPES) table[v] = true;
+			}
+			return table;
+		}
+
+		internal static bool TryGetAllowedZombieTypesForBoard(Board theBoard, out int[] theAllowedZombieTypes, out string theWinningOwner)
+		{
+			theAllowedZombieTypes = null; theWinningOwner = null;
+			if (theBoard == null || theBoard.mApp == null) return false;
+			string custom = ModLevelRegistry.CurrentLevelId;
+			return TryGetAllowedZombieTypesForContext((int)theBoard.mApp.mGameMode, theBoard.mLevel, custom, out theAllowedZombieTypes, out theWinningOwner);
 		}
 
 		internal static bool TryGetZombieTypesForBoard(Board theBoard, out int[] theZombieTypes, out string theWinningOwner)

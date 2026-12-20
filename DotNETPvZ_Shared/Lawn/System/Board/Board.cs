@@ -1491,6 +1491,21 @@ namespace Lawn
 		
 		public ZombieType PickGraveRisingZombieType(int theZombiePoints)
 		{
+			if (this.mModZombieAllowedOverridden)
+			{
+				for (int i = 0; i < Board.aZombieWeightArray.Length; i++) Board.aZombieWeightArray[i].Reset();
+				int allowedCount = 0;
+				for (int i = 0; i < (int)ZombieType.NUM_ZOMBIE_TYPES; i++)
+				{
+					if (!this.mZombieAllowed[i]) continue;
+					ZombieDefinition allowedDefinition = Zombie.GetZombieDefinition((ZombieType)i);
+					Board.aZombieWeightArray[allowedCount].mItem = i;
+					Board.aZombieWeightArray[allowedCount].mWeight = Math.Max(1, allowedDefinition.mPickWeight);
+					allowedCount++;
+				}
+				if (allowedCount == 0) return ZombieType.ZOMBIE_NORMAL;
+				return (ZombieType)TodCommon.TodPickFromWeightedArray(Board.aZombieWeightArray, allowedCount);
+			}
 			for (int i = 0; i < Board.aZombieWeightArray.Length; i++)
 			{
 				Board.aZombieWeightArray[i].Reset();
@@ -1545,6 +1560,11 @@ namespace Lawn
 						{
 							continue;
 						}
+					}
+					else if (this.mModZombieAllowedOverridden)
+					{
+						// 自定义允许出怪表：只受表本身与点数约束，不再被原版“首次冒险解锁关号/首波”过滤。
+						if (theZombiePoints < zombieDefinition.mZombieValue) continue;
 					}
 					else if (this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_POGO_PARTY && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BOBSLED_BONANZA && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_AIR_RAID)
 					{
@@ -1605,6 +1625,12 @@ namespace Lawn
 					Board.aZombieWeightArray[zombieWAIndex].mWeight = mWeight;
 					zombieWAIndex++;
 				}
+			}
+			if (this.mModZombieAllowedOverridden)
+			{
+				int totalWeight = 0;
+				for (int w = 0; w < zombieWAIndex; w++) totalWeight += Board.aZombieWeightArray[w].mWeight;
+				if (zombieWAIndex == 0 || totalWeight <= 0) return ZombieType.ZOMBIE_INVALID;
 			}
 			return (ZombieType)TodCommon.TodPickFromWeightedArray(Board.aZombieWeightArray, zombieWAIndex);
 		}
@@ -6110,6 +6136,7 @@ namespace Lawn
 		public void PickZombieWaves()
 		{
 			this.ResetWaveZombiePoints();
+			this.ApplyLevelAllowedZombieTypes();
 			if ((this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()) && this.mApp.IsWhackAZombieLevel())
 			{
 				this.mNumWaves = 8;
@@ -6299,6 +6326,7 @@ namespace Lawn
 				while (zombiePicker.mZombiePoints > 0 && zombiePicker.mZombieCount < 50)
 				{
 					ZombieType theZombieType = this.PickZombieType(zombiePicker.mZombiePoints, i, zombiePicker);
+					if (theZombieType == ZombieType.ZOMBIE_INVALID) break;
 					this.PutZombieInWave(theZombieType, i, zombiePicker);
 				}
 				int mZombiePoints = zombiePicker.mZombiePoints;
@@ -6308,6 +6336,18 @@ namespace Lawn
 		}
 
 		private bool mModSpawnPlanOverridden;
+		private bool mModZombieAllowedOverridden;
+
+		/// <summary>在 PickZombieWaves 规划前应用本关自定义"允许出怪表"：整个替换原版/模板 mZombieAllowed。</summary>
+		private void ApplyLevelAllowedZombieTypes()
+		{
+			this.mModZombieAllowedOverridden = false;
+			int[] allowed; string winner;
+			if (!Lawn.Modding.ModLevelSpawnApi.TryGetAllowedZombieTypesForBoard(this, out allowed, out winner)) return;
+			this.mZombieAllowed = Lawn.Modding.ModLevelSpawnApi.BuildAllowedZombieTable(allowed);
+			this.mModZombieAllowedOverridden = true;
+			try { Lawn.Modding.ModDiagnostics.Log("Spawn", "level allowed zombie table override owner=" + winner + " mode=" + (GameMode)this.mApp.mGameMode + " level=" + this.mLevel + " allowed=" + allowed.Length); } catch { }
+		}
 
 		/// <summary>应用 ModLevelSpawnApi：每波优先使用精确出怪列表 SetWaveZombiePlan(s)，否则使用 SetZombieTypes 轮转重写；保留预计划机制与预算。</summary>
 		private void ApplyLevelSpawnTypeOverrides()
@@ -6744,7 +6784,7 @@ namespace Lawn
 		public bool IsZombieWaveDistributionOk()
 		{
 			int[] ignoredTypes; string ignoredOwner;
-			if (this.mModSpawnPlanOverridden || Lawn.Modding.ModLevelSpawnApi.TryGetZombieTypesForBoard(this, out ignoredTypes, out ignoredOwner)) return true;
+			if (this.mModZombieAllowedOverridden || this.mModSpawnPlanOverridden || Lawn.Modding.ModLevelSpawnApi.TryGetZombieTypesForBoard(this, out ignoredTypes, out ignoredOwner)) return true;
 			if (!this.mApp.IsAdventureMode() && !this.mApp.IsQuickPlayMode())
 			{
 				return true;
@@ -8885,6 +8925,11 @@ namespace Lawn
 		
 		public void PutZombieInWave(ZombieType theZombieType, int theWaveNumber, ZombiePicker theZombiePicker)
 		{
+			if (this.mModZombieAllowedOverridden)
+			{
+				int allowedIndex = (int)theZombieType;
+				if (allowedIndex < 0 || allowedIndex >= (int)ZombieType.NUM_ZOMBIE_TYPES || !this.mZombieAllowed[allowedIndex]) return;
+			}
 			Debug.ASSERT(theWaveNumber < 100 && theZombiePicker.mZombieCount < 50);
 			this.mZombiesInWave[theWaveNumber, theZombiePicker.mZombieCount] = theZombieType;
 			theZombiePicker.mZombieCount++;

@@ -94,7 +94,7 @@
 
 ### 优先级（最高层）：其他 MOD 的按关卡精英类型覆盖
 
-`ModLevelSpawnApi.SetEliteTypes(levelKey, eliteIds, priority)` 可以为任意关卡（包括其他 MOD 的自定义关卡）覆盖精英允许池；普通波次还可以用 `SetWaveZombiePlan(s)` 直接指定每波完整出怪列表（顺序/数量/重复次数）。同一字段多条贡献按 `Priority` 大者优先、同优先级后注册者优先。此层**替换**下面所有来源，清除后自动回落到下一层。完整 API、普通出怪类型/精确波次列表覆盖及上下文键规则见 [LEVEL_SPAWN_API.md](LEVEL_SPAWN_API.md)。
+`ModLevelSpawnApi.SetEliteTypes(levelKey, eliteIds, priority)` 可以为任意关卡（包括其他 MOD 的自定义关卡）覆盖精英允许池；普通出怪可用 `SetAllowedZombieTypes` 自定义本关原版加权随机允许表，或用 `SetWaveZombiePlan(s)` 直接指定每波完整出怪列表（顺序/数量/重复次数）。同一字段多条贡献按 `Priority` 大者优先、同优先级后注册者优先。此层**替换**下面所有来源，清除后自动回落到下一层。完整 API、普通出怪类型/允许表/精确波次列表覆盖及上下文键规则见 [LEVEL_SPAWN_API.md](LEVEL_SPAWN_API.md)。
 
 ```csharp
 // 其他 MOD 修改自定义关卡的精英类型（无需是该关卡 Owner）

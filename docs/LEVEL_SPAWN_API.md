@@ -3,10 +3,19 @@
 `Lawn.Modding.ModLevelSpawnApi` 允许任意 MOD 为**指定关卡**覆盖两类内容，不要求修改者拥有该关卡，因此其他 MOD 也可以修改自定义关卡：
 
 - **普通波次出怪类型**：
+  - **本关允许出现的出怪表（原版加权随机候选 `mZombieAllowed`）**：`SetAllowedZombieTypes` / `ClearAllowedZombieTypes`
   - 类型轮转覆盖：`SetZombieTypes` / `ClearZombieTypes`
   - **直接指定每波完整出怪列表（顺序/数量/重复次数）**：`SetWaveZombiePlan` / `SetWaveZombiePlans` / `ClearWaveZombiePlan` / `ClearWaveZombiePlans`
 - **精英怪类型（允许池）**：`SetEliteTypes` / `ClearEliteTypes`
-- `ClearLevelOverride` 同时移除本 MOD 对该关卡的全部覆盖（普通类型、精英类型、精确波次列表）。
+- `ClearLevelOverride` 同时移除本 MOD 对该关卡的全部覆盖（允许出怪表、普通类型、精英类型、精确波次列表）。
+
+三种普通出怪修改方式的区别：
+
+| API | 作用对象 | 是否改变原来随机结果 | 数量/顺序 |
+|---|---|---|---|
+| `SetAllowedZombieTypes` | 原版 `Board.mZombieAllowed` 加权随机候选表，规划前生效 | 是：原版仍从指定表按点数/权重随机抽取 | 保留原版各波随机数量与预算节奏 |
+| `SetZombieTypes` | 已生成后的每波槽位轮转替换 | 否：原计划生成后替换类型 | 保留原计划槽位数，按 `(slot+wave)%n` 轮转 |
+| `SetWaveZombiePlan(s)` | 直接替换某一波/多波完整列表 | 否：根本不使用随机结果 | 完全按你写的顺序、数量、重复次数 |
 
 普通类型与精英类型是**两个独立字段**：MOD A 改普通出怪、MOD B 改精英类型互不干扰；同一字段的多个贡献按优先级决定生效者。
 
@@ -29,7 +38,53 @@
 
 同一特异性层级内，再按 `Priority` 决定胜者。自定义关卡可直接用 Id 注册，不要求关卡已加载；解析时只按字符串匹配。
 
-## 2. 修改普通波次出怪类型
+## 2A. 自定义本关允许出现的出怪表（原版加权随机池）
+
+```csharp
+// 自定义关卡（也可以是其他 MOD 的关卡）：本关原版随机选怪只允许 4 种类型
+ModLevelSpawnApi.SetAllowedZombieTypes(
+    "other_mod.elite_trial",
+    new[]
+    {
+        (int)ZombieType.ZOMBIE_NORMAL,
+        (int)ZombieType.ZOMBIE_TRAFFIC_CONE,
+        (int)ZombieType.ZOMBIE_PAIL,
+        (int)ZombieType.ZOMBIE_FOOTBALL
+    },
+    priority: 10);
+
+// 原版冒险第 5 关
+ModLevelSpawnApi.SetAllowedZombieTypes(
+    ModLevelSpawnApi.AdventureLevelKey(5),
+    new[] { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_WALLNUT_HEAD });
+
+// 清除本 MOD 的允许表覆盖，恢复低优先级覆盖或原版/模板的允许表
+bool removed = ModLevelSpawnApi.ClearAllowedZombieTypes("other_mod.elite_trial");
+```
+
+真实语义：
+
+- 在 `Board.PickZombieWaves()` 最开始、原版随机选怪之前，把 `Board.mZombieAllowed` 整表替换为你的允许列表。
+- 原版继续用自己的加权随机算法按每波点数预算生成怪物：例如你允许普通/路障/铁桶/橄榄球，那么各波会按原版权重和点数从这 4 种里抽取，数量随预算变化，而不是每波固定轮转。
+- 原版模板强制插入的预计划僵尸（旗手、引入怪、最终关大怪等）也会被过滤：不在允许表中的类型不会通过 `PutZombieInWave` 加入预计划波次。
+- 被覆盖的关卡不再受原版首次冒险“该僵尸尚未解锁”关号/首波限制（仍受本波点数限制：某种类型点数不够时不会选它）。
+- 允许列表只包含原版 `ZombieType` 整数 `0..NUM_ZOMBIE_TYPES-1`，自动去重保存副本；空数组=本关不允许任何普通预计划僵尸（各波为空；随机的 `PickZombieType` 会安全停止，不会死循环/崩溃）。
+- 墓园随机出土 `PickGraveRisingZombieType` 在允许表覆盖时也从允许表中的原型按原版权重抽取；空表极端情况下保留普通僵尸作为动态墓碑兜底，不影响预计划波次为空。
+- 被覆盖关卡跳过“模板所有可出僵尸都必须出现”的分布检查。
+- 只影响本关预计划出怪和上述墓碑选型；中途脚本召唤/空投等动态生成仍由 `ModSpawnApi` 等机制控制。
+- 与 `SetZombieTypes` / `SetWaveZombiePlan` 是独立字段：若同时使用，顺序为「允许表决定原版随机生成」→「宽类型轮转替换生成后的槽位」→「精确波次列表替换该波」。通常只想自定义允许表时只调用 `SetAllowedZombieTypes` 即可。
+
+查询：
+
+```csharp
+int[] allowed; string owner;
+ModLevelSpawnApi.TryGetEffectiveAllowedZombieTypes(levelKey, out allowed, out owner);
+ModLevelSpawnApi.TryGetAllowedZombieTypesForContext(gameMode, level, customLevelId, out allowed, out owner);
+```
+
+比较结果可见 `ModLevelSpawnApi.BuildAllowedZombieTable(allowed)`（内部自检用 bool[100]）。
+
+## 2B. 生成后按类型轮转替换（SetZombieTypes）
 
 ```csharp
 using Lawn;
@@ -193,5 +248,5 @@ bool hasE = ModLevelSpawnApi.TryGetEffectiveEliteTypes(levelKey, out eliteTypes,
 
 PC `LAWN.exe --mod-verify`：
 
-- 「关卡出怪/精英类型修改 API 自检」**32 passed**：关卡键/非法键、普通与精英字段独立、优先级与同优先级后注册胜出、去重/快照隔离、无效输入原子拒绝、空列表禁用、Clear 与 Owner 清理、上下文 `自定义Id > 冒险关号 > GameMode`、其他 MOD 覆盖自定义关卡精英白名单并恢复、普通波次计划确定性重写、精确每波列表顺序/重复数量/快照/优先级/批量设置/回退/清除等。
+- 「关卡出怪/精英类型修改 API 自检」**40 passed**：关卡键/非法键、允许出怪表 bool 映射与空表禁用、字段独立、优先级与同优先级后注册胜出、去重/快照隔离、无效输入原子拒绝、空列表禁用、Clear 与 Owner 清理、上下文 `自定义Id > 冒险关号 > GameMode`、其他 MOD 覆盖自定义关卡精英白名单并恢复、普通波次计划确定性重写、精确每波列表顺序/重复数量/快照/优先级/批量设置/回退/清除等。
 - 「自定义关卡精英白名单优先级自检」12 passed 与官方 `elite_waves` 自有自检保持通过。
