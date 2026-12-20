@@ -21,6 +21,7 @@ namespace PlantZombiePlus
 		private readonly float mIdleAnimationRate;
 		private readonly float mFireLocalX;
 		private readonly float mFireLocalY;
+		private readonly bool mUsePeaHeadStemOffset;
 
 		private sealed class RangedState
 		{
@@ -30,7 +31,7 @@ namespace PlantZombiePlus
 
 		public PlantZombieRangedBehaviour(int theProjectileType, int theIntervalTicks, int theShotsPerAttack = 1, int theBurstSpacingTicks = 0, int theOffsetX = -42, int theOffsetY = 34,
 			string theAnimationParentTrack = null, string theAttackAnimationTrack = null, string theIdleAnimationTrack = null, int theAttackWindupTicks = 0, float theAttackAnimationRate = 35f, float theIdleAnimationRate = 12f,
-			float theFireLocalX = 0f, float theFireLocalY = 0f)
+			float theFireLocalX = 0f, float theFireLocalY = 0f, bool theUsePeaHeadStemOffset = false)
 		{
 			this.mProjectileType = theProjectileType;
 			this.mIntervalTicks = Math.Max(1, theIntervalTicks);
@@ -46,6 +47,7 @@ namespace PlantZombiePlus
 			this.mIdleAnimationRate = theIdleAnimationRate;
 			this.mFireLocalX = theFireLocalX;
 			this.mFireLocalY = theFireLocalY;
+			this.mUsePeaHeadStemOffset = theUsePeaHeadStemOffset;
 		}
 
 		/// <summary>发射位置：优先把植物头重动画坐标系的发射口/投掷篮局部点经附件矩阵变换到实际位置，与头部偏移/镜像/旋转/待机或投掷动画姿态匹配。</summary>
@@ -53,7 +55,18 @@ namespace PlantZombiePlus
 		{
 			int dx = this.mOffsetX, dy = this.mOffsetY;
 			float wx, wy;
-			if (!string.IsNullOrEmpty(this.mAnimationParentTrack) && ModEntityAnimationApi.TryGetAttachmentWorldPoint(theCtx.Zombie, this.mAnimationParentTrack, this.mFireLocalX, this.mFireLocalY, out wx, out wy))
+			float localX = this.mFireLocalX, localY = this.mFireLocalY;
+			if (this.mUsePeaHeadStemOffset && !string.IsNullOrEmpty(this.mAnimationParentTrack))
+			{
+				// 原版豌豆/寒冰/双发植物：真实口腔点 = anim_stem（无则 anim_idle）当前帧偏移 + (24,-33)，与投手较低的原点偏移明显区分。
+				float stemX, stemY;
+				if (ModEntityAnimationApi.TryGetAttachmentTrackLocalOffset(theCtx.Zombie, this.mAnimationParentTrack, "anim_stem", out stemX, out stemY)
+					|| ModEntityAnimationApi.TryGetAttachmentTrackLocalOffset(theCtx.Zombie, this.mAnimationParentTrack, "anim_idle", out stemX, out stemY))
+				{
+					localX += stemX; localY += stemY;
+				}
+			}
+			if (!string.IsNullOrEmpty(this.mAnimationParentTrack) && ModEntityAnimationApi.TryGetAttachmentWorldPoint(theCtx.Zombie, this.mAnimationParentTrack, localX, localY, out wx, out wy))
 			{
 				dx = (int)System.Math.Round(wx - theCtx.X);
 				dy = (int)System.Math.Round(wy - theCtx.Y);

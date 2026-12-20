@@ -369,5 +369,25 @@ namespace Lawn.Modding
 			}
 			catch (Exception ex) { Log("GetAttachmentWorldPoint", ex.Message); return false; }
 		}
+
+		/// <summary>读取挂点附件重动画指定轨道当前帧的局部平移（像素，mTransX/Y*IS），例如原版豌豆射手头部的 anim_stem/anim_idle 偏移。</summary>
+		public static bool TryGetAttachmentTrackLocalOffset(object entity, string parentTrack, string trackName, out float localX, out float localY)
+		{
+			localX = 0f; localY = 0f;
+			try
+			{
+				Reanimation child = GetAttachmentOnTrack(entity, parentTrack);
+				if (child == null || string.IsNullOrWhiteSpace(trackName) || !child.TrackExists(trackName)) return false;
+				int idx = child.FindTrackIndex(trackName.Trim());
+				ReanimatorTransform tx;
+				child.GetCurrentTransform(idx, out tx, false);
+				if (tx == null) return false;
+				localX = tx.mTransX * Constants.IS;
+				localY = tx.mTransY * Constants.IS;
+				try { tx.PrepareForReuse(); } catch { }
+				return true;
+			}
+			catch (Exception ex) { Log("GetAttachmentTrackLocalOffset", ex.Message); return false; }
+		}
 	}
 }

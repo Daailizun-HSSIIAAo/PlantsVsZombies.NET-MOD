@@ -23,6 +23,20 @@ namespace Lawn.Modding
 
 	public static class EliteWavesApi
 	{
+		/// <summary>
+		/// 选卡界面僵尸预告的精英化预览钩子（由精英系统 MOD 注册；例如 elite_waves 用系统2的 1/N 概率 + 1/精英点数权重，从当前关卡允许池选择精英）。
+		/// 参数：(board, 原版/基础 ZombieType int, 预告格X, 预告格Y)；返回要替代展示的自定义原型数值 id，返回 &lt;=0 表示保持普通。
+		/// </summary>
+		public static Func<object, int, int, int, int> PreviewEliteResolver;
+
+		internal static int ResolvePreviewElite(object theBoard, int theZombieType, int theGridX, int theGridY)
+		{
+			Func<object, int, int, int, int> resolver = PreviewEliteResolver;
+			if (resolver == null || theBoard == null) return 0;
+			try { return resolver(theBoard, theZombieType, theGridX, theGridY); }
+			catch { return 0; }
+		}
+
 		private static readonly object sLock = new object();
 		private static readonly List<EliteWaveSpawnRule> sRules = new List<EliteWaveSpawnRule>();
 		private sealed class DefaultEntry { public string OwnerId; public string EliteId; }

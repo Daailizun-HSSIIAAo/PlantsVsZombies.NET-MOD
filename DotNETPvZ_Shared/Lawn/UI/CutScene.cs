@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -784,6 +784,21 @@ namespace Lawn
 					}
 				}
 			}
+			// 本关额外注册的自定义僵尸原型（普通新僵尸/精英）：同样加入选卡界面右侧预告。
+			int[] customPreviewIds = Lawn.Modding.ModLevelRegistry.GetPreviewZombieArchetypeIdsForBoard(this.mBoard);
+			for (int ci = 0; ci < customPreviewIds.Length; ci++)
+			{
+				int archetypeId = customPreviewIds[ci];
+				Lawn.Modding.ModZombieArchetypeDefinition customDef = Lawn.Modding.ModContentRegistry.GetZombieArchetype(archetypeId);
+				if (customDef == null || !customDef.IsActive) continue;
+				int baseType = Lawn.Modding.ModContentRegistry.GetZombieEffectiveBaseType(archetypeId);
+				ZombieType visualType = (ZombieType)Math.Max(0, Math.Min((int)ZombieType.NUM_ZOMBIE_TYPES - 1, baseType));
+				int cx = 0, cy = 0;
+				this.FindPlaceForStreetZombies(visualType, array2, ref cx, ref cy);
+				array2[cx, cy] = true;
+				int previewEliteId = Lawn.Modding.EliteWavesApi.ResolvePreviewElite(this.mBoard, (int)visualType, cx, cy);
+				this.PlaceAZombieArchetype(previewEliteId > 0 ? previewEliteId : archetypeId, cx, cy);
+			}
 		}
 
 		
@@ -866,6 +881,31 @@ namespace Lawn
 				zombie.mRow = 0;
 				zombie.mRenderOrder = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_LAWN, 0, 1000);
 			}
+		}
+
+		/// <summary>在选卡预告街道上放置自定义僵尸原型（保留其自定义重动画/头部挂件/TrackRules/防具等原型外观）。</summary>
+		public void PlaceAZombieArchetype(int theArchetypeId, int theGridX, int theGridY)
+		{
+			Lawn.Modding.ModZombieArchetypeDefinition def = Lawn.Modding.ModContentRegistry.GetZombieArchetype(theArchetypeId);
+			if (def == null || !def.IsActive) return;
+			int baseType = Lawn.Modding.ModContentRegistry.GetZombieEffectiveBaseType(theArchetypeId);
+			ZombieType visualType = (ZombieType)Math.Max(0, Math.Min((int)ZombieType.NUM_ZOMBIE_TYPES - 1, baseType));
+			Zombie zombie = this.mBoard.AddZombieInRow(visualType, 0, GameConstants.ZOMBIE_WAVE_CUTSCENE);
+			if (zombie == null) return;
+			Lawn.Modding.ModContentRegistry.ApplyZombieArchetype(zombie, theArchetypeId);
+			zombie.mPosX = (float)(830 + 56 * theGridX + 110);
+			zombie.mPosY = (float)(70 + 90 * theGridY);
+			if (theGridX % 2 == 1) zombie.mPosY += 30f;
+			if (this.mBoard.StageHasRoof())
+			{
+				zombie.mPosY -= (float)(7 * (5 - theGridX) - 2 * (5 - theGridY) + 5);
+				zombie.mPosX -= 5f;
+			}
+			if (visualType == ZombieType.ZOMBIE_ZAMBONI) { zombie.mPosY -= 10f; zombie.mPosX -= 30f; }
+			else if (theGridY == 4 && (this.mApp.CanShowAlmanac() || this.mApp.CanShowStore())) zombie.mPosX += (float)RandomNumbers.NextNumber(15);
+			else { zombie.mPosY += (float)RandomNumbers.NextNumber(15); zombie.mPosX += (float)RandomNumbers.NextNumber(15); }
+			int num = theGridY * 2 + theGridX % 2;
+			zombie.mRenderOrder = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_LAWN, 0, num * 2);
 		}
 
 		
@@ -1236,7 +1276,9 @@ namespace Lawn
 				theZombieGrid[num, num2 - 1] = true;
 				theZombieGrid[num - 1, num2 - 1] = true;
 			}
-			this.PlaceAZombie(theZombieType, num, num2);
+			int previewEliteId = Lawn.Modding.EliteWavesApi.ResolvePreviewElite(this.mBoard, (int)theZombieType, num, num2);
+			if (previewEliteId > 0) this.PlaceAZombieArchetype(previewEliteId, num, num2);
+			else this.PlaceAZombie(theZombieType, num, num2);
 			if (theZombieType == ZombieType.ZOMBIE_BUNGEE && this.mApp.IsBungeeBlitzLevel())
 			{
 				this.PlaceAZombie(ZombieType.ZOMBIE_BUNGEE, 1, num2);

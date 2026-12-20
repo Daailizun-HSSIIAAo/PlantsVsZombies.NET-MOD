@@ -221,6 +221,8 @@ AddAllContentApi.RegisterAlmanacEntry(new ModAlmanacEntry
 
 `ModPlantDefinition.Animations` 与 `ModZombieArchetypeDefinition.Animations` 接受 `List<ModEntityAnimationBinding>`：可把主体替换为 `ModReanimRegistry` 注册的自定义重动画或原版 `ReanimationType` 名，并把多个自定义/原版重动画挂到主体轨道作为头部、手臂、武器等附件，支持偏移、缩放、旋转、播放轨道、循环方式与速度。AddAll 构建器提供 `.Animation(binding)`、`.BodyAnimation(id, ...)`、`.AttachAnimation(parentTrack, id, dx, dy, playTrack, loopType, animRate, scaleX, scaleY, rotationDegrees)`；运行时可用 `ModEntityAnimationApi.SetBodyAnimation / AttachAnimation / ApplyBindings`。自定义子弹可用 `.Lob(...)`/`.Lobbed()` 启用抛物线抛射、`.Spin(initialDegrees, degreesPerTick)` 设置自旋动画；详见 [ANIM_TRACK_API.md](ANIM_TRACK_API.md)。
 
+自定义子弹图像可用 `ModProjectileDefinition.VisualArtId / VisualFrameCount / VisualFrameTicks`（AddAll `.CustomImage(artId, frameCount, frameTicks)`），填入 `ModArtRegistry.RegisterArt` 注册的自定义图集即可；未指定/解析失败时回退原版 `VisualType` 图像。选卡界面预告额外僵尸用 `ModLevelDefinition.PreviewZombieArchetypeIds` 或 `ModLevelRegistry.RegisterPreviewZombies(...)`；`EliteWavesApi.PreviewEliteResolver` 提供精英预览钩子。
+
 ---
 
 ## 4. 只读场景视图与受控动作

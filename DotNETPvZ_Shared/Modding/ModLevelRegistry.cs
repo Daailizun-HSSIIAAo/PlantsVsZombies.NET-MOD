@@ -45,6 +45,8 @@ namespace Lawn.Modding
 		public float ZombiePointsMultiplier = 1f;
 		/// <summary>本关精英点数倍率，默认1；精英点数总倍率 = ZombiePointsMultiplier × ElitePointsMultiplier。</summary>
 		public float ElitePointsMultiplier = 1f;
+		/// <summary>选卡界面右侧预告中额外展示的自定义僵尸原型 Id（owner:local）；也可用 RegisterPreviewZombies 动态注册。</summary>
+		public string[] PreviewZombieArchetypeIds;
 	}
 
 	/// <summary>关卡点数倍率注册项：僵尸点数与精英点数分开设置，均支持自定义关卡 Id 与原版关卡键。</summary>
@@ -57,6 +59,15 @@ namespace Lawn.Modding
 		public float ZombiePointsMultiplier = 1f;
 		/// <summary>精英点数独立倍率，>=0；默认1。精英点数总倍率 = ZombiePointsMultiplier × ElitePointsMultiplier。</summary>
 		public float ElitePointsMultiplier = 1f;
+		public int Priority;
+	}
+
+	/// <summary>选卡界面僵尸预告的额外自定义僵尸原型注册项（普通新僵尸/精英原型均可，预告时由精英系统预览钩子按概率转为精英）。</summary>
+	public sealed class ModLevelPreviewRule
+	{
+		public string OwnerId = string.Empty;
+		public string LevelKey = string.Empty;
+		public string[] ZombieArchetypeIds = new string[0];
 		public int Priority;
 	}
 
@@ -86,6 +97,14 @@ namespace Lawn.Modding
 			public int Priority;
 			public long Sequence;
 		}
+		private sealed class PreviewEntry
+		{
+			public string OwnerId;
+			public string LevelKey;
+			public string[] Ids;
+			public int Priority;
+			public long Sequence;
+		}
 		private static readonly List<ModLevelDefinition> sLevels = new List<ModLevelDefinition>();
 		private static readonly List<ModLevelEntryDefinition> sEntries = new List<ModLevelEntryDefinition>();
 		private static readonly Dictionary<ModLevelCategory, int> sPageSizes = new Dictionary<ModLevelCategory, int>();
@@ -97,6 +116,8 @@ namespace Lawn.Modding
 		private static bool sProgressLoaded;
 		private static readonly Dictionary<string, PointEntry> sPointEntries = new Dictionary<string, PointEntry>(StringComparer.OrdinalIgnoreCase);
 		private static long sNextPointSequence;
+		private static readonly Dictionary<string, PreviewEntry> sPreviewEntries = new Dictionary<string, PreviewEntry>(StringComparer.OrdinalIgnoreCase);
+		private static long sNextPreviewSequence;
 		/// <summary>为 true 且主线已通关时，原版冒险按钮优先进入下一个未通关的自定义冒险关卡；全通关后回退原版。</summary>
 		public static bool EnableAdventureEntry;
 		public static string CurrentLevelId;
@@ -162,13 +183,17 @@ namespace Lawn.Modding
 					existing.AllowedEliteIds = allowedEliteIds;
 					existing.ZombiePointsMultiplier = theDefinition.ZombiePointsMultiplier;
 					existing.ElitePointsMultiplier = theDefinition.ElitePointsMultiplier;
+					existing.PreviewZombieArchetypeIds = NormalizePreviewIds(owner, theDefinition.PreviewZombieArchetypeIds);
 					SetOwnedPointEntryLocked(owner, existing.Id, existing.ZombiePointsMultiplier, existing.ElitePointsMultiplier, 0);
+					SetOwnedPreviewEntryLocked(owner, existing.Id, existing.PreviewZombieArchetypeIds, 1);
 					return existing;
 				}
 				theDefinition.OwnerId = owner;
 				theDefinition.AllowedEliteIds = allowedEliteIds;
+				theDefinition.PreviewZombieArchetypeIds = NormalizePreviewIds(owner, theDefinition.PreviewZombieArchetypeIds);
 				sLevels.Add(theDefinition);
 				SetOwnedPointEntryLocked(owner, theDefinition.Id, theDefinition.ZombiePointsMultiplier, theDefinition.ElitePointsMultiplier, 0);
+				SetOwnedPreviewEntryLocked(owner, theDefinition.Id, theDefinition.PreviewZombieArchetypeIds, 1);
 				Console.WriteLine("[mod_level] 注册自定义关卡 " + theDefinition.Id + " (" + theDefinition.Name + ") 类别=" + theDefinition.Category + " 模板模式=" + theDefinition.TemplateGameMode);
 				return theDefinition;
 			}
@@ -225,6 +250,109 @@ namespace Lawn.Modding
 		}
 
 		// ================= 关卡点数倍率注册（僵尸点数 / 精英点数分开设置；自定义关卡与原版关卡均支持） =================
+
+		private static string[] NormalizePreviewIds(string theOwnerId, string[] theIds)
+		{
+			if (theIds == null || theIds.Length == 0) return new string[0];
+			List<string> list = new List<string>();
+			for (int i = 0; i < theIds.Length; i++)
+			{
+				string id = (theIds[i] ?? string.Empty).Trim();
+				if (id.Length == 0) continue;
+				if (id.IndexOf(':') < 0 && !string.IsNullOrEmpty(theOwnerId)) id = theOwnerId + ":" + id;
+				bool exists = false;
+				for (int j = 0; j < list.Count; j++) if (string.Equals(list[j], id, StringComparison.OrdinalIgnoreCase)) { exists = true; break; }
+				if (!exists) list.Add(id);
+			}
+			return list.ToArray();
+		}
+
+		private static void SetOwnedPreviewEntryLocked(string theOwnerId, string theLevelKey, string[] theIds, int thePriority)
+		{
+			string key = PointEntryKey(theOwnerId, theLevelKey);
+			string[] normalized = NormalizePreviewIds(theOwnerId, theIds);
+			if (normalized.Length == 0)
+			{
+				sPreviewEntries.Remove(key);
+				return;
+			}
+			PreviewEntry e;
+			if (!sPreviewEntries.TryGetValue(key, out e)) { e = new PreviewEntry(); sPreviewEntries[key] = e; }
+			e.OwnerId = string.IsNullOrEmpty(theOwnerId) ? "unknown" : theOwnerId;
+			e.LevelKey = theLevelKey.Trim();
+			e.Ids = normalized;
+			e.Priority = thePriority;
+			e.Sequence = ++sNextPreviewSequence;
+		}
+
+		/// <summary>
+		/// 为选卡界面右侧“本关将出现的僵尸”预告追加自定义僵尸原型（普通新僵尸或精英原型均可；传入本地 Id 自动按当前 MOD 命名空间补全）。
+		/// 同一关卡键可被多个 MOD 追加并去重；levelKey 支持自定义关卡 Id、pvz:adventure:N、pvz:mode:...。
+		/// </summary>
+		public static ModLevelPreviewRule RegisterPreviewZombies(string theLevelKey, params string[] theZombieArchetypeIds)
+		{
+			string key = NormalizePointLevelKey(theLevelKey);
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			string[] ids = NormalizePreviewIds(owner, theZombieArchetypeIds);
+			lock (sLock)
+			{
+				SetOwnedPreviewEntryLocked(owner, key, ids, 1);
+				PreviewEntry e = sPreviewEntries[PointEntryKey(owner, key)];
+				return new ModLevelPreviewRule { OwnerId = owner, LevelKey = e.LevelKey, ZombieArchetypeIds = (string[])e.Ids.Clone(), Priority = e.Priority };
+			}
+		}
+
+		public static bool ClearPreviewZombies(string theLevelKey)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock) { return sPreviewEntries.Remove(PointEntryKey(owner, theLevelKey.Trim())); }
+		}
+
+		private static List<string> CollectPreviewIdsForContextLocked(int theGameMode, int theLevel, string theCustomLevelId)
+		{
+			List<string> result = new List<string>();
+			List<string> keys = new List<string>();
+			if (!string.IsNullOrWhiteSpace(theCustomLevelId)) keys.Add(theCustomLevelId.Trim());
+			GameMode mode = (GameMode)theGameMode;
+			if ((mode == GameMode.GAMEMODE_ADVENTURE || (mode >= GameMode.GAMEMODE_QUICKPLAY_1 && mode <= GameMode.GAMEMODE_QUICKPLAY_50)) && theLevel >= 1 && theLevel <= 50) keys.Add(ModLevelSpawnApi.AdventureLevelKey(theLevel));
+			if (Enum.IsDefined(typeof(GameMode), mode)) keys.Add(ModLevelSpawnApi.GameModeKey(mode));
+			// 预告汇总：自定义关卡、冒险关号、模式三层注册到的额外僵尸都展示（与点数的覆盖优先级不同，预告是“会出现什么”的并集）。
+			foreach (string key in keys)
+			{
+				foreach (PreviewEntry e in sPreviewEntries.Values)
+				{
+					if (e == null || e.Ids == null || !string.Equals(e.LevelKey, key, StringComparison.OrdinalIgnoreCase)) continue;
+					for (int i = 0; i < e.Ids.Length; i++)
+					{
+						bool exists = false;
+						for (int j = 0; j < result.Count; j++) if (string.Equals(result[j], e.Ids[i], StringComparison.OrdinalIgnoreCase)) { exists = true; break; }
+						if (!exists) result.Add(e.Ids[i]);
+					}
+				}
+			}
+			return result;
+		}
+
+		/// <summary>查询某上下文选卡预告应额外展示的自定义僵尸原型字符串 Id（去重；无效 Id 保留由调用方过滤）。</summary>
+		public static string[] GetPreviewZombieArchetypeIdsForContext(int theGameMode, int theLevel, string theCustomLevelId)
+		{
+			lock (sLock) return CollectPreviewIdsForContextLocked(theGameMode, theLevel, theCustomLevelId).ToArray();
+		}
+
+		internal static int[] GetPreviewZombieArchetypeIdsForBoard(Board theBoard)
+		{
+			if (theBoard == null || theBoard.mApp == null) return new int[0];
+			string[] raw;
+			lock (sLock) raw = CollectPreviewIdsForContextLocked((int)theBoard.mApp.mGameMode, theBoard.mLevel, CurrentLevelId).ToArray();
+			List<int> ids = new List<int>();
+			for (int i = 0; i < raw.Length; i++)
+			{
+				int id = ModContentRegistry.GetZombieArchetypeId(raw[i]);
+				if (id > 0 && ids.IndexOf(id) < 0) ids.Add(id);
+			}
+			return ids.ToArray();
+		}
 
 		private static void ValidatePointMultiplier(float theValue, string theName)
 		{
@@ -489,6 +617,11 @@ namespace Lawn.Modding
 				{
 					PointEntry pe;
 					if (sPointEntries.TryGetValue(pk, out pe) && pe != null && string.Equals(pe.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) sPointEntries.Remove(pk);
+				}
+				foreach (string pk in new List<string>(sPreviewEntries.Keys))
+				{
+					PreviewEntry pe;
+					if (sPreviewEntries.TryGetValue(pk, out pe) && pe != null && string.Equals(pe.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) sPreviewEntries.Remove(pk);
 				}
 				List<ModLevelEntryDefinition> ownedEntries = sEntries.Where(e => e != null && string.Equals(e.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)).ToList();
 				foreach (ModLevelEntryDefinition e in ownedEntries)

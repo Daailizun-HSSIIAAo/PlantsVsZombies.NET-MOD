@@ -73,6 +73,8 @@ namespace PvZ.Modding.AddAll
 		internal ProjectileBuilder(ModOwner theOwner, string theId) { this.mOwner = theOwner; this.mDef = new ModProjectileDefinition(); this.mDef.Id = theId; this.mDef.Name = theId; }
 		public ProjectileBuilder Name(string v) { this.mDef.Name = v; return this; }
 		public ProjectileBuilder Visual(int v) { this.mDef.VisualType = v; return this; }
+		/// <summary>使用自定义图像（ModArtRegistry 美术 Id 或原版 IMAGE_*）；frameCount/frameTicks 可播放横向逐帧动画。</summary>
+		public ProjectileBuilder CustomImage(string artId, int frameCount = 1, int frameTicks = 1) { this.mDef.VisualArtId = artId ?? string.Empty; this.mDef.VisualFrameCount = Math.Max(1, frameCount); this.mDef.VisualFrameTicks = Math.Max(1, frameTicks); return this; }
 		public ProjectileBuilder Damage(int v) { this.mDef.Damage = v; return this; }
 		public ProjectileBuilder FromZombie(bool v = true) { this.mDef.FromZombie = v; return this; }
 		public ProjectileBuilder Chill(bool v = true) { this.mDef.Chill = v; return this; }

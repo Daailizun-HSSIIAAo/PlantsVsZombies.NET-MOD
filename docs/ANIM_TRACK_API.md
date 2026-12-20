@@ -201,6 +201,17 @@ AddAll.Content.Projectile("my_mod.lob_bomb").Name("抛射炸弹").Damage(60).Fro
 
 **自定义子弹外观（VisualType）：** `ModProjectileDefinition.VisualType` 支持原版对应子弹图像：`0` 豌豆、`1` 冰豌豆、`2` 卷心菜、`3` 西瓜、`5` 冰西瓜、`7` 星星、`8` 仙人掌刺、`9` 篮球、`10` 玉米粒、`12` 黄油；不再只显示豌豆/冰豌豆。`TintR/G/B=255` 时保持原图本色。
 
+**自定义子弹图像（`VisualArtId`）：** `ModProjectileDefinition.VisualArtId` 可填本 MOD 注册的美术 Id（`ModArtRegistry.RegisterArt` 的 PNG/JPEG 图集，或原版 `IMAGE_*`/资源包图像）。非空且能解析时优先于 `VisualType`；解析失败自动回退 `VisualType`。`VisualFrameCount` 指定横向帧列数（默认1，最多256），`VisualFrameTicks` 指定每帧持续 tick（默认1），即可播放逐帧动画。AddAll：`.CustomImage("my_mod.shot_art", frameCount: 4, frameTicks: 4)`。
+
+```csharp
+// art/images/shots.png 可为 4 帧横向图集（FrameWidth/Height 配好）
+ModArtRegistry.RegisterArt(new ModArtDefinition { Id = "shot_art", Name = "飞弹图集", Path = "shots.png", FrameWidth = 48, FrameHeight = 48, FrameCount = 4 });
+ModProjectileDefinition shot = new ModProjectileDefinition { Id = "my_mod.custom_shot", Name = "自绘飞弹", Damage = 30, FromZombie = true, VisualArtId = "shot_art", VisualFrameCount = 4, VisualFrameTicks = 4 };
+ModContentRegistry.RegisterProjectile(shot);
+```
+
+**选卡界面右侧僵尸预告（普通新僵尸 + 系统2精英预览）：** `ModLevelDefinition.PreviewZombieArchetypeIds` 或 `ModLevelRegistry.RegisterPreviewZombies(levelKey, ids...)` 可为自定义关卡/原版关卡额外注册预告中出现的自定义僵尸（普通新僵尸或精英原型均可）；`CutScene.PlaceStreetZombies` 会按基础原型在右侧预览街景中实例化它们（应用自定义重动画/头部/防具）。官方 `elite_waves` 注册 `EliteWavesApi.PreviewEliteResolver`：对每个预告僵尸按**系统2**机制用当前配置的 `1/N` 概率判定，命中后从本关允许池中按系统2的 `1/生效精英点数` 权重选一个同基础原型精英，以该精英原型展示（仅预览，不改实际波次计划/不占系统1队列）。未命中保持普通/自定义基础原型。
+
 ### 任意自定义轨迹（sin / cos / 螺旋 / 追踪等）
 
 抛物线之外，可给 `ModProjectileDefinition` 设置轨迹回调，由引擎每 tick 接管位移：

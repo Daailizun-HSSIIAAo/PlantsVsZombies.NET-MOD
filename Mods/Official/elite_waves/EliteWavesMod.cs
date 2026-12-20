@@ -81,6 +81,7 @@ namespace EliteWaves
 			ModEvents.LevelWon += OnLevelEnded;
 			ModEvents.LevelLost += OnLevelEnded;
 			ModEvents.LevelLoaded += OnLevelLoaded;
+			EliteWavesApi.PreviewEliteResolver = PreviewResolveElite;
 			ModMenuRegistry.RegisterItem("elite_waves.inspect", "查看本关精英允许池与最近一波结果", OnMenuInspect);
 			ModMenuRegistry.RegisterItem("elite_waves.reload", "重新加载精英配置文件", OnMenuReload);
 			EliteWavesSelfTests.RunAll();
@@ -96,6 +97,7 @@ namespace EliteWaves
 			ModEvents.LevelWon -= OnLevelEnded;
 			ModEvents.LevelLost -= OnLevelEnded;
 			ModEvents.LevelLoaded -= OnLevelLoaded;
+			EliteWavesApi.PreviewEliteResolver = null;
 			sBoard = null;
 			sEffective = EliteWavesEffective.Disabled;
 			sPool.Clear();
@@ -272,6 +274,25 @@ namespace EliteWaves
 				sb.Append(sPool[i].Id).Append("(base=").Append(sPool[i].BaseZombieType).Append(",points=").Append(sPool[i].ElitePoints).Append(",basePoints=").Append(sPool[i].BaseElitePoints).Append(")");
 			}
 			EliteWavesLog.Info("[" + theStage + "] 允许池解析: mode=" + ((GameMode)theGameMode) + " level=" + level + " custom=" + (customId ?? "-") + " zombiePointsMult=" + zombiePointsMult + " elitePointsMult=" + elitePointsMult + " effectiveEliteMult=" + effectiveEliteMult + " pointsOwner=" + (pointsOwner ?? "-") + " spawnOverride=" + spawnOverride + " spawnOwner=" + (spawnOverrideOwner ?? "-") + " levelOverride=" + levelOverride + " configMatched=" + configMatched + " codeMatched=" + codeMatched + " ids=" + ids.Count + " resolved=" + sPool.Count + (sb.Length > 0 ? " -> " + sb : ""));
+		}
+
+		/// <summary>选卡界面预告：使用系统2机制（1/N 概率按当前配置，命中后按 1/生效精英点数权重）从本关允许池选一个与基础原型匹配的精英用于展示，不改动实际出怪状态。</summary>
+		private static int PreviewResolveElite(object theBoard, int theZombieType, int theGridX, int theGridY)
+		{
+			if (theBoard == null) return 0;
+			int gm = ModSceneQuery.GameMode(theBoard);
+			if (!object.ReferenceEquals(sBoard, theBoard) || sPool.Count == 0)
+			{
+				sBoard = theBoard;
+				sPool.Clear();
+				ResolvePoolForBoard(gm, "选卡预告");
+			}
+			if (sPool.Count == 0) return 0;
+			int denominator = GetEliteChanceDenominator();
+			EliteWavesPoolEntry chosen;
+			if (!EliteWavesSystem2.TryPickForType(sPool, theZombieType, denominator, NextUnit, out chosen) || chosen == null) return 0;
+			EliteWavesLog.Info("[选卡预告 系统2] base=" + ((ZombieType)theZombieType) + " grid=" + theGridX + "," + theGridY + " -> " + chosen.Id + "(" + chosen.ElitePoints + "点, chance=1/" + denominator + ")");
+			return chosen.ArchetypeId;
 		}
 
 		private static void AddIdUnique(List<string> theIds, string theId)

@@ -333,8 +333,15 @@ namespace Lawn
 			float num = 1f;
 			Lawn.Modding.ModProjectileDefinition modProjDraw = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
 			bool modTinted = false;
+			bool modArtAcquired = false;
 			if (modProjDraw != null)
 			{
+				if (!string.IsNullOrWhiteSpace(modProjDraw.VisualArtId))
+				{
+					image = Lawn.Modding.ModArtRegistry.AcquireImageForOwner(modProjDraw.VisualArtId, modProjDraw.OwnerId);
+					if (image != null) modArtAcquired = true;
+				}
+				if (image == null)
 				switch (modProjDraw.VisualType)
 				{
 					case 1: image = AtlasResources.IMAGE_PROJECTILESNOWPEA; break;
@@ -463,6 +470,10 @@ namespace Lawn
 			if (modTinted)
 			{
 				g.SetColorizeImages(false);
+			}
+			if (modArtAcquired && image != null)
+			{
+				try { Lawn.Modding.ModArtRegistry.ReleaseParticleImage(image); } catch { }
 			}
 		}
 

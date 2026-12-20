@@ -45,6 +45,12 @@ namespace Lawn.Modding
 		public string Name = string.Empty;
 		/// <summary>视觉基线：原版 ProjectileType 的 int 值（0=豌豆,1=冰豌豆,7=星星,2=卷心菜,3=西瓜等）。</summary>
 		public int VisualType = 0;
+		/// <summary>自定义子弹图像：ModArtRegistry 注册的美术 Id（owner:local 或本地 Id，也可为原版 IMAGE_* 资源）；非空且可解析时优先于 VisualType。</summary>
+		public string VisualArtId = string.Empty;
+		/// <summary>自定义子弹图集帧数（横向帧列数，默认1；需与美术图集 FrameWidth/FrameHeight 匹配）。</summary>
+		public int VisualFrameCount = 1;
+		/// <summary>自定义子弹逐帧动画每帧持续 tick（仅 VisualFrameCount&gt;1 生效，默认1）。</summary>
+		public int VisualFrameTicks = 1;
 		public int Damage = 20;
 		/// <summary>true=僵尸阵营子弹（向左飞行并伤害植物）；false=植物阵营子弹。</summary>
 		public bool FromZombie;
@@ -1811,6 +1817,12 @@ internal static void TickZombie(Zombie theZombie)
 			{
 				if (Finite(def.InitialRotationDegrees)) theProjectile.mRotation = def.InitialRotationDegrees * (float)Math.PI / 180f;
 				if (Finite(def.SpinDegreesPerTick)) theProjectile.mRotationSpeed = def.SpinDegreesPerTick * (float)Math.PI / 180f;
+			}
+			if (def.VisualFrameCount > 1)
+			{
+				theProjectile.mNumFrames = Math.Max(1, Math.Min(256, def.VisualFrameCount));
+				theProjectile.mAnimTicksPerFrame = Math.Max(1, def.VisualFrameTicks);
+				theProjectile.mAnimCounter = 0; theProjectile.mFrame = 0;
 			}
 			ModProjectileContext initCtx = GetProjectileContext(theProjectile);
 			initCtx.mOriginX = theProjectile.mPosX; initCtx.mOriginY = theProjectile.mPosY; initCtx.mOriginZ = theProjectile.mPosZ;

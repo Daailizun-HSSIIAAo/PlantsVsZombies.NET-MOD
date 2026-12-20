@@ -56,6 +56,8 @@ namespace PlantZombiePlus
 			public float IdleAnimationRate = 12f;
 			// 子弹发射点：植物头重动画自身坐标系的局部发射口/投掷篮偏移（像素）；会随头部 Offset/Rotation/Scale 变换到实际位置。
 			public float FireLocalX, FireLocalY;
+			/// <summary>射手类为 true：在 FireLocalX/Y 上再叠加植物头 anim_stem/anim_idle 当前帧偏移（对应原版 GetPeaHeadOffset）。投手保持 false。</summary>
+			public bool UsePeaHeadStemOffset;
 		}
 
 		public static void OnModLoaded(ModInfo theInfo)
@@ -100,9 +102,9 @@ namespace PlantZombiePlus
 				// ---------- 3) 六种新增植物僵尸：默认图鉴隐藏，使用原版僵尸动画 + 自定义子弹 ----------
 				NewZombieSpec[] newSpecs =
 				{
-					new NewZombieSpec { Key = "snow_pea", Name = "寒冰射手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_SNOWPEA", PlantHeadPlayTrack = "anim_head_idle", HeadOffsetX = 65, HeadOffsetY = -8, ProjectileType = snowShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255, FireLocalX = 24, FireLocalY = -33,
+					new NewZombieSpec { Key = "snow_pea", Name = "寒冰射手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_SNOWPEA", PlantHeadPlayTrack = "anim_head_idle", HeadOffsetX = 65, HeadOffsetY = -8, ProjectileType = snowShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 150, TintG = 220, TintB = 255, FireLocalX = 24, FireLocalY = -33, UsePeaHeadStemOffset = true,
 						Description = "每约 2.5 秒发射一颗寒冰豌豆；原版普通僵尸身体重动画 + 原版 REANIM_SNOWPEA 头部动画挂件；不加入图鉴。" },
-					new NewZombieSpec { Key = "repeater", Name = "双发射手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_REPEATER", PlantHeadPlayTrack = "anim_head_idle", HeadOffsetX = 65, HeadOffsetY = -8, ProjectileType = repeaterShot, IntervalTicks = 150, ShotsPerAttack = 2, BurstSpacingTicks = 10, TintR = 150, TintG = 245, TintB = 140, FireLocalX = 24, FireLocalY = -33,
+					new NewZombieSpec { Key = "repeater", Name = "双发射手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_REPEATER", PlantHeadPlayTrack = "anim_head_idle", HeadOffsetX = 65, HeadOffsetY = -8, ProjectileType = repeaterShot, IntervalTicks = 150, ShotsPerAttack = 2, BurstSpacingTicks = 10, TintR = 150, TintG = 245, TintB = 140, FireLocalX = 24, FireLocalY = -33, UsePeaHeadStemOffset = true,
 						Description = "每次攻击连续发射两颗豌豆；原版普通僵尸身体重动画 + 原版 REANIM_REPEATER 头部动画挂件；不加入图鉴。" },
 					new NewZombieSpec { Key = "cabbage_pult", Name = "卷心菜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_CABBAGEPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = cabbageShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 120, TintG = 220, TintB = 120, FireLocalX = 5, FireLocalY = -12, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 31,
 						Description = "发射 40 伤害卷心菜子弹；原版普通僵尸身体 + 原版 REANIM_CABBAGEPULT 头部挂件；每次攻击播放原版 anim_shooting 投掷动画并在出手帧发射；不加入图鉴。" },
@@ -134,7 +136,7 @@ namespace PlantZombiePlus
 						TintR = spec.TintR, TintG = spec.TintG, TintB = spec.TintB,
 						ProjectileType = spec.ProjectileType, ShootInterval = spec.IntervalTicks,
 						Behaviour = new PlantZombieRangedBehaviour(spec.ProjectileType, spec.IntervalTicks, spec.ShotsPerAttack, spec.BurstSpacingTicks, -42, 34,
-							"anim_head1", spec.ThrowAnimationTrack, string.IsNullOrEmpty(spec.ThrowAnimationTrack) ? null : "anim_idle", spec.ThrowWindupTicks, 35f, spec.IdleAnimationRate, spec.FireLocalX, spec.FireLocalY),
+							"anim_head1", spec.ThrowAnimationTrack, string.IsNullOrEmpty(spec.ThrowAnimationTrack) ? null : "anim_idle", spec.ThrowWindupTicks, 35f, spec.IdleAnimationRate, spec.FireLocalX, spec.FireLocalY, spec.UsePeaHeadStemOffset),
 						Description = spec.Description, AlmanacVisibility = ModAlmanacVisibility.Hide,
 						Animations = new List<ModEntityAnimationBinding>
 						{
@@ -168,12 +170,15 @@ namespace PlantZombiePlus
 				EliteWavesApi.RegisterDefaultAllowed(eliteArray);
 
 				// ---------- 6) 新增小游戏「植物僵尸3」：植物僵尸加强主题；僵尸点数×4、精英点数×4（精英总点数倍率=16） ----------
+				string[] previewIds = new string[newSpecs.Length];
+				for (int pi = 0; pi < newSpecs.Length; pi++) previewIds[pi] = ModId + ":new." + newSpecs[pi].Key;
 				ModLevelRegistry.Register(new ModLevelDefinition
 				{
 					Id = MiniGame3LevelId, Name = "植物僵尸3", Category = ModLevelCategory.MiniGame,
 					TemplateGameMode = (int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2,
 					Description = "植物僵尸加强小游戏：原版植物头僵尸大军 + 本 MOD 新增的六种植物僵尸；僵尸点数×4、精英点数×4，精英点数总倍率=4×4=16。",
-					ZombiePointsMultiplier = 4f, ElitePointsMultiplier = 4f, AllowedEliteIds = eliteArray
+					ZombiePointsMultiplier = 4f, ElitePointsMultiplier = 4f, AllowedEliteIds = eliteArray,
+					PreviewZombieArchetypeIds = previewIds
 				});
 
 				// ---------- 7) MOD 菜单演示入口 ----------
@@ -334,7 +339,8 @@ namespace PlantZombiePlus
 				check(mhit && mowner == ModId && mz == 4f && me == 4f && meff == 16f && ModLevelRegistry.ScaleElitePoints(1, mz, me) == 16 && ModLevelRegistry.ScaleElitePoints(2, mz, me) == 32 && ModLevelRegistry.ScaleElitePoints(4, mz, me) == 64, "植物僵尸3 effective multipliers: zombie 4x, elite raw 4x, effective elite 16x (1/2/4 -> 16/32/64)");
 				string[] mAllowed; bool mAllowedOk = ModLevelRegistry.TryGetAllowedEliteIdsForLevel(MiniGame3LevelId, out mAllowed) && mAllowed != null && mAllowed.Length == 36;
 				if (mAllowedOk) foreach (string id in mAllowed) { if (!sEliteIds.Contains(id)) { mAllowedOk = false; break; } }
-				check(mAllowedOk && sNewBaseZombieIds.Count == 6, "植物僵尸3 allowed elite pool = all 36 plant zombie elites; six new plant zombie wave additions registered");
+				string[] mPreviewIds = ModLevelRegistry.GetPreviewZombieArchetypeIdsForContext((int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2, 1, MiniGame3LevelId);
+				check(mAllowedOk && sNewBaseZombieIds.Count == 6 && mPreviewIds != null && mPreviewIds.Length == 6, "植物僵尸3 allowed elite pool = all 36 plant zombie elites; six new plant zombie wave additions registered in seed preview");
 			string[] expectedHeads = { "REANIM_SNOWPEA", "REANIM_REPEATER", "REANIM_CABBAGEPULT", "REANIM_KERNELPULT", "REANIM_MELONPULT", "REANIM_WINTER_MELON" };
 			for (int hi = 0; hi < theNewSpecs.Length; hi++)
 			{
