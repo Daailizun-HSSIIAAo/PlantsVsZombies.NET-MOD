@@ -127,32 +127,32 @@ MOD 重动画复用游戏原生 `Reanimation` / `ReanimationHolder` 管线播放
 
 定义有两种等价来源：C# 的 `ModReanimRegistry.RegisterReanim(ModReanimDefinition)`，或独立 JSON 配方（`RegisterReanimFromJson` / `LoadReanimFiles`，见「资源 JSON 与 addAll 内容包」）。两者最终走同一套校验、注册表、时间线与原生管线。
 
-### 社区原始 `.reanim` 与 PC `.reanim.compiled` / `.reanim.complicated`
+### 社区原始 `.reanim` 与 PC `.reanim.compiled`
 
 除 JSON 配方和原生 XNB 外，`ModReanimRegistry` 还支持社区动画工具产出的两种经典格式，并统一进入同一并行原生管线：
 
 | 文件格式 | 内容 | 解析规则 |
 | --- | --- | --- |
 | `*.reanim` | PopStudio/LibrePvZ 风格的原始 XML 文本（无根包装或带 `<root>` 均可）：`<doScale>`、`<fps>`、`<track><name>…</name><t>…</t></track>`；帧字段 `<x><y><kx><ky><sx><sy><f><a><i><font><text>` | 省略的数值/字符串继承上一帧，首帧默认 `x=0,y=0,kx=0,ky=0,sx=1,sy=1,f=0,a=1`；文本允许裸 `&`；`doScale` 非 0 时对 x/y 按原版比例换算；TV 专有资源路径字段不支持；若扩展为 `.reanim` 但内容是二进制 PC 压缩载荷则自动按编译格式识别 |
-| `*.reanim.compiled`、`*.reanim.complicated`（兼容 `.compiled`/`.complicated` 别名） | PC 经典 `DefMap` 二进制：`0xDEADFED4` + 声明长度 + zlib + `0xB393B4C0` schema（也接受未压缩裸 `0xB393B4C0` payload） | 12 字节轨道头、44 字节变换（8 个 float：x,y,kx,ky,sx,sy,f,alpha + 12 字节保留）、每帧 image/font/text UTF-8 字符串；缺失哨兵 `-10000`/空字符串按原版规则继承上一帧，`f=-1` 明确隐藏；校验 zlib 头/声明大小/Adler-32/尾随数据/结构尺寸/轨道与帧限制/非有限值 |
+| `*.reanim.compiled` | PC 经典 `DefMap` 二进制：`0xDEADFED4` + 声明长度 + zlib + `0xB393B4C0` schema（也接受未压缩裸 `0xB393B4C0` payload） | 12 字节轨道头、44 字节变换（8 个 float：x,y,kx,ky,sx,sy,f,alpha + 12 字节保留）、每帧 image/font/text UTF-8 字符串；缺失哨兵 `-10000`/空字符串按原版规则继承上一帧，`f=-1` 明确隐藏；校验 zlib 头/声明大小/Adler-32/尾随数据/结构尺寸/轨道与帧限制/非有限值 |
 
 `f` 是帧/图集 cel 索引，写入原生 `ReanimatorTransform.mFrame`（`ModReanimFrame.Frame` 可读取；JSON 默认 0；无有效图像/文字的帧仍是 -1）。`image` 保持原版图集 ID（如 `IMAGE_REANIM_*`）或 MOD 美术 ID，可被资源包图片/字体覆盖。经典格式限制：最多 100 条轨道、每轨 4096 帧、FPS `(0,240]`、每轨总时长 ≤60 秒、文件 ≤32 MB；**不支持 RPLS 增强编译尾随扩展、TV/手机/WP 布局**，此类输入会明确报格式/校验错误。
 
 加载入口（相对 `Mods/<owner>/art/reanim/`）：
 
 ```csharp
-// 单文件按扩展自动选择：.json / .xnb / .reanim / .reanim.compiled / .reanim.complicated
+// 单文件按扩展自动选择：.json / .xnb / .reanim / .reanim.compiled
 ModReanimDefinition one = ModReanimRegistry.RegisterReanimFromFile("MyAnim.reanim", "my_anim", dryRun: true);
 ModReanimDefinition bin = ModReanimRegistry.RegisterReanimFromFile("MyAnim.reanim.compiled");
 
-// 批量注册所有原生格式（*.xnb、*.reanim、*.reanim.compiled、*.reanim.complicated），整批原子校验
+// 批量注册所有原生格式（*.xnb、*.reanim、*.reanim.compiled），整批原子校验
 ModReanimDefinition[] natives = ModReanimRegistry.LoadNativeReanimFiles();
 
 // JSON 配方仍由既有入口加载，可与上面同时使用
 ModReanimDefinition[] json = ModReanimRegistry.LoadReanimFiles();
 ```
 
-默认本地 ID 会去掉完整后缀：`MyAnim.reanim.compiled` → `MyAnim`（而不是 `MyAnim.reanim`）。资源包中同样自动支持：`assets/<ns>/reanim/MyAnim.reanim`、`MyAnim.reanim.compiled`、`MyAnim.reanim.complicated` 都映射到 `<ns>:reanim/MyAnim`；原版替换可用 `pvz:reanim/REANIM_CATTAIL.reanim.compiled` 等。重复加载字节相同幂等，同 ID 内容变化为冲突错误，需先注销/移除旧定义。
+默认本地 ID 会去掉完整后缀：`MyAnim.reanim.compiled` → `MyAnim`（而不是 `MyAnim.reanim`）。资源包中同样自动支持：`assets/<ns>/reanim/MyAnim.reanim`、`MyAnim.reanim.compiled` 都映射到 `<ns>:reanim/MyAnim`；原版替换可用 `pvz:reanim/REANIM_CATTAIL.reanim.compiled` 等。重复加载字节相同幂等，同 ID 内容变化为冲突错误，需先注销/移除旧定义。
 
 ### 公共类型
 

@@ -49,7 +49,7 @@ Android 设备根同样是 `files/ResourcePacks/`（与 `files/Mods/` 同级）�
 |---|---|---|---|
 | image | `assets/<ns>/image/` | `pvz:image/IMAGE_REANIM_ZOMBIE_CONE2` | 原版图集字段同名图片；或 `my_mod:image/fx_star` 覆盖 MOD 美术 |
 | font | `assets/<ns>/font/` | `pvz:font/FONT_CONTINUUMBOLD14OUTLINE`、`pvz:font/Yahei`、`pvz:font/Arial`、`my_mod:font/body` | `FONT_*` 对应内置 Font 字段；`Yahei/Arial` 对应本地化主字体；`my_mod:font/body` 覆盖 `ModFontRegistry` 字体 |
-| reanim | `assets/<ns>/reanim/` | `pvz:reanim/REANIM_CATTAIL`（也可用去掉 `REANIM_` 名如 `CATTAIL`）、`my_mod:reanim/wave` | 文件可为 MOD JSON 配方、原生 XNB、社区原始 XML `.reanim`、PC `.reanim.compiled` 或 `.reanim.complicated` 别名；替换原版重动画或 MOD `ModReanimRegistry` 的 `my_mod:wave` |
+| reanim | `assets/<ns>/reanim/` | `pvz:reanim/REANIM_CATTAIL`（也可用去掉 `REANIM_` 名如 `CATTAIL`）、`my_mod:reanim/wave` | 文件可为 MOD JSON 配方、原生 XNB、社区原始 XML `.reanim` 或 PC `.reanim.compiled`；替换原版重动画或 MOD `ModReanimRegistry` 的 `my_mod:wave` |
 | sound | `assets/<ns>/sound/` | `pvz:sound/SOUND_TAP`、`pvz:sound/FOLEY_ZOMBIE_ATTACK`、`my_mod:sound/freeze` | 原版采样层替换（`SOUND_*` 精确到变体，`FOLEY_*` 为槽位别名）；MOD `ModAudioApi` / `ModSoundRegistry` 的 `my_mod:freeze` |
 | text | `assets/<ns>/text/` | `pvz:text/msg`、`my_mod:text/intro` | 通过 `ResourcePackManager.TryResolveFile` 读取的通用文本/JSON；MOD 可自由使用 |
 
@@ -101,8 +101,8 @@ ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winnerPackId, 
 - 不执行资源包内脚本/程序集；不改变碰撞、AI、伤害或关卡数值。
 - 原版 `PlaySample` 与 Foley 走采样层替换，完整保留原版循环/变体/防重复/引用计数/停止；MOD 自己的 `ModAudioApi` 使用独立池：`Play` 为一次性，`PlayLoop` 返回显式循环句柄并支持暂停/恢复/音量/音高/声道/停止，两者创建声部时都采用资源包替换采样，但不接入原版枚举 Foley 表。音乐/粒子图像覆盖仍走既有 `ModMusicApi`/`ModParticleRegistry` 逻辑，未虚拟化整个音乐系统。
 - 由 `Art/效果` 的 MOD 运行时单体轨道覆写保持显式优先；静态定义级 `ModTrackRule` 与资源包 reanim 替换次序为资源包提供定义 → MOD 规则/回调再作用。
-- 重动画支持原始 XML `.reanim`、PC `.reanim.compiled`（及 `.reanim.complicated` 别名；复合后缀整体去掉作为逻辑文件名）；仅接受 PC 经典 `0xB393B4C0` DefMap，含 RPLS 增强扩展或 TV/手机/WP 布局的 compiled 会被明确拒绝。
+- 重动画支持原始 XML `.reanim` 与 PC `.reanim.compiled`（复合后缀整体去掉作为逻辑文件名）；仅接受 PC 经典 `0xB393B4C0` DefMap，含 RPLS 增强扩展或 TV/手机/WP 布局的 compiled 会被明确拒绝。不提供其他拼写后缀别名。
 
 ## 自检
 
-`LAWN.exe --mod-verify` 新增「资源包系统自检」**18 passed**：目录与 zip 发现、大小写不敏感逻辑 Id、优先级热切换/持久化、冲突候选链、路径逃逸拒绝、MOD 重动画替换、MOD 字体 TTF 替换+字号、原版重动画类型映射、内置/Yahei 字体映射、Foley 选中采样 `SOUND_*` 精确映射/`FOLEY_*` 别名兜底/重排后优先级热跟随、资源包原始 `.reanim` 与 `.reanim.compiled` 复合后缀解析；测试结束恢复原环境根目录。另有「原生 reanim / reanim.compiled 格式自检」**17 passed**。
+`LAWN.exe --mod-verify` 新增「资源包系统自检」**18 passed**：目录与 zip 发现、大小写不敏感逻辑 Id、优先级热切换/持久化、冲突候选链、路径逃逸拒绝、MOD 重动画替换、MOD 字体 TTF 替换+字号、原版重动画类型映射、内置/Yahei 字体映射、Foley 选中采样 `SOUND_*` 精确映射/`FOLEY_*` 别名兜底/重排后优先级热跟随、资源包原始 `.reanim` 与 `.reanim.compiled` 复合后缀解析；测试结束恢复原环境根目录。另有「原生 reanim / reanim.compiled 格式自检」**18 passed**。

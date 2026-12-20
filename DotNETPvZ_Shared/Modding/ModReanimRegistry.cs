@@ -300,15 +300,12 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>识别原生动画文件扩展（含复合后缀 .reanim.compiled/.reanim.complicated）。</summary>
+		/// <summary>识别原生动画文件扩展（含复合后缀 .reanim.compiled）。</summary>
 		private static string NativeReanimExtension(string thePath)
 		{
 			string lower = (thePath ?? string.Empty).Trim().ToLowerInvariant();
 			if (lower.EndsWith(".reanim.compiled", StringComparison.Ordinal)) return ".reanim.compiled";
-			if (lower.EndsWith(".reanim.complicated", StringComparison.Ordinal)) return ".reanim.complicated";
 			if (lower.EndsWith(".reanim", StringComparison.Ordinal)) return ".reanim";
-			if (lower.EndsWith(".compiled", StringComparison.Ordinal)) return ".compiled";
-			if (lower.EndsWith(".complicated", StringComparison.Ordinal)) return ".complicated";
 			if (lower.EndsWith(".xnb", StringComparison.Ordinal)) return ".xnb";
 			return null;
 		}
@@ -396,7 +393,7 @@ namespace Lawn.Modding
 
 		/// <summary>
 		/// 注册单个重动画文件（相对 Mods/&lt;owner&gt;/art/reanim/），按扩展自动选择：
-		/// .json（MOD 配方）、.xnb（原生 ReanimReader）、.reanim（社区原始 XML）、.reanim.compiled / .reanim.complicated（PC DefMap 二进制，兼容裸 payload）。
+		/// .json（MOD 配方）、.xnb（原生 ReanimReader）、.reanim（社区原始 XML）、.reanim.compiled（PC DefMap 二进制，兼容裸 payload）。
 		/// </summary>
 		public static ModReanimDefinition RegisterReanimFromFile(string theFileName, string theReanimId = null, bool dryRun = false)
 		{
@@ -452,7 +449,7 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 扫描 Mods/&lt;owner&gt;/art/reanim/ 顶层原生动画文件（*.xnb、*.reanim、*.reanim.compiled、*.reanim.complicated，按文件名序）并原子注册。
+		/// 扫描 Mods/&lt;owner&gt;/art/reanim/ 顶层原生动画文件（*.xnb、*.reanim、*.reanim.compiled，按文件名序）并原子注册。
 		/// .json 配方仍由 LoadReanimFiles 加载；两者可同时使用。
 		/// </summary>
 		public static ModReanimDefinition[] LoadNativeReanimFiles(bool dryRun = false)

@@ -212,10 +212,7 @@ namespace Lawn.ResourcePacks
 		{
 			string lower = (thePath ?? string.Empty).Trim().ToLowerInvariant();
 			if (lower.EndsWith(".reanim.compiled", StringComparison.Ordinal)) return ".reanim.compiled";
-			if (lower.EndsWith(".reanim.complicated", StringComparison.Ordinal)) return ".reanim.complicated";
 			if (lower.EndsWith(".reanim", StringComparison.Ordinal)) return ".reanim";
-			if (lower.EndsWith(".compiled", StringComparison.Ordinal)) return ".compiled";
-			if (lower.EndsWith(".complicated", StringComparison.Ordinal)) return ".complicated";
 			return Path.GetExtension(lower);
 		}
 

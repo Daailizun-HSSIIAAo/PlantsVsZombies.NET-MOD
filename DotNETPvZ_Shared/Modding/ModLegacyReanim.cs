@@ -13,7 +13,7 @@ namespace Lawn.Modding
 	/// <summary>
 	/// Community PvZ1 legacy reanimation readers:
 	///  - raw .reanim XML (doScale/fps/track/t/field tags, optional omitted values inherit previous frame);
-	///  - PC .reanim.compiled / .reanim.complicated binary (0xDEADFED4 + zlib + 0xB393B4C0 DefMap schema).
+	///  - PC .reanim.compiled binary (0xDEADFED4 + zlib + 0xB393B4C0 DefMap schema).
 	/// Both become the same native ReanimatorDefinition used by the parallel MOD reanimation channel.
 	/// </summary>
 	internal static class ModLegacyReanim
@@ -46,7 +46,7 @@ namespace Lawn.Modding
 		internal static bool IsLegacyExtension(string ext)
 		{
 			ext = (ext ?? string.Empty).ToLowerInvariant();
-			return ext == ".reanim" || ext == ".reanim.compiled" || ext == ".reanim.complicated" || ext == ".compiled" || ext == ".complicated";
+			return ext == ".reanim" || ext == ".reanim.compiled";
 		}
 
 		internal static void Parse(byte[] theBytes, string theExtension, out ReanimatorDefinition theEngine, out List<ModReanimTrackDef> theSource)
@@ -66,7 +66,7 @@ namespace Lawn.Modding
 				ParseCompiled(theBytes, out theEngine, out theSource);
 				return;
 			}
-			if (ext == ".reanim.compiled" || ext == ".reanim.complicated" || ext == ".compiled" || ext == ".complicated")
+			if (ext == ".reanim.compiled")
 			{
 				ParseCompiled(theBytes, out theEngine, out theSource);
 				return;

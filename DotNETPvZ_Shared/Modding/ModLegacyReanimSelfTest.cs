@@ -109,15 +109,15 @@ namespace Lawn.Modding
 				Expect(r2.mScaleX == 0.5f && r2.mScaleY == 0.5f && Math.Abs(r2.mAlpha - 0.25f) < 0.001f && r2.mImageName == "IMAGE_RAWGLOW" && rawSource[1].Name == "glow",
 					"raw XML second track");
 
-				// ---- 2) PC compiled binary compressed / uncompressed / .reanim.complicated alias ----
+				// ---- 2) PC compiled binary compressed / uncompressed ----
 				byte[] payload = BuildRawCompiledPayload(); byte[] compiled = BuildPcCompiled();
 				ReanimatorDefinition cEngine; List<ModReanimTrackDef> cSource;
-				ModLegacyReanim.Parse(compiled, ".reanim.complicated", out cEngine, out cSource);
+				ModLegacyReanim.Parse(compiled, ".reanim.compiled", out cEngine, out cSource);
 				ReanimatorTransform c0 = cEngine.mTracks[0].mTransforms[0];
 				ReanimatorTransform c1 = cEngine.mTracks[0].mTransforms[1];
 				ReanimatorTransform c2 = cEngine.mTracks[1].mTransforms[0];
 				Expect(Math.Abs(cEngine.mFPS - 12f) < 0.001f && cEngine.mTrackCount == 2 && cEngine.mTracks[0].mName == "anim_body" && cEngine.mTracks[0].mTransformCount == 2 && cEngine.mTracks[1].mTransformCount == 1,
-					"compiled header/tracks + .reanim.complicated alias");
+					"compiled header/tracks");
 				Expect(c0.mTransX == 0f && c0.mTransY == 20f && c0.mScaleX == 2f && c0.mScaleY == 1f && Math.Abs(c0.mAlpha - 0.5f) < 0.001f && c0.mImageName == "IMAGE_TEST" && c0.mFrame == 0f,
 					"compiled missing sentinel defaults/inherit");
 				Expect(c1.mTransX == 30f && c1.mTransY == 20f && c1.mScaleX == 2f && Math.Abs(c1.mAlpha - 1f) < 0.001f && c1.mFrame == -1f && c1.mImageName == "IMAGE_TEST" && c1.mText == "Hi",
@@ -135,13 +135,15 @@ namespace Lawn.Modding
 				byte[] corrupt = (byte[])compiled.Clone(); corrupt[corrupt.Length - 1] ^= 0x5A;
 				try { ModLegacyReanim.Parse(corrupt, ".reanim.compiled", out cEngine, out cSource); } catch (ArgumentException) { badChecksum = true; }
 				Expect(badExt && truncated && badSchema && badChecksum, "compiled malformed extension/header/schema/checksum rejected");
+				Expect(!ModLegacyReanim.IsLegacyExtension(".reanim.complicated") && !ModLegacyReanim.IsLegacyExtension(".complicated") && !ModLegacyReanim.IsLegacyExtension(".compiled"),
+					"only documented .reanim and .reanim.compiled suffixes accepted (no mistyped aliases)");
 
 				// ---- 3) MOD file registration / loaders / lifecycle ----
 				if (Directory.Exists(ownerRoot)) Directory.Delete(ownerRoot, true);
 				string folder = Path.Combine(ownerRoot, "art", "reanim"); Directory.CreateDirectory(folder);
 				File.WriteAllBytes(Path.Combine(folder, "RawAnim.reanim"), BuildRawXmlBytes());
 				File.WriteAllBytes(Path.Combine(folder, "CompiledAnim.reanim.compiled"), compiled);
-				File.WriteAllBytes(Path.Combine(folder, "AliasAnim.reanim.complicated"), compiled);
+				File.WriteAllBytes(Path.Combine(folder, "SecondAnim.reanim.compiled"), compiled);
 				using (ModContext.Activate(new ModOwner(Owner, "LegacyReanimSelfTest", typeof(ModLegacyReanimSelfTest).Assembly)))
 				{
 					ModReanimDefinition dry = ModReanimRegistry.RegisterReanimFromFile("RawAnim.reanim", "raw_single", true);
@@ -150,18 +152,18 @@ namespace Lawn.Modding
 					ModReanimDefinition[] nativeDry = ModReanimRegistry.LoadNativeReanimFiles(true);
 					Expect(nativeDry.Length == 3 && !nativeDry[0].IsActive && !nativeDry[1].IsActive && !nativeDry[2].IsActive, "LoadNativeReanimFiles dry-run enumerates 3");
 					ModReanimDefinition[] loaded = ModReanimRegistry.LoadNativeReanimFiles();
-					Expect(loaded.Length == 3 && loaded[0].NamespacedId == Owner + ":AliasAnim" && loaded[1].NamespacedId == Owner + ":CompiledAnim" && loaded[2].NamespacedId == Owner + ":RawAnim"
-						&& loaded[0].IsActive && loaded[0].Fps == 12 && loaded[2].Fps == 15 && loaded[2].Tracks[0].Name == "anim_body",
-						"LoadNativeReanimFiles registers xnb/reanim/compiled/complicated with compound suffix ids");
+					Expect(loaded.Length == 3 && loaded[0].NamespacedId == Owner + ":CompiledAnim" && loaded[1].NamespacedId == Owner + ":RawAnim" && loaded[2].NamespacedId == Owner + ":SecondAnim"
+						&& loaded[0].IsActive && loaded[0].Fps == 12 && loaded[1].Fps == 15 && loaded[1].Tracks[0].Name == "anim_body",
+						"LoadNativeReanimFiles registers legacy files with compound suffix ids");
 					ModReanimDefinition[] again = ModReanimRegistry.LoadNativeReanimFiles();
 					Expect(ReferenceEquals(again[0], loaded[0]) && ReferenceEquals(again[1], loaded[1]) && ReferenceEquals(again[2], loaded[2]), "native legacy idempotent reload");
 					ModReanimDefinition generic = ModReanimRegistry.RegisterReanimFromFile("RawAnim.reanim");
-					Expect(ReferenceEquals(generic, loaded[2]), "RegisterReanimFromFile generic idempotent existing");
+					Expect(ReferenceEquals(generic, loaded[1]), "RegisterReanimFromFile generic idempotent existing");
 					bool conflict = false;
 					File.WriteAllBytes(Path.Combine(folder, "RawAnim.reanim"), Encoding.UTF8.GetBytes(((string)SampleRawXml).Replace("<fps>15</fps>", "<fps>20</fps>")));
 					try { ModReanimRegistry.LoadNativeReanimFiles(); } catch (ArgumentException) { conflict = true; }
-					Expect(conflict && ReferenceEquals(ModReanimRegistry.GetReanimById("RawAnim"), loaded[2]), "native legacy changed content conflict protected");
-					Expect(ModReanimRegistry.UnregisterReanim("AliasAnim") && ModReanimRegistry.GetReanimById("AliasAnim") == null, "unregister alias compiled");
+					Expect(conflict && ReferenceEquals(ModReanimRegistry.GetReanimById("RawAnim"), loaded[1]), "native legacy changed content conflict protected");
+					Expect(ModReanimRegistry.UnregisterReanim("SecondAnim") && ModReanimRegistry.GetReanimById("SecondAnim") == null, "unregister second compiled definition");
 					ModReanimRegistry.RemoveReanimsByOwner(Owner);
 				}
 			}
@@ -171,7 +173,7 @@ namespace Lawn.Modding
 				try { ModReanimRegistry.RemoveReanimsByOwner(Owner); } catch { }
 				try { if (Directory.Exists(ownerRoot)) Directory.Delete(ownerRoot, true); } catch { }
 			}
-			theReport.AppendLine("原生 reanim / reanim.compiled 格式自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（原始XML解析与继承/裸&文本 / PC DefMap压缩与裸payload解析 / .reanim.compiled与.reanim.complicated别名 / 缺失哨兵与字符串继承/f=-1 / 损坏校验拒绝 / MOD单文件与批量注册加载/幂等冲突注销）"));
+			theReport.AppendLine("原生 reanim / reanim.compiled 格式自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（原始XML解析与继承/裸&文本 / PC DefMap压缩与裸payload解析 / .reanim.compiled复合后缀 / 拼错后缀拒绝 / 缺失哨兵与字符串继承/f=-1 / 损坏校验拒绝 / MOD单文件与批量注册加载/幂等冲突注销）"));
 			return failed == 0;
 		}
 
