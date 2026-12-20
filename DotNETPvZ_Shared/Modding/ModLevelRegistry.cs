@@ -524,6 +524,17 @@ namespace Lawn.Modding
 			lock (sLock) { def = sLevels.FirstOrDefault(l => string.Equals(l.Id, theId, StringComparison.OrdinalIgnoreCase)); }
 			LawnApp app = Sexy.GlobalStaticVars.gLawnApp as LawnApp;
 			if (def == null || app == null) return false;
+			// 从 MOD 菜单/详情/原版选项或暂停界面启动关卡时先彻底关闭旧模态与面板，
+			// 否则旧对话框会留在新关卡选卡界面之上/抢占焦点，造成卡槽与卡包不可见。
+			try { app.KillModDetailDialog(); } catch { }
+			try { app.KillModMenuDialog(); } catch { }
+			try { app.KillNewOptionsDialog(); } catch { }
+			try { app.KillAlmanacDialog(); } catch { }
+			try { app.KillLeaderboardDialog(); } catch { }
+			try { app.KillDialog(Sexy.Dialogs.DIALOG_PAUSED, true, true); } catch { }
+			try { app.KillDialog(Sexy.Dialogs.DIALOG_OPTIONS, true, true); } catch { }
+			try { app.FinishModelessDialogs(); } catch { }
+			try { Lawn.Modding.ModTextInputApi.Stop(); } catch { }
 			app.KillGameSelector();
 			sPending = def;
 			sActiveDef = def;

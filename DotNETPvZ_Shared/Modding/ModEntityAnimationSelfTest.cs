@@ -89,7 +89,10 @@ namespace Lawn.Modding
 				const string walkJson = @"{""id"":""walk_body"",""fps"":12,""tracks"":[
 					{""name"":""anim_idle"",""frames"":[{""x"":0,""duration"":0.1},{""x"":1,""duration"":0.1}]},
 					{""name"":""anim_walk2"",""frames"":[{""x"":0,""duration"":0.1},{""x"":4,""duration"":0.1}]},
-					{""name"":""_ground"",""frames"":[{""x"":0,""duration"":0.1},{""x"":10,""duration"":0.1}]}]}";
+					{""name"":""_ground"",""frames"":[{""x"":0,""duration"":0.1},{""x"":10,""duration"":0.1}]},
+					{""name"":""anim_cone"",""frames"":[{""x"":0,""duration"":0.1}]},
+					{""name"":""anim_bucket"",""frames"":[{""x"":0,""duration"":0.1}]},
+					{""name"":""zombie_butter"",""frames"":[{""x"":0,""duration"":0.1}]}]}";
 				using (ModContext.Activate(new ModOwner(Owner, "EntityAnimSelfTest", typeof(ModEntityAnimationSelfTest).Assembly)))
 				{
 					ModReanimRegistry.RegisterReanimFromJson(bodyJson);
@@ -168,6 +171,8 @@ namespace Lawn.Modding
 				Zombie walkZombie = Carrier(walkAnim); walkZombie.mBoard = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
 				Expect(ModEntityAnimationApi.SetBodyAnimation(walkZombie, Owner + ":walk_body", "anim_idle") && walkAnim.mIsAttachment && walkZombie.mHasGroundTrack && HasTrack(walkAnim, "anim_walk2") && HasTrack(walkAnim, "_ground") && walkAnim.mLoopType == ReanimLoopType.REANIM_LOOP,
 					"zombie body replacement preserves mIsAttachment (no top-left EffectSystem ghost) and selects walk layer when _ground exists");
+				Expect(ModAnimTrackApi.GetTrackRenderGroup(walkZombie, "anim_cone") == -1 && ModAnimTrackApi.GetTrackRenderGroup(walkZombie, "anim_bucket") == -1 && ModAnimTrackApi.GetTrackRenderGroup(walkZombie, "zombie_butter") == -1,
+					"custom body replacement resets vanilla hidden layers so cone/bucket/butter are not shown by default");
 				Expect(ModEntityAnimationApi.SetBodyAnimation(walkZombie, bodyId, "anim_idle") && walkAnim.mIsAttachment && !walkZombie.mHasGroundTrack && HasTrack(walkAnim, "anim_head_socket"),
 					"body without _ground clears mHasGroundTrack so movement falls back to mVelX and still preserves mIsAttachment");
 

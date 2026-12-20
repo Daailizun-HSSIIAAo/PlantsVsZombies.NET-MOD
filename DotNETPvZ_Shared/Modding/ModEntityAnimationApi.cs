@@ -154,6 +154,9 @@ namespace Lawn.Modding
 				anim.ReanimationReplaceDefinition(def, original, token);
 				if (z != null)
 				{
+					// 新轨道实例默认都在渲染组0；不重套 SetupReanimLayers 会把原版 REANIM_ZOMBIE 里默认隐藏的路障/铁桶/黄油/旗手等图层全部露出来。
+					try { Zombie.SetupReanimLayers(anim, z.mZombieType); } catch { }
+					if (anim.TrackExists("zombie_butter")) anim.AssignRenderGroupToTrack("zombie_butter", -1);
 					// 原版僵尸行走位移由本体重动画的 _ground 轨道逐帧速度驱动；换成没有地面轨道的自定义动画时回退 mVelX 位移。
 					z.mHasGroundTrack = anim.TrackExists(Reanimation.ReanimTrackId__ground);
 				}

@@ -43,6 +43,10 @@ namespace PlantZombiePlus
 			public ZombieType AnimationBase;
 			public int ProjectileType, IntervalTicks, ShotsPerAttack, BurstSpacingTicks;
 			public int TintR = 255, TintG = 255, TintB = 255;
+			// ---- 头部与颈部适配调节项（每个新植物僵尸可单独调） ----
+			// HeadOffsetX: 挂点水平偏移（像素，正值向右）；HeadOffsetY: 垂直偏移（正值向下，负值向上）
+			// HeadRotationDegrees: 头部倾斜角度（度，默认 11.46 ≈ 原版植物头 0.2 弧度）；HeadScaleX/Y: 缩放（负值镜像；原版植物头普遍 -1,1）
+			// PlantHeadPlayTrack: 头部初始播放轨道（射手 anim_head_idle；投手 anim_idle）
 			public string PlantHeadReanimation, PlantHeadPlayTrack;
 			public int HeadOffsetX, HeadOffsetY;
 			public float HeadRotationDegrees = 11.46f;
@@ -150,9 +154,10 @@ namespace PlantZombiePlus
 				// ---------- 4) 每种植物僵尸（12 种）× 3 种手持精英 = 36 个精英原型 ----------
 				foreach (PlantBase plant in bases)
 				{
-					RegisterElite(plant, "door", "·铁门", "手持铁门", 1, door, plant.TintR, plant.TintG, plant.TintB);
-					RegisterElite(plant, "bucket", "·铁桶", "手持铁桶", 2, bucket, plant.TintR, plant.TintG, plant.TintB);
-					RegisterElite(plant, "door_bucket", "·铁门铁桶", "手持铁门与铁桶", 4, both, plant.TintR, plant.TintG, plant.TintB);
+					// 精英不染色：固定白色 TintR/G/B=255,255,255（仅新增基础僵尸保留各自识别色）。
+					RegisterElite(plant, "door", "·铁门", "手持铁门", 1, door, 255, 255, 255);
+					RegisterElite(plant, "bucket", "·铁桶", "手持铁桶", 2, bucket, 255, 255, 255);
+					RegisterElite(plant, "door_bucket", "·铁门铁桶", "手持铁门与铁桶", 4, both, 255, 255, 255);
 				}
 
 				// ---------- 5) 现有精英出怪 API：通过全局兜底允许，供无规则命中的自定义关卡/模式出现；具体关卡可由其它 MOD 用 EliteWavesApi.RegisterAllowed 或 ModLevelSpawnApi.SetEliteTypes 编排 ----------
@@ -306,7 +311,7 @@ namespace PlantZombiePlus
 				foreach (string suffix in new[] { "door", "bucket", "door_bucket" })
 				{
 					ModZombieArchetypeDefinition elite = FindZombie("elite." + baseKey + "." + suffix);
-					check(elite != null && ModAlmanacRegistry.IsZombieVisibleInAlmanac(elite) == false && ModAlmanacRegistry.IsEliteZombieArchetype(elite), baseKey + "." + suffix + " hidden by default (Auto elite)");
+					check(elite != null && ModAlmanacRegistry.IsZombieVisibleInAlmanac(elite) == false && ModAlmanacRegistry.IsEliteZombieArchetype(elite) && elite.TintR == 255 && elite.TintG == 255 && elite.TintB == 255, baseKey + "." + suffix + " hidden by default (Auto elite) and untinted white");
 				}
 			}
 			foreach (NewZombieSpec spec in theNewSpecs)

@@ -40,6 +40,15 @@
 
 说明：不新增自定义 PNG/重动画，全部使用原版身体与对应原版植物头部重动画；头部偏移/镜像/角度参考原版植物头僵尸挂法。精英子原型继承父级的 `Animations`，并各自带有同样的头部隐藏 `TrackRules`。该挂接外观依赖实机加载原版重动画后的实际显示，建议进入关卡用菜单召唤检查。
 
+**头部/颈部适配调节（自行微调）**：打开 `PlantZombiePlusMod.cs`，在 `NewZombieSpec` 各项（`snow_pea`、`repeater`、`cabbage_pult`、`kernel_pult`、`melon_pult`、`winter_melon_pult`）中调整：
+
+- `HeadOffsetX`：头部相对挂点水平偏移（像素，正值向右）；`HeadOffsetY`：垂直偏移（正值向下，负值向上）
+- `HeadRotationDegrees`：头部倾斜角度（度；默认 `11.46f` ≈ 原版植物头 0.2 弧度）
+- `HeadScaleX / HeadScaleY`：头部缩放；`HeadScaleX = -1f` 为原版植物头镜像朝向，`HeadScaleY = 1f`；可微调为 `-0.95f` / `0.9f` 等
+- `PlantHeadPlayTrack`：头部待机轨道（射手 `anim_head_idle`、投手 `anim_idle`）
+
+修改后重新构建示例并部署（`dotnet build Mods\Samples\PlantZombiePlus\PlantZombiePlus.csproj -c Release`，再把 `PlantZombiePlus.dll` 推到设备 `Mods/plant_zombie_plus/` 重启游戏）。精英子原型继承父级 `Animations`，所以调整某个新僵尸基础项会同时作用于它的铁门/铁桶/铁门铁桶精英。新增精英固定白色 `Tint=255,255,255`，不染色；只有新增普通僵尸保留识别色。
+
 **投手投掷动画与抛射弹道**：四个投手僵尸（卷心菜/玉米/西瓜/冰西瓜）的远程行为 `PlantZombieRangedBehaviour` 不只循环待机：每次攻击会通过 `ModEntityAnimationApi.PlayAttachmentAnimation` 对 `anim_head1` 上的植物头挂件播放原版 `anim_shooting`（`PLAY_ONCE_AND_HOLD`，35fps），按原版出手节奏等待卷心菜31 / 玉米29 / 西瓜35 / 冰西瓜35 tick 后在出手帧生成子弹，然后切回 `anim_idle`（`REANIM_LOOP`，12fps）。这继承的是原版**投手投掷动画**，不是向前的射手射击姿势；寒冰射手/双发射手仍直接采用待机头部的普通发射节奏。四个投手的自定义子弹通过 `ModProjectileDefinition.Lobbed=true` 使用引擎 `MOTION_LOBBED` 抛物线弹道，自动瞄准同排左侧最近的存活植物，并通过 `InitialRotationDegrees/SpinDegreesPerTick` 让菜/玉米/瓜翻滚自旋，不再直线平射。该弹道为纯公开 API 配置，不改游戏源码。
 
 ### 3. 精英可出怪
