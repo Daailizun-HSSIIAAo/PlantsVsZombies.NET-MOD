@@ -85,6 +85,43 @@ namespace Lawn.Modding
 		private static readonly ConditionalWeakTable<Plant, Runtime> sPlantRuntime = new ConditionalWeakTable<Plant, Runtime>();
 		private static readonly Dictionary<string, int> sTargetRejectLogCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
+		/// <summary>引擎内置植物冰冻减速状态：Target=Plant、半速、约300 tick、冰蓝着色；由僵尸冰弹命中施加，也可被 MOD 直接查询/清除。</summary>
+		public const string PlantChillStatusId = "pvz:core.plant_chill";
+
+		static ModStatusRegistry()
+		{
+			sDefs[PlantChillStatusId] = CreatePlantChillDefinition(PlantChillStatusId, 0.5f);
+		}
+
+		private static ModStatusDefinition CreatePlantChillDefinition(string theId, float theSpeedMultiplier)
+		{
+			return new ModStatusDefinition
+			{
+				Id = theId, Name = "冰冻减速（植物）", OwnerId = "pvz:core", IsActive = true,
+				DurationTicks = 300, MaxStacks = 1, StackMode = ModStatusStackMode.Refresh,
+				SpeedMultiplier = theSpeedMultiplier, TargetEntity = ModStatusTarget.Plant,
+				TintR = 140, TintG = 205, TintB = 255
+			};
+		}
+
+		/// <summary>
+		/// 对植物施加内置冰冻减速状态（带冰蓝着色、按速度倍率降低 Plant.Update 频率）。ticks&lt;=0 使用默认300；倍率0.5使用标准状态 Id，其它倍率创建/复用对应内置变体。
+		/// </summary>
+		public static bool ApplyPlantChill(object thePlant, int theTicks = 300, float theSpeedMultiplier = 0.5f, object theSource = null)
+		{
+			Plant p = thePlant as Plant;
+			if (p == null || p.mDead) return false;
+			if (float.IsNaN(theSpeedMultiplier) || float.IsInfinity(theSpeedMultiplier)) theSpeedMultiplier = 0.5f;
+			if (theSpeedMultiplier <= 0f || theSpeedMultiplier >= 1f) theSpeedMultiplier = theSpeedMultiplier <= 0f ? 0.01f : 0.5f;
+			int duration = theTicks > 0 ? theTicks : 300;
+			string id = Math.Abs(theSpeedMultiplier - 0.5f) < 0.0005f ? PlantChillStatusId : "pvz:core.plant_chill_" + ((int)Math.Round(theSpeedMultiplier * 1000.0)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+			lock (sLock)
+			{
+				if (!sDefs.ContainsKey(id)) sDefs[id] = CreatePlantChillDefinition(id, theSpeedMultiplier);
+			}
+			return ApplyStatus(p, id, duration, 1, theSource);
+		}
+
 		public static ModStatusDefinition RegisterStatus(ModStatusDefinition theDef)
 		{
 			if (theDef == null || string.IsNullOrEmpty(theDef.Id)) throw new ArgumentException("状态定义与 Id 不能为空");
@@ -365,24 +402,9 @@ namespace Lawn.Modding
 		/// <summary>由 Board 植物更新循环调用：结算植物状态（DoT/治疗/作用速率/着色），返回本帧执行 Plant.Update 的次数（0=抑制，小数速率累积，>1=加速，上限4）。</summary>
 		internal static int BeforePlantUpdate(Plant thePlant)
 		{
-			Runtime rt = null;
-			if (thePlant == null) return 1;
-			bool hasRuntime = sPlantRuntime.TryGetValue(thePlant, out rt);
-			bool chillActive = thePlant.mModChilledCounter > 0;
-			if (chillActive) thePlant.mModChilledCounter--;
-			float chillSpeed = chillActive ? Math.Max(0f, thePlant.mModChilledSpeedMultiplier) : 1f;
-			if (!hasRuntime || rt.Active.Count == 0)
-			{
-				if (!chillActive) return 1;
-				rt = sPlantRuntime.GetOrCreateValue(thePlant);
-				rt.SpeedCredit += chillSpeed;
-				int chilledUpdates = (int)Math.Floor(rt.SpeedCredit);
-				rt.SpeedCredit -= chilledUpdates;
-				chilledUpdates = Math.Max(0, Math.Min(4, chilledUpdates));
-				if (thePlant.mPlantHealth < 0 && chilledUpdates < 1) chilledUpdates = 1;
-				return chilledUpdates;
-			}
-			float speed = chillSpeed;
+			Runtime rt;
+			if (thePlant == null || !sPlantRuntime.TryGetValue(thePlant, out rt) || rt.Active.Count == 0) return 1;
+			float speed = 1f;
 			SexyColor? tint = null;
 			for (int i = rt.Active.Count - 1; i >= 0; i--)
 			{

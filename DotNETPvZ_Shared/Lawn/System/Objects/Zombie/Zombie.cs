@@ -2690,14 +2690,16 @@ namespace Lawn
                     this.ApplyChill(true);
                     return;
                 }
-                this.mZombieHeight = ZombieHeight.HEIGHT_IN_TO_POOL;
-                this.mInPool = true;
-                this.PoolSplash(true);
+				this.mZombieHeight = ZombieHeight.HEIGHT_IN_TO_POOL;
+				this.mInPool = true;
+				this.ReanimShowPrefix("Zombie_duckytube", 0);
+				this.PoolSplash(true);
             }
             else if (this.mInPool && !flag)
             {
-                this.mZombieHeight = ZombieHeight.HEIGHT_OUT_OF_POOL;
-                this.StartWalkAnim(0);
+				this.mZombieHeight = ZombieHeight.HEIGHT_OUT_OF_POOL;
+				this.ReanimShowPrefix("Zombie_duckytube", -1);
+				this.StartWalkAnim(0);
                 this.PoolSplash(false);
             }
             if (flag)
@@ -6374,6 +6376,40 @@ namespace Lawn
             }
             this.mHasHead = false;
             this.SetupReanimForLostHead();
+            // 自定义植物僵尸：模仿原版植物头僵尸——只摘下并销毁植物头挂件，不生成原版僵尸头掉落粒子。
+            if (this.mModZombieDefId > 0)
+            {
+                Lawn.Modding.ModZombieArchetypeDefinition modDef = Lawn.Modding.ModContentRegistry.GetZombieArchetype(this.mModZombieDefId);
+                System.Collections.Generic.List<Lawn.Modding.ModEntityAnimationBinding> modAnims = modDef != null ? Lawn.Modding.ModContentRegistry.ResolveZombieAnimations(modDef) : null;
+                bool hasCustomPlantHead = false;
+                if (modAnims != null)
+                {
+                    for (int mi = 0; mi < modAnims.Count; mi++)
+                    {
+                        Lawn.Modding.ModEntityAnimationBinding mb = modAnims[mi];
+                        if (mb != null && !string.IsNullOrWhiteSpace(mb.ParentTrack) && string.Equals(mb.ParentTrack.Trim(), "anim_head1", StringComparison.OrdinalIgnoreCase)) { hasCustomPlantHead = true; break; }
+                    }
+                }
+                if (hasCustomPlantHead)
+                {
+                    try
+                    {
+                        Reanimation modBody = this.mApp != null ? this.mApp.ReanimationTryToGet(this.mBodyReanimID) : null;
+                        if (modBody != null && modBody.TrackExists("anim_head1"))
+                        {
+                            ReanimatorTrackInstance headTrack = modBody.GetTrackInstanceByName("anim_head1");
+                            if (headTrack != null && headTrack.mAttachmentID != null)
+                            {
+                                Reanimation plantedHead = GlobalMembersAttachment.FindReanimAttachment(headTrack.mAttachmentID);
+                                GlobalMembersAttachment.AttachmentDetach(ref headTrack.mAttachmentID);
+                                if (plantedHead != null) plantedHead.ReanimationDie();
+                            }
+                        }
+                    }
+                    catch { }
+                    return;
+                }
+            }
             if (TodCommon.TestBit(theDamageFlags, 4))
             {
                 return;

@@ -863,8 +863,6 @@ namespace Lawn
 					if (modPlantDealt > 0) Lawn.Modding.ModContentRegistry.NotifyZombieBulletHit(modPlantDealt, plantTarget.mPlantHealth);
 					this.ApplyCustomZombiePlantHitEffects(modProjZombie, plantTarget);
 					plantTarget.mEatenFlashCountdown = Math.Max(plantTarget.mEatenFlashCountdown, 25);
-					this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
-					this.mApp.AddTodParticle(this.mPosX - 3f, this.mPosY + 17f, this.mRenderOrder + 1, ParticleEffect.PARTICLE_PEA_SPLAT);
 					this.Die();
 				}
 				return;
@@ -1039,8 +1037,8 @@ namespace Lawn
 					Lawn.Modding.ModPlantDamageApi.Apply(plant, projectileDef.mDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
 					Lawn.Modding.ModProjectileDefinition modLobPlantDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
 					if (modLobPlantDef != null && modLobPlantDef.FromZombie) this.ApplyCustomZombiePlantHitEffects(modLobPlantDef, plant);
+					else this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
 					plant.mEatenFlashCountdown = Math.Max(plant.mEatenFlashCountdown, 25);
-					this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
 				}
 				this.Die();
 				return;
@@ -1104,17 +1102,41 @@ namespace Lawn
 		}
 
 		
-		/// <summary>僵尸阵营自定义子弹命中植物后的植物版特效：冰冻减速与横向溅射伤害（含溅射目标的减速）。</summary>
+		/// <summary>僵尸阵营自定义子弹命中植物后的植物版特效：对应粒子/音效、状态减速（带染色）与横向溅射伤害（含溅射目标的减速）。</summary>
 		private void ApplyCustomZombiePlantHitEffects(Lawn.Modding.ModProjectileDefinition theDef, Plant theMainTarget)
 		{
 			if (theDef == null || !theDef.FromZombie || theMainTarget == null) return;
 			float chillMult = theDef.PlantChillSpeedMultiplier;
 			if (float.IsNaN(chillMult) || float.IsInfinity(chillMult) || chillMult <= 0f) chillMult = 0.5f;
 			if (chillMult > 1f) chillMult = 1f;
+			ParticleEffect particle = ParticleEffect.PARTICLE_PEA_SPLAT;
+			FoleyType impactSound = FoleyType.FOLEY_SPLAT;
+			switch (theDef.VisualType)
+			{
+				case 1: particle = ParticleEffect.PARTICLE_SNOWPEA_SPLAT; break;
+				case 2: particle = ParticleEffect.PARTICLE_CABBAGE_SPLAT; break;
+				case 3: particle = ParticleEffect.PARTICLE_MELONSPLASH; impactSound = FoleyType.FOLEY_MELONIMPACT; break;
+				case 5: particle = ParticleEffect.PARTICLE_WINTERMELON; impactSound = FoleyType.FOLEY_MELONIMPACT; break;
+				case 7: particle = ParticleEffect.PARTICLE_STAR_SPLAT; break;
+				case 10: impactSound = FoleyType.FOLEY_KERNEL_SPLAT; break;
+				case 12: particle = ParticleEffect.PARTICLE_BUTTER_SPLAT; impactSound = FoleyType.FOLEY_BUTTER; break;
+				default:
+					if (theDef.SplashRadius > 0f) { particle = ParticleEffect.PARTICLE_MELONSPLASH; impactSound = FoleyType.FOLEY_MELONIMPACT; }
+					break;
+			}
+			if (this.mApp != null)
+			{
+				try
+				{
+					this.mApp.PlayFoley(impactSound);
+					if (theDef.VisualType == 5) this.mApp.PlayFoley(FoleyType.FOLEY_FROZEN);
+					this.mApp.AddTodParticle((float)theMainTarget.mX + 30f, (float)theMainTarget.mY + 30f, this.mRenderOrder + 1, particle);
+				}
+				catch { }
+			}
 			if (theDef.PlantChillTicks > 0)
 			{
-				theMainTarget.mModChilledCounter = Math.Max(theMainTarget.mModChilledCounter, theDef.PlantChillTicks);
-				theMainTarget.mModChilledSpeedMultiplier = chillMult;
+				Lawn.Modding.ModStatusRegistry.ApplyPlantChill(theMainTarget, theDef.PlantChillTicks, chillMult, this);
 			}
 			if (theDef.SplashRadius > 0f && this.mBoard != null && this.mBoard.mPlants != null)
 			{
@@ -1128,15 +1150,9 @@ namespace Lawn
 					if (dealt > 0) Lawn.Modding.ModContentRegistry.NotifyZombieBulletHit(dealt, other.mPlantHealth);
 					if (theDef.PlantChillTicks > 0)
 					{
-						other.mModChilledCounter = Math.Max(other.mModChilledCounter, theDef.PlantChillTicks);
-						other.mModChilledSpeedMultiplier = chillMult;
+						Lawn.Modding.ModStatusRegistry.ApplyPlantChill(other, theDef.PlantChillTicks, chillMult, this);
 					}
 				}
-				try
-				{
-					if (this.mApp != null) this.mApp.AddTodParticle((float)theMainTarget.mX + 30f, (float)theMainTarget.mY + 30f, this.mRenderOrder + 1, ParticleEffect.PARTICLE_MELONSPLASH);
-				}
-				catch { }
 			}
 		}
 
