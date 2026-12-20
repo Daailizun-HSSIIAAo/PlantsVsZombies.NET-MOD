@@ -1529,7 +1529,9 @@ internal static bool TickPlant(Plant thePlant)
 			if (board == null || def == null || !def.IsActive) return null;
 			int row = Math.Max(0, Math.Min(4, theRow));
 			Zombie zombie = board.AddZombieInRow((ZombieType)GetZombieEffectiveBaseType(theArchetypeId), row, board.mCurrentWave);
-			if (zombie != null)
+			// ZombieAdded 事件（精英系统2 / 系统1动态怪规则 / 其它 MOD 拦截）可能在 AddZombieInRow 内已把该实例转化为精英；
+			// 仅在仍未被转化时套用调用方指定的基础原型，避免把刚抽中的精英覆盖回普通僵尸。
+			if (zombie != null && zombie.mModZombieDefId <= 0)
 			{
 				ApplyZombieArchetype(zombie, theArchetypeId);
 			}
@@ -1675,7 +1677,7 @@ internal static bool TickPlant(Plant thePlant)
 			float x = Math.Max(-100f, Math.Min(1000f, (float)thePixelX));
 			z.mPosX = x;
 			z.mX = (int)x;
-			ApplyZombieArchetype(z, theArchetypeId);
+			if (z.mModZombieDefId <= 0) ApplyZombieArchetype(z, theArchetypeId);
 			return z;
 		}
 
