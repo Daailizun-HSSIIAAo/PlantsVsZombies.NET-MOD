@@ -179,8 +179,15 @@ namespace Lawn.Modding
 					expect(zu0 == 0 && zu1 == 1 && zu2 == 1 && zr.mBodyHealth == 70 && zr.mChilledCounter >= 2, "zombie speed credit / DoT / chill regression");
 					expect(!zr.mModHasStatusTint && zr.mBodyHealth == 70, "zombie tint restored on expiry");
 				}
+				// 对象池复用回归：被冰瓜减速的旧植物销毁后，Plant 对象被池复用为新种下的植物时不得继承旧状态/染色/速度累积。
+				Plant chilledOld = NewPlant(300, 300, (int)SeedType.SEED_PEASHOOTER);
+				expect(ModStatusRegistry.ApplyPlantChill(chilledOld, 300, 0.5f) && ModStatusRegistry.HasStatus(chilledOld, ModStatusRegistry.PlantChillStatusId), "plant chill status can be applied for reuse regression");
+				ModStatusRegistry.ClearForReuse(chilledOld);
+				chilledOld.mPlantHealth = 300; chilledOld.mDead = false;
+				expect(!ModStatusRegistry.HasStatus(chilledOld, ModStatusRegistry.PlantChillStatusId) && ModStatusRegistry.GetActiveStatusIds(chilledOld).Length == 0 && ModStatusRegistry.BeforePlantUpdate(chilledOld) == 1,
+					"pooled plant reuse clears stale ice-melon chill status and speed credit (new plant is not ghost-slowed)");
 			}
-			catch (Exception ex) { failed++; failDetail = ex.GetType().Name + ": " + ex.Message; }
+			catch (Exception ex) { failed++; failDetail = ex.GetType().Name + ": " + ex.Message + " @ " + ex.StackTrace; }
 			finally
 			{
 				ModStatusEvents.StatusApplied -= onApplied;

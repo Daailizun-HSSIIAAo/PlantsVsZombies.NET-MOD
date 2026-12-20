@@ -351,6 +351,31 @@ namespace Lawn.Modding
 			for (int i = 0; i < removedIds.Length; i++) ModStatusEvents.RaiseRemoved(theEntity, removedIds[i]);
 		}
 
+		/// <summary>
+		/// 对象池复用（Plant.Reset / Zombie.Reset）时静默清空旧实例残留的状态、速度累积与着色，不发 Removed 事件。
+		/// 防止已被冰瓜减速/黄油定身/其它状态的旧植物销毁后，其 Plant 对象被池复用为新种下的植物时继承旧状态（空地上新植物也受之前弹道影响）。
+		/// </summary>
+		internal static void ClearForReuse(object theEntity)
+		{
+			Plant p = theEntity as Plant;
+			if (p != null)
+			{
+				Runtime rt;
+				if (!sPlantRuntime.TryGetValue(p, out rt)) return;
+				rt.Active.Clear(); rt.SpeedCredit = 0;
+				rt.TintApplied = false; rt.TintWasApplied = false; rt.TintColor = new SexyColor(255, 255, 255);
+				return;
+			}
+			Zombie z = theEntity as Zombie;
+			if (z != null)
+			{
+				Runtime zrt;
+				if (!sRuntime.TryGetValue(z, out zrt)) return;
+				zrt.Active.Clear(); zrt.SpeedCredit = 0; zrt.TintApplied = false; zrt.TintWasApplied = false; zrt.TintColor = new SexyColor(255, 255, 255);
+				ApplyColor(z, new SexyColor(255, 255, 255));
+			}
+		}
+
 		private static void ResetTint(object theEntity, Runtime rt, bool isPlant)
 		{
 			if (isPlant)

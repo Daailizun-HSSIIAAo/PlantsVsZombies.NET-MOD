@@ -593,7 +593,9 @@ namespace Lawn
 				{
 					Lawn.Modding.ModStatusRegistry.ApplyStatus(theZombie, modImpactDef.StatusEffectId, modImpactDef.StatusDurationTicks, 1, this);
 				}
-				if (modImpactDef.SplashRadius > 0f && this.mBoard != null)
+				// 只有植物阵营自定义子弹的僵尸命中有溅射；FromZombie 冰弹/西瓜的植物溅射在 ApplyCustomZombiePlantHitEffects 处理，
+				// 对空射击落到地面时绝不能再波及僵尸或残留伤害。
+				if (modImpactDef.SplashRadius > 0f && !modImpactDef.FromZombie && this.mBoard != null && this.mBoard.mZombies != null)
 				{
 					int splashDamage = modImpactDef.SplashDamage > 0 ? modImpactDef.SplashDamage : Math.Max(1, modImpactDef.Damage / 2);
 					for (int si = 0; si < this.mBoard.mZombies.Count; si++)

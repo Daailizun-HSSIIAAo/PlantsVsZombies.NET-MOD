@@ -55,6 +55,7 @@ namespace Lawn
         protected override void Reset()
         {
             Lawn.Modding.ModArmorApi.ReleaseOrphanedReferencesOnReset(this);
+            Lawn.Modding.ModStatusRegistry.ClearForReuse(this);
             base.Reset();
             this.lastPlayedReanimName = string.Empty;
             this.lastPlayedReanimLoopType = ReanimLoopType.REANIM_PLAY_ONCE;

@@ -40,6 +40,7 @@ namespace Lawn
         protected override void Reset()
         {
             base.Reset();
+            Lawn.Modding.ModStatusRegistry.ClearForReuse(this);
             this.lastPlayedBodyReanim_Name = string.Empty;
             this.lastPlayedBodyReanim_Type = ReanimLoopType.REANIM_PLAY_ONCE;
             this.lastPlayedBodyReanim_BlendTime = 0;

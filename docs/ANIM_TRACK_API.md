@@ -307,6 +307,8 @@ def.TrackRules = new List<ModTrackRule>
 
 **统一植物伤害与致命一击：** 僵尸子弹（平直/抛物线/溅射）、僵尸啃咬（`Zombie.EatPlant` 的两次 `TICKS_BETWEEN_EATS`）、植物状态 DoT 全部走 `ModPlantDamageApi.Apply`。植物生命扣到 **0** 也视为死亡：`Plant.Update` 改为 `mPlantHealth <= 0` 时调用 `Die()`，植物状态抑制/无更新次数时 `BeforePlantUpdate` 对 `<=0` 强制给1次更新兜底，修复子弹恰好把植物血量扣到0时卡住不死的问题；僵尸啃咬在同一统一入口后按其原逻辑立即判定击杀。
 
+**对象池复用必须清理状态：** `Plant.Reset` / `Zombie.Reset` 调用 `ModStatusRegistry.ClearForReuse`，静默清空旧实例残留的状态列表、速度累积、染色覆盖，不发 Removed 事件。修复旧植物被冰弹/冰西瓜命中销毁后，其 `Plant` 对象回到对象池再被新种下的植物复用时继承旧的冰冻减速/染色（空地上新植物像被之前的弹道命中）；同时自定义僵尸冰弹/西瓜落地空爆时不再对僵尸侧执行溅射（`FromZombie` 的植物溅射只在命中植物时由 `ApplyCustomZombiePlantHitEffects` 处理）。
+
 **玉米投手原版挂件双层轨道：** `REANIM_KERNELPULT` 同时含 `Cornpult_kernal` 与 `Cornpult_butter` 轨道；Attach 后须默认隐藏 `Cornpult_butter`（示例通过 `TrackRules` 的 `TrackPrefix="Cornpult_butter", Hide=true`）。`ModEntityAnimationApi.SetAttachmentTrackPrefixRenderGroup(entity,parentTrack,prefix,renderGroup)` 可只切换挂件层：本次攻击投玉米粒时显示 `Cornpult_kernal` 隐藏 `Cornpult_butter`，抽中黄油时反过来显示黄油层，投出后恢复玉米粒层。示例玉米投手僵尸每次攻击 1/4 概率改用黄油子弹（`VisualType=12, Damage=40, PlantButterTicks=400, Lobbed=true`），否则仍为玉米粒子弹（`VisualType=10, Damage=20`）。
 
 「自定义子弹抛射行为自检」：**7 passed**（范围见上节）。原版式抛物线物理与落地/碰撞/格子高度使用引擎 `UpdateLobMotion()` 真实路径；自动瞄准与旋转仅为初始化覆盖，无窗口环境未对真实关卡渲染逐帧目测。
