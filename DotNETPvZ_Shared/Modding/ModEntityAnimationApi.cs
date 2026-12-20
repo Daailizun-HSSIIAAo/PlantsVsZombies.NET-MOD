@@ -70,6 +70,12 @@ namespace Lawn.Modding
 						if (!(effect.mEffectID is Reanimation)) continue;
 						TodCommon.TodScaleRotateTransformMatrix(ref effect.mOffset.mMatrix, spec.OffsetX, spec.OffsetY, spec.RotationRadians, spec.ScaleX, spec.ScaleY);
 					}
+					// 立即把刚写回的 offset 与父轨道当前矩阵合成到子重动画 mOverlayMatrix；
+					// 预览/暂停界面不一定再跑父重动画 Update，若只改 offset 会继续用旧的未镜像矩阵朝右。
+					int trackIndex = parent.FindTrackIndex(kv.Key);
+					SexyTransform2D parentOverlay;
+					parent.GetAttachmentOverlayMatrix(trackIndex, out parentOverlay);
+					attachment.SetMatrix(ref parentOverlay);
 				}
 			}
 			catch { }
