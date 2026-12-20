@@ -907,7 +907,9 @@ namespace Lawn
 			this.mPosY += this.mVelY;//3f * 
 			this.mPosZ += this.mVelZ;//3f * 
 			bool flag = this.mVelZ < 0f;
-			if (flag && (this.mProjectileType == ProjectileType.PROJECTILE_BASKETBALL || this.mProjectileType == ProjectileType.PROJECTILE_COBBIG))
+			Lawn.Modding.ModProjectileDefinition customRisingLob = Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType) ? Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType) : null;
+			bool customLobRising = customRisingLob != null && customRisingLob.Lobbed;
+			if (flag && (this.mProjectileType == ProjectileType.PROJECTILE_BASKETBALL || this.mProjectileType == ProjectileType.PROJECTILE_COBBIG || customLobRising))
 			{
 				return;
 			}
@@ -938,6 +940,16 @@ namespace Lawn
 				{
 					num = -60f;
 				}
+				else if (Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
+				{
+					Lawn.Modding.ModProjectileDefinition customLobDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+					if (customLobDef != null && customLobDef.Lobbed)
+					{
+						float landing = customLobDef.LobLandingHeight;
+						if (float.IsNaN(landing) || float.IsInfinity(landing)) landing = -25f;
+						num = landing;
+					}
+				}
 				if (this.mBoard.mPlantRow[this.mRow] == PlantRowType.PLANTROW_POOL)
 				{
 					num += 40f;
@@ -949,7 +961,9 @@ namespace Lawn
 			}
 			Plant plant = null;
 			Zombie zombie = null;
-			if (this.mProjectileType == ProjectileType.PROJECTILE_BASKETBALL || this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA)
+			Lawn.Modding.ModProjectileDefinition customLobTargetDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+			bool customLobFromZombie = customLobTargetDef != null && customLobTargetDef.Lobbed && customLobTargetDef.FromZombie;
+			if (this.mProjectileType == ProjectileType.PROJECTILE_BASKETBALL || this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA || customLobFromZombie)
 			{
 				plant = this.FindCollisionTargetPlant();
 			}

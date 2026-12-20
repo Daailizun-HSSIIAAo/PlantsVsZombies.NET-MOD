@@ -156,6 +156,47 @@ ModEntityAnimationApi.PlayAttachmentAnimation(zombie, "anim_head1", "anim_idle",
 
 附件层播放说明：`PlayAttachmentAnimation` 只对主体 `ParentTrack` 挂点上的直接附件生效，不会命中僵尸身体上同名的 `anim_idle` 等轨道；`animRate=0` 沿用附件当前速率/原生 FPS。原版投手植物的 `REANIM_CABBAGEPULT / REANIM_KERNELPULT / REANIM_MELONPULT / REANIM_WINTER_MELON` 原生带 `anim_shooting` 投掷动作层和 `anim_idle`；Behaviour 可按原版节奏（约卷心菜32、玉米30、西瓜/冰西瓜36 tick）先播放 `anim_shooting`，到出手帧再生成子弹，然后切回 `anim_idle`。这只继承原版**投掷动画**；自定义子弹的飞行轨迹仍由子弹/弹道行为决定（默认直线或自定义 `ModProjectileBehaviour`）。
 
+## 自定义子弹抛射（抛物线）与旋转动画
+
+`ModProjectileDefinition` 新增原生抛物线弹道字段，不使用脚本逐帧硬改坐标，而是复用引擎的 `MOTION_LOBBED` 物理与碰撞/落地/格子高度处理：
+
+| 字段 | 默认 | 含义 |
+|---|---:|---|
+| `Lobbed` | `false` | `true` 启用自动瞄准的反阵营抛物线弹道；默认关闭，既有直线子弹不受影响 |
+| `LobFlightTicks` | `120` | 到目标的标称水平飞行 tick，水平速度 `distance / ticks` |
+| `LobRiseSpeed` | `7` | 初始上抛速度绝对值（`mVelZ` 初始为负向上） |
+| `LobGravity` | `0.115` | 每 tick 垂直加速度（正数向下）；与 RiseSpeed 决定弧度/滞空 |
+| `LobLandingHeight` | `-25` | 下降阶段开始检查碰撞的 `posZ` 高度阈值（越接近 0 越低） |
+| `LobTargetOffsetX / Y` | `0` | 自动目标落点的像素偏移/高度差修正 |
+| `LobFallbackDistance` | `700` | 本行没有目标时的水平兜底落点距离（FromZombie 向左，否则向右） |
+| `InitialRotationDegrees` | `0` | 自定义子弹初始旋转角度（度） |
+| `SpinDegreesPerTick` | `0` | 每 tick 旋转角速度（度；负值逆时针），由原版绘制管线旋转精灵 |
+
+自动瞄准规则（初始化时快照，之后飞行中不追踪）：`FromZombie = true` 时瞄准同一行、位于发射点左侧最近的存活植物（排除死亡/其它行）；`FromZombie = false` 时瞄准同一行、位于右侧最近的存活僵尸。`LobTargetOffsetX/Y` 会叠加到目标点；随后在传递 `Behaviour.OnInitialize` 之前写入 `mMotionType = MOTION_LOBBED`、`mVelX/mVelY/mVelZ/mAccZ`，所以 Behaviour 可以读取或进一步覆盖速度。`FromZombie=true` 的自定义抛射物在下降至落地阈值后使用 `FindCollisionTargetPlant()` 命中植物并结算原版 `ModPlantDamageApi`；植物阵营抛射物走原版 `DoImpact(zombie)`，可继续带 Splash/Pierce/Lifetime 等数据字段。上升阶段（`mVelZ < 0`）不会误触碰撞；到 `LobLandingHeight` 后才开始检查并最终落地销毁。
+
+```csharp
+// 僵尸阵营投手子弹：自动向左抛向最近植物，并自旋翻滚
+ModProjectileDefinition cabbage = new ModProjectileDefinition
+{
+    Id = "shot.cabbage", Name = "卷心菜子弹", VisualType = 0, Damage = 40, FromZombie = true,
+    TintR = 120, TintG = 220, TintB = 120,
+    Lobbed = true, LobFlightTicks = 120f, LobRiseSpeed = 7f, LobGravity = 0.115f, LobLandingHeight = -25f,
+    InitialRotationDegrees = 30f, SpinDegreesPerTick = -1.5f
+};
+ModContentRegistry.RegisterProjectile(cabbage);
+```
+
+AddAll 构建器对应方法：
+
+```csharp
+AddAll.Content.Projectile("my_mod.lob_bomb").Name("抛射炸弹").Damage(60).FromZombie()
+    .Lob(flightTicks: 120f, riseSpeed: 7f, gravity: 0.115f, landingHeight: -25f, targetOffsetX: 0f, targetOffsetY: 0f, fallbackDistance: 700f)
+    .Spin(initialDegrees: 30f, degreesPerTick: -1.5f)
+    .Register();
+```
+
+自定义原生自检 **7 passed**：僵尸阵营自动瞄准左侧最近植物、偏移/初速度/重力、前 10 tick 上升抛物线且 posZ 变负、初始旋转与角速度、无目标兜底距离、植物阵营自动瞄准右侧最近存活僵尸、Lob 初始化早于 `Behaviour.OnInitialize`、定义字段。
+
 ## 定义级规则 `ModTrackRule`
 
 ```csharp
@@ -187,3 +228,5 @@ def.TrackRules = new List<ModTrackRule>
 `LAWN.exe --mod-verify` 内置「动画轨道控制 API 自检」：**30 passed**，覆盖查询、单轨/前缀显隐、渲染组与 ShowOnly、图像缺失降级、单轨/整体色、变速/循环/播放/帧层、定义级规则、僵尸与植物施加、载档重施加、附件挂接脱离、卸载保持。
 
 「自定义实体动画 API 自检」：**16 passed**，覆盖自定义重动画注册/轨道查询、`SetBodyAnimation` 替换僵尸与植物主体、`AttachAnimation` 挂接自定义头部及偏移/镜像/旋转、附件层轨道查询与 `PlayAttachmentAnimation` 投掷层→待机层切换、二次替换回收旧轨道/旧附件、定义级 `Animations` 在 `ApplyZombieArchetype` / `InitPlant` 的集成、子精英继承、非法轨道/Id 安全拒绝。
+
+「自定义子弹抛射行为自检」：**7 passed**（范围见上节）。原版式抛物线物理与落地/碰撞/格子高度使用引擎 `UpdateLobMotion()` 真实路径；自动瞄准与旋转仅为初始化覆盖，无窗口环境未对真实关卡渲染逐帧目测。

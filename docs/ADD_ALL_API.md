@@ -218,7 +218,7 @@ AddAllContentApi.RegisterAlmanacEntry(new ModAlmanacEntry
 
 ### 3.6 新增僵尸/植物的自定义动画（可选）
 
-`ModPlantDefinition.Animations` 与 `ModZombieArchetypeDefinition.Animations` 接受 `List<ModEntityAnimationBinding>`：可把主体替换为 `ModReanimRegistry` 注册的自定义重动画或原版 `ReanimationType` 名，并把多个自定义/原版重动画挂到主体轨道作为头部、手臂、武器等附件，支持偏移、缩放、旋转、播放轨道、循环方式与速度。AddAll 构建器提供 `.Animation(binding)`、`.BodyAnimation(id, ...)`、`.AttachAnimation(parentTrack, id, dx, dy, playTrack, loopType, animRate, scaleX, scaleY, rotationDegrees)`；运行时可用 `ModEntityAnimationApi.SetBodyAnimation / AttachAnimation / ApplyBindings`。详见 [ANIM_TRACK_API.md](ANIM_TRACK_API.md)。
+`ModPlantDefinition.Animations` 与 `ModZombieArchetypeDefinition.Animations` 接受 `List<ModEntityAnimationBinding>`：可把主体替换为 `ModReanimRegistry` 注册的自定义重动画或原版 `ReanimationType` 名，并把多个自定义/原版重动画挂到主体轨道作为头部、手臂、武器等附件，支持偏移、缩放、旋转、播放轨道、循环方式与速度。AddAll 构建器提供 `.Animation(binding)`、`.BodyAnimation(id, ...)`、`.AttachAnimation(parentTrack, id, dx, dy, playTrack, loopType, animRate, scaleX, scaleY, rotationDegrees)`；运行时可用 `ModEntityAnimationApi.SetBodyAnimation / AttachAnimation / ApplyBindings`。自定义子弹可用 `.Lob(...)`/`.Lobbed()` 启用抛物线抛射、`.Spin(initialDegrees, degreesPerTick)` 设置自旋动画；详见 [ANIM_TRACK_API.md](ANIM_TRACK_API.md)。
 
 ---
 

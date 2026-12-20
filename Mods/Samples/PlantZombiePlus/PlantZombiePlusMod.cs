@@ -63,10 +63,10 @@ namespace PlantZombiePlus
 				// ---------- 1) 六种植物僵尸专属子弹（仅用公开 ModProjectileDefinition） ----------
 				int snowShot = RegisterProjectile("shot.snow_pea", "寒冰豌豆弹", 1, 20, true, 150, 220, 255, true);
 				int repeaterShot = RegisterProjectile("shot.repeater_pea", "双发豌豆弹", 0, 20, true, 150, 245, 140, false);
-				int cabbageShot = RegisterProjectile("shot.cabbage", "卷心菜子弹", 0, 40, true, 120, 220, 120, false);
-				int kernelShot = RegisterProjectile("shot.kernel", "玉米粒子弹", 0, 20, true, 255, 225, 100, false);
-				int melonShot = RegisterProjectile("shot.melon", "西瓜子弹", 0, 80, true, 90, 200, 90, false);
-				int winterMelonShot = RegisterProjectile("shot.winter_melon", "冰西瓜子弹", 1, 80, true, 150, 220, 255, true);
+				int cabbageShot = RegisterProjectile("shot.cabbage", "卷心菜子弹", 0, 40, true, 120, 220, 120, false, true, 30f, -1.5f);
+				int kernelShot = RegisterProjectile("shot.kernel", "玉米粒子弹", 0, 20, true, 255, 225, 100, false, true, 0f, -2f);
+				int melonShot = RegisterProjectile("shot.melon", "西瓜子弹", 0, 80, true, 90, 200, 90, false, true, 20f, -1f);
+				int winterMelonShot = RegisterProjectile("shot.winter_melon", "冰西瓜子弹", 1, 80, true, 150, 220, 255, true, true, 20f, -1f);
 
 				// ---------- 2) 手持防具（Hand 槽；铁门/铁桶/组合均使用原版门的轨道或桶的桶轨道） ----------
 				ModArmorDefinition door = ModArmorRegistry.RegisterArmor(new ModArmorDefinition
@@ -181,12 +181,13 @@ namespace PlantZombiePlus
 			}
 		}
 
-		private static int RegisterProjectile(string theId, string theName, int theVisualType, int theDamage, bool theFromZombie, int theR, int theG, int theB, bool theChill)
+		private static int RegisterProjectile(string theId, string theName, int theVisualType, int theDamage, bool theFromZombie, int theR, int theG, int theB, bool theChill, bool theLobbed = false, float theInitialRotationDegrees = 0f, float theSpinDegreesPerTick = 0f)
 		{
 			ModContentRegistry.RegisterProjectile(new ModProjectileDefinition
 			{
 				Id = theId, Name = theName, VisualType = theVisualType, Damage = theDamage, FromZombie = theFromZombie,
-				TintR = theR, TintG = theG, TintB = theB, Chill = theChill
+				TintR = theR, TintG = theG, TintB = theB, Chill = theChill,
+				Lobbed = theLobbed, InitialRotationDegrees = theInitialRotationDegrees, SpinDegreesPerTick = theSpinDegreesPerTick
 			});
 			int id;
 			if (!ModContentRegistry.TryGetProjectileTypeById(ModId + ":" + theId, out id)) throw new InvalidOperationException("子弹注册查找失败: " + theId);
@@ -298,6 +299,8 @@ namespace PlantZombiePlus
 				if (hi >= 2)
 				{
 					check(theNewSpecs[hi].ThrowAnimationTrack == "anim_shooting" && theNewSpecs[hi].ThrowWindupTicks >= 29 && theNewSpecs[hi].PlantHeadPlayTrack == "anim_idle", theNewSpecs[hi].Key + " plays original pult throw (anim_shooting) then returns to anim_idle");
+					ModProjectileDefinition pdef = theNewSpecs[hi].ProjectileType >= 0 ? ModContentRegistry.GetProjectileDefinition(theNewSpecs[hi].ProjectileType) : null;
+					check(pdef != null && pdef.Lobbed && pdef.FromZombie && Math.Abs(pdef.SpinDegreesPerTick) > 0.001f && pdef.LobFlightTicks > 0f, theNewSpecs[hi].Key + " projectile uses lobbed arc + self spin");
 				}
 			}
 			WriteLog("示例自检: " + (failed == 0 ? "PASS" : "FAIL") + " (" + passed + " passed, " + failed + " failed)" + (firstFail != null ? " firstFail=" + firstFail : ""));

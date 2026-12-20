@@ -67,6 +67,27 @@ namespace Lawn.Modding
 		public string StatusEffectId;
 		/// <summary>状态持续时间覆盖（&lt;=0 用状态定义默认值）。</summary>
 		public int StatusDurationTicks;
+		// ---- 自定义抛射/旋转动画（默认关闭，保持既有直线弹道与原版行为） ----
+		/// <summary>true=启用原版式抛物线抛射：自动瞄准本行最近的相反阵营目标（FromZombie 向左找植物，否则向右找僵尸），按 LobFlightTicks/RiseSpeed/Gravity 飞行。</summary>
+		public bool Lobbed;
+		/// <summary>到自动目标的标称水平飞行 tick（默认 120）；决定水平速度，实际落地由抛物线物理与 LobLandingHeight 决定。</summary>
+		public float LobFlightTicks = 120f;
+		/// <summary>初始向上速度绝对值（默认 7；posZ 向负方向上升）；与 LobGravity 共同决定弧度与滞空时间。</summary>
+		public float LobRiseSpeed = 7f;
+		/// <summary>每 tick 垂直加速度（默认 0.115；正数使抛射物下降）。</summary>
+		public float LobGravity = 0.115f;
+		/// <summary>下降阶段允许碰撞/落地的 posZ 阈值（默认 -25；越接近 0 越低）。</summary>
+		public float LobLandingHeight = -25f;
+		/// <summary>自动目标 X 偏移（像素；可在目标前后微调落点）。</summary>
+		public float LobTargetOffsetX;
+		/// <summary>自动目标 Y/高度差偏移（像素；正数需要更高弧度/更早上抛）。</summary>
+		public float LobTargetOffsetY;
+		/// <summary>本行没有目标时的默认水平落点距离（像素，默认 700；FromZombie 向左，否则向右）。</summary>
+		public float LobFallbackDistance = 700f;
+		/// <summary>自定义子弹初始旋转角度（度；0=不旋转）。</summary>
+		public float InitialRotationDegrees;
+		/// <summary>自定义子弹每 tick 旋转角度（度；负值逆时针，0=不旋转）。</summary>
+		public float SpinDegreesPerTick;
 		/// <summary>可选的行为对象（模仿 Lawn.Projectile 生命周期方法）；为 null 时使用纯数据驱动。</summary>
 		public ModProjectileBehaviour Behaviour;
 	}
@@ -1776,9 +1797,79 @@ internal static void TickZombie(Zombie theZombie)
 		{
 			if (theProjectile == null) return;
 			ModProjectileDefinition def;
-			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.Behaviour == null) return;
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null) return;
+			if (def.Lobbed) InitializeProjectileLob(theProjectile, def);
+			if (def.InitialRotationDegrees != 0f || def.SpinDegreesPerTick != 0f)
+			{
+				if (Finite(def.InitialRotationDegrees)) theProjectile.mRotation = def.InitialRotationDegrees * (float)Math.PI / 180f;
+				if (Finite(def.SpinDegreesPerTick)) theProjectile.mRotationSpeed = def.SpinDegreesPerTick * (float)Math.PI / 180f;
+			}
+			if (def.Behaviour == null) return;
 			try { def.Behaviour.OnInitialize(GetProjectileContext(theProjectile)); }
 			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnInitialize", ex); }
+		}
+
+		private static bool Finite(float v) { return !float.IsNaN(v) && !float.IsInfinity(v); }
+
+		/// <summary>为声明 Lobbed 的自定义子弹初始化原版式抛物线：自动瞄准本行最近相反阵营目标并设置初速度/重力。</summary>
+		internal static void InitializeProjectileLob(Projectile theProjectile, ModProjectileDefinition theDef)
+		{
+			if (theProjectile == null || theDef == null || !theDef.Lobbed) return;
+			try
+			{
+				float startX = theProjectile.mPosX;
+				float startY = theProjectile.mPosY;
+				float direction = theDef.FromZombie ? -1f : 1f;
+				float fallback = Finite(theDef.LobFallbackDistance) && Math.Abs(theDef.LobFallbackDistance) >= 40f ? Math.Abs(theDef.LobFallbackDistance) : 700f;
+				float targetX = startX + direction * fallback;
+				float targetY = startY;
+				Board board = theProjectile.mBoard;
+				if (theDef.FromZombie)
+				{
+					Plant best = null;
+					if (board != null && board.mPlants != null)
+					{
+						for (int i = 0; i < board.mPlants.Count; i++)
+						{
+							Plant p = board.mPlants[i];
+							if (p == null || p.mDead || p.mRow != theProjectile.mRow) continue;
+							if (p.mX <= startX && (best == null || p.mX > best.mX)) best = p;
+						}
+					}
+					if (best != null) { targetX = best.mX; targetY = best.mY; }
+				}
+				else
+				{
+					Zombie best = null;
+					if (board != null && board.mZombies != null)
+					{
+						for (int i = 0; i < board.mZombies.Count; i++)
+						{
+							Zombie z = board.mZombies[i];
+							if (z == null || z.mDead || z.mRow != theProjectile.mRow) continue;
+							if (z.mX + 40f >= startX && (best == null || z.mX < best.mX)) best = z;
+						}
+					}
+					if (best != null)
+					{
+						targetX = best.mX + 40f;
+						try { TRect r = best.GetZombieRect(); targetY = r.mY; } catch { targetY = startY; }
+					}
+				}
+				if (Finite(theDef.LobTargetOffsetX)) targetX += theDef.LobTargetOffsetX;
+				if (Finite(theDef.LobTargetOffsetY)) targetY += theDef.LobTargetOffsetY;
+				float distance = targetX - startX;
+				if (Math.Abs(distance) < 40f) distance = direction * 40f;
+				float ticks = Finite(theDef.LobFlightTicks) && theDef.LobFlightTicks >= 1f ? theDef.LobFlightTicks : 120f;
+				float rise = Finite(theDef.LobRiseSpeed) && theDef.LobRiseSpeed > 0.0001f ? theDef.LobRiseSpeed : 7f;
+				float gravity = Finite(theDef.LobGravity) && theDef.LobGravity > 0.0001f ? theDef.LobGravity : 0.115f;
+				theProjectile.mMotionType = ProjectileMotion.MOTION_LOBBED;
+				theProjectile.mVelX = distance / ticks;
+				theProjectile.mVelY = 0f;
+				theProjectile.mVelZ = -rise + (targetY - startY) / ticks;
+				theProjectile.mAccZ = gravity;
+			}
+			catch (Exception ex) { LogBehaviourError("ProjectileLob.Initialize", ex); }
 		}
 
 		internal static void DispatchProjectileUpdate(Projectile theProjectile)

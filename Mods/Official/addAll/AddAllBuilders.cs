@@ -81,6 +81,17 @@ namespace PvZ.Modding.AddAll
 		public ProjectileBuilder Pierce(int additionalTargets) { this.mDef.PierceCount = Math.Max(0, additionalTargets); return this; }
 		public ProjectileBuilder Lifetime(int ticks) { this.mDef.LifetimeTicks = Math.Max(0, ticks); return this; }
 		public ProjectileBuilder AppliesStatus(string statusId, int durationTicks = -1) { this.mDef.StatusEffectId = statusId; this.mDef.StatusDurationTicks = durationTicks; return this; }
+		/// <summary>启用/关闭原版式抛物线抛射（自动瞄准本行最近相反阵营目标）。</summary>
+		public ProjectileBuilder Lobbed(bool v = true) { this.mDef.Lobbed = v; return this; }
+		/// <summary>启用抛物线并设置参数：标称水平飞行tick、上抛初速、每tick重力加速度、下降落地posZ阈值、目标X/Y偏移、无目标兜底距离。</summary>
+		public ProjectileBuilder Lob(float flightTicks = 120f, float riseSpeed = 7f, float gravity = 0.115f, float landingHeight = -25f, float targetOffsetX = 0f, float targetOffsetY = 0f, float fallbackDistance = 700f)
+		{
+			this.mDef.Lobbed = true; this.mDef.LobFlightTicks = flightTicks; this.mDef.LobRiseSpeed = riseSpeed; this.mDef.LobGravity = gravity;
+			this.mDef.LobLandingHeight = landingHeight; this.mDef.LobTargetOffsetX = targetOffsetX; this.mDef.LobTargetOffsetY = targetOffsetY; this.mDef.LobFallbackDistance = fallbackDistance;
+			return this;
+		}
+		/// <summary>自定义子弹旋转表现：初始角度（度）与每tick旋转角度（度）。</summary>
+		public ProjectileBuilder Spin(float initialDegrees = 0f, float degreesPerTick = 0f) { this.mDef.InitialRotationDegrees = initialDegrees; this.mDef.SpinDegreesPerTick = degreesPerTick; return this; }
 		public ProjectileBuilder Behaviour(ModProjectileBehaviour v) { this.mDef.Behaviour = v; return this; }
 		public ProjectileHandle Register()
 		{
