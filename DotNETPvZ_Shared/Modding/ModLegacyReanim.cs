@@ -21,11 +21,11 @@ namespace Lawn.Modding
 		private const uint CompiledCookie = 0xDEADFED4u;
 		private const uint CompiledSchema = 0xB393B4C0u;
 		private const float Missing = -10000f;
-		private const int MaxTracks = 100;
-		private const int MaxFramesPerTrack = 4096;
+		// 原版 compiled 数据中存在 >100 轨道（TreeOfWisdom 109）与重复轨道名（多个 attacher/石块叠层），legacy 解析按原始数据保留。
+		private const int MaxTracks = 256;
+		private const int MaxFramesPerTrack = short.MaxValue;
 		private const int MaxStringBytes = 1024 * 1024;
 		private const int MaxPayloadBytes = 64 * 1024 * 1024;
-		private const float MaxDurationSeconds = 60f;
 
 		private static readonly float[] DefaultValues = { 0f, 0f, 0f, 0f, 1f, 1f, 0f, 1f };
 
@@ -182,16 +182,13 @@ namespace Lawn.Modding
 
 		private static void ValidateTracks(IList<RawTrack> tracks, float fps)
 		{
-			HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			for (int i = 0; i < tracks.Count; i++)
 			{
 				RawTrack t = tracks[i];
 				if (t == null) throw new ArgumentException("reanim track " + i + " is null");
 				string name = (t.Name ?? string.Empty).Trim(); t.Name = name;
 				if (name.Length == 0) throw new ArgumentException("reanim track " + i + " name is empty");
-				if (!names.Add(name)) throw new ArgumentException("reanim duplicate track name '" + name + "'");
 				if (t.Frames == null || t.Frames.Count < 1 || t.Frames.Count > MaxFramesPerTrack) throw new ArgumentException("reanim track '" + name + "' frame count outside 1.." + MaxFramesPerTrack);
-				if ((float)((double)t.Frames.Count / fps) > MaxDurationSeconds + 0.0001f) throw new ArgumentException("reanim track '" + name + "' exceeds " + MaxDurationSeconds + " seconds");
 			}
 		}
 
@@ -344,7 +341,6 @@ namespace Lawn.Modding
 				c.Take(8);
 				uint frames = c.U32();
 				if (frames < 1 || frames > MaxFramesPerTrack) throw new ArgumentException("compiled reanim: track " + t + " frame count " + frames + " is outside 1.." + MaxFramesPerTrack);
-				if ((float)((double)frames / fps) > MaxDurationSeconds + 0.0001f) throw new ArgumentException("compiled reanim: track " + t + " exceeds " + MaxDurationSeconds + " seconds");
 				counts[t] = (int)frames;
 			}
 			RawTrack[] tracks = new RawTrack[counts.Length];

@@ -108,6 +108,16 @@ namespace Lawn.Modding
 					"raw XML omitted fields inherit + bare ampersand text");
 				Expect(r2.mScaleX == 0.5f && r2.mScaleY == 0.5f && Math.Abs(r2.mAlpha - 0.25f) < 0.001f && r2.mImageName == "IMAGE_RAWGLOW" && rawSource[1].Name == "glow",
 					"raw XML second track");
+				// 真实原版 compiled 数据包含重复轨道名（多 attacher/叠层部件）与 >100 轨道（TreeOfWisdom 109）；legacy 必须保留原样。
+				StringBuilder many = new StringBuilder("<fps>12</fps>\n");
+				for (int i = 0; i < 109; i++)
+				{
+					many.Append("<track><name>").Append(i == 108 ? "track_0" : "track_" + i).Append("</name><t><i>IMAGE_X</i></t></track>\n");
+				}
+				ReanimatorDefinition manyEngine; List<ModReanimTrackDef> manySource;
+				ModLegacyReanim.Parse(Encoding.UTF8.GetBytes(many.ToString()), ".reanim", out manyEngine, out manySource);
+				Expect(manyEngine.mTrackCount == 109 && manyEngine.mTracks.Length == 109 && manySource.Count == 109 && manyEngine.mTracks[0].mName == "track_0" && manyEngine.mTracks[108].mName == "track_0",
+					"legacy preserves duplicate track names and >100 tracks (native track instances grow dynamically)");
 
 				// ---- 2) PC compiled binary compressed / uncompressed ----
 				byte[] payload = BuildRawCompiledPayload(); byte[] compiled = BuildPcCompiled();

@@ -90,10 +90,17 @@ namespace Sexy.TodLib
         }
 
 
-        private Reanimation()
-        {
-            this.Reset();
-        }
+		private Reanimation()
+		{
+			this.Reset();
+		}
+
+		private void EnsureTrackCapacity(int theTrackCount)
+		{
+			if (theTrackCount <= this.mTrackInstances.Length) return;
+			int newSize = Math.Max(theTrackCount, this.mTrackInstances.Length * 2);
+			Array.Resize(ref this.mTrackInstances, newSize);
+		}
 
 
         public void ReanimationInitialize(float theX, float theY, int theDefinition)
@@ -103,9 +110,10 @@ namespace Sexy.TodLib
             this.SetPosition(theX, theY);
             this.mAnimRate = this.mDefinition.mFPS;
             this.mLastFrameTime = -1f;
-            if (this.mDefinition.mTrackCount != 0)
-            {
-                this.mFrameCount = this.mDefinition.mTracks[0].mTransformCount;
+			if (this.mDefinition.mTrackCount != 0)
+			{
+				this.EnsureTrackCapacity((int)this.mDefinition.mTrackCount);
+				this.mFrameCount = this.mDefinition.mTracks[0].mTransformCount;
                 for (int i = 0; i < (int)this.mDefinition.mTrackCount; i++)
                 {
                     ReanimatorTrackInstance newReanimatorTrackInstance = ReanimatorTrackInstance.GetNewReanimatorTrackInstance();
@@ -126,9 +134,10 @@ namespace Sexy.TodLib
             this.SetPosition(theX, theY);
             this.mAnimRate = theDefinition.mFPS;
             this.mLastFrameTime = -1f;
-            if (theDefinition.mTrackCount != 0)
-            {
-                this.mFrameCount = theDefinition.mTracks[0].mTransformCount;
+			if (theDefinition.mTrackCount != 0)
+			{
+				this.EnsureTrackCapacity((int)theDefinition.mTrackCount);
+				this.mFrameCount = theDefinition.mTracks[0].mTransformCount;
                 for (int i = 0; i < (int)theDefinition.mTrackCount; i++)
                 {
                     this.mTrackInstances[i] = ReanimatorTrackInstance.GetNewReanimatorTrackInstance();
