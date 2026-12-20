@@ -52,6 +52,23 @@ namespace Lawn.Modding
 						Id = "capture_lob", Name = "CaptureLob", VisualType = 0, Damage = 10, FromZombie = true, Lobbed = true,
 						LobFlightTicks = 100f, LobRiseSpeed = 8f, LobGravity = 0.1f, Behaviour = capture
 					});
+					int melonFx = ModContentRegistry.RegisterProjectile(new ModProjectileDefinition { Id = "melon_fx", Name = "MelonFx", VisualType = 3, Damage = 80, FromZombie = true, Lobbed = true, SplashRadius = 100f, SplashDamage = 26 });
+					int winterFx = ModContentRegistry.RegisterProjectile(new ModProjectileDefinition { Id = "winter_fx", Name = "WinterFx", VisualType = 5, Damage = 80, FromZombie = true, Lobbed = true, SplashRadius = 100f, SplashDamage = 26, PlantChillTicks = 300, PlantChillSpeedMultiplier = 0.5f });
+					Func<int, Plant> makeFxPlant = delegate(int x)
+					{
+						Plant p = (Plant)FormatterServices.GetUninitializedObject(typeof(Plant)); p.mDead = false; p.mRow = 1; p.mPlantCol = x / 80; p.mX = x; p.mY = 200; p.mPlantHealth = 300; p.mPlantMaxHealth = 300; p.mSeedType = SeedType.SEED_PEASHOOTER; return p;
+					};
+					Plant mL = makeFxPlant(120), mM = makeFxPlant(200), mR = makeFxPlant(280);
+					Board fxBoard = (Board)FormatterServices.GetUninitializedObject(typeof(Board)); fxBoard.mPlants = new List<Plant> { mL, mM, mR };
+					Projectile fxProj = MakeProjectile(melonFx, fxBoard, 200f, 200f, 1); fxProj.mApp = null; fxProj.mRenderOrder = 0; fxProj.mDamageRangeFlags = 0;
+					System.Reflection.MethodInfo fxMethod = typeof(Projectile).GetMethod("ApplyCustomZombiePlantHitEffects", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+					if (fxMethod != null) fxMethod.Invoke(fxProj, new object[] { ModContentRegistry.GetProjectileDefinition(melonFx), mM });
+					Expect(fxMethod != null && mL.mPlantHealth == 274 && mM.mPlantHealth == 300 && mR.mPlantHealth == 274, "melon splash damages both left and right adjacent plants immediately (26 each)");
+					Plant wL = makeFxPlant(120), wM = makeFxPlant(200), wR = makeFxPlant(280);
+					fxBoard.mPlants = new List<Plant> { wL, wM, wR }; fxProj.mProjectileType = (ProjectileType)winterFx;
+					if (fxMethod != null) fxMethod.Invoke(fxProj, new object[] { ModContentRegistry.GetProjectileDefinition(winterFx), wM });
+					Expect(fxMethod != null && wL.mPlantHealth == 274 && wM.mPlantHealth == 300 && wR.mPlantHealth == 274, "winter melon splash damages both adjacent plants immediately");
+					Expect(ModStatusRegistry.HasStatus(wL, ModStatusRegistry.PlantChillStatusId) && ModStatusRegistry.HasStatus(wR, ModStatusRegistry.PlantChillStatusId) && ModStatusRegistry.HasStatus(wM, ModStatusRegistry.PlantChillStatusId) && ModStatusRegistry.HasStatus(wL, ModStatusRegistry.PlantButterStatusId) == false, "winter melon applies plant chill status to primary and both splash neighbours immediately");
 				}
 
 				Board board = (Board)FormatterServices.GetUninitializedObject(typeof(Board));

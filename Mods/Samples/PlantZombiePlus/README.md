@@ -58,6 +58,8 @@
 
 投手类抛物线子弹（卷心菜/玉米粒/黄油/西瓜/冰西瓜）下降时可正常命中矮植株与贴地植物（包括小喷菇、阳光菇、土豆雷、地刺、睡莲、花盆等），不会再从它们头顶飞过；寒冰/双发等平直子弹仍按原版规则越过矮植株。
 
+西瓜投手僵尸与冰西瓜投手僵尸落地造成80点主目标伤害，并以命中植物为中心对称溅射：同排左右相邻植物及上下相邻行一定水平范围内的存活植物立即受到26点伤害；冰西瓜的溅射同时立即施加 `pvz:core.plant_chill` 半速+冰蓝染色状态（主目标与所有溅射目标一致，不分前后方向）。
+
 ### 3. 精英可出怪
 
 通过公开 `EliteWavesApi.RegisterDefaultAllowed(eliteIds)` 把这些精英加入全局兜底允许池；具体冒险关/自定义关卡可由 `elite_waves/config.json`、`EliteWavesApi.RegisterAllowed/RegisterRule` 或 `ModLevelSpawnApi.SetEliteTypes(levelKey, ...)` 配置。示例不强制写入冒险规则，避免覆盖/污染其它 MOD 的按关卡出怪编排。

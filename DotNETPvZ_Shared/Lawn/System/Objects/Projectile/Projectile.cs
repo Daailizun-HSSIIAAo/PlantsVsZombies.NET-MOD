@@ -1034,9 +1034,21 @@ namespace Lawn
 				else
 				{
 					ProjectileDefinition projectileDef = this.GetProjectileDef();
-					Lawn.Modding.ModPlantDamageApi.Apply(plant, projectileDef.mDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
 					Lawn.Modding.ModProjectileDefinition modLobPlantDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
-					if (modLobPlantDef != null && modLobPlantDef.FromZombie) this.ApplyCustomZombiePlantHitEffects(modLobPlantDef, plant);
+					int lobPlantDamage = projectileDef.mDamage;
+					bool customZombieLob = modLobPlantDef != null && modLobPlantDef.FromZombie;
+					if (customZombieLob)
+					{
+						// 自定义投手子弹以 ModProjectileDefinition.Damage 为准，并走与普通自定义子弹相同的 PlantHit/Behaviour 回调链。
+						lobPlantDamage = Math.Max(1, modLobPlantDef.Damage);
+						Lawn.Modding.ModContentRegistry.DispatchProjectilePlantHit(this, plant, ref lobPlantDamage);
+					}
+					int lobDealt = Lawn.Modding.ModPlantDamageApi.Apply(plant, lobPlantDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
+					if (customZombieLob)
+					{
+						if (lobDealt > 0) Lawn.Modding.ModContentRegistry.NotifyZombieBulletHit(lobDealt, plant.mPlantHealth);
+						this.ApplyCustomZombiePlantHitEffects(modLobPlantDef, plant);
+					}
 					else this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
 					plant.mEatenFlashCountdown = Math.Max(plant.mEatenFlashCountdown, 25);
 				}
@@ -1145,11 +1157,15 @@ namespace Lawn
 			if (theDef.SplashRadius > 0f && this.mBoard != null && this.mBoard.mPlants != null)
 			{
 				int splashDamage = theDef.SplashDamage > 0 ? theDef.SplashDamage : Math.Max(1, theDef.Damage / 2);
+				int centerX = theMainTarget.mX;
+				int centerRow = theMainTarget.mRow;
 				for (int i = 0; i < this.mBoard.mPlants.Count; i++)
 				{
 					Plant other = this.mBoard.mPlants[i];
-					if (other == null || other == theMainTarget || other.mDead || other.mRow != theMainTarget.mRow || other.mPlantHealth <= 0) continue;
-					if (Math.Abs((float)other.mX - (float)theMainTarget.mX) > theDef.SplashRadius) continue;
+					// 原版西瓜/冰西瓜为落地 3×3 范围溅射：以直接命中植物为中心，前后相邻列（左右对称）及上下相邻行都受影响。
+					if (other == null || other == theMainTarget || other.mDead || other.mPlantHealth <= 0) continue;
+					if (Math.Abs(other.mRow - centerRow) > 1) continue;
+					if (Math.Abs(other.mX - centerX) > theDef.SplashRadius) continue;
 					int dealt = Lawn.Modding.ModPlantDamageApi.Apply(other, splashDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
 					if (dealt > 0) Lawn.Modding.ModContentRegistry.NotifyZombieBulletHit(dealt, other.mPlantHealth);
 					if (theDef.PlantChillTicks > 0)

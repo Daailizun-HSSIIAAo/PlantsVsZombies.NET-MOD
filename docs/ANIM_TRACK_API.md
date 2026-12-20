@@ -301,6 +301,8 @@ def.TrackRules = new List<ModTrackRule>
 
 **投手抛物线命中矮植株：** 僵尸阵营 `FromZombie=true && Lobbed=true` 的抛物线子弹在下降阶段允许命中矮植株/贴地植物（小喷菇、海蘑菇、阳光菇、土豆雷、地刺、地刺王、睡莲、墓碑吞噬者、花盆等）；僵尸平直飞行的普通/自定义子弹仍按原版规则从它们上方飞过。
 
+**投手命中伤害与溅射状态：** 自定义抛物线子弹落地时以 `ModProjectileDefinition.Damage` 为主目标伤害（至少1），并走 `DispatchProjectilePlantHit` 与僵尸子弹命中统计；`SplashRadius/SplashDamage` 以直接命中植物为中心对称生效：同排左右两侧及上下相邻一行、水平距离在半径内的存活植物都会立即受到溅射伤害，并立即施加配置的 `PlantChillTicks`（冰冻状态）或 `PlantButterTicks`（黄油定身）状态；不再只影响某一侧或延迟到后续 tick。引擎自检 `ModProjectileLobSelfTest` 扩为 **10 passed**，含西瓜/冰西瓜对主目标左右两侧邻格同时造成26溅射伤害、冰西瓜同时对三株植物立即施加 `pvz:core.plant_chill` 的回归断言。
+
 **玉米投手原版挂件双层轨道：** `REANIM_KERNELPULT` 同时含 `Cornpult_kernal` 与 `Cornpult_butter` 轨道；Attach 后须默认隐藏 `Cornpult_butter`（示例通过 `TrackRules` 的 `TrackPrefix="Cornpult_butter", Hide=true`）。`ModEntityAnimationApi.SetAttachmentTrackPrefixRenderGroup(entity,parentTrack,prefix,renderGroup)` 可只切换挂件层：本次攻击投玉米粒时显示 `Cornpult_kernal` 隐藏 `Cornpult_butter`，抽中黄油时反过来显示黄油层，投出后恢复玉米粒层。示例玉米投手僵尸每次攻击 1/4 概率改用黄油子弹（`VisualType=12, Damage=40, PlantButterTicks=400, Lobbed=true`），否则仍为玉米粒子弹（`VisualType=10, Damage=20`）。
 
 「自定义子弹抛射行为自检」：**7 passed**（范围见上节）。原版式抛物线物理与落地/碰撞/格子高度使用引擎 `UpdateLobMotion()` 真实路径；自动瞄准与旋转仅为初始化覆盖，无窗口环境未对真实关卡渲染逐帧目测。
