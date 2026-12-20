@@ -1719,6 +1719,19 @@ internal static bool TickPlant(Plant thePlant)
 			{
 				Reanimation anim = theZombie.mApp.ReanimationTryToGet(theZombie.mBodyReanimID);
 				if (anim == null || anim.mDead) return;
+				// 原版 REANIM_ZOMBIE 的 anim_swim 游泳层不包含持门姿态（持门僵尸不应切入游泳层，否则铁门/持门手臂随该层消失）。
+				// 带原生铁门的 MOD 僵尸在泳池使用鸭子圈+行走层；若当前已在游泳层则立即切回行走层。
+				if (theZombie.mInPool && !ShouldUseSwimAnimation(theZombie) && anim.TrackExists("anim_swim"))
+				{
+					short swimStart, swimCount;
+					anim.GetFramesForLayer("anim_swim", out swimStart, out swimCount);
+					if (anim.mFrameStart == swimStart && anim.mFrameCount == swimCount && (anim.TrackExists("anim_walk2") || anim.TrackExists("anim_walk")))
+					{
+						theZombie.StartWalkAnim(0);
+						anim = theZombie.mApp.ReanimationTryToGet(theZombie.mBodyReanimID);
+						if (anim == null || anim.mDead) return;
+					}
+				}
 				if (def.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mHasShield && theZombie.mShieldHealth > 0 && anim.TrackExists("anim_screendoor"))
 				{
 					ReanimatorTrackInstance doorTrack = anim.GetTrackInstanceByName("anim_screendoor");
@@ -1749,6 +1762,16 @@ internal static bool TickPlant(Plant thePlant)
 				}
 			}
 			catch { }
+		}
+
+		/// <summary>MOD 僵尸是否可在泳池切换 anim_swim；携带仍存活的 MOD 原生铁门时为 false（保留持门姿态与铁门显示）。</summary>
+		internal static bool ShouldUseSwimAnimation(Zombie theZombie)
+		{
+			if (theZombie == null || theZombie.mModZombieDefId <= 0) return true;
+			ModZombieArchetypeDefinition def;
+			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || !def.IsActive) return true;
+			if (def.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mHasShield && theZombie.mShieldHealth > 0) return false;
+			return true;
 		}
 
 		private static string QualifyOwnedId(string theOwnerId, string theId)

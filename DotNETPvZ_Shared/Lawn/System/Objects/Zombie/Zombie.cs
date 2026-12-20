@@ -7363,7 +7363,8 @@ namespace Lawn
                 this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_walk_nopaper, ReanimLoopType.REANIM_LOOP, theBlendTime, 0f);
                 return;
             }
-            if (this.mInPool && this.mZombieHeight != ZombieHeight.HEIGHT_IN_TO_POOL && this.mZombieHeight != ZombieHeight.HEIGHT_OUT_OF_POOL && reanimation.TrackExists(GlobalMembersReanimIds.ReanimTrackId_anim_swim))
+            if (this.mInPool && this.mZombieHeight != ZombieHeight.HEIGHT_IN_TO_POOL && this.mZombieHeight != ZombieHeight.HEIGHT_OUT_OF_POOL && reanimation.TrackExists(GlobalMembersReanimIds.ReanimTrackId_anim_swim)
+                && Lawn.Modding.ModContentRegistry.ShouldUseSwimAnimation(this))
             {
                 this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_swim, ReanimLoopType.REANIM_LOOP, theBlendTime, 0f);
                 return;

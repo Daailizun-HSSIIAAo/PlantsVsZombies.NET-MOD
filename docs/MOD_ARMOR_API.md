@@ -1075,5 +1075,6 @@ public static bool TransformZombie(object theZombie, int theArchetypeId,
 - 同时声明铁门+铁桶时两者独立结算，总耐久 2200；
 - 读档由原版保存的 `mHelmHealth/mHelmMaxHealth/mShieldHealth/mShieldMaxHealth/mHasHelm/mHasShield` 恢复数值，`RestoreNativeArmorAfterLoad` 恢复类型与阶段贴图（已击破的不复活），并清理旧版示例自定义槽防具避免叠加。
 - `Zombie.UpdateReanim` 每帧调用 `ModContentRegistry.MaintainNativeArmorVisuals`：进入泳池/离开泳池、行走或游泳动画切换后重新确保原版铁门轨道处于 `RENDER_GROUP_SHIELD`、持门手臂显示（进食时除外）、铁桶层 `anim_bucket` 为0且`anim_hair`隐藏，并按当前耐久重设 `SCREENDOOR1/2/3` 或 `BUCKET1/2/3` 阶段贴图，修复持铁门进入水池时铁门被重置隐藏。
+- **泳池动画层：** 原版 `REANIM_ZOMBIE` 的 `anim_swim` 游泳层不包含持门姿态；带仍存活原生铁门（`OriginalShieldType=DOOR`）的 MOD 僵尸在 `StartWalkAnim` 中跳过 `anim_swim`，改用鸭子圈+`anim_walk2/anim_walk`，若已在游泳层则在 `MaintainNativeArmorVisuals` 中立即切回行走层，避免铁门与持门手臂随游泳层一起消失。铁门击破后恢复普通泳池动画。
 
 示例 `plant_zombie_plus` 全部36个精英已改用原版铁门/铁桶防具，不再注册 `armor.hand_door / armor.hand_bucket / armor.hand_door_bucket`；自定义 `ModArmorApi` 保留供其它 MOD 使用。
