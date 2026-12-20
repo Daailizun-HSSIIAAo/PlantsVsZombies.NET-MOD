@@ -64,7 +64,7 @@ Android 设备根同样是 `files/ResourcePacks/`（与 `files/Mods/` 同级）�
 7. 原版字体：`Resources.FONT_*` 字段由资源包包装字体替换；`pvz:font/Yahei`/`Arial` 覆盖本地化整段文字渲染（含 `StringWidth`/`StringHeight` 新度量）；`ModRendering.ResolveFont` 与重动画文字帧自动使用资源包字体。
 8. MOD 图片：`ModArtRegistry.ResolveImage/AcquireParticleImage/AcquireImageForOwner` 在返回注册图之前先查资源包 `owner:image/<local>`。
 9. MOD 字体：`ModFontRegistry.ResolveFont` 在返回注册字体前查资源包 `owner:font/<local>`；TTF/OTF 按包 `fontSize/fontSizes` 动态栅格化，XNB 走 SpriteFont。
-10. MOD 音效：`ModAudioApi.Play` / `ModSoundRegistry.PlayInternal` 优先播放资源包 `owner:sound/<local>`。
+10. MOD 音效：`ModAudioApi.Play` / `ModAudioApi.PlayLoop`（及暂停/恢复/实时音量音高声道/停止）在创建声部时按 `owner:sound/<local>` 选择有效 `SoundEffect`：优先资源包替换采样，否则解码 MOD 原文件。MOD 循环仍由 `ModSoundRegistry` 的循环句柄池独立管理（32 总声部/每音效 8，循环不被一次性回收），资源包热切换后旧循环保持到被停止、新建循环使用新优先级采样。
 11. 原版音效（采样层）：`XNASoundManager.GetSoundInstance` 与 `TodFoley.PlayFoleyPitch` 仍由原版逻辑选择变体、计算防重复、循环标记、音高/音量、Foley 实例与引用计数；只把最终选中的采样创建成资源包替换音频的 `SoundEffectInstance`，并交给同一个 `XNASoundInstance`。因此：
     - `pvz:sound/SOUND_*` 精确替换某一个原版采样变体：原版照常随机选择、防重复；若多个变体各自都有覆盖文件，每个变体保留自己的替换音频；
     - `pvz:sound/FOLEY_*` 是该 Foley 类型所有变体的兜底别名（仅当被选中的 `SOUND_*` 没有精确覆盖时生效）：所有变体播同一份替换文件，但变体选择/防重复/循环/停止仍由原版执行；
@@ -83,8 +83,7 @@ ResourcePackManager.MovePack("pack_id", -1);         // 上移提高优先级（
 ResourcePackManager.GetConflicts();                  // 每个被多包覆盖逻辑 Id 的生效包+候选链
 ResourcePackManager.GetResolvedLogicalIds();
 ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winnerPackId, out relativePath);
-// 原版采样/Foley 自动在采样层替换，无需手调；下面仅用于 MOD 自己的轻量一次性音效池（保留为公开辅助 API）。
-ResourcePackManager.TryPlaySoundOverride("my_mod:sound/freeze", 1f, 1f);
+// 原版采样/Foley 与 MOD 音效均已自动替换，无需手调。TryPlaySoundOverride 仅保留为显式一次性直放辅助，不参与 MOD 循环句柄池。
 
 // 原生/字体/动画资源包的解析由各既有注册表自动接入，无需 MOD 手动调用。
 ```
@@ -100,7 +99,7 @@ ResourcePackManager.TryPlaySoundOverride("my_mod:sound/freeze", 1f, 1f);
 
 - 支持图片（PNG/JPG/JPEG，≤32MB/文件，运行时解码需 GraphicsDevice）、字体（TTF/OTF/SpriteFont XNB）、重动画（JSON/XNB）、音效（WAV/MP3/WMA，经 `SoundEffect.FromStream`）、通用文本。
 - 不执行资源包内脚本/程序集；不改变碰撞、AI、伤害或关卡数值。
-- 原版 `PlaySample` 与 Foley 走采样层替换，完整保留原版循环/变体/防重复/引用计数/停止；MOD 自己的 `ModAudioApi.Play` 是独立的轻量一次性播放池，仍按覆盖文件一次性播放，不接入原版枚举 Foley 表。音乐/粒子图像覆盖仍走既有 `ModMusicApi`/`ModParticleRegistry` 逻辑，未虚拟化整个音乐系统。
+- 原版 `PlaySample` 与 Foley 走采样层替换，完整保留原版循环/变体/防重复/引用计数/停止；MOD 自己的 `ModAudioApi` 使用独立池：`Play` 为一次性，`PlayLoop` 返回显式循环句柄并支持暂停/恢复/音量/音高/声道/停止，两者创建声部时都采用资源包替换采样，但不接入原版枚举 Foley 表。音乐/粒子图像覆盖仍走既有 `ModMusicApi`/`ModParticleRegistry` 逻辑，未虚拟化整个音乐系统。
 - 由 `Art/效果` 的 MOD 运行时单体轨道覆写保持显式优先；静态定义级 `ModTrackRule` 与资源包 reanim 替换次序为资源包提供定义 → MOD 规则/回调再作用。
 - 原始明文 `.reanim` 不支持；须提供 JSON 配方或编译后的 XNB。
 

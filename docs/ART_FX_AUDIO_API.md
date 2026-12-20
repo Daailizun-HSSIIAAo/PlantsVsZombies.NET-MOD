@@ -91,6 +91,34 @@ ModArtRegistry.RegisterArt(new ModArtDefinition
 
 `ModAudioApi.Play(soundId, pitch = 1f, volume = 1f)` 走池化播放；`StopAll(soundId = null)` 停止指定音效或全部 MOD 音效（不含音乐）；`IsPlaying(soundId)` 查询是否有该音效的活跃声部。没有可用音频设备时这些调用应安全降级，不破坏 MOD 加载或游戏帧。
 
+### MOD 自定义循环音效（`PlayLoop`）
+
+`ModAudioApi.PlayLoop(soundId, pitch = 1f, volume = 1f)` 用已注册的 MOD 音效（同样支持资源包对 `owner:sound/<local>` 的替换）启动循环播放，返回唯一 `int` 句柄：
+
+- 成功返回大于 `0` 的句柄；未注册、解码失败、无可用音频设备或池已满时返回 `0` 并安全静默（写 `[Sound]` 日志）。
+- `ModAudioApi.StopLoop(handle)`：只停止这个循环；首次成功返回 `true`，重复或过期句柄返回 `false`。
+- `ModAudioApi.StopLoops(soundId = null)`：停止指定音效的全部循环，`soundId` 为 `null` 时停止全部 MOD 循环；不影响一次性声部。
+- `ModAudioApi.PauseLoop(handle)` / `ResumeLoop(handle)`：暂停并保留声部和句柄，恢复后继续循环；无效或已停止句柄返回 `false`。
+- `ModAudioApi.IsLoopAlive(handle)`：句柄仍注册（含暂停）时为 `true`；`IsLoopPlaying(handle)`：仅实际正在播放时为 `true`；`IsLoopPaused(handle)`：仅暂停时为 `true`。
+- `ModAudioApi.SetLoopVolume(handle, volume)`：实时设置 `0..1` 音量倍率（乘 `DefaultVolume` 与游戏 SFX 音量；NaN/Infinity 按 `0`）。
+- `ModAudioApi.SetLoopPitch(handle, pitch)`：实时设置频率倍率，钳制 `0.5..2.0`（NaN/Infinity 按 `1.0`）。
+- `ModAudioApi.SetLoopPan(handle, pan)`：实时设置声道平衡 `-1.0`（左）..`1.0`（右），越界钳制，NaN/Infinity 居中。
+
+句柄控制示例：
+
+```csharp
+int rainLoop = ModAudioApi.PlayLoop("my_mod:rain_loop", pitch: 1f, volume: 0.6f);
+if (rainLoop != 0)
+{
+    ModAudioApi.SetLoopVolume(rainLoop, 0.3f);
+    ModAudioApi.PauseLoop(rainLoop);
+    ModAudioApi.ResumeLoop(rainLoop);
+    ModAudioApi.StopLoop(rainLoop);
+}
+```
+
+池与生命周期：循环声部与一次性声部分享总上限 32、每个音效上限 8；循环声部由调用方显式持有，`Play` 等一次性播放只会回收最旧的一次性声部，不会挤掉循环；池满时新循环返回 `0`。`StopAll(...)` 会停止一次性与循环声部；重复 `RegisterSound` 替换、`UnregisterSound`、`RemoveSoundsByOwner`（含卸载/热重载）会停止并失效该音效的循环句柄。`ModAudioApi.Tick` 清理自然结束的一次性声部，暂停中的循环不会被清理。资源包覆盖在创建声部时生效；资源包热切换后旧循环可持续到被停止，新建循环使用新优先级采样。
+
 `ModMusicApi.LoadMusic(id, path)`、`PlayMusic(id, loop = true, fadeInSeconds = 0f)`、`StopMusic(fadeOutSeconds = 0f)`、`PauseMusic()`、`ResumeMusic()`、`SetMusicVolume(volume)`、`UnloadMusic(id)`、`IsMusicPlaying(id)` 提供带淡入/淡出的短音乐循环。`path` 相对 `Mods/<id>/art/music/`，同样接受 `.wav`/`.mp3`/`.wma`；`LoadMusic` 在路径非法、文件不存在或解码失败时返回 `false`。需要切换时先 `StopMusic(...)` 再播放新曲目。
 
 ## 重动画（Reanimation）

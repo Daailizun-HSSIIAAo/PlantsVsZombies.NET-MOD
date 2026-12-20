@@ -10,6 +10,36 @@ using Sexy;
 
 namespace Lawn.Modding
 {
+	/// <summary>Internal voice backend seam; production wraps MonoGame SoundEffectInstance, selftests may inject a deterministic state machine.</summary>
+	internal interface IModSoundVoice : IDisposable
+	{
+		float Pitch { get; set; }
+		float Volume { get; set; }
+		float Pan { get; set; }
+		bool IsLooped { get; set; }
+		SoundState State { get; }
+		void Play();
+		void Pause();
+		void Resume();
+		void Stop();
+	}
+
+	internal sealed class RealModSoundVoice : IModSoundVoice
+	{
+		private readonly SoundEffectInstance mInstance;
+		internal RealModSoundVoice(SoundEffectInstance theInstance) { this.mInstance = theInstance; }
+		public float Pitch { get { return this.mInstance.Pitch; } set { this.mInstance.Pitch = value; } }
+		public float Volume { get { return this.mInstance.Volume; } set { this.mInstance.Volume = value; } }
+		public float Pan { get { return this.mInstance.Pan; } set { this.mInstance.Pan = value; } }
+		public bool IsLooped { get { return this.mInstance.IsLooped; } set { this.mInstance.IsLooped = value; } }
+		public SoundState State { get { return this.mInstance.State; } }
+		public void Play() { this.mInstance.Play(); }
+		public void Pause() { this.mInstance.Pause(); }
+		public void Resume() { this.mInstance.Resume(); }
+		public void Stop() { this.mInstance.Stop(); }
+		public void Dispose() { this.mInstance.Dispose(); }
+	}
+
 	/// <summary>Definition of an owner-scoped sound below Mods/&lt;owner&gt;/art/sounds/.</summary>
 	public sealed class ModSoundDefinition
 	{
@@ -45,14 +75,20 @@ namespace Lawn.Modding
 		private sealed class Voice
 		{
 			public Entry Entry;
-			public SoundEffectInstance Instance;
+			public IModSoundVoice Instance;
 			public long Sequence;
+			public bool Looping;
+			public bool Paused;
+			public int Handle;
 		}
 
 		private static readonly object sLock = new object();
 		private static readonly Dictionary<string, Entry> sEntries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
 		private static readonly List<Voice> sVoices = new List<Voice>();
+		private static readonly Dictionary<int, Voice> sLoopHandles = new Dictionary<int, Voice>();
 		private static long sNextSequence;
+		private static int sNextLoopHandle;
+		private static Func<SoundEffect, IModSoundVoice> sVoiceFactoryForTest;
 
 		private static string Owner { get { string o = ModContext.CurrentOwnerId; return string.IsNullOrEmpty(o) ? "unknown" : o; } }
 
@@ -150,6 +186,12 @@ namespace Lawn.Modding
 		private static void StopVoiceLocked(Voice voice)
 		{
 			if (voice == null) return;
+			if (voice.Looping && voice.Handle != 0)
+			{
+				Voice mapped;
+				if (sLoopHandles.TryGetValue(voice.Handle, out mapped) && ReferenceEquals(mapped, voice)) sLoopHandles.Remove(voice.Handle);
+				voice.Handle = 0;
+			}
 			try { voice.Instance.Stop(); } catch { }
 			try { voice.Instance.Dispose(); } catch { }
 			if (voice.Entry != null)
@@ -289,69 +331,275 @@ namespace Lawn.Modding
 			{
 				Voice v = sVoices[i];
 				bool finished = true;
+				if (v != null && v.Looping && v.Paused) continue;
 				try { finished = v.Instance == null || v.Instance.State != SoundState.Playing; }
 				catch { finished = true; }
 				if (finished) StopVoiceLocked(v);
 			}
 		}
 
-		private static Voice OldestVoiceLocked(Entry onlyEntry)
+		private static Voice OldestVoiceLocked(Entry onlyEntry, bool onlyOneShot = false)
 		{
 			Voice oldest = null;
 			for (int i = 0; i < sVoices.Count; i++)
 			{
 				Voice v = sVoices[i];
 				if (onlyEntry != null && !ReferenceEquals(v.Entry, onlyEntry)) continue;
+				if (onlyOneShot && v.Looping) continue;
 				if (oldest == null || v.Sequence < oldest.Sequence) oldest = v;
 			}
 			return oldest;
 		}
 
-		private static void PlayLocked(Entry e, float pitch, float volume)
+		private static SoundEffect EffectiveEffectLocked(Entry e)
 		{
-			if (e == null || e.Removed || e.Def == null) return;
-			LoadLocked(e);
-			if (e.Effect == null) return;
-			PruneFinishedLocked();
-			if (sVoices.Count >= MaxVoices) StopVoiceLocked(OldestVoiceLocked(null));
-			while (e.Voices.Count >= MaxVoicesPerSound) StopVoiceLocked(OldestVoiceLocked(e));
-			SoundEffectInstance instance = null;
+			if (e == null || e.Removed || e.Def == null) return null;
 			try
 			{
-				instance = e.Effect.CreateInstance();
-				if (instance == null) return;
+				SoundEffect packEffect;
+				if (Lawn.ResourcePacks.ResourcePackManager.TryGetSound(e.Def.NamespacedId.Replace(":", ":sound/"), out packEffect) && packEffect != null) return packEffect;
+			}
+			catch { }
+			LoadLocked(e);
+			return e.Effect;
+		}
+
+		private static bool CreateVoiceLocked(Entry e, float pitch, float volume, bool looping, out Voice created)
+		{
+			created = null;
+			if (e == null || e.Removed || e.Def == null) return false;
+			SoundEffect effect = EffectiveEffectLocked(e);
+			if (effect == null) return false;
+			PruneFinishedLocked();
+			// 循环声部由调用方显式持有：一次性播放不得挤掉循环；池满时只回收一次性声部，全是循环则安全失败。
+			while (sVoices.Count >= MaxVoices)
+			{
+				Voice old = OldestVoiceLocked(null, true);
+				if (old == null) return false;
+				StopVoiceLocked(old);
+			}
+			while (e.Voices.Count >= MaxVoicesPerSound)
+			{
+				Voice old = OldestVoiceLocked(e, true);
+				if (old == null) return false;
+				StopVoiceLocked(old);
+			}
+			IModSoundVoice instance = null;
+			try
+			{
+				Func<SoundEffect, IModSoundVoice> factory = sVoiceFactoryForTest;
+				if (factory != null) instance = factory(effect);
+				else
+				{
+					SoundEffectInstance real = effect.CreateInstance();
+					if (real != null) instance = new RealModSoundVoice(real);
+				}
+				if (instance == null) return false;
 				float p = float.IsNaN(pitch) || float.IsInfinity(pitch) ? 1f : Math.Max(0.5f, Math.Min(2f, pitch));
 				float v = float.IsNaN(volume) || float.IsInfinity(volume) ? 0f : Math.Max(0f, Math.Min(1f, volume));
 				// The public parameter is a frequency multiplier; XAudio's Pitch is in semitones.
 				instance.Pitch = (float)(12.0 * Math.Log(p, 2.0));
 				instance.Volume = Math.Max(0f, Math.Min(1f, v * e.Def.DefaultVolume * MasterSfxVolume()));
 				instance.Pan = 0f;
-				instance.IsLooped = false;
+				instance.IsLooped = looping;
 				instance.Play();
-				Voice voice = new Voice { Entry = e, Instance = instance, Sequence = ++sNextSequence };
+				int handle = 0;
+				if (looping)
+				{
+					do { sNextLoopHandle++; if (sNextLoopHandle == 0) sNextLoopHandle = 1; } while (sLoopHandles.ContainsKey(sNextLoopHandle));
+					handle = sNextLoopHandle;
+				}
+				Voice voice = new Voice { Entry = e, Instance = instance, Sequence = ++sNextSequence, Looping = looping, Handle = handle };
 				e.Voices.Add(voice);
 				e.RefCount++;
 				sVoices.Add(voice);
+				if (looping) sLoopHandles[handle] = voice;
+				created = voice;
+				return true;
 			}
 			catch (Exception ex)
 			{
 				try { if (instance != null) instance.Dispose(); } catch { }
 				Log("play failed for " + e.Def.NamespacedId + ": " + ex.Message);
+				return false;
 			}
+		}
+
+		private static void PlayLocked(Entry e, float pitch, float volume)
+		{
+			Voice ignored;
+			CreateVoiceLocked(e, pitch, volume, false, out ignored);
+		}
+
+		internal static void SetVoiceFactoryForSelfTest(Func<SoundEffect, IModSoundVoice> theFactory)
+		{
+			lock (sLock) { sVoiceFactoryForTest = theFactory; }
 		}
 
 		internal static void PlayInternal(string soundId, float pitch, float volume)
 		{
 			string key = Key(soundId);
 			if (key.Length == 0) return;
-			int colon = key.IndexOf(':');
-			string logical = colon > 0 ? key.Substring(0, colon) + ":sound/" + key.Substring(colon + 1) : "pvz:sound/" + key;
-			try { if (Lawn.ResourcePacks.ResourcePackManager.TryPlaySoundOverride(logical, pitch, volume)) return; } catch { }
 			lock (sLock)
 			{
 				Entry e;
 				if (!sEntries.TryGetValue(key, out e)) { Log("sound not registered: " + key); return; }
 				PlayLocked(e, pitch, volume);
+			}
+		}
+
+		internal static int PlayLoopInternal(string soundId, float pitch, float volume)
+		{
+			string key = Key(soundId);
+			if (key.Length == 0) return 0;
+			lock (sLock)
+			{
+				Entry e;
+				if (!sEntries.TryGetValue(key, out e)) { Log("sound not registered: " + key); return 0; }
+				Voice voice;
+				if (!CreateVoiceLocked(e, pitch, volume, true, out voice)) return 0;
+				return voice.Handle;
+			}
+		}
+
+		private static Voice FindLoopLocked(int handle)
+		{
+			if (handle <= 0) return null;
+			PruneFinishedLocked();
+			Voice v;
+			if (!sLoopHandles.TryGetValue(handle, out v) || v == null || !v.Looping || v.Entry == null || v.Entry.Removed) return null;
+			return v;
+		}
+
+		internal static bool StopLoopInternal(int handle)
+		{
+			lock (sLock)
+			{
+				Voice v = FindLoopLocked(handle);
+				if (v == null) return false;
+				StopVoiceLocked(v);
+				return true;
+			}
+		}
+
+		internal static void StopLoopsInternal(string soundId = null)
+		{
+			lock (sLock)
+			{
+				string key = string.IsNullOrEmpty(soundId) ? null : Key(soundId);
+				for (int i = sVoices.Count - 1; i >= 0; i--)
+				{
+					Voice v = sVoices[i];
+					if (!v.Looping) continue;
+					if (key != null && (v.Entry == null || v.Entry.Def == null || !string.Equals(v.Entry.Def.NamespacedId, key, StringComparison.OrdinalIgnoreCase))) continue;
+					StopVoiceLocked(v);
+				}
+			}
+		}
+
+		internal static bool PauseLoopInternal(int handle)
+		{
+			lock (sLock)
+			{
+				Voice v = FindLoopLocked(handle);
+				if (v == null) return false;
+				if (v.Paused) return true;
+				try
+				{
+					if (v.Instance.State == SoundState.Playing) v.Instance.Pause();
+					v.Paused = true;
+					return true;
+				}
+				catch { return false; }
+			}
+		}
+
+		internal static bool ResumeLoopInternal(int handle)
+		{
+			lock (sLock)
+			{
+				Voice v = FindLoopLocked(handle);
+				if (v == null) return false;
+				if (!v.Paused) return true;
+				try
+				{
+					if (v.Instance.State == SoundState.Paused) v.Instance.Resume();
+					v.Paused = false;
+					return true;
+				}
+				catch { return false; }
+			}
+		}
+
+		internal static bool IsLoopAliveInternal(int handle)
+		{
+			lock (sLock) { return FindLoopLocked(handle) != null; }
+		}
+
+		internal static bool IsLoopPlayingInternal(int handle)
+		{
+			lock (sLock)
+			{
+				Voice v = FindLoopLocked(handle);
+				if (v == null || v.Paused) return false;
+				try { return v.Instance.State == SoundState.Playing; } catch { return false; }
+			}
+		}
+
+		internal static bool IsLoopPausedInternal(int handle)
+		{
+			lock (sLock)
+			{
+				Voice v = FindLoopLocked(handle);
+				return v != null && v.Paused;
+			}
+		}
+
+		internal static bool SetLoopVolumeInternal(int handle, float volume)
+		{
+			lock (sLock)
+			{
+				Voice v = FindLoopLocked(handle);
+				if (v == null) return false;
+				try
+				{
+					float x = float.IsNaN(volume) || float.IsInfinity(volume) ? 0f : Math.Max(0f, Math.Min(1f, volume));
+					v.Instance.Volume = Math.Max(0f, Math.Min(1f, x * v.Entry.Def.DefaultVolume * MasterSfxVolume()));
+					return true;
+				}
+				catch { return false; }
+			}
+		}
+
+		internal static bool SetLoopPitchInternal(int handle, float pitch)
+		{
+			lock (sLock)
+			{
+				Voice v = FindLoopLocked(handle);
+				if (v == null) return false;
+				try
+				{
+					float p = float.IsNaN(pitch) || float.IsInfinity(pitch) ? 1f : Math.Max(0.5f, Math.Min(2f, pitch));
+					v.Instance.Pitch = (float)(12.0 * Math.Log(p, 2.0));
+					return true;
+				}
+				catch { return false; }
+			}
+		}
+
+		internal static bool SetLoopPanInternal(int handle, float pan)
+		{
+			lock (sLock)
+			{
+				Voice v = FindLoopLocked(handle);
+				if (v == null) return false;
+				try
+				{
+					float p = float.IsNaN(pan) || float.IsInfinity(pan) ? 0f : Math.Max(-1f, Math.Min(1f, pan));
+					v.Instance.Pan = p;
+					return true;
+				}
+				catch { return false; }
 			}
 		}
 
@@ -395,7 +643,7 @@ namespace Lawn.Modding
 		}
 	}
 
-	/// <summary>Play one-shot MOD sounds or stop/inspect currently playing voices. Safe to call from any MOD callback.</summary>
+	/// <summary>Play one-shot or explicitly controlled looping MOD sounds, adjust loops and stop/inspect voices. Safe to call from any MOD callback.</summary>
 	public static class ModAudioApi
 	{
 		/// <summary>Play once (pooled). Unregistered or undecodable sounds log and stay silent.</summary>
@@ -407,7 +655,77 @@ namespace Lawn.Modding
 			catch (Exception ex) { ModDiagnostics.Log("Sound", "Play failed: " + ex.Message); }
 		}
 
-		/// <summary>Stops all voices of a sound, or every MOD voice when soundId is null.</summary>
+		/// <summary>
+		/// Starts a looping MOD sound and returns its unique handle (&gt; 0), or 0 when the sound is unregistered/undecodable or all 32 pooled voices / 8 per-sound slots are held by loops.
+		/// The handle stays valid through PauseLoop/ResumeLoop and volume/pitch/pan changes until StopLoop, StopAll/StopLoops, unregister/reload or playback failure.
+		/// </summary>
+		public static int PlayLoop(string soundId, float pitch = 1f, float volume = 1f)
+		{
+			try { return ModSoundRegistry.PlayLoopInternal(soundId, pitch, volume); }
+			catch (Exception ex) { ModDiagnostics.Log("Sound", "PlayLoop failed: " + ex.Message); return 0; }
+		}
+
+		/// <summary>Stops one loop handle. Returns true only when the handle was alive; repeated calls return false.</summary>
+		public static bool StopLoop(int handle)
+		{
+			try { return ModSoundRegistry.StopLoopInternal(handle); } catch { return false; }
+		}
+
+		/// <summary>Stops all looping voices of soundId, or every MOD looping voice when soundId is null. Does not stop one-shot voices.</summary>
+		public static void StopLoops(string soundId = null)
+		{
+			try { ModSoundRegistry.StopLoopsInternal(soundId); } catch { }
+		}
+
+		/// <summary>Pauses a loop without releasing its voice/handle. Returns false for an invalid/stopped handle.</summary>
+		public static bool PauseLoop(int handle)
+		{
+			try { return ModSoundRegistry.PauseLoopInternal(handle); } catch { return false; }
+		}
+
+		/// <summary>Resumes a paused loop. Returns false for an invalid/stopped handle.</summary>
+		public static bool ResumeLoop(int handle)
+		{
+			try { return ModSoundRegistry.ResumeLoopInternal(handle); } catch { return false; }
+		}
+
+		/// <summary>True while the loop handle is registered and not stopped (paused loops remain alive).</summary>
+		public static bool IsLoopAlive(int handle)
+		{
+			try { return ModSoundRegistry.IsLoopAliveInternal(handle); } catch { return false; }
+		}
+
+		/// <summary>True only while the loop handle is actively playing (false when paused or stopped).</summary>
+		public static bool IsLoopPlaying(int handle)
+		{
+			try { return ModSoundRegistry.IsLoopPlayingInternal(handle); } catch { return false; }
+		}
+
+		/// <summary>True when the loop handle exists and is paused.</summary>
+		public static bool IsLoopPaused(int handle)
+		{
+			try { return ModSoundRegistry.IsLoopPausedInternal(handle); } catch { return false; }
+		}
+
+		/// <summary>Updates loop volume multiplier 0..1 (multiplied by the definition DefaultVolume and game SFX volume). NaN/Infinity/clamping follow Play.</summary>
+		public static bool SetLoopVolume(int handle, float volume)
+		{
+			try { return ModSoundRegistry.SetLoopVolumeInternal(handle, volume); } catch { return false; }
+		}
+
+		/// <summary>Updates loop pitch frequency multiplier clamped to 0.5..2.0 (NaN/Infinity fall back to 1.0).</summary>
+		public static bool SetLoopPitch(int handle, float pitch)
+		{
+			try { return ModSoundRegistry.SetLoopPitchInternal(handle, pitch); } catch { return false; }
+		}
+
+		/// <summary>Updates loop stereo pan -1.0 (left) .. 1.0 (right); clamps out-of-range values, NaN/Infinity to center.</summary>
+		public static bool SetLoopPan(int handle, float pan)
+		{
+			try { return ModSoundRegistry.SetLoopPanInternal(handle, pan); } catch { return false; }
+		}
+
+		/// <summary>Stops all voices of a sound (including loops), or every MOD voice when soundId is null. Music is separate.</summary>
 		public static void StopAll(string soundId = null)
 		{
 			try { ModSoundRegistry.StopAllInternal(soundId); } catch { }

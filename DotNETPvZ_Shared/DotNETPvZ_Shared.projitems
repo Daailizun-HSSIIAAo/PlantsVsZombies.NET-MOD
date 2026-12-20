@@ -49,6 +49,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModReanimXnb.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModReanimXnbSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModFontSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSoundLoopSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ResourcePacks\ResourcePackManager.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ResourcePacks\ResourcePackManagerUI.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ResourcePacks\ResourcePackSelfTest.cs" />
