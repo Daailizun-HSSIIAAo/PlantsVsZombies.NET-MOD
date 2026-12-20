@@ -123,6 +123,7 @@ namespace Lawn
 		protected override void Reset()
 		{
 			base.Reset();
+			Lawn.Modding.ModContentRegistry.ClearEntityRuntimeForReuse(this);
 			this.mFrame = 0;
 			this.mNumFrames = 0;
 			this.mAnimCounter = 0;

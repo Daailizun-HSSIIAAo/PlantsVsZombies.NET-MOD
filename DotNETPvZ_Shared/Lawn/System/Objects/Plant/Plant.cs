@@ -41,6 +41,7 @@ namespace Lawn
         {
             base.Reset();
             Lawn.Modding.ModStatusRegistry.ClearForReuse(this);
+            Lawn.Modding.ModContentRegistry.ClearEntityRuntimeForReuse(this);
             this.lastPlayedBodyReanim_Name = string.Empty;
             this.lastPlayedBodyReanim_Type = ReanimLoopType.REANIM_PLAY_ONCE;
             this.lastPlayedBodyReanim_BlendTime = 0;

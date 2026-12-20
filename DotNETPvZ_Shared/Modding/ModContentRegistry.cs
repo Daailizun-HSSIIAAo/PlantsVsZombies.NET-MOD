@@ -1893,6 +1893,33 @@ internal static void TickZombie(Zombie theZombie)
 			return sProjectileCtx.GetValue(theProjectile, delegate(Projectile p) { return new ModProjectileContext(p); });
 		}
 
+		/// <summary>对象池复用（Plant/Zombie/Projectile.Reset）时清空 MOD 行为上下文与穿透命中记录，防止新实例继承旧 Timer/Data/HitZombies。</summary>
+		internal static void ClearEntityRuntimeForReuse(object theEntity)
+		{
+			Zombie z = theEntity as Zombie;
+			if (z != null)
+			{
+				ModZombieContext zc;
+				if (sZombieCtx.TryGetValue(z, out zc) && zc != null) { zc.Timer = 0; zc.Timer2 = 0; zc.CustomFloat = 0f; zc.Data = null; }
+				return;
+			}
+			Plant p = theEntity as Plant;
+			if (p != null)
+			{
+				ModPlantContext pc;
+				if (sPlantCtx.TryGetValue(p, out pc) && pc != null) { pc.Timer = 0; pc.Timer2 = 0; pc.CustomFloat = 0f; pc.Data = null; pc.UseDefaultUpdate = true; }
+				return;
+			}
+			Projectile proj = theEntity as Projectile;
+			if (proj != null)
+			{
+				ModProjectileContext prc;
+				if (sProjectileCtx.TryGetValue(proj, out prc) && prc != null) { prc.Timer = 0; prc.Timer2 = 0; prc.CustomFloat = 0f; prc.Data = null; prc.mOriginX = 0f; prc.mOriginY = 0f; prc.mOriginZ = 0f; }
+				ProjectileModState ps;
+				if (sProjectileModState.TryGetValue(proj, out ps) && ps != null) ps.HitZombies.Clear();
+			}
+		}
+
 		/// <summary>僵尸受伤前分发：行为可改伤害/标志；返回 true 取消整次受伤。</summary>
 		internal static bool DispatchZombieTakeDamage(Zombie theZombie, ref int theDamage, ref uint theDamageFlags)
 		{

@@ -56,6 +56,7 @@ namespace Lawn
         {
             Lawn.Modding.ModArmorApi.ReleaseOrphanedReferencesOnReset(this);
             Lawn.Modding.ModStatusRegistry.ClearForReuse(this);
+            Lawn.Modding.ModContentRegistry.ClearEntityRuntimeForReuse(this);
             base.Reset();
             this.lastPlayedReanimName = string.Empty;
             this.lastPlayedReanimLoopType = ReanimLoopType.REANIM_PLAY_ONCE;
