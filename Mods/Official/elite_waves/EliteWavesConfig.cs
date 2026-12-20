@@ -13,6 +13,9 @@ namespace EliteWaves
 		public string Id;
 		public int ArchetypeId;
 		public int BaseZombieType;
+		/// <summary>原型自身注册的原始精英点数（未乘关卡倍率）。</summary>
+		public int BaseElitePoints;
+		/// <summary>本关实际生效的精英点数 = round(BaseElitePoints × 僵尸点数总倍率 × 精英点数倍率)。</summary>
 		public int ElitePoints;
 	}
 
@@ -229,7 +232,7 @@ namespace EliteWaves
 		}
 
 		/// <summary>解析允许池 Id → 当前活跃、合法（ElitePoints >= 0）的僵尸原型。</summary>
-		public static List<EliteWavesPoolEntry> ResolvePool(string[] theIds)
+		public static List<EliteWavesPoolEntry> ResolvePool(string[] theIds, float theZombiePointsMultiplier = 1f, float theElitePointsMultiplier = 1f)
 		{
 			List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry>();
 			HashSet<int> seen = new HashSet<int>();
@@ -259,7 +262,8 @@ namespace EliteWaves
 				e.Id = def.Id;
 				e.ArchetypeId = archetypeId;
 				e.BaseZombieType = ModContentRegistry.GetZombieEffectiveBaseType(archetypeId);
-				e.ElitePoints = def.ElitePoints;
+				e.BaseElitePoints = def.ElitePoints;
+				e.ElitePoints = ModLevelRegistry.ScaleElitePoints(def.ElitePoints, theZombiePointsMultiplier, theElitePointsMultiplier);
 				pool.Add(e);
 			}
 			return pool;

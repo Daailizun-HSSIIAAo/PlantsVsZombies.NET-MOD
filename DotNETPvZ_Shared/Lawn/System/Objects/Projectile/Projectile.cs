@@ -319,6 +319,7 @@ namespace Lawn
 			}
 			this.mRotation += this.mRotationSpeed;// * 3f;
 			Lawn.Modding.ModContentRegistry.DispatchProjectileUpdate(this);
+			Lawn.Modding.ModContentRegistry.DispatchProjectileTrajectoryUpdate(this);
 			this.UpdateMotion();
 			GlobalMembersAttachment.AttachmentUpdateAndMove(ref this.mAttachmentID, this.mPosX, this.mPosY + this.mPosZ);
 		}
@@ -701,6 +702,15 @@ namespace Lawn
 			{
 				this.mAnimCounter = (this.mAnimCounter + 1) % (this.mNumFrames * this.mAnimTicksPerFrame);
 				this.mFrame = this.mAnimCounter / this.mAnimTicksPerFrame;
+			}
+			Lawn.Modding.ModProjectileDefinition modTrajectoryDef = Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType) ? Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType) : null;
+			if (Lawn.Modding.ModContentRegistry.HasCustomProjectileTrajectory(modTrajectoryDef))
+			{
+				// 自定义轨迹回调已在 DispatchProjectileTrajectoryUpdate 中写入 X/Y/Z；这里只提交像素坐标并走原版命中/越界检测，不再叠加原生位移。
+				this.mX = (int)this.mPosX;
+				this.mY = (int)(this.mPosY + this.mPosZ);
+				this.CheckForCollision();
+				return;
 			}
 			int mRow = this.mRow;
 			float posYBasedOnRow = this.mBoard.GetPosYBasedOnRow(this.mPosX, this.mRow);

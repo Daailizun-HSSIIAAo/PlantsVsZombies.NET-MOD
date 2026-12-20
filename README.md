@@ -315,6 +315,10 @@ PlantsVsZombies.NET/
 **新增僵尸/植物自定义动画：** `ModEntityAnimationApi` + `ModPlantDefinition.Animations` / `ModZombieArchetypeDefinition.Animations` + AddAll `.BodyAnimation(...).AttachAnimation(...)` 支持用 `ModReanimRegistry` 自定义重动画或原版 `ReanimationType` 替换主体、挂接多个附件并设置偏移/缩放/旋转/播放/循环/速度；`AttachmentTrackExists / GetAttachmentTrackNames / PlayAttachmentAnimation` 可单独驱动挂件动画层（如原版投手 `anim_shooting` 投掷动作）；详见 [docs/ANIM_TRACK_API.md](docs/ANIM_TRACK_API.md)。
 
 **自定义子弹抛射：** `ModProjectileDefinition.Lobbed / LobFlightTicks / LobRiseSpeed / LobGravity / LobLandingHeight / LobTargetOffsetX,Y / LobFallbackDistance / InitialRotationDegrees / SpinDegreesPerTick` 与 AddAll `.Lob(...).Spin(...)` 支持抛物线自动瞄准、落地碰撞和自旋动画；详见 [docs/ANIM_TRACK_API.md](docs/ANIM_TRACK_API.md)。
+
+**自定义子弹轨迹：** `ModProjectileDefinition.Trajectory` / `TrajectoryInitialize` / `TrajectoryUpdate`（或 `ModProjectileTrajectory` 子类）+ `ModProjectileContext.OriginX/Y/Z / X/Y/Z / Age / FromZombie` 支持 sin/cos/螺旋等任意函数轨迹，轨迹回调最终坐标后走原版命中/穿透/离屏检测；AddAll 提供 `.Trajectory(...)`。详见 [docs/ANIM_TRACK_API.md](docs/ANIM_TRACK_API.md)。
+
+**关卡点数倍率：** `ModLevelDefinition.ZombiePointsMultiplier / ElitePointsMultiplier` 与 `ModLevelRegistry.RegisterPointMultipliers / ClearPointMultipliers / TryGetEffectivePointMultipliersForContext` 支持自定义关卡与原版关卡分别设置僵尸点数倍率和精英点数倍率，精英总点数倍率=两者相乘（4×4=16）；`elite_waves` 已使用生效精英点数。详见 [docs/LEVEL_SPAWN_API.md](docs/LEVEL_SPAWN_API.md)。
 - 原生 `.xnb` 重动画并行加载与 MOD 字体注册（SpriteFont XNB + TTF/OTF 运行时栅格化）已实现，详见 [docs/FONT_XNB_API.md](docs/FONT_XNB_API.md)。
 - 重动画现已同时支持社区原始 XML `.reanim` 与 PC `.reanim.compiled`（含 MOD `RegisterReanimFromFile` / `LoadNativeReanimFiles` 与资源包覆盖），详见 [docs/ART_FX_AUDIO_API.md](docs/ART_FX_AUDIO_API.md)。
 - 关卡出怪/精英类型修改 API：`ModLevelSpawnApi.SetAllowedZombieTypes` 自定义本关允许出怪表（原版加权随机池），`SetZombieTypes / SetWaveZombiePlan(s) / SetEliteTypes` 可针对原版关卡或自定义关卡覆盖普通波次类型、直接指定每波完整出怪列表与精英允许池，支持跨 MOD 修改、优先级与热重载清理，详见 [docs/LEVEL_SPAWN_API.md](docs/LEVEL_SPAWN_API.md)。

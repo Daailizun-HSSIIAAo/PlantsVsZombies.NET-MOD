@@ -261,15 +261,17 @@ namespace EliteWaves
 					for (int i = 0; i < codeDefaults.Length; i++) AddIdUnique(ids, codeDefaults[i]);
 				}
 			}
-			List<EliteWavesPoolEntry> resolved = EliteWavesConfig.ResolvePool(ids.ToArray());
+			float zombiePointsMult, elitePointsMult, effectiveEliteMult; string pointsOwner;
+			ModLevelRegistry.TryGetEffectivePointMultipliersForContext(theGameMode, level, customId, out zombiePointsMult, out elitePointsMult, out effectiveEliteMult, out pointsOwner);
+			List<EliteWavesPoolEntry> resolved = EliteWavesConfig.ResolvePool(ids.ToArray(), zombiePointsMult, elitePointsMult);
 			sPool.AddRange(resolved);
 			StringBuilder sb = new StringBuilder();
 			for (int i = 0; i < sPool.Count; i++)
 			{
 				if (i > 0) sb.Append(", ");
-				sb.Append(sPool[i].Id).Append("(base=").Append(sPool[i].BaseZombieType).Append(",points=").Append(sPool[i].ElitePoints).Append(")");
+				sb.Append(sPool[i].Id).Append("(base=").Append(sPool[i].BaseZombieType).Append(",points=").Append(sPool[i].ElitePoints).Append(",basePoints=").Append(sPool[i].BaseElitePoints).Append(")");
 			}
-			EliteWavesLog.Info("[" + theStage + "] 允许池解析: mode=" + ((GameMode)theGameMode) + " level=" + level + " custom=" + (customId ?? "-") + " spawnOverride=" + spawnOverride + " spawnOwner=" + (spawnOverrideOwner ?? "-") + " levelOverride=" + levelOverride + " configMatched=" + configMatched + " codeMatched=" + codeMatched + " ids=" + ids.Count + " resolved=" + sPool.Count + (sb.Length > 0 ? " -> " + sb : ""));
+			EliteWavesLog.Info("[" + theStage + "] 允许池解析: mode=" + ((GameMode)theGameMode) + " level=" + level + " custom=" + (customId ?? "-") + " zombiePointsMult=" + zombiePointsMult + " elitePointsMult=" + elitePointsMult + " effectiveEliteMult=" + effectiveEliteMult + " pointsOwner=" + (pointsOwner ?? "-") + " spawnOverride=" + spawnOverride + " spawnOwner=" + (spawnOverrideOwner ?? "-") + " levelOverride=" + levelOverride + " configMatched=" + configMatched + " codeMatched=" + codeMatched + " ids=" + ids.Count + " resolved=" + sPool.Count + (sb.Length > 0 ? " -> " + sb : ""));
 		}
 
 		private static void AddIdUnique(List<string> theIds, string theId)

@@ -6137,6 +6137,7 @@ namespace Lawn
 		{
 			this.ResetWaveZombiePoints();
 			this.ApplyLevelAllowedZombieTypes();
+			this.ApplyLevelPointMultipliers();
 			if ((this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()) && this.mApp.IsWhackAZombieLevel())
 			{
 				this.mNumWaves = 8;
@@ -6223,6 +6224,8 @@ namespace Lawn
 				{
 					zombiePicker.mZombiePoints = i / 3 + 1;
 				}
+				// 关卡僵尸点数倍率：在旗波预置/固定消耗与模式倍率之前缩放基础预算，保证更多预算进入随机选怪池。
+				zombiePicker.mZombiePoints = Lawn.Modding.ModLevelRegistry.ScaleZombiePoints(zombiePicker.mZombiePoints, this.mModZombiePointsMultiplier);
 				if (flag)
 				{
 					int num2 = Math.Min(zombiePicker.mZombiePoints, 8);
@@ -6337,6 +6340,30 @@ namespace Lawn
 
 		private bool mModSpawnPlanOverridden;
 		private bool mModZombieAllowedOverridden;
+		private float mModZombiePointsMultiplier = 1f;
+		private float mModElitePointsMultiplier = 1f;
+		private float mModEffectiveElitePointsMultiplier = 1f;
+		private bool mModPointMultipliersApplied;
+
+		/// <summary>读取并应用本关（自定义关卡/原版关卡）点数倍率注册项；未注册恢复1倍。</summary>
+		private void ApplyLevelPointMultipliers()
+		{
+			this.mModPointMultipliersApplied = true;
+			this.mModZombiePointsMultiplier = 1f;
+			this.mModElitePointsMultiplier = 1f;
+			this.mModEffectiveElitePointsMultiplier = 1f;
+			float z, e; string owner;
+			if (!Lawn.Modding.ModLevelRegistry.TryGetPointMultipliersForBoard(this, out z, out e, out owner)) return;
+			this.mModZombiePointsMultiplier = z;
+			this.mModElitePointsMultiplier = e;
+			this.mModEffectiveElitePointsMultiplier = z * e;
+			try { Lawn.Modding.ModDiagnostics.Log("Spawn", "level point multipliers owner=" + owner + " zombiePoints=" + z + " elitePoints=" + e + " effectiveElitePoints=" + (z * e)); } catch { }
+		}
+
+		private void EnsureLevelPointMultipliers()
+		{
+			if (!this.mModPointMultipliersApplied) this.ApplyLevelPointMultipliers();
+		}
 
 		/// <summary>在 PickZombieWaves 规划前应用本关自定义"允许出怪表"：整个替换原版/模板 mZombieAllowed。</summary>
 		private void ApplyLevelAllowedZombieTypes()
@@ -6420,6 +6447,7 @@ namespace Lawn
 		internal int ComputeWaveZombiePoints(int theWaveIndex)
 		{
 			if (this.mApp == null || theWaveIndex < 0 || theWaveIndex >= 100 || theWaveIndex >= this.mNumWaves) return 0;
+			this.EnsureLevelPointMultipliers();
 			ZombiePicker picker = new ZombiePicker();
 			Board.ZombiePickerInit(picker);
 			Board.ZombiePickerInitForWave(picker);
@@ -6446,6 +6474,7 @@ namespace Lawn
 			{
 				picker.mZombiePoints = theWaveIndex / 3 + 1;
 			}
+			picker.mZombiePoints = Lawn.Modding.ModLevelRegistry.ScaleZombiePoints(picker.mZombiePoints, this.mModZombiePointsMultiplier);
 			if (flag)
 			{
 				int num = Math.Min(picker.mZombiePoints, 8);

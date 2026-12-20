@@ -84,6 +84,49 @@ ModLevelSpawnApi.TryGetAllowedZombieTypesForContext(gameMode, level, customLevel
 
 比较结果可见 `ModLevelSpawnApi.BuildAllowedZombieTable(allowed)`（内部自检用 bool[100]）。
 
+## 2A-2. 关卡点数与精英点数倍率（自定义关卡 + 原版关卡）
+
+通过 `ModLevelRegistry` 可分别为任意关卡设置两个独立倍率：
+
+```csharp
+// 自定义关卡（也可直接在 ModLevelDefinition 上设置两个字段）
+ModLevelRegistry.Register(new ModLevelDefinition
+{
+    Id = "my_mod.plant_zombies_3", Name = "植物僵尸3", Category = ModLevelCategory.MiniGame,
+    TemplateGameMode = (int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2,
+    ZombiePointsMultiplier = 4f,   // 每波僵尸点数预算 ×4
+    ElitePointsMultiplier = 4f     // 精英点数额外 ×4；与上面相乘后精英总点数倍率=16
+});
+
+// 注册项（支持自定义关卡 Id，也可覆盖其它 MOD 的自定义关卡）
+ModLevelRegistry.RegisterPointMultipliers("my_mod.plant_zombies_3", 4f, 4f, priority: 10);
+
+// 原版冒险 / QuickPlay 关号
+ModLevelRegistry.RegisterPointMultipliers(ModLevelSpawnApi.AdventureLevelKey(5), 4f, 4f);
+
+// 原版 GameMode
+ModLevelRegistry.RegisterPointMultipliers(ModLevelSpawnApi.GameModeKey(GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2), 2f, 3f);
+
+// 清除本 MOD 注册项（恢复低优先级或关卡自身字段/默认1倍）
+bool removed = ModLevelRegistry.ClearPointMultipliers("my_mod.plant_zombies_3");
+
+float z, e, effectiveElite; string owner;
+ModLevelRegistry.TryGetEffectivePointMultipliersForContext(gameMode, level, customLevelId, out z, out e, out effectiveElite, out owner);
+// z=僵尸点数倍率；e=注册的精英点数独立倍率；effectiveElite = z × e
+```
+
+语义：
+
+- **僵尸点数倍率 `ZombiePointsMultiplier`**：在 `Board.PickZombieWaves` / `ComputeWaveZombiePoints` 规划每波基础点数后、旗波预置与各模式倍率之前缩放每波 `ZombiePicker.mZombiePoints` 预算。原版随机选怪获得更多点数→更多/更强僵尸；`ModWaveApi.GetWaveZombiePoints` 返回缩放后的实际预算。只影响预计划点数预算，不改单个僵尸 `mZombieValue` 定义。
+- **精英点数独立倍率 `ElitePointsMultiplier`**：与僵尸点数分开配置。
+- **精英点数总倍率 = `ZombiePointsMultiplier × ElitePointsMultiplier`**；精英实际点数 = `round(BaseElitePoints × Z × E, AwayFromZero)`。例如两者都设 4：僵尸预算 ×4，1点精英变16点、2点变32点、4点变64点，总倍率16。设 `Z=2,E=3`：预算×2，精英点数×6。
+- 官方 `elite_waves` 已接入：允许池条目保留 `BaseElitePoints` 原始值，`ElitePoints` 为本关实际生效值（日志同时打印 basePoints/points 与倍率）；系统1预算/花费/行点数、系统2权重和日志全部使用生效值。
+- 两倍率必须为非负有限数值（允许 0；NaN/Infinity/负数抛 `ArgumentException` 且旧设置不变）。支持小数，缩放采用四舍五入 `AwayFromZero` 并防 int 溢出。
+- 同一 Owner+关卡键再次注册替换自己；不同 Owner 冲突时 `Priority` 大者胜，同 Priority 后注册者胜。优先顺序与出怪 API 一致：自定义关卡 Id > `pvz:adventure:<level>` > `pvz:mode:<GameMode>`。
+- `UnregisterByOwner` 同时清理该 MOD 的自定义关卡字段生成的倍率项与手动注册项；未注册默认 1/1（总倍率1）。
+- 倍率在进入/重开关卡生成波次计划时生效；已生成计划的当前盘不会回溯重算。
+- 查询/缩放工具：`TryGetPointMultipliers(levelKey,...)`、`TryGetPointMultipliersForContext(...)`、`TryGetEffectivePointMultipliersForContext(...)`、`ScaleZombiePoints(base,Z)`、`ScaleElitePoints(base,Z,E)`。自检 **16 passed**。
+
 ## 2B. 生成后按类型轮转替换（SetZombieTypes）
 
 ```csharp

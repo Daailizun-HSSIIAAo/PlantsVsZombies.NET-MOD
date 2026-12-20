@@ -88,6 +88,12 @@ namespace Lawn.Modding
 		public float InitialRotationDegrees;
 		/// <summary>自定义子弹每 tick 旋转角度（度；负值逆时针，0=不旋转）。</summary>
 		public float SpinDegreesPerTick;
+		/// <summary>可选自定义轨迹对象；非 null 时接管每 tick 位移（优先于 TrajectoryUpdate 委托与 Lobbed 抛物线），需在 OnUpdate 设置 ctx.X/Y/Z。</summary>
+		public ModProjectileTrajectory Trajectory;
+		/// <summary>可选轨迹初始化委托（仅使用 TrajectoryUpdate 委托时调用一次）。</summary>
+		public Action<ModProjectileContext> TrajectoryInitialize;
+		/// <summary>可选自定义轨迹委托（lambda/方法）：每 tick 设置 ctx.X/Y/Z，支持 sin/cos 等任意曲线；优先于 Lobbed 抛物线。</summary>
+		public Action<ModProjectileContext> TrajectoryUpdate;
 		/// <summary>可选的行为对象（模仿 Lawn.Projectile 生命周期方法）；为 null 时使用纯数据驱动。</summary>
 		public ModProjectileBehaviour Behaviour;
 	}
@@ -1804,9 +1810,40 @@ internal static void TickZombie(Zombie theZombie)
 				if (Finite(def.InitialRotationDegrees)) theProjectile.mRotation = def.InitialRotationDegrees * (float)Math.PI / 180f;
 				if (Finite(def.SpinDegreesPerTick)) theProjectile.mRotationSpeed = def.SpinDegreesPerTick * (float)Math.PI / 180f;
 			}
-			if (def.Behaviour == null) return;
-			try { def.Behaviour.OnInitialize(GetProjectileContext(theProjectile)); }
-			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnInitialize", ex); }
+			ModProjectileContext initCtx = GetProjectileContext(theProjectile);
+			initCtx.mOriginX = theProjectile.mPosX; initCtx.mOriginY = theProjectile.mPosY; initCtx.mOriginZ = theProjectile.mPosZ;
+			if (def.Trajectory != null)
+			{
+				try { def.Trajectory.OnInitialize(initCtx); } catch (Exception ex) { LogBehaviourError("ProjectileTrajectory.OnInitialize", ex); }
+			}
+			else if (def.TrajectoryUpdate != null && def.TrajectoryInitialize != null)
+			{
+				try { def.TrajectoryInitialize(initCtx); } catch (Exception ex) { LogBehaviourError("ProjectileTrajectoryInitialize", ex); }
+			}
+			if (def.Behaviour != null)
+			{
+				try { def.Behaviour.OnInitialize(initCtx); }
+				catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnInitialize", ex); }
+			}
+		}
+
+		internal static bool HasCustomProjectileTrajectory(ModProjectileDefinition theDef)
+		{
+			return theDef != null && (theDef.Trajectory != null || theDef.TrajectoryUpdate != null);
+		}
+
+		internal static void DispatchProjectileTrajectoryUpdate(Projectile theProjectile)
+		{
+			if (theProjectile == null) return;
+			ModProjectileDefinition def;
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || !HasCustomProjectileTrajectory(def)) return;
+			try
+			{
+				ModProjectileContext ctx = GetProjectileContext(theProjectile);
+				if (def.Trajectory != null) def.Trajectory.OnUpdate(ctx);
+				else def.TrajectoryUpdate(ctx);
+			}
+			catch (Exception ex) { LogBehaviourError("ProjectileTrajectory.OnUpdate", ex); }
 		}
 
 		private static bool Finite(float v) { return !float.IsNaN(v) && !float.IsInfinity(v); }

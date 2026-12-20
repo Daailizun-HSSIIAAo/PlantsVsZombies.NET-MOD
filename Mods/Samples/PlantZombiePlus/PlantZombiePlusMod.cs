@@ -21,11 +21,13 @@ namespace PlantZombiePlus
 	public static class PlantZombiePlusMod
 	{
 		private const string ModId = "plant_zombie_plus";
+		public const string MiniGame3LevelId = "plant_zombie_plus.plant_zombies_3";
 		private static bool sLoaded;
 		private static string sLogPath;
 		private static object sCurrentBoard;
 		private static readonly List<string> sEliteIds = new List<string>();
 		private static readonly Dictionary<string, int> sSpawnIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+		private static readonly List<int> sNewBaseZombieIds = new List<int>();
 
 		private sealed class PlantBase
 		{
@@ -141,6 +143,7 @@ namespace PlantZombiePlus
 					};
 					int id = ModContentRegistry.RegisterZombieArchetype(def);
 					sSpawnIds["new." + spec.Key] = id;
+					sNewBaseZombieIds.Add(id);
 					bases.Add(new PlantBase { Key = spec.Key, Name = spec.Name, AnimationBase = spec.AnimationBase, CustomBaseId = localId, TintR = spec.TintR, TintG = spec.TintG, TintB = spec.TintB });
 				}
 
@@ -156,11 +159,22 @@ namespace PlantZombiePlus
 				string[] eliteArray = sEliteIds.ToArray();
 				EliteWavesApi.RegisterDefaultAllowed(eliteArray);
 
-				// ---------- 6) MOD 菜单演示入口 ----------
+				// ---------- 6) 新增小游戏「植物僵尸3」：植物僵尸加强主题；僵尸点数×4、精英点数×4（精英总点数倍率=16） ----------
+				ModLevelRegistry.Register(new ModLevelDefinition
+				{
+					Id = MiniGame3LevelId, Name = "植物僵尸3", Category = ModLevelCategory.MiniGame,
+					TemplateGameMode = (int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2,
+					Description = "植物僵尸加强小游戏：原版植物头僵尸大军 + 本 MOD 新增的六种植物僵尸；僵尸点数×4、精英点数×4，精英点数总倍率=4×4=16。",
+					ZombiePointsMultiplier = 4f, ElitePointsMultiplier = 4f, AllowedEliteIds = eliteArray
+				});
+
+				// ---------- 7) MOD 菜单演示入口 ----------
 				ModEvents.LevelStarted += OnLevelStarted;
 				ModEvents.LevelLoaded += OnLevelStarted;
 				ModEvents.LevelWon += OnLevelEnded;
 				ModEvents.LevelLost += OnLevelEnded;
+				ModEvents.WaveStarted += OnWaveStarted;
+				ModMenuRegistry.RegisterItem("plant_zombie_plus.launch_plant_zombies_3", "进入小游戏：植物僵尸3", delegate { ModLevelRegistry.LaunchCustomLevel(MiniGame3LevelId); }, ModMenuScope.Menu);
 				RegisterSpawnItem("new.snow_pea", "召唤：寒冰射手僵尸");
 				RegisterSpawnItem("new.repeater", "召唤：双发射手僵尸");
 				RegisterSpawnItem("new.cabbage_pult", "召唤：卷心菜投手僵尸");
@@ -251,6 +265,22 @@ namespace PlantZombiePlus
 		private static void OnLevelStarted(object sender, ModBoardEventArgs e) { sCurrentBoard = e != null ? e.Board : null; }
 		private static void OnLevelEnded(object sender, ModBoardEventArgs e) { sCurrentBoard = null; }
 
+		/// <summary>小游戏「植物僵尸3」每波开始时，把本 MOD 六种新增植物僵尸作为额外波次成员加入出怪。</summary>
+		private static void OnWaveStarted(object sender, ModBoardEventArgs e)
+		{
+			if (e == null || e.Board == null) return;
+			if (!string.Equals(ModLevelRegistry.CurrentLevelId, MiniGame3LevelId, StringComparison.OrdinalIgnoreCase)) return;
+			if (sNewBaseZombieIds.Count == 0 || e.Level < 0) return;
+			int wave = e.Level;
+			int count = Math.Min(10, 3 + wave / 4);
+			for (int i = 0; i < count; i++)
+			{
+				int archetypeId = sNewBaseZombieIds[(wave * 2 + i) % sNewBaseZombieIds.Count];
+				int row = (wave + i * 2 + i / sNewBaseZombieIds.Count) % 5;
+				try { ModContentRegistry.SpawnZombie(e.Board, row, archetypeId); } catch { }
+			}
+		}
+
 		private static ModZombieArchetypeDefinition FindZombie(string theLocalId)
 		{
 			string full = theLocalId.IndexOf(':') >= 0 ? theLocalId : ModId + ":" + theLocalId;
@@ -288,6 +318,15 @@ namespace PlantZombiePlus
 			ModZombieArchetypeDefinition snow = FindZombie("new.snow_pea");
 			ModZombieArchetypeDefinition repeater = FindZombie("new.repeater");
 			check(snow != null && snow.BaseZombieType == (int)ZombieType.ZOMBIE_NORMAL && repeater != null && repeater.BaseZombieType == (int)ZombieType.ZOMBIE_NORMAL, "new zombies use normal zombie body as original animation base");
+				ModLevelDefinition mini = null;
+				foreach (ModLevelDefinition lv in ModLevelRegistry.AllLevels) if (lv != null && string.Equals(lv.Id, MiniGame3LevelId, StringComparison.OrdinalIgnoreCase)) { mini = lv; break; }
+				check(mini != null && mini.Name == "植物僵尸3" && mini.Category == ModLevelCategory.MiniGame && mini.TemplateGameMode == (int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2 && mini.ZombiePointsMultiplier == 4f && mini.ElitePointsMultiplier == 4f, "mini game 植物僵尸3 registered with 4x zombie points and 4x elite points");
+				float mz, me, meff; string mowner;
+				bool mhit = ModLevelRegistry.TryGetEffectivePointMultipliersForContext((int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2, 1, MiniGame3LevelId, out mz, out me, out meff, out mowner);
+				check(mhit && mowner == ModId && mz == 4f && me == 4f && meff == 16f && ModLevelRegistry.ScaleElitePoints(1, mz, me) == 16 && ModLevelRegistry.ScaleElitePoints(2, mz, me) == 32 && ModLevelRegistry.ScaleElitePoints(4, mz, me) == 64, "植物僵尸3 effective multipliers: zombie 4x, elite raw 4x, effective elite 16x (1/2/4 -> 16/32/64)");
+				string[] mAllowed; bool mAllowedOk = ModLevelRegistry.TryGetAllowedEliteIdsForLevel(MiniGame3LevelId, out mAllowed) && mAllowed != null && mAllowed.Length == 36;
+				if (mAllowedOk) foreach (string id in mAllowed) { if (!sEliteIds.Contains(id)) { mAllowedOk = false; break; } }
+				check(mAllowedOk && sNewBaseZombieIds.Count == 6, "植物僵尸3 allowed elite pool = all 36 plant zombie elites; six new plant zombie wave additions registered");
 			string[] expectedHeads = { "REANIM_SNOWPEA", "REANIM_REPEATER", "REANIM_CABBAGEPULT", "REANIM_KERNELPULT", "REANIM_MELONPULT", "REANIM_WINTER_MELON" };
 			for (int hi = 0; hi < theNewSpecs.Length; hi++)
 			{

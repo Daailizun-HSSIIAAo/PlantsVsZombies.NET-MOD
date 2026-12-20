@@ -51,6 +51,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAnimTrackSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModEntityAnimationSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModProjectileLobSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModProjectileTrajectorySelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelPointMultiplierSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModFontRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModReanimXnb.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLegacyReanim.cs" />

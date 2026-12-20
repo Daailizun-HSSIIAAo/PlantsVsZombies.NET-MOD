@@ -56,4 +56,12 @@
 
 ### 5. MOD 菜单演示
 
-加载后 MOD 菜单提供六个新僵尸的召唤入口，以及“寒冰射手僵尸·铁门/铁桶/铁门铁桶”的三种精英召唤入口（进入关卡后可用）。日志写入 `Mods/plant_zombie_plus/plant_zombie_plus_log.txt`，包含示例自检结果（PASS 101 passed）与注册摘要。
+加载后 MOD 菜单提供六个新僵尸的召唤入口，以及“寒冰射手僵尸·铁门/铁桶/铁门铁桶”的三种精英召唤入口（进入关卡后可用）。菜单主界面还提供 **“进入小游戏：植物僵尸3”** 启动入口。日志写入 `Mods/plant_zombie_plus/plant_zombie_plus_log.txt`，包含示例自检结果（PASS 104 passed）与注册摘要。
+
+### 6. 新增小游戏「植物僵尸3」
+
+- 注册 Id `plant_zombie_plus.plant_zombies_3`，名称“植物僵尸3”，类别 `ModLevelCategory.MiniGame`，出现在原版小游戏选关列表（`TemplateGameMode = GAMEMODE_CHALLENGE_WAR_AND_PEAS_2`，沿用植物头僵尸小游戏规则/场景，玩家选卡与波次节奏由该模板提供）。
+- **出怪包含新增植物僵尸**：除模板自带的原版植物头僵尸波次外，示例在每个 `ModEvents.WaveStarted` 为本关追加本 MOD 新增的六种植物僵尸（来自 `new.snow_pea / new.repeater / new.cabbage_pult / new.kernel_pult / new.melon_pult / new.winter_melon_pult`，按波次循环混编，随波数从3只逐步增加至最多10只），与模板原有出怪共同组成“植物僵尸3”的波次。
+- **点数倍率**：`ZombiePointsMultiplier = 4f`、`ElitePointsMultiplier = 4f`（通过 `ModLevelDefinition` 字段注册），即每波僵尸点数预算 ×4、精英点数独立倍率 ×4，**精英点数总倍率 = 4×4 = 16**；1/2/4点精英在该关实际为16/32/64点（由核心倍率 API + `elite_waves` 系统使用）。
+- 本关允许精英池通过 `AllowedEliteIds` 固定为本 MOD 全部36个植物僵尸精英；模板波次中的原版植物头僵尸可被对应精英替换，手动追加的新植物僵尸由 `elite_waves` 动态规则处理。
+- 已配置可在主菜单 MOD 菜单或原版迷你游戏列表进入；该小游戏依赖引擎新增的 `ModLevelDefinition.ZombiePointsMultiplier / ElitePointsMultiplier` 及官方 `elite_waves` 对有效精英点数的接入，示例自身只调用公开 API。

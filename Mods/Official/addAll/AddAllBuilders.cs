@@ -92,6 +92,10 @@ namespace PvZ.Modding.AddAll
 		}
 		/// <summary>自定义子弹旋转表现：初始角度（度）与每tick旋转角度（度）。</summary>
 		public ProjectileBuilder Spin(float initialDegrees = 0f, float degreesPerTick = 0f) { this.mDef.InitialRotationDegrees = initialDegrees; this.mDef.SpinDegreesPerTick = degreesPerTick; return this; }
+		/// <summary>使用轨迹对象接管每 tick 坐标（sin/cos/螺旋/追踪等任意曲线）。</summary>
+		public ProjectileBuilder Trajectory(ModProjectileTrajectory trajectory) { this.mDef.Trajectory = trajectory; return this; }
+		/// <summary>使用轨迹委托接管每 tick 坐标：回调内设置 ctx.X/Y/Z；initialize 在初始化时调用一次。</summary>
+		public ProjectileBuilder Trajectory(Action<ModProjectileContext> update, Action<ModProjectileContext> initialize = null) { this.mDef.TrajectoryUpdate = update; this.mDef.TrajectoryInitialize = initialize; return this; }
 		public ProjectileBuilder Behaviour(ModProjectileBehaviour v) { this.mDef.Behaviour = v; return this; }
 		public ProjectileHandle Register()
 		{

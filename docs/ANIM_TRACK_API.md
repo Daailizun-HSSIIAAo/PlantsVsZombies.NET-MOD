@@ -197,6 +197,57 @@ AddAll.Content.Projectile("my_mod.lob_bomb").Name("抛射炸弹").Damage(60).Fro
 
 自定义原生自检 **7 passed**：僵尸阵营自动瞄准左侧最近植物、偏移/初速度/重力、前 10 tick 上升抛物线且 posZ 变负、初始旋转与角速度、无目标兜底距离、植物阵营自动瞄准右侧最近存活僵尸、Lob 初始化早于 `Behaviour.OnInitialize`、定义字段。
 
+### 任意自定义轨迹（sin / cos / 螺旋 / 追踪等）
+
+抛物线之外，可给 `ModProjectileDefinition` 设置轨迹回调，由引擎每 tick 接管位移：
+
+```csharp
+public ModProjectileTrajectory Trajectory;                 // 面向对象轨迹对象（优先）
+public Action<ModProjectileContext> TrajectoryInitialize; // 委托模式：初始化一次
+public Action<ModProjectileContext> TrajectoryUpdate;     // 委托模式：每 tick 设置最终坐标
+```
+
+或继承 `ModProjectileTrajectory`：
+
+```csharp
+public abstract class ModProjectileTrajectory
+{
+    public virtual void OnInitialize(ModProjectileContext theCtx) { }
+    public abstract void OnUpdate(ModProjectileContext theCtx);
+}
+```
+
+回调上下文新增/可用成员：`OriginX / OriginY / OriginZ`（初始化瞬间坐标）、`X / Y / Z`（当前位置，`Z` 对应高度偏移 `mPosZ`，负值向上）、`Age`（当前 tick）、`FromZombie`、`Timer/Timer2/CustomFloat/Data`（每发子弹独立状态）。在 `TrajectoryUpdate` 中直接写 `ctx.X/Y/Z` 即为最终位置；引擎在 `Behaviour.OnUpdate` 之后执行轨迹回调，再提交 `mX=(int)X`、`mY=(int)(Y+Z)` 并调用原版 `CheckForCollision()`（支持僵尸/植物命中、Pierce、Splash、离屏销毁等），**不再叠加原生直线位移或 Lob 物理**。若同时配置 `Lobbed` 与自定义轨迹，自定义轨迹优先。
+
+```csharp
+// 正弦横向蛇形弹（僵尸阵营向左飞，Y 不变；Z 高度呈 sin 曲线）
+ModProjectileDefinition sine = new ModProjectileDefinition
+{
+    Id = "shot.sin_wave", Name = "正弦弹", VisualType = 1, Damage = 20, FromZombie = true,
+    TrajectoryUpdate = ctx =>
+    {
+        int t = ctx.Age;
+        ctx.X = ctx.OriginX - 5f * t;
+        ctx.Y = ctx.OriginY;
+        ctx.Z = (float)(Math.Sin(t * Math.PI / 10.0) * 40.0);
+    }
+};
+
+// 余弦双曲线 / 水平+竖直复合轨迹对象
+public sealed class CosineTrajectory : ModProjectileTrajectory
+{
+    public override void OnUpdate(ModProjectileContext ctx)
+    {
+        int t = ctx.Age;
+        ctx.X = ctx.OriginX - 3f * t;
+        ctx.Y = ctx.OriginY + 2f * t;
+        ctx.Z = (float)(Math.Cos(t * Math.PI / 12.0) * 25.0);
+    }
+}
+```
+
+AddAll：`.Trajectory(ctx => { ... })` 或 `.Trajectory(cosineTrajectory)`。轨迹自检 **4 passed**：委托初始化/更新、`ModProjectileTrajectory` 子类、`Origin` 与 `Age`、sin Z 曲线逐 tick 位置（tick5 到峰值、tick10 回0）、cos 复合移动、像素坐标提交、优先于 `Lobbed`。
+
 ## 定义级规则 `ModTrackRule`
 
 ```csharp

@@ -224,6 +224,9 @@ namespace Lawn.Modding
 	public sealed class ModProjectileContext
 	{
 		internal Projectile mProjectile;
+		internal float mOriginX;
+		internal float mOriginY;
+		internal float mOriginZ;
 		public int Timer;
 		public int Timer2;
 		public float CustomFloat;
@@ -238,6 +241,13 @@ namespace Lawn.Modding
 		public int Age { get { return this.mProjectile != null ? this.mProjectile.mProjectileAge : 0; } }
 		public float X { get { return this.mProjectile != null ? this.mProjectile.mPosX : 0f; } set { if (this.mProjectile != null) this.mProjectile.mPosX = value; } }
 		public float Y { get { return this.mProjectile != null ? this.mProjectile.mPosY : 0f; } set { if (this.mProjectile != null) this.mProjectile.mPosY = value; } }
+		/// <summary>子弹高度偏移（mPosZ；负值向上，绘制/碰撞使用 mPosY + mPosZ）。</summary>
+		public float Z { get { return this.mProjectile != null ? this.mProjectile.mPosZ : 0f; } set { if (this.mProjectile != null) this.mProjectile.mPosZ = value; } }
+		/// <summary>本发子弹初始化时的初始坐标（用于相对轨迹计算，sin/cos 偏移等）。</summary>
+		public float OriginX { get { return this.mOriginX; } }
+		public float OriginY { get { return this.mOriginY; } }
+		public float OriginZ { get { return this.mOriginZ; } }
+		public bool FromZombie { get { return this.mProjectile != null && this.mProjectile.mProjectileType >= 0 && (ModContentRegistry.GetProjectileDefinition((int)this.mProjectile.mProjectileType) != null && ModContentRegistry.GetProjectileDefinition((int)this.mProjectile.mProjectileType).FromZombie); } }
 		public float VelocityX { get { return this.mProjectile != null ? this.mProjectile.mVelX : 0f; } set { if (this.mProjectile != null) this.mProjectile.mVelX = value; } }
 		public float VelocityY { get { return this.mProjectile != null ? this.mProjectile.mVelY : 0f; } set { if (this.mProjectile != null) this.mProjectile.mVelY = value; } }
 		public bool IsDead { get { return this.mProjectile == null || this.mProjectile.mDead; } }
@@ -256,5 +266,16 @@ namespace Lawn.Modding
 		public virtual void OnPlantHit(ModProjectileContext theCtx, ModPlantContext thePlant, ref int theDamage) { }
 		/// <summary>子弹销毁时调用一次。</summary>
 		public virtual void OnDie(ModProjectileContext theCtx) { }
+	}
+
+	/// <summary>
+	/// 自定义子弹轨迹基类：引擎在每 tick 调用 OnUpdate 后接管原生位移，使用回调写入的 ctx.X/Y/Z 作为本 tick 最终位置，
+	/// 然后更新像素坐标并执行原版命中（僵尸/植物）、Pierce、离屏销毁等检测；可与 Behaviour 共存（Behaviour.OnUpdate 先执行）。
+	/// 可用 ctx.Age、ctx.OriginX/Y/Z 与 sin/cos 等函数实现任意曲线；也可直接给 ModProjectileDefinition.TrajectoryUpdate 赋值 lambda。
+	/// </summary>
+	public abstract class ModProjectileTrajectory
+	{
+		public virtual void OnInitialize(ModProjectileContext theCtx) { }
+		public abstract void OnUpdate(ModProjectileContext theCtx);
 	}
 }

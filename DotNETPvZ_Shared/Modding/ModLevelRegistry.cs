@@ -41,6 +41,23 @@ namespace Lawn.Modding
 		/// 可在此初始化，或注册关卡后调用 ModLevelRegistry.RegisterAllowedElites / ClearAllowedElites。
 		/// </summary>
 		public string[] AllowedEliteIds;
+		/// <summary>本关僵尸点数（每波随机预算）倍率，默认1；与 ElitePointsMultiplier 独立设置。</summary>
+		public float ZombiePointsMultiplier = 1f;
+		/// <summary>本关精英点数倍率，默认1；精英点数总倍率 = ZombiePointsMultiplier × ElitePointsMultiplier。</summary>
+		public float ElitePointsMultiplier = 1f;
+	}
+
+	/// <summary>关卡点数倍率注册项：僵尸点数与精英点数分开设置，均支持自定义关卡 Id 与原版关卡键。</summary>
+	public sealed class ModLevelPointMultiplier
+	{
+		public string OwnerId = string.Empty;
+		/// <summary>自定义关卡 Id、pvz:adventure:&lt;level&gt; 或 pvz:mode:&lt;GameMode&gt;。</summary>
+		public string LevelKey = string.Empty;
+		/// <summary>僵尸点数（波次随机预算）倍率，>=0；默认1。</summary>
+		public float ZombiePointsMultiplier = 1f;
+		/// <summary>精英点数独立倍率，>=0；默认1。精英点数总倍率 = ZombiePointsMultiplier × ElitePointsMultiplier。</summary>
+		public float ElitePointsMultiplier = 1f;
+		public int Priority;
 	}
 
 	/// <summary>自定义关卡入口：不依赖原版四类选关页，直接注册为指定 MOD 的功能项（标签/作用域/需作弊模式可配）。</summary>
@@ -60,6 +77,15 @@ namespace Lawn.Modding
 
 	public static class ModLevelRegistry
 	{
+		private sealed class PointEntry
+		{
+			public string OwnerId;
+			public string LevelKey;
+			public float ZombieMultiplier;
+			public float EliteMultiplier;
+			public int Priority;
+			public long Sequence;
+		}
 		private static readonly List<ModLevelDefinition> sLevels = new List<ModLevelDefinition>();
 		private static readonly List<ModLevelEntryDefinition> sEntries = new List<ModLevelEntryDefinition>();
 		private static readonly Dictionary<ModLevelCategory, int> sPageSizes = new Dictionary<ModLevelCategory, int>();
@@ -69,6 +95,8 @@ namespace Lawn.Modding
 		private static ModLevelDefinition sActiveDef;
 		private static readonly HashSet<string> sAdventureCompleted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		private static bool sProgressLoaded;
+		private static readonly Dictionary<string, PointEntry> sPointEntries = new Dictionary<string, PointEntry>(StringComparer.OrdinalIgnoreCase);
+		private static long sNextPointSequence;
 		/// <summary>为 true 且主线已通关时，原版冒险按钮优先进入下一个未通关的自定义冒险关卡；全通关后回退原版。</summary>
 		public static bool EnableAdventureEntry;
 		public static string CurrentLevelId;
@@ -106,6 +134,8 @@ namespace Lawn.Modding
 		public static ModLevelDefinition Register(ModLevelDefinition theDefinition)
 		{
 			if (theDefinition == null || string.IsNullOrEmpty(theDefinition.Id)) throw new ArgumentException("关卡定义与 Id 不能为空");
+			ValidatePointMultiplier(theDefinition.ZombiePointsMultiplier, "ZombiePointsMultiplier");
+			ValidatePointMultiplier(theDefinition.ElitePointsMultiplier, "ElitePointsMultiplier");
 			string[] allowedEliteIds = NormalizeAllowedEliteIds(theDefinition.AllowedEliteIds);
 			if (string.IsNullOrEmpty(theDefinition.Name)) theDefinition.Name = theDefinition.Id;
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
@@ -130,11 +160,15 @@ namespace Lawn.Modding
 					existing.AdventureTemplateLevel = theDefinition.AdventureTemplateLevel;
 					existing.RewardPlantSeedType = theDefinition.RewardPlantSeedType;
 					existing.AllowedEliteIds = allowedEliteIds;
+					existing.ZombiePointsMultiplier = theDefinition.ZombiePointsMultiplier;
+					existing.ElitePointsMultiplier = theDefinition.ElitePointsMultiplier;
+					SetOwnedPointEntryLocked(owner, existing.Id, existing.ZombiePointsMultiplier, existing.ElitePointsMultiplier, 0);
 					return existing;
 				}
 				theDefinition.OwnerId = owner;
 				theDefinition.AllowedEliteIds = allowedEliteIds;
 				sLevels.Add(theDefinition);
+				SetOwnedPointEntryLocked(owner, theDefinition.Id, theDefinition.ZombiePointsMultiplier, theDefinition.ElitePointsMultiplier, 0);
 				Console.WriteLine("[mod_level] 注册自定义关卡 " + theDefinition.Id + " (" + theDefinition.Name + ") 类别=" + theDefinition.Category + " 模板模式=" + theDefinition.TemplateGameMode);
 				return theDefinition;
 			}
@@ -188,6 +222,173 @@ namespace Lawn.Modding
 				theEliteIds = (string[])def.AllowedEliteIds.Clone();
 				return true;
 			}
+		}
+
+		// ================= 关卡点数倍率注册（僵尸点数 / 精英点数分开设置；自定义关卡与原版关卡均支持） =================
+
+		private static void ValidatePointMultiplier(float theValue, string theName)
+		{
+			if (float.IsNaN(theValue) || float.IsInfinity(theValue) || theValue < 0f)
+				throw new ArgumentException(theName + " 必须是非负有限数值（可为 0，不能为 NaN/Infinity/负数）", theName);
+		}
+
+		private static string NormalizePointLevelKey(string theLevelKey)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey)) throw new ArgumentException("关卡键不能为空", nameof(theLevelKey));
+			return theLevelKey.Trim();
+		}
+
+		private static string PointEntryKey(string theOwnerId, string theLevelKey)
+		{
+			return (theOwnerId ?? "unknown") + "\u0001" + theLevelKey.Trim().ToLowerInvariant();
+		}
+
+		private static void SetOwnedPointEntryLocked(string theOwnerId, string theLevelKey, float theZombieMultiplier, float theEliteMultiplier, int thePriority)
+		{
+			string key = PointEntryKey(theOwnerId, theLevelKey);
+			if (theZombieMultiplier == 1f && theEliteMultiplier == 1f && thePriority == 0)
+			{
+				sPointEntries.Remove(key);
+				return;
+			}
+			PointEntry e;
+			if (!sPointEntries.TryGetValue(key, out e)) { e = new PointEntry(); sPointEntries[key] = e; }
+			e.OwnerId = string.IsNullOrEmpty(theOwnerId) ? "unknown" : theOwnerId;
+			e.LevelKey = theLevelKey.Trim();
+			e.ZombieMultiplier = theZombieMultiplier;
+			e.EliteMultiplier = theEliteMultiplier;
+			e.Priority = thePriority;
+			e.Sequence = ++sNextPointSequence;
+		}
+
+		/// <summary>
+		/// 注册/更新本 MOD 对某关卡的僵尸点数与精英点数倍率（两者独立、均为非负有限值；默认1）。
+		/// levelKey 支持自定义关卡 Id（含其它 MOD 注册的）、原版冒险/QuickPlay 键 "pvz:adventure:N"、GameMode 键 "pvz:mode:GAMEMODE_..."。
+		/// 同一 MOD+关卡键再次调用替换自己的旧设置；不同 MOD 冲突时 Priority 大者生效，同 Priority 后注册者生效。
+		/// </summary>
+		public static ModLevelPointMultiplier RegisterPointMultipliers(string theLevelKey, float theZombiePointsMultiplier, float theElitePointsMultiplier, int priority = 0)
+		{
+			string key = NormalizePointLevelKey(theLevelKey);
+			ValidatePointMultiplier(theZombiePointsMultiplier, "ZombiePointsMultiplier");
+			ValidatePointMultiplier(theElitePointsMultiplier, "ElitePointsMultiplier");
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock)
+			{
+				SetOwnedPointEntryLocked(owner, key, theZombiePointsMultiplier, theElitePointsMultiplier, priority);
+				PointEntry e;
+				if (!sPointEntries.TryGetValue(PointEntryKey(owner, key), out e))
+					e = new PointEntry { OwnerId = owner, LevelKey = key, ZombieMultiplier = theZombiePointsMultiplier, EliteMultiplier = theElitePointsMultiplier, Priority = priority };
+				Console.WriteLine("[mod_level] 点数倍率: owner=" + owner + " level=" + key + " zombiePoints=" + theZombiePointsMultiplier + " elitePoints=" + theElitePointsMultiplier + " effectiveElite=" + (theZombiePointsMultiplier * theElitePointsMultiplier) + " priority=" + priority);
+				return SnapshotPointEntry(e);
+			}
+		}
+
+		public static ModLevelPointMultiplier RegisterPointMultipliers(ModLevelPointMultiplier theDefinition)
+		{
+			if (theDefinition == null) throw new ArgumentNullException("theDefinition");
+			return RegisterPointMultipliers(theDefinition.LevelKey, theDefinition.ZombiePointsMultiplier, theDefinition.ElitePointsMultiplier, theDefinition.Priority);
+		}
+
+		private static ModLevelPointMultiplier SnapshotPointEntry(PointEntry e)
+		{
+			if (e == null) return null;
+			return new ModLevelPointMultiplier { OwnerId = e.OwnerId, LevelKey = e.LevelKey, ZombiePointsMultiplier = e.ZombieMultiplier, ElitePointsMultiplier = e.EliteMultiplier, Priority = e.Priority };
+		}
+
+		private static PointEntry WinningPointEntryLocked(string theLevelKey)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return null;
+			string key = theLevelKey.Trim();
+			PointEntry best = null;
+			foreach (PointEntry e in sPointEntries.Values)
+			{
+				if (e == null || !string.Equals(e.LevelKey, key, StringComparison.OrdinalIgnoreCase)) continue;
+				if (best == null || e.Priority > best.Priority || (e.Priority == best.Priority && e.Sequence > best.Sequence)) best = e;
+			}
+			return best;
+		}
+
+		/// <summary>清除本 MOD 对某关卡键的点数倍率注册（恢复低优先级注册或默认1倍）。</summary>
+		public static bool ClearPointMultipliers(string theLevelKey)
+		{
+			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
+			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			lock (sLock) { return sPointEntries.Remove(PointEntryKey(owner, theLevelKey.Trim())); }
+		}
+
+		/// <summary>按精确关卡键查询最终生效的倍率（返回注册值；effectiveEliteMultiplier = zombieMultiplier × eliteMultiplier）。</summary>
+		public static bool TryGetPointMultipliers(string theLevelKey, out float theZombiePointsMultiplier, out float theElitePointsMultiplier, out string theWinningOwner)
+		{
+			theZombiePointsMultiplier = 1f; theElitePointsMultiplier = 1f; theWinningOwner = null;
+			lock (sLock)
+			{
+				PointEntry e = WinningPointEntryLocked(theLevelKey);
+				if (e == null) return false;
+				theZombiePointsMultiplier = e.ZombieMultiplier; theElitePointsMultiplier = e.EliteMultiplier; theWinningOwner = e.OwnerId;
+				return true;
+			}
+		}
+
+		/// <summary>按上下文解析（自定义关卡 Id > pvz:adventure:N > pvz:mode:...）；未注册时返回默认 1/1，false。</summary>
+		public static bool TryGetPointMultipliersForContext(int theGameMode, int theLevel, string theCustomLevelId, out float theZombiePointsMultiplier, out float theElitePointsMultiplier, out string theWinningOwner)
+		{
+			theZombiePointsMultiplier = 1f; theElitePointsMultiplier = 1f; theWinningOwner = null;
+			lock (sLock)
+			{
+				if (!string.IsNullOrWhiteSpace(theCustomLevelId))
+				{
+					PointEntry c = WinningPointEntryLocked(theCustomLevelId.Trim());
+					if (c != null) { theZombiePointsMultiplier = c.ZombieMultiplier; theElitePointsMultiplier = c.EliteMultiplier; theWinningOwner = c.OwnerId; return true; }
+				}
+				GameMode mode = (GameMode)theGameMode;
+				if ((mode == GameMode.GAMEMODE_ADVENTURE || (mode >= GameMode.GAMEMODE_QUICKPLAY_1 && mode <= GameMode.GAMEMODE_QUICKPLAY_50)) && theLevel >= 1 && theLevel <= 50)
+				{
+					PointEntry a = WinningPointEntryLocked(ModLevelSpawnApi.AdventureLevelKey(theLevel));
+					if (a != null) { theZombiePointsMultiplier = a.ZombieMultiplier; theElitePointsMultiplier = a.EliteMultiplier; theWinningOwner = a.OwnerId; return true; }
+				}
+				if (Enum.IsDefined(typeof(GameMode), mode))
+				{
+					PointEntry m = WinningPointEntryLocked(ModLevelSpawnApi.GameModeKey(mode));
+					if (m != null) { theZombiePointsMultiplier = m.ZombieMultiplier; theElitePointsMultiplier = m.EliteMultiplier; theWinningOwner = m.OwnerId; return true; }
+				}
+			}
+			return false;
+		}
+
+		internal static bool TryGetPointMultipliersForBoard(Board theBoard, out float theZombiePointsMultiplier, out float theElitePointsMultiplier, out string theWinningOwner)
+		{
+			theZombiePointsMultiplier = 1f; theElitePointsMultiplier = 1f; theWinningOwner = null;
+			if (theBoard == null || theBoard.mApp == null) return false;
+			return TryGetPointMultipliersForContext((int)theBoard.mApp.mGameMode, theBoard.mLevel, CurrentLevelId, out theZombiePointsMultiplier, out theElitePointsMultiplier, out theWinningOwner);
+		}
+
+		/// <summary>倍率数值工具：僵尸点数缩放（非负整数，四舍五入 AwayFromZero，防溢出）。</summary>
+		public static int ScaleZombiePoints(int theBasePoints, float theZombiePointsMultiplier)
+		{
+			if (theBasePoints <= 0) return 0;
+			if (float.IsNaN(theZombiePointsMultiplier) || float.IsInfinity(theZombiePointsMultiplier) || theZombiePointsMultiplier <= 0f) return theZombiePointsMultiplier == 0f ? 0 : theBasePoints;
+			double value = Math.Round((double)theBasePoints * theZombiePointsMultiplier, MidpointRounding.AwayFromZero);
+			if (double.IsNaN(value) || double.IsInfinity(value) || value >= int.MaxValue) return int.MaxValue;
+			return Math.Max(0, (int)value);
+		}
+
+		/// <summary>精英点数缩放：基础精英点数 × 僵尸点数倍率 × 精英点数倍率（总倍率即两者相乘）；非负、四舍五入 AwayFromZero、防溢出。</summary>
+		public static int ScaleElitePoints(int theBaseElitePoints, float theZombiePointsMultiplier, float theElitePointsMultiplier)
+		{
+			if (theBaseElitePoints <= 0) return 0;
+			if (float.IsNaN(theZombiePointsMultiplier) || float.IsInfinity(theZombiePointsMultiplier) || theZombiePointsMultiplier < 0f) theZombiePointsMultiplier = 1f;
+			if (float.IsNaN(theElitePointsMultiplier) || float.IsInfinity(theElitePointsMultiplier) || theElitePointsMultiplier < 0f) theElitePointsMultiplier = 1f;
+			double value = Math.Round((double)theBaseElitePoints * theZombiePointsMultiplier * theElitePointsMultiplier, MidpointRounding.AwayFromZero);
+			if (double.IsNaN(value) || double.IsInfinity(value) || value >= int.MaxValue) return int.MaxValue;
+			return Math.Max(0, (int)value);
+		}
+
+		/// <summary>查询上下文下僵尸点数与精英点数实际总倍率：输出 rawEliteMultiplier 与 effectiveEliteMultiplier = zombie × rawElite。</summary>
+		public static bool TryGetEffectivePointMultipliersForContext(int theGameMode, int theLevel, string theCustomLevelId, out float theZombiePointsMultiplier, out float theElitePointsMultiplier, out float theEffectiveElitePointsMultiplier, out string theWinningOwner)
+		{
+			bool hit = TryGetPointMultipliersForContext(theGameMode, theLevel, theCustomLevelId, out theZombiePointsMultiplier, out theElitePointsMultiplier, out theWinningOwner);
+			theEffectiveElitePointsMultiplier = theZombiePointsMultiplier * theElitePointsMultiplier;
+			return hit;
 		}
 
 		private static string[] NormalizeAllowedEliteIds(string[] theIds)
@@ -284,6 +485,11 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				n = sLevels.RemoveAll(l => l != null && string.Equals(l.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase));
+				foreach (string pk in new List<string>(sPointEntries.Keys))
+				{
+					PointEntry pe;
+					if (sPointEntries.TryGetValue(pk, out pe) && pe != null && string.Equals(pe.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) sPointEntries.Remove(pk);
+				}
 				List<ModLevelEntryDefinition> ownedEntries = sEntries.Where(e => e != null && string.Equals(e.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)).ToList();
 				foreach (ModLevelEntryDefinition e in ownedEntries)
 				{
