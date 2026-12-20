@@ -351,6 +351,19 @@ namespace Lawn.Modding
 		/// 计算挂点附件上某局部坐标（附件自身重动画坐标系，像素单位）对应的世界/棋盘像素位置，用于让发射的子弹精确对齐口腔、投掷篮等动画位置。
 		/// localX/localY 例如原版植物发射口偏移：寒冰/双发约(24,-33)、卷心菜(5,-12)、玉米(19,-37)、西瓜/冰西瓜(25,-46)。
 		/// </summary>
+		/// <summary>设置挂点附件重动画中指定前缀轨道的渲染组（0显示，-1隐藏），例如玉米投手挂件的 Cornpult_kernal / Cornpult_butter。</summary>
+		public static bool SetAttachmentTrackPrefixRenderGroup(object entity, string parentTrack, string trackPrefix, int renderGroup)
+		{
+			try
+			{
+				Reanimation child = GetAttachmentOnTrack(entity, parentTrack);
+				if (child == null || string.IsNullOrWhiteSpace(trackPrefix)) return false;
+				child.AssignRenderGroupToPrefix(trackPrefix.Trim(), renderGroup);
+				return true;
+			}
+			catch (Exception ex) { Log("SetAttachmentTrackPrefixRenderGroup", ex.Message); return false; }
+		}
+
 		public static bool TryGetAttachmentWorldPoint(object entity, string parentTrack, float localX, float localY, out float worldX, out float worldY)
 		{
 			worldX = 0f; worldY = 0f;

@@ -87,10 +87,18 @@ namespace Lawn.Modding
 
 		/// <summary>引擎内置植物冰冻减速状态：Target=Plant、半速、约300 tick、冰蓝着色；由僵尸冰弹命中施加，也可被 MOD 直接查询/清除。</summary>
 		public const string PlantChillStatusId = "pvz:core.plant_chill";
+		/// <summary>引擎内置植物黄油状态：Target=Plant、定身定住400 tick、无着色，Plant.Draw 会在植物上覆盖原版黄油贴图。</summary>
+		public const string PlantButterStatusId = "pvz:core.plant_butter";
 
 		static ModStatusRegistry()
 		{
 			sDefs[PlantChillStatusId] = CreatePlantChillDefinition(PlantChillStatusId, 0.5f);
+			sDefs[PlantButterStatusId] = new ModStatusDefinition
+			{
+				Id = PlantButterStatusId, Name = "黄油（植物）", OwnerId = "pvz:core", IsActive = true,
+				DurationTicks = 400, MaxStacks = 1, StackMode = ModStatusStackMode.Refresh,
+				SpeedMultiplier = 0f, TargetEntity = ModStatusTarget.Plant
+			};
 		}
 
 		private static ModStatusDefinition CreatePlantChillDefinition(string theId, float theSpeedMultiplier)
@@ -120,6 +128,19 @@ namespace Lawn.Modding
 				if (!sDefs.ContainsKey(id)) sDefs[id] = CreatePlantChillDefinition(id, theSpeedMultiplier);
 			}
 			return ApplyStatus(p, id, duration, 1, theSource);
+		}
+
+		/// <summary>对植物施加原版黄油效果：定身（Plant.Update 暂停）约400 tick，并在植物上覆盖原版黄油溅射贴图。</summary>
+		public static bool ApplyPlantButter(object thePlant, int theTicks = 400, object theSource = null)
+		{
+			Plant p = thePlant as Plant;
+			if (p == null || p.mDead) return false;
+			return ApplyStatus(p, PlantButterStatusId, theTicks > 0 ? theTicks : 400, 1, theSource);
+		}
+
+		public static bool IsPlantButtered(object thePlant)
+		{
+			return HasStatus(thePlant, PlantButterStatusId);
 		}
 
 		public static ModStatusDefinition RegisterStatus(ModStatusDefinition theDef)

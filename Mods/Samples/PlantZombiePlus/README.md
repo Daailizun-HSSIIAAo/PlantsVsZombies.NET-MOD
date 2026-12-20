@@ -54,6 +54,8 @@
 
 **子弹命中特效**：寒冰射手与冰西瓜子弹带 `PlantChillTicks=300 / PlantChillSpeedMultiplier=0.5`，命中时施加内置植物冰冻状态 `pvz:core.plant_chill`（半速约5秒并染冰蓝色，过期/移除后还原）；西瓜与冰西瓜带 `SplashRadius=100 / SplashDamage=26`，对同排邻近其它存活植物造成溅射，冰西瓜溅射也附带减速状态。音效/粒子：寒冰用雪豌豆碎裂、卷心菜用卷心菜碎裂、西瓜用西瓜碎裂 + `FOLEY_MELONIMPACT`、冰西瓜用冰西瓜碎裂 + `FOLEY_MELONIMPACT` + `FOLEY_FROZEN`、玉米粒用 `FOLEY_KERNEL_SPLAT`、黄油用黄油碎裂 + `FOLEY_BUTTER`。新增普通僵尸与精英均不再染色（`Tint=255,255,255`）。自定义植物僵尸死亡时只销毁植物头挂件、不生成原版僵尸头掉落粒子。原版 `REANIM_ZOMBIE` 的鸭子救生圈图层在泳池行/进入水域时恢复显示。读档恢复时 `ApplyLoadedTrackRules` 会先重施自定义主体/头部附件再施加隐藏轨规则，修复保存重进后新植物僵尸无头的问题。
 
+**玉米投手僵尸的玉米粒/黄油切换与植物黄油效果**：原版 `REANIM_KERNELPULT` 同时有 `Cornpult_kernal` 与 `Cornpult_butter` 两层，默认用 `TrackRules` 隐藏黄油层；每次攻击按 1/4 概率决定投黄油或玉米粒，并只显示对应挂件层，投出后恢复玉米粒层。黄油子弹为 `shot.butter`（原版黄油图 `VisualType=12`、40伤害、抛物线旋转、`PlantButterTicks=400`），命中植物施加内置状态 `pvz:core.plant_butter`：植物定身约400 tick，并在植物上覆盖原版 `IMAGE_REANIM_CORNPULT_BUTTER_SPLAT` 黄油贴图（不是染色），同时播放 `PARTICLE_BUTTER_SPLAT` 与 `FOLEY_BUTTER`；其余攻击仍为20伤害玉米粒子弹（`FOLEY_KERNEL_SPLAT`）。
+
 ### 3. 精英可出怪
 
 通过公开 `EliteWavesApi.RegisterDefaultAllowed(eliteIds)` 把这些精英加入全局兜底允许池；具体冒险关/自定义关卡可由 `elite_waves/config.json`、`EliteWavesApi.RegisterAllowed/RegisterRule` 或 `ModLevelSpawnApi.SetEliteTypes(levelKey, ...)` 配置。示例不强制写入冒险规则，避免覆盖/污染其它 MOD 的按关卡出怪编排。

@@ -58,6 +58,8 @@ namespace PlantZombiePlus
 			public float FireLocalX, FireLocalY;
 			/// <summary>射手类为 true：在 FireLocalX/Y 上再叠加植物头 anim_stem/anim_idle 当前帧偏移（对应原版 GetPeaHeadOffset）。投手保持 false。</summary>
 			public bool UsePeaHeadStemOffset;
+			/// <summary>可选副投射物（玉米投手为黄油）；AlternateChanceDenominator&gt;0 时每次攻击以 1/N 概率使用。</summary>
+			public int AlternateProjectileType = -1, AlternateChanceDenominator;
 		}
 
 		public static void OnModLoaded(ModInfo theInfo)
@@ -76,6 +78,7 @@ namespace PlantZombiePlus
 				int repeaterShot = RegisterProjectile("shot.repeater_pea", "双发豌豆弹", 0, 20, true, 255, 255, 255, false);
 				int cabbageShot = RegisterProjectile("shot.cabbage", "卷心菜子弹", 2, 40, true, 255, 255, 255, false, true, 30f, -1.5f);
 				int kernelShot = RegisterProjectile("shot.kernel", "玉米粒子弹", 10, 20, true, 255, 255, 255, false, true, 0f, -2f);
+				int butterShot = RegisterProjectile("shot.butter", "黄油子弹", 12, 40, true, 255, 255, 255, false, true, 0f, -3f, plantButterTicks: 400);
 				int melonShot = RegisterProjectile("shot.melon", "西瓜子弹", 3, 80, true, 255, 255, 255, false, true, 20f, -1f, splashRadius: 100f, splashDamage: 26);
 				int winterMelonShot = RegisterProjectile("shot.winter_melon", "冰西瓜子弹", 5, 80, true, 255, 255, 255, true, true, 20f, -1f, plantChillTicks: 300, plantChillSpeedMultiplier: 0.5f, splashRadius: 100f, splashDamage: 26);
 
@@ -108,8 +111,8 @@ namespace PlantZombiePlus
 						Description = "每次攻击连续发射两颗豌豆；原版普通僵尸身体重动画 + 原版 REANIM_REPEATER 头部动画挂件；不加入图鉴。" },
 					new NewZombieSpec { Key = "cabbage_pult", Name = "卷心菜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_CABBAGEPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = cabbageShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 255, TintG = 255, TintB = 255, FireLocalX = 5, FireLocalY = -12, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 31,
 						Description = "发射 40 伤害卷心菜子弹；原版普通僵尸身体 + 原版 REANIM_CABBAGEPULT 头部挂件；每次攻击播放原版 anim_shooting 投掷动画并在出手帧发射；不加入图鉴。" },
-					new NewZombieSpec { Key = "kernel_pult", Name = "玉米投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_KERNELPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = kernelShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 255, TintG = 255, TintB = 255, FireLocalX = 19, FireLocalY = -37, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 29,
-						Description = "发射玉米粒子弹；原版普通僵尸身体 + 原版 REANIM_KERNELPULT 头部挂件；每次攻击播放原版 anim_shooting 投掷动画并在出手帧发射；不加入图鉴。" },
+					new NewZombieSpec { Key = "kernel_pult", Name = "玉米投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_KERNELPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = kernelShot, IntervalTicks = 150, ShotsPerAttack = 1, TintR = 255, TintG = 255, TintB = 255, FireLocalX = 19, FireLocalY = -37, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 29, AlternateProjectileType = butterShot, AlternateChanceDenominator = 4,
+						Description = "每次攻击约 1/4 概率改投黄油（40伤害并定身植物400 tick，覆盖原版黄油贴图），否则投玉米粒子弹；原版投手挂件随本次投掷物切换玉米粒/黄油显示；原版 REANIM_KERNELPULT 头部挂件；不加入图鉴。" },
 					new NewZombieSpec { Key = "melon_pult", Name = "西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_MELONPULT", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = melonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 255, TintG = 255, TintB = 255, FireLocalX = 25, FireLocalY = -46, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 35,
 						Description = "发射 80 伤害西瓜子弹；原版普通僵尸身体 + 原版 REANIM_MELONPULT 头部挂件；每次攻击播放原版 anim_shooting 投掷动画并在出手帧发射；不加入图鉴。" },
 					new NewZombieSpec { Key = "winter_melon_pult", Name = "冰西瓜投手僵尸", AnimationBase = ZombieType.ZOMBIE_NORMAL, PlantHeadReanimation = "REANIM_WINTER_MELON", PlantHeadPlayTrack = "anim_idle", HeadOffsetX = 55, HeadOffsetY = -5, ProjectileType = winterMelonShot, IntervalTicks = 180, ShotsPerAttack = 1, TintR = 255, TintG = 255, TintB = 255, FireLocalX = 25, FireLocalY = -46, ThrowAnimationTrack = "anim_shooting", ThrowWindupTicks = 35,
@@ -136,7 +139,7 @@ namespace PlantZombiePlus
 						TintR = spec.TintR, TintG = spec.TintG, TintB = spec.TintB,
 						ProjectileType = spec.ProjectileType, ShootInterval = spec.IntervalTicks,
 						Behaviour = new PlantZombieRangedBehaviour(spec.ProjectileType, spec.IntervalTicks, spec.ShotsPerAttack, spec.BurstSpacingTicks, -42, 34,
-							"anim_head1", spec.ThrowAnimationTrack, string.IsNullOrEmpty(spec.ThrowAnimationTrack) ? null : "anim_idle", spec.ThrowWindupTicks, 35f, spec.IdleAnimationRate, spec.FireLocalX, spec.FireLocalY, spec.UsePeaHeadStemOffset),
+							"anim_head1", spec.ThrowAnimationTrack, string.IsNullOrEmpty(spec.ThrowAnimationTrack) ? null : "anim_idle", spec.ThrowWindupTicks, 35f, spec.IdleAnimationRate, spec.FireLocalX, spec.FireLocalY, spec.UsePeaHeadStemOffset, spec.AlternateProjectileType, spec.AlternateChanceDenominator),
 						Description = spec.Description, AlmanacVisibility = ModAlmanacVisibility.Hide,
 						Animations = new List<ModEntityAnimationBinding>
 						{
@@ -147,7 +150,8 @@ namespace PlantZombiePlus
 						{
 							new ModTrackRule { TrackName = "anim_head1", ImageOverrideId = "IMAGE_BLANK" },
 							new ModTrackRule { TrackName = "anim_head2", Hide = true },
-							new ModTrackRule { TrackName = "anim_hair", Hide = true }
+							new ModTrackRule { TrackName = "anim_hair", Hide = true },
+							new ModTrackRule { TrackPrefix = "Cornpult_butter", Hide = true }
 						}
 					};
 					int id = ModContentRegistry.RegisterZombieArchetype(def);
@@ -209,14 +213,14 @@ namespace PlantZombiePlus
 		}
 
 		private static int RegisterProjectile(string theId, string theName, int theVisualType, int theDamage, bool theFromZombie, int theR, int theG, int theB, bool theChill, bool theLobbed = false, float theInitialRotationDegrees = 0f, float theSpinDegreesPerTick = 0f,
-			int plantChillTicks = 0, float plantChillSpeedMultiplier = 0.5f, float splashRadius = 0f, int splashDamage = 0)
+			int plantChillTicks = 0, float plantChillSpeedMultiplier = 0.5f, float splashRadius = 0f, int splashDamage = 0, int plantButterTicks = 0)
 		{
 			ModContentRegistry.RegisterProjectile(new ModProjectileDefinition
 			{
 				Id = theId, Name = theName, VisualType = theVisualType, Damage = theDamage, FromZombie = theFromZombie,
 				TintR = theR, TintG = theG, TintB = theB, Chill = theChill,
 				Lobbed = theLobbed, InitialRotationDegrees = theInitialRotationDegrees, SpinDegreesPerTick = theSpinDegreesPerTick,
-				PlantChillTicks = plantChillTicks, PlantChillSpeedMultiplier = plantChillSpeedMultiplier, SplashRadius = splashRadius, SplashDamage = splashDamage
+				PlantChillTicks = plantChillTicks, PlantChillSpeedMultiplier = plantChillSpeedMultiplier, SplashRadius = splashRadius, SplashDamage = splashDamage, PlantButterTicks = plantButterTicks
 			});
 			int id;
 			if (!ModContentRegistry.TryGetProjectileTypeById(ModId + ":" + theId, out id)) throw new InvalidOperationException("子弹注册查找失败: " + theId);
@@ -245,8 +249,9 @@ namespace PlantZombiePlus
 				def.TrackRules = new List<ModTrackRule>
 				{
 					new ModTrackRule { TrackName = "anim_head1", ImageOverrideId = "IMAGE_BLANK" },
-					new ModTrackRule { TrackName = "anim_head2", Hide = true },
-					new ModTrackRule { TrackName = "anim_hair", Hide = true }
+							new ModTrackRule { TrackName = "anim_head2", Hide = true },
+							new ModTrackRule { TrackName = "anim_hair", Hide = true },
+							new ModTrackRule { TrackPrefix = "Cornpult_butter", Hide = true }
 				};
 			}
 			int id = ModContentRegistry.RegisterZombieArchetype(def);
@@ -350,7 +355,7 @@ namespace PlantZombiePlus
 				bool hasHeadBinding = nd != null && nd.Animations != null && nd.Animations.Count == 2 && nd.Animations[1].ParentTrack == "anim_head1" && nd.Animations[1].ReanimationId == expectedHeads[hi];
 				ReanimationType parsedType;
 				bool originalTypeValid = Enum.TryParse<ReanimationType>(expectedHeads[hi], false, out parsedType) && parsedType != ReanimationType.REANIM_NONE;
-				check(hasHeadBinding && originalTypeValid && nd.TrackRules != null && nd.TrackRules.Count == 3 && nd.Animations[1].ScaleX < 0f, theNewSpecs[hi].Key + " has original plant reanim head binding and hides default zombie head");
+				check(hasHeadBinding && originalTypeValid && nd.TrackRules != null && nd.TrackRules.Count == 4 && nd.Animations[1].ScaleX < 0f, theNewSpecs[hi].Key + " has original plant reanim head binding and hides default zombie head plus kernel-pult butter layer");
 				if (hi >= 2)
 				{
 					check(theNewSpecs[hi].ThrowAnimationTrack == "anim_shooting" && theNewSpecs[hi].ThrowWindupTicks >= 29 && theNewSpecs[hi].PlantHeadPlayTrack == "anim_idle", theNewSpecs[hi].Key + " plays original pult throw (anim_shooting) then returns to anim_idle");

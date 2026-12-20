@@ -1138,6 +1138,10 @@ namespace Lawn
 			{
 				Lawn.Modding.ModStatusRegistry.ApplyPlantChill(theMainTarget, theDef.PlantChillTicks, chillMult, this);
 			}
+			if (theDef.PlantButterTicks > 0)
+			{
+				Lawn.Modding.ModStatusRegistry.ApplyPlantButter(theMainTarget, theDef.PlantButterTicks, this);
+			}
 			if (theDef.SplashRadius > 0f && this.mBoard != null && this.mBoard.mPlants != null)
 			{
 				int splashDamage = theDef.SplashDamage > 0 ? theDef.SplashDamage : Math.Max(1, theDef.Damage / 2);
@@ -1151,6 +1155,10 @@ namespace Lawn
 					if (theDef.PlantChillTicks > 0)
 					{
 						Lawn.Modding.ModStatusRegistry.ApplyPlantChill(other, theDef.PlantChillTicks, chillMult, this);
+					}
+					if (theDef.PlantButterTicks > 0)
+					{
+						Lawn.Modding.ModStatusRegistry.ApplyPlantButter(other, theDef.PlantButterTicks, this);
 					}
 				}
 			}

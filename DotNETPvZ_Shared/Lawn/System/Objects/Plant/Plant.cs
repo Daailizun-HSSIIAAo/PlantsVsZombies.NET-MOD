@@ -798,7 +798,16 @@ namespace Lawn
                     g.SetColorizeImages(false);
                 }
             }
-            if (this.mSeedType == SeedType.SEED_MAGNETSHROOM && !this.DrawMagnetItemsOnTop())
+			// 植物黄油状态：与原版僵尸被黄油命中一样，在植物身上覆盖黄油溅射贴图（并由状态系统定身）。
+			try
+			{
+				if (Lawn.Modding.ModStatusRegistry.IsPlantButtered(this))
+				{
+					TodCommon.TodDrawImageScaledF(g, AtlasResources.IMAGE_REANIM_CORNPULT_BUTTER_SPLAT, num * Constants.S + 10f * Constants.S, num2 * Constants.S - 8f * Constants.S, 1f, 1f);
+				}
+			}
+			catch { }
+			if (this.mSeedType == SeedType.SEED_MAGNETSHROOM && !this.DrawMagnetItemsOnTop())
             {
                 this.DrawMagnetItems(g);
             }

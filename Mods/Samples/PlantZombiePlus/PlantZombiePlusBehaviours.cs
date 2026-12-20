@@ -22,16 +22,20 @@ namespace PlantZombiePlus
 		private readonly float mFireLocalX;
 		private readonly float mFireLocalY;
 		private readonly bool mUsePeaHeadStemOffset;
+		private readonly int mButterProjectileType;
+		private readonly int mButterChanceDenominator;
+		private readonly Random mRng = new Random(unchecked(System.Environment.TickCount * 397 ^ System.Guid.NewGuid().GetHashCode()));
 
 		private sealed class RangedState
 		{
 			public int BurstLeft;
 			public int Windup;
+			public bool UseButter;
 		}
 
 		public PlantZombieRangedBehaviour(int theProjectileType, int theIntervalTicks, int theShotsPerAttack = 1, int theBurstSpacingTicks = 0, int theOffsetX = -42, int theOffsetY = 34,
 			string theAnimationParentTrack = null, string theAttackAnimationTrack = null, string theIdleAnimationTrack = null, int theAttackWindupTicks = 0, float theAttackAnimationRate = 35f, float theIdleAnimationRate = 12f,
-			float theFireLocalX = 0f, float theFireLocalY = 0f, bool theUsePeaHeadStemOffset = false)
+			float theFireLocalX = 0f, float theFireLocalY = 0f, bool theUsePeaHeadStemOffset = false, int theButterProjectileType = -1, int theButterChanceDenominator = 0)
 		{
 			this.mProjectileType = theProjectileType;
 			this.mIntervalTicks = Math.Max(1, theIntervalTicks);
@@ -48,6 +52,16 @@ namespace PlantZombiePlus
 			this.mFireLocalX = theFireLocalX;
 			this.mFireLocalY = theFireLocalY;
 			this.mUsePeaHeadStemOffset = theUsePeaHeadStemOffset;
+			this.mButterProjectileType = theButterProjectileType;
+			this.mButterChanceDenominator = theButterChanceDenominator;
+		}
+
+		/// <summary>玉米投手原版挂件同时含 Cornpult_kernal 与 Cornpult_butter 两层：按本次实际投掷物切换显示，避免永远叠出黄油。</summary>
+		private void SetKernelVisual(ModZombieContext theCtx, bool theButter)
+		{
+			if (this.mButterProjectileType < 0 || string.IsNullOrEmpty(this.mAnimationParentTrack)) return;
+			ModEntityAnimationApi.SetAttachmentTrackPrefixRenderGroup(theCtx.Zombie, this.mAnimationParentTrack, "Cornpult_butter", theButter ? 0 : -1);
+			ModEntityAnimationApi.SetAttachmentTrackPrefixRenderGroup(theCtx.Zombie, this.mAnimationParentTrack, "Cornpult_kernal", theButter ? -1 : 0);
 		}
 
 		/// <summary>发射位置：优先把植物头重动画坐标系的发射口/投掷篮局部点经附件矩阵变换到实际位置，与头部偏移/镜像/旋转/待机或投掷动画姿态匹配。</summary>
@@ -71,7 +85,9 @@ namespace PlantZombiePlus
 				dx = (int)System.Math.Round(wx - theCtx.X);
 				dy = (int)System.Math.Round(wy - theCtx.Y);
 			}
-			theCtx.FireProjectile(this.mProjectileType, dx, dy);
+			RangedState st = theCtx.Data as RangedState;
+			int projectileType = (this.mButterProjectileType >= 0 && st != null && st.UseButter) ? this.mButterProjectileType : this.mProjectileType;
+			theCtx.FireProjectile(projectileType, dx, dy);
 		}
 
 		public override void OnSpawn(ModZombieContext theCtx)
@@ -91,6 +107,12 @@ namespace PlantZombiePlus
 			if (theCtx.Timer <= 0 && st.BurstLeft <= 0 && st.Windup <= 0 && hasPlant)
 			{
 				theCtx.Timer = this.mIntervalTicks;
+				st.UseButter = false;
+				if (this.mButterProjectileType >= 0 && this.mButterChanceDenominator > 0)
+				{
+					st.UseButter = this.mRng.Next(this.mButterChanceDenominator) == 0;
+					this.SetKernelVisual(theCtx, st.UseButter);
+				}
 				bool playedAttackAnim = false;
 				if (!string.IsNullOrEmpty(this.mAnimationParentTrack) && !string.IsNullOrEmpty(this.mAttackAnimationTrack)
 					&& ModEntityAnimationApi.AttachmentTrackExists(theCtx.Zombie, this.mAnimationParentTrack, this.mAttackAnimationTrack))
@@ -120,6 +142,8 @@ namespace PlantZombiePlus
 					{
 						ModEntityAnimationApi.PlayAttachmentAnimation(theCtx.Zombie, this.mAnimationParentTrack, this.mIdleAnimationTrack, ReanimLoopType.REANIM_LOOP, 20, this.mIdleAnimationRate);
 					}
+					st.UseButter = false;
+					this.SetKernelVisual(theCtx, false);
 				}
 			}
 			if (st.BurstLeft > 0)

@@ -75,6 +75,8 @@ namespace Lawn.Modding
 		public int PlantChillTicks;
 		/// <summary>植物冰冻减速倍率（1=正常速度，0.5=半速；仅 PlantChillTicks&gt;0 生效）。</summary>
 		public float PlantChillSpeedMultiplier = 0.5f;
+		/// <summary>FromZombie=true 击中植物时施加的原版黄油定身持续 tick（0=不施加；默认效果400 tick并绘制黄油覆盖贴图）。</summary>
+		public int PlantButterTicks;
 		/// <summary>状态持续时间覆盖（&lt;=0 用状态定义默认值）。</summary>
 		public int StatusDurationTicks;
 		// ---- 自定义抛射/旋转动画（默认关闭，保持既有直线弹道与原版行为） ----
