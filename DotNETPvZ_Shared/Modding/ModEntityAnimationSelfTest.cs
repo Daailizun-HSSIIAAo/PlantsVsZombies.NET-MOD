@@ -84,7 +84,8 @@ namespace Lawn.Modding
 					{""name"":""anim_idle"",""frames"":[{""x"":0,""duration"":0.1},{""x"":2,""duration"":0.1}]},
 					{""name"":""anim_head_socket"",""frames"":[{""x"":0,""y"":-20,""duration"":0.1},{""x"":1,""y"":-21,""duration"":0.1}]}]}";
 				const string headJson = @"{""id"":""hero_head"",""fps"":18,""tracks"":[
-					{""name"":""anim_idle"",""frames"":[{""x"":5,""y"":-3,""duration"":0.1},{""x"":6,""y"":-3,""duration"":0.1}]}]}";
+					{""name"":""anim_idle"",""frames"":[{""x"":5,""y"":-3,""duration"":0.1},{""x"":6,""y"":-3,""duration"":0.1}]},
+					{""name"":""anim_shooting"",""frames"":[{""x"":5,""y"":-3,""duration"":0.1},{""x"":5,""y"":-9,""duration"":0.1}]}]}";
 				using (ModContext.Activate(new ModOwner(Owner, "EntityAnimSelfTest", typeof(ModEntityAnimationSelfTest).Assembly)))
 				{
 					ModReanimRegistry.RegisterReanimFromJson(bodyJson);
@@ -98,7 +99,7 @@ namespace Lawn.Modding
 				bool resolvedBody = ModEntityAnimationApi.TryResolveAnimation(bodyId, null, out bodyEng, out bodyOrig, out bodyTok, out bodyCanon, out bodyEntry);
 				bool resolvedHead = ModEntityAnimationApi.TryResolveAnimation(headId, null, out headEng, out headOrig, out headTok, out headCanon, out headEntry);
 				Expect(resolvedBody && resolvedHead && bodyEng != null && headEng != null && bodyEng.mFPS > 0f && headEng.mFPS > 0f, "custom reanim definitions resolve with native FPS");
-				Expect(ModAnimTrackApi.GetAnimationTrackNames(bodyId).Length == 2 && ModAnimTrackApi.GetAnimationTrackNames("entity_anim_selftest:hero_head").Length == 1 && ModAnimTrackApi.GetAnimationTrackNames("missing_reanim").Length == 0, "query registered custom reanim track names");
+				Expect(ModAnimTrackApi.GetAnimationTrackNames(bodyId).Length == 2 && ModAnimTrackApi.GetAnimationTrackNames("entity_anim_selftest:hero_head").Length == 2 && ModAnimTrackApi.GetAnimationTrackNames("missing_reanim").Length == 0, "query registered custom reanim track names");
 
 				// 运行时 API：替换僵尸主体 + 在自定义主体轨道上挂接自定义头部
 				Reanimation zAnim = MakeAnim("anim_walk", "anim_eat");
@@ -110,6 +111,13 @@ namespace Lawn.Modding
 				Expect(ModEntityAnimationApi.AttachAnimation(zombie, "anim_head_socket", headId, dx: 3, dy: -4, playTrack: "anim_idle", scaleX: -1f, scaleY: 1f, rotationDegrees: 11.46f) && zAnim.mTrackInstances[1].mAttachmentID != null, "AttachAnimation attaches custom head with offset/mirror/rotation transform");
 				Reanimation attachedHead;
 				Expect(HasAttachment(zAnim, "anim_head_socket", "anim_idle", out attachedHead) && attachedHead != null && Math.Abs(attachedHead.mAnimRate - headEng.mFPS) < 0.001f, "attached custom head is alive and uses its own native FPS");
+				Expect(ModEntityAnimationApi.AttachmentTrackExists(zombie, "anim_head_socket", "anim_shooting") && !ModEntityAnimationApi.AttachmentTrackExists(zombie, "anim_head_socket", "missing_track")
+					&& Array.IndexOf(ModEntityAnimationApi.GetAttachmentTrackNames(zombie, "anim_head_socket"), "anim_shooting") >= 0, "attachment track query finds attach-layer animation tracks");
+				Expect(ModEntityAnimationApi.PlayAttachmentAnimation(zombie, "anim_head_socket", "anim_shooting", ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 20, 35f)
+					&& attachedHead.mLoopType == ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD && Math.Abs(attachedHead.mAnimRate - 35f) < 0.001f
+					&& ModEntityAnimationApi.PlayAttachmentAnimation(zombie, "anim_head_socket", "anim_idle", ReanimLoopType.REANIM_LOOP, 20, 12f)
+					&& attachedHead.mLoopType == ReanimLoopType.REANIM_LOOP && Math.Abs(attachedHead.mAnimRate - 12f) < 0.001f
+					&& !ModEntityAnimationApi.PlayAttachmentAnimation(zombie, "anim_head_socket", "missing_track"), "PlayAttachmentAnimation plays throw layer and restores idle on attached original/custom head only");
 				Expect(ModAnimTrackApi.PlayTrackAnimation(zombie, "anim_idle", ReanimLoopType.REANIM_LOOP, 0, 21f) && Math.Abs(zAnim.mAnimRate - 21f) < 0.001f && ModAnimTrackApi.SetColorOverride(zombie, new SexyColor(180, 220, 255)) && zAnim.mColorOverride.mBlue == 255, "existing track APIs operate on custom body/attachments");
 				Expect(!ModEntityAnimationApi.AttachAnimation(zombie, "missing_socket", headId) && !ModEntityAnimationApi.AttachAnimation(zombie, "anim_head_socket", "entity_anim_selftest:missing") && !ModEntityAnimationApi.SetBodyAnimation(zombie, "missing_reanim"), "invalid custom track/id rejected safely");
 
@@ -152,7 +160,7 @@ namespace Lawn.Modding
 
 				// 再次替换主体时旧的自定义附件被清理，新定义成为当前主体
 				Expect(ModEntityAnimationApi.SetBodyAnimation(zDef, headId, "anim_idle", ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 24f) && HasTrack(zDefAnim, "anim_idle") && !HasTrack(zDefAnim, "anim_head_socket")
-					&& zDefAnim.mLoopType == ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD && Math.Abs(zDefAnim.mAnimRate - 24f) < 0.001f && zDefAnim.mTrackInstances[1] == null, "second body replacement recycles old tracks/attachments and applies explicit loop/rate");
+					&& zDefAnim.mLoopType == ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD && Math.Abs(zDefAnim.mAnimRate - 24f) < 0.001f && zDefAnim.mTrackInstances[0] != null && zDefAnim.mTrackInstances[1] != null && zDefAnim.mTrackInstances[2] == null, "second body replacement replaces all tracks/old attachments and applies explicit loop/rate");
 			}
 			catch (Exception ex) { failed++; fails.Add("exception: " + ex.GetType().Name + ": " + ex.Message); try { Console.WriteLine("[EntityAnimSelfTest] " + ex); } catch { } }
 			finally

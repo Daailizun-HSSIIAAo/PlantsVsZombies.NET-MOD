@@ -1,5 +1,6 @@
 using System;
 using Lawn.Modding;
+using Sexy.TodLib;
 
 namespace PlantZombiePlus
 {
@@ -12,8 +13,21 @@ namespace PlantZombiePlus
 		private readonly int mBurstSpacingTicks;
 		private readonly int mOffsetX;
 		private readonly int mOffsetY;
+		private readonly string mAnimationParentTrack;
+		private readonly string mAttackAnimationTrack;
+		private readonly string mIdleAnimationTrack;
+		private readonly int mAttackWindupTicks;
+		private readonly float mAttackAnimationRate;
+		private readonly float mIdleAnimationRate;
 
-		public PlantZombieRangedBehaviour(int theProjectileType, int theIntervalTicks, int theShotsPerAttack = 1, int theBurstSpacingTicks = 0, int theOffsetX = -42, int theOffsetY = 34)
+		private sealed class RangedState
+		{
+			public int BurstLeft;
+			public int Windup;
+		}
+
+		public PlantZombieRangedBehaviour(int theProjectileType, int theIntervalTicks, int theShotsPerAttack = 1, int theBurstSpacingTicks = 0, int theOffsetX = -42, int theOffsetY = 34,
+			string theAnimationParentTrack = null, string theAttackAnimationTrack = null, string theIdleAnimationTrack = null, int theAttackWindupTicks = 0, float theAttackAnimationRate = 35f, float theIdleAnimationRate = 12f)
 		{
 			this.mProjectileType = theProjectileType;
 			this.mIntervalTicks = Math.Max(1, theIntervalTicks);
@@ -21,37 +35,72 @@ namespace PlantZombiePlus
 			this.mBurstSpacingTicks = Math.Max(0, theBurstSpacingTicks);
 			this.mOffsetX = theOffsetX;
 			this.mOffsetY = theOffsetY;
+			this.mAnimationParentTrack = theAnimationParentTrack;
+			this.mAttackAnimationTrack = theAttackAnimationTrack;
+			this.mIdleAnimationTrack = theIdleAnimationTrack;
+			this.mAttackWindupTicks = Math.Max(0, theAttackWindupTicks);
+			this.mAttackAnimationRate = theAttackAnimationRate;
+			this.mIdleAnimationRate = theIdleAnimationRate;
 		}
 
 		public override void OnSpawn(ModZombieContext theCtx)
 		{
 			theCtx.Timer = this.mIntervalTicks / 2;
 			theCtx.Timer2 = 0;
-			theCtx.Data = 0;
+			theCtx.Data = new RangedState();
 		}
 
 		public override void OnUpdate(ModZombieContext theCtx)
 		{
 			if (theCtx.IsDead) return;
-			int burstLeft = theCtx.Data is int ? (int)theCtx.Data : 0;
+			RangedState st = theCtx.Data as RangedState;
+			if (st == null) { st = new RangedState(); theCtx.Data = st; }
 			if (theCtx.Timer > 0) theCtx.Timer--;
-			if (theCtx.Timer <= 0 && burstLeft <= 0 && theCtx.HasPlantToLeft())
+			bool hasPlant = theCtx.HasPlantToLeft();
+			if (theCtx.Timer <= 0 && st.BurstLeft <= 0 && st.Windup <= 0 && hasPlant)
 			{
 				theCtx.Timer = this.mIntervalTicks;
-				burstLeft = this.mShotsPerAttack;
-				theCtx.Timer2 = 0;
+				bool playedAttackAnim = false;
+				if (!string.IsNullOrEmpty(this.mAnimationParentTrack) && !string.IsNullOrEmpty(this.mAttackAnimationTrack)
+					&& ModEntityAnimationApi.AttachmentTrackExists(theCtx.Zombie, this.mAnimationParentTrack, this.mAttackAnimationTrack))
+				{
+					// 原版投手动画：播放挂件的 anim_shooting（投掷动作，PLAY_ONCE_AND_HOLD），在出手帧再发射，而不是朝前平射。
+					playedAttackAnim = ModEntityAnimationApi.PlayAttachmentAnimation(theCtx.Zombie, this.mAnimationParentTrack, this.mAttackAnimationTrack, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 20, this.mAttackAnimationRate);
+					if (playedAttackAnim) st.Windup = Math.Max(1, this.mAttackWindupTicks);
+				}
+				if (!playedAttackAnim)
+				{
+					st.BurstLeft = this.mShotsPerAttack;
+					theCtx.Timer2 = 0;
+				}
 			}
-			if (burstLeft > 0)
+			if (st.Windup > 0)
+			{
+				st.Windup--;
+				if (st.Windup <= 0)
+				{
+					if (hasPlant)
+					{
+						theCtx.FireProjectile(this.mProjectileType, this.mOffsetX, this.mOffsetY);
+						st.BurstLeft = Math.Max(0, this.mShotsPerAttack - 1);
+						theCtx.Timer2 = this.mBurstSpacingTicks;
+					}
+					if (!string.IsNullOrEmpty(this.mIdleAnimationTrack))
+					{
+						ModEntityAnimationApi.PlayAttachmentAnimation(theCtx.Zombie, this.mAnimationParentTrack, this.mIdleAnimationTrack, ReanimLoopType.REANIM_LOOP, 20, this.mIdleAnimationRate);
+					}
+				}
+			}
+			if (st.BurstLeft > 0)
 			{
 				if (theCtx.Timer2 > 0) theCtx.Timer2--;
-				if (theCtx.Timer2 <= 0 && theCtx.HasPlantToLeft())
+				if (theCtx.Timer2 <= 0 && hasPlant)
 				{
 					theCtx.FireProjectile(this.mProjectileType, this.mOffsetX, this.mOffsetY);
-					burstLeft--;
+					st.BurstLeft--;
 					theCtx.Timer2 = this.mBurstSpacingTicks;
 				}
 			}
-			theCtx.Data = burstLeft;
 		}
 	}
 

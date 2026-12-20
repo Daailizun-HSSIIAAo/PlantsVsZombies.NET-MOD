@@ -146,7 +146,15 @@ ModEntityAnimationApi.AttachAnimation(zombieOrPlant, "anim_head1", "REANIM_CABBA
 ModEntityAnimationApi.ApplyBindings(zombieOrPlant, bindings, ownerId);
 ModAnimTrackApi.GetTrackNames(entity);
 ModAnimTrackApi.GetAnimationTrackNames("my_mod:body");
+
+// 只操作某个挂点上的附件重动画（避免 PlayTrackAnimation 先命中主体同名轨道）
+bool hasThrow = ModEntityAnimationApi.AttachmentTrackExists(zombie, "anim_head1", "anim_shooting");
+string[] headTracks = ModEntityAnimationApi.GetAttachmentTrackNames(zombie, "anim_head1");
+ModEntityAnimationApi.PlayAttachmentAnimation(zombie, "anim_head1", "anim_shooting", ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 20, 35f); // 投手投掷动作
+ModEntityAnimationApi.PlayAttachmentAnimation(zombie, "anim_head1", "anim_idle", ReanimLoopType.REANIM_LOOP, 20, 12f); // 播完恢复待机
 ```
+
+附件层播放说明：`PlayAttachmentAnimation` 只对主体 `ParentTrack` 挂点上的直接附件生效，不会命中僵尸身体上同名的 `anim_idle` 等轨道；`animRate=0` 沿用附件当前速率/原生 FPS。原版投手植物的 `REANIM_CABBAGEPULT / REANIM_KERNELPULT / REANIM_MELONPULT / REANIM_WINTER_MELON` 原生带 `anim_shooting` 投掷动作层和 `anim_idle`；Behaviour 可按原版节奏（约卷心菜32、玉米30、西瓜/冰西瓜36 tick）先播放 `anim_shooting`，到出手帧再生成子弹，然后切回 `anim_idle`。这只继承原版**投掷动画**；自定义子弹的飞行轨迹仍由子弹/弹道行为决定（默认直线或自定义 `ModProjectileBehaviour`）。
 
 ## 定义级规则 `ModTrackRule`
 
@@ -178,4 +186,4 @@ def.TrackRules = new List<ModTrackRule>
 
 `LAWN.exe --mod-verify` 内置「动画轨道控制 API 自检」：**30 passed**，覆盖查询、单轨/前缀显隐、渲染组与 ShowOnly、图像缺失降级、单轨/整体色、变速/循环/播放/帧层、定义级规则、僵尸与植物施加、载档重施加、附件挂接脱离、卸载保持。
 
-「自定义实体动画 API 自检」：**14 passed**，覆盖自定义重动画注册/轨道查询、`SetBodyAnimation` 替换僵尸与植物主体、`AttachAnimation` 挂接自定义头部、二次替换回收旧轨道/旧附件、定义级 `Animations` 在 `ApplyZombieArchetype` / `InitPlant` 的集成、子精英继承、非法轨道/Id 安全拒绝。
+「自定义实体动画 API 自检」：**16 passed**，覆盖自定义重动画注册/轨道查询、`SetBodyAnimation` 替换僵尸与植物主体、`AttachAnimation` 挂接自定义头部及偏移/镜像/旋转、附件层轨道查询与 `PlayAttachmentAnimation` 投掷层→待机层切换、二次替换回收旧轨道/旧附件、定义级 `Animations` 在 `ApplyZombieArchetype` / `InitPlant` 的集成、子精英继承、非法轨道/Id 安全拒绝。

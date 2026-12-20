@@ -261,5 +261,69 @@ namespace Lawn.Modding
 		{
 			return ModAnimTrackApi.PlayTrackAnimation(entity, trackName, loopType, blendTicks, animRate);
 		}
+
+		private static Reanimation GetAttachmentOnTrack(object entity, string parentTrack)
+		{
+			try
+			{
+				if (entity == null || string.IsNullOrWhiteSpace(parentTrack)) return null;
+				Reanimation parent;
+				if (!TryGetPrimaryAnimation(entity, out parent) || parent == null || parent.mTrackInstances == null) return null;
+				string trackName = parentTrack.Trim();
+				if (!parent.TrackExists(trackName)) return null;
+				ReanimatorTrackInstance ti = parent.GetTrackInstanceByName(trackName);
+				if (ti == null || ti.mAttachmentID == null) return null;
+				Reanimation child = GlobalMembersAttachment.FindReanimAttachment(ti.mAttachmentID);
+				return child != null && !child.mDead ? child : null;
+			}
+			catch { return null; }
+		}
+
+		/// <summary>查询主体指定挂点轨道上的附件重动画是否包含某轨道（如判断原版植物头是否带 anim_shooting 投掷动画）。</summary>
+		public static bool AttachmentTrackExists(object entity, string parentTrack, string trackName)
+		{
+			Reanimation child = GetAttachmentOnTrack(entity, parentTrack);
+			return child != null && !string.IsNullOrWhiteSpace(trackName) && child.TrackExists(trackName);
+		}
+
+		/// <summary>列出主体指定挂点轨道上附件重动画的全部轨道名。</summary>
+		public static string[] GetAttachmentTrackNames(object entity, string parentTrack)
+		{
+			List<string> names = new List<string>();
+			Reanimation child = GetAttachmentOnTrack(entity, parentTrack);
+			if (child == null || child.mDefinition == null || child.mDefinition.mTracks == null) return names.ToArray();
+			int count = Math.Min((int)child.mDefinition.mTrackCount, child.mDefinition.mTracks.Length);
+			for (int i = 0; i < count; i++)
+			{
+				string name = child.mDefinition.mTracks[i] != null ? child.mDefinition.mTracks[i].mName : null;
+				if (!string.IsNullOrEmpty(name)) names.Add(name);
+			}
+			return names.ToArray();
+		}
+
+		/// <summary>
+		/// 对主体指定挂点上的附件播放动画层（只作用于该附件，不会误命中主体的同名轨道）。
+		/// 例如原版投手头部/挂件：先用 anim_shooting/PLAY_ONCE_AND_HOLD 触发投掷动画，再切回 anim_idle/REANIM_LOOP。
+		/// </summary>
+		public static bool PlayAttachmentAnimation(object entity, string parentTrack, string trackName, ReanimLoopType loopType = ReanimLoopType.REANIM_LOOP, int blendTicks = 0, float animRate = 0f)
+		{
+			try
+			{
+				if (string.IsNullOrWhiteSpace(trackName)) return false;
+				Reanimation child = GetAttachmentOnTrack(entity, parentTrack);
+				if (child == null || !child.TrackExists(trackName)) return false;
+				string found = trackName.Trim();
+				for (int i = 0; i < Math.Min((int)child.mDefinition.mTrackCount, child.mDefinition.mTracks.Length); i++)
+				{
+					if (string.Equals(child.mDefinition.mTracks[i].mName, found, StringComparison.OrdinalIgnoreCase)) { found = child.mDefinition.mTracks[i].mName; break; }
+				}
+				float rate = Finite(animRate) && Math.Abs(animRate) > 0.0001f ? animRate : (Math.Abs(child.mAnimRate) > 0.0001f ? child.mAnimRate : child.mDefinition.mFPS);
+				child.PlayReanim(found, loopType, (byte)Math.Max(0, Math.Min(255, blendTicks)), rate);
+				child.mLoopType = loopType;
+				child.mAnimRate = rate;
+				return true;
+			}
+			catch (Exception ex) { Log("PlayAttachmentAnimation", ex.Message); return false; }
+		}
 	}
 }

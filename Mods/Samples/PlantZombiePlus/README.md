@@ -40,6 +40,8 @@
 
 说明：不新增自定义 PNG/重动画，全部使用原版身体与对应原版植物头部重动画；头部偏移/镜像/角度参考原版植物头僵尸挂法。精英子原型继承父级的 `Animations`，并各自带有同样的头部隐藏 `TrackRules`。该挂接外观依赖实机加载原版重动画后的实际显示，建议进入关卡用菜单召唤检查。
 
+**投手投掷动画**：四个投手僵尸（卷心菜/玉米/西瓜/冰西瓜）的远程行为 `PlantZombieRangedBehaviour` 不只循环待机：每次攻击会通过 `ModEntityAnimationApi.PlayAttachmentAnimation` 对 `anim_head1` 上的植物头挂件播放原版 `anim_shooting`（`PLAY_ONCE_AND_HOLD`，35fps），按原版出手节奏等待卷心菜31 / 玉米29 / 西瓜35 / 冰西瓜35 tick 后在出手帧生成子弹，然后切回 `anim_idle`（`REANIM_LOOP`，12fps）。这继承的是原版**投手投掷动画**，不是向前的射手射击姿势；寒冰射手/双发射手仍直接采用待机头部的普通发射节奏。注意自定义子弹的位移仍由现有自定义子弹系统驱动，示例未改游戏源码来复刻原版抛物线运动轨迹。
+
 ### 3. 精英可出怪
 
 通过公开 `EliteWavesApi.RegisterDefaultAllowed(eliteIds)` 把这些精英加入全局兜底允许池；具体冒险关/自定义关卡可由 `elite_waves/config.json`、`EliteWavesApi.RegisterAllowed/RegisterRule` 或 `ModLevelSpawnApi.SetEliteTypes(levelKey, ...)` 配置。示例不强制写入冒险规则，避免覆盖/污染其它 MOD 的按关卡出怪编排。
@@ -54,4 +56,4 @@
 
 ### 5. MOD 菜单演示
 
-加载后 MOD 菜单提供六个新僵尸的召唤入口，以及“寒冰射手僵尸·铁门/铁桶/铁门铁桶”的三种精英召唤入口（进入关卡后可用）。日志写入 `Mods/plant_zombie_plus/plant_zombie_plus_log.txt`，包含示例自检结果（PASS 93 passed）与注册摘要。
+加载后 MOD 菜单提供六个新僵尸的召唤入口，以及“寒冰射手僵尸·铁门/铁桶/铁门铁桶”的三种精英召唤入口（进入关卡后可用）。日志写入 `Mods/plant_zombie_plus/plant_zombie_plus_log.txt`，包含示例自检结果（PASS 97 passed）与注册摘要。
