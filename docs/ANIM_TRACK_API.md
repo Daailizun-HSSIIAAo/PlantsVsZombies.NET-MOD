@@ -158,6 +158,8 @@ ModEntityAnimationApi.PlayAttachmentAnimation(zombie, "anim_head1", "anim_idle",
 
 **动画对齐发射点：** `ModEntityAnimationApi.TryGetAttachmentWorldPoint(entity, parentTrack, localX, localY, out worldX, out worldY)` 把挂点附件自身重动画坐标系里的局部点（如植物发射口/投掷篮偏移）经附件矩阵（已包含头部 `OffsetX/Y`、`RotationDegrees`、`ScaleX/Y` 与动画姿态）换算为棋盘像素位置；Behaviour 可据此计算 `ctx.FireProjectile(type, (int)(worldX - ctx.X), (int)(worldY - ctx.Y))`，让子弹从动画中的口腔/投掷篮发出而不是固定偏移。示例新植物僵尸的 `FireLocalX/FireLocalY` 参考原版植物发射口：寒冰/双发 `(24,-33)`、卷心菜 `(5,-12)`、玉米 `(19,-37)`、西瓜/冰西瓜 `(25,-46)`。
 
+**读档后附件朝向/镜像稳定性：** 原版附件（植物头挂在 `anim_head1` 等）的偏移/镜像/旋转参数在 `AttachAnimation/ApplyBindings` 时登记；`Zombie.UpdateReanim` 每帧调用 `ModEntityAnimationApi.EnforceAttachmentTransforms` 将声明的变换矩阵写回 `AttachEffect.mOffset`，读档 `ApplyLoadedTrackRules` 重施绑定后也立即执行。即使读档重建把附件 offset 重置为单位矩阵/仅平移，`ScaleX=-1` 的植物头也不会丢掉镜像而出现“预览向左、继续存档后向右”的问题。
+
 ## 自定义子弹抛射（抛物线）与旋转动画
 
 `ModProjectileDefinition` 新增原生抛物线弹道字段，不使用脚本逐帧硬改坐标，而是复用引擎的 `MOTION_LOBBED` 物理与碰撞/落地/格子高度处理：

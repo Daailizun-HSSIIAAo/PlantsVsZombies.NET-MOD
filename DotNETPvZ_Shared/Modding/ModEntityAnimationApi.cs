@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Lawn;
 using Microsoft.Xna.Framework;
 using Sexy;
@@ -37,6 +38,43 @@ namespace Lawn.Modding
 	/// </summary>
 	public static class ModEntityAnimationApi
 	{
+		private sealed class AttachmentTransformSpec
+		{
+			public float OffsetX, OffsetY, ScaleX, ScaleY, RotationRadians;
+		}
+		// 保存原版附件（如挂在 anim_head1 的植物头）声明的偏移/镜像/旋转，并在僵尸每帧更新时强制写回附件 offset。
+		// 读档重建或重动画状态恢复可能把 offset 重置为单位矩阵/仅平移，导致植物头失去 ScaleX=-1 镜像而朝右；逐帧写回可保证朝向和位置稳定。
+		private static readonly ConditionalWeakTable<Reanimation, Dictionary<string, AttachmentTransformSpec>> sAttachmentTransforms = new ConditionalWeakTable<Reanimation, Dictionary<string, AttachmentTransformSpec>>();
+
+		internal static void EnforceAttachmentTransforms(object entity)
+		{
+			try
+			{
+				Reanimation parent;
+				if (!TryGetPrimaryAnimation(entity, out parent) || parent == null || parent.mTrackInstances == null) return;
+				Dictionary<string, AttachmentTransformSpec> specs;
+				if (!sAttachmentTransforms.TryGetValue(parent, out specs) || specs == null) return;
+				foreach (KeyValuePair<string, AttachmentTransformSpec> kv in specs)
+				{
+					Attachment attachment = null;
+					ReanimatorTrackInstance ti = parent.GetTrackInstanceByName(kv.Key);
+					if (ti != null) attachment = ti.mAttachmentID;
+					if (attachment == null || attachment.mEffectArray == null) continue;
+					AttachmentTransformSpec spec = kv.Value;
+					int count = Math.Min(attachment.mNumEffects, attachment.mEffectArray.Length);
+					for (int i = 0; i < count; i++)
+					{
+						AttachEffect effect = attachment.mEffectArray[i];
+						if (effect == null || effect.mEffectType != EffectType.EFFECT_REANIM) continue;
+						// 仅对仍挂在本轨道的原版附件写回变换；自定义附件由 ModReanimRegistry 自己维护矩阵。
+						if (!(effect.mEffectID is Reanimation)) continue;
+						TodCommon.TodScaleRotateTransformMatrix(ref effect.mOffset.mMatrix, spec.OffsetX, spec.OffsetY, spec.RotationRadians, spec.ScaleX, spec.ScaleY);
+					}
+				}
+			}
+			catch { }
+		}
+
 		private static bool Finite(float v) { return !float.IsNaN(v) && !float.IsInfinity(v); }
 		private static void Log(string method, string message) { try { ModDiagnostics.Log("EntityAnim", method + ": " + message); } catch { } }
 
@@ -154,6 +192,7 @@ namespace Lawn.Modding
 					anim = created;
 				}
 				anim.ReanimationReplaceDefinition(def, original, token);
+				try { sAttachmentTransforms.Remove(anim); } catch { }
 				if (z != null)
 				{
 					// 新轨道实例默认都在渲染组0；不重套 SetupReanimLayers 会把原版 REANIM_ZOMBIE 里默认隐藏的路障/铁桶/黄油/旗手等图层全部露出来。
@@ -222,6 +261,8 @@ namespace Lawn.Modding
 					{
 						TodCommon.TodScaleRotateTransformMatrix(ref attach.mOffset.mMatrix, dx, dy, rotationDegrees * (float)Math.PI / 180f, Math.Abs(scaleX) > 0.0001f ? scaleX : 1f, Math.Abs(scaleY) > 0.0001f ? scaleY : 1f);
 					}
+					Dictionary<string, AttachmentTransformSpec> specs = sAttachmentTransforms.GetOrCreateValue(parent);
+					specs[trackName.ToLowerInvariant()] = new AttachmentTransformSpec { OffsetX = dx, OffsetY = dy, ScaleX = Math.Abs(scaleX) > 0.0001f ? scaleX : 1f, ScaleY = Math.Abs(scaleY) > 0.0001f ? scaleY : 1f, RotationRadians = rotationDegrees * (float)Math.PI / 180f };
 				}
 				else
 				{

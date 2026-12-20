@@ -782,7 +782,7 @@ namespace Lawn.Modding
 							System.Collections.Generic.List<ModEntityAnimationBinding> animations = ModContentRegistry.ResolveZombieAnimations(def);
 							if (animations != null && animations.Count > 0)
 							{
-								try { ModEntityAnimationApi.ApplyBindings(z, animations, def.OwnerId); }
+								try { ModEntityAnimationApi.ApplyBindings(z, animations, def.OwnerId); ModEntityAnimationApi.EnforceAttachmentTransforms(z); }
 								catch (Exception animEx) { Log("读档重施加自定义动画异常（已忽略）: " + animEx.Message); }
 							}
 							if (def.TrackRules != null && def.TrackRules.Count > 0) ModAnimTrackApi.ApplyTrackRules(z, def.TrackRules);

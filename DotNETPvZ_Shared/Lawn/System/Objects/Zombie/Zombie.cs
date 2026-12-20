@@ -6205,6 +6205,8 @@ namespace Lawn
             {
                 reanimation.PropogateColorToAttachments();
             }
+            // 原版附件挂点（自定义植物头等）每帧重新写回声明的偏移/镜像/旋转，防止读档恢复把 offset 重置后植物头朝右。
+            Lawn.Modding.ModEntityAnimationApi.EnforceAttachmentTransforms(this);
         }
 
 
