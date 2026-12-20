@@ -2,7 +2,7 @@
 
 ## 1. 原生 XNB 重动画（并行通道）
 
-`ModReanimRegistry` 在现有 JSON 配方之外增加原生 `.xnb` 读取分支，不写入固定 `gReanimatorDefArray` / `ReanimationType` 表：
+`ModReanimRegistry` 在现有 JSON 配方之外增加原生 `.xnb` 读取分支，不写入固定 `gReanimatorDefArray` / `ReanimationType` 表；此外也已支持社区原始 XML `.reanim`、PC `.reanim.compiled` 及 `.reanim.complicated` 别名，详见 [ART_FX_AUDIO_API.md](ART_FX_AUDIO_API.md#社区原始-reanim-与-pc-reanimcompiled--reanimcomplicated)：
 
 ```csharp
 // 单个文件：路径相对 Mods/<owner>/art/reanim/

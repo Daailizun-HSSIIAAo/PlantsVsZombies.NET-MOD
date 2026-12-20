@@ -26,6 +26,8 @@ namespace Lawn.Modding
 		public float SkewX;
 		public float SkewY;
 		public float Alpha = 1f;
+		/// <summary>原生图集/序列帧索引（编译/原始 legacy 格式的 f 字段）；0 为默认，负值表示隐藏该帧。JSON 配方默认 0。</summary>
+		public float Frame;
 		public string ImageId;
 		public string Text;
 		public string FontId;
@@ -298,28 +300,53 @@ namespace Lawn.Modding
 			}
 		}
 
-		private static XnbCandidate ParseXnbCandidate(string owner, string fileName, string requestedId, string label)
+		/// <summary>识别原生动画文件扩展（含复合后缀 .reanim.compiled/.reanim.complicated）。</summary>
+		private static string NativeReanimExtension(string thePath)
+		{
+			string lower = (thePath ?? string.Empty).Trim().ToLowerInvariant();
+			if (lower.EndsWith(".reanim.compiled", StringComparison.Ordinal)) return ".reanim.compiled";
+			if (lower.EndsWith(".reanim.complicated", StringComparison.Ordinal)) return ".reanim.complicated";
+			if (lower.EndsWith(".reanim", StringComparison.Ordinal)) return ".reanim";
+			if (lower.EndsWith(".compiled", StringComparison.Ordinal)) return ".compiled";
+			if (lower.EndsWith(".complicated", StringComparison.Ordinal)) return ".complicated";
+			if (lower.EndsWith(".xnb", StringComparison.Ordinal)) return ".xnb";
+			return null;
+		}
+
+		private static string StripNativeReanimSuffix(string theFileName)
+		{
+			string ext = NativeReanimExtension(theFileName);
+			if (ext != null && theFileName.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return theFileName.Substring(0, theFileName.Length - ext.Length);
+			return Path.GetFileNameWithoutExtension(theFileName);
+		}
+
+		private static XnbCandidate ParseXnbCandidate(string owner, string fileName, string requestedId, string label, bool theXnbOnly = false)
 		{
 			string normalized = fileName.Trim().Replace('\\', '/');
-			string rawId = string.IsNullOrEmpty(requestedId) ? Path.GetFileNameWithoutExtension(normalized) : requestedId;
+			string rawId = string.IsNullOrEmpty(requestedId) ? StripNativeReanimSuffix(Path.GetFileName(normalized)) : requestedId;
 			string idOwner = owner;
 			string local = (rawId ?? string.Empty).Trim();
 			int colon = local.IndexOf(':');
 			if (colon > 0) { idOwner = local.Substring(0, colon).Trim(); local = local.Substring(colon + 1).Trim(); }
 			if (idOwner.Length == 0 || local.Length == 0 || local.StartsWith(":", StringComparison.Ordinal) || local.EndsWith(":", StringComparison.Ordinal) || local.IndexOf(':') >= 0)
 				throw new ArgumentException("Reanim Id must be a local name or owner:local");
-			if (!string.Equals(Path.GetExtension(normalized), ".xnb", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("XNB reanim requires a .xnb file: " + normalized);
+			string nativeExt = NativeReanimExtension(normalized);
+			if (nativeExt == null || (theXnbOnly && nativeExt != ".xnb")) throw new ArgumentException("XNB reanim requires a .xnb file: " + normalized);
 			string full = ModResourceGuard.ResolveInside(idOwner, "reanim", normalized);
-			if (!File.Exists(full)) throw new ArgumentException("XNB reanim file not found: " + normalized);
+			if (!File.Exists(full)) throw new ArgumentException("reanim file not found: " + normalized);
 			FileInfo fi = new FileInfo(full);
-			if (fi.Length <= 0 || fi.Length > MaxXnbFileBytes) throw new ArgumentException("XNB reanim file is empty or exceeds 32MB: " + normalized);
+			if (fi.Length <= 0 || fi.Length > MaxXnbFileBytes) throw new ArgumentException("reanim file is empty or exceeds 32MB: " + normalized);
 			byte[] bytes;
 			try { bytes = File.ReadAllBytes(full); }
-			catch (Exception ex) { throw new ArgumentException("cannot read XNB reanim '" + normalized + "': " + ex.Message, ex); }
+			catch (Exception ex) { throw new ArgumentException("cannot read reanim '" + normalized + "': " + ex.Message, ex); }
 			ReanimatorDefinition engine;
 			List<ModReanimTrackDef> source;
-			try { ModReanimXnb.ParseNative(bytes, out engine, out source); }
-			catch (Exception ex) { throw new ArgumentException("XNB reanim '" + normalized + "': " + ex.Message, ex); }
+			try
+			{
+				if (nativeExt == ".xnb") ModReanimXnb.ParseNative(bytes, out engine, out source);
+				else ModLegacyReanim.Parse(bytes, nativeExt, out engine, out source);
+			}
+			catch (Exception ex) { throw new ArgumentException("reanim '" + normalized + "': " + ex.Message, ex); }
 			ModReanimDefinition def = new ModReanimDefinition
 			{
 				OwnerId = idOwner, Id = local, NamespacedId = idOwner + ":" + local, Name = local, Fps = Math.Max(1, (int)Math.Round((double)engine.mFPS)),
@@ -338,7 +365,7 @@ namespace Lawn.Modding
 				for (int i = 0; i < theCandidates.Count; i++)
 				{
 					XnbCandidate c = theCandidates[i];
-					if (!batch.Add(c.Key)) throw new ArgumentException("duplicate XNB reanim id '" + c.Key + "' in one load batch");
+					if (!batch.Add(c.Key)) throw new ArgumentException("duplicate native reanim id '" + c.Key + "' in one load batch");
 					Entry old;
 					if (!sEntries.TryGetValue(c.Key, out old)) continue;
 					if (!string.Equals(old.NativeFingerprint, c.Fingerprint, StringComparison.Ordinal))
@@ -352,7 +379,7 @@ namespace Lawn.Modding
 					if (theDryRun) { c.Def.IsActive = false; results[i] = c.Def; continue; }
 					c.Def.IsActive = true;
 					sEntries[c.Key] = new Entry { Def = c.Def, OwnerId = c.Owner, Source = c.Source, Engine = c.Engine, NativeFingerprint = c.Fingerprint };
-					Log("registered XNB reanim " + c.Key + " file=art/reanim/" + c.Normalized);
+					Log("registered native reanim " + c.Key + " file=art/reanim/" + c.Normalized);
 					results[i] = c.Def;
 				}
 			}
@@ -363,7 +390,42 @@ namespace Lawn.Modding
 		public static ModReanimDefinition RegisterReanimFromXnbFile(string theFileName, string theReanimId = null, bool dryRun = false)
 		{
 			if (string.IsNullOrWhiteSpace(theFileName)) throw new ArgumentException("XNB reanim file name is required");
-			XnbCandidate c = ParseXnbCandidate(Owner, theFileName, theReanimId, "RegisterReanimFromXnbFile");
+			XnbCandidate c = ParseXnbCandidate(Owner, theFileName, theReanimId, "RegisterReanimFromXnbFile", true);
+			return RegisterXnbCandidates(new List<XnbCandidate> { c }, dryRun)[0];
+		}
+
+		/// <summary>
+		/// 注册单个重动画文件（相对 Mods/&lt;owner&gt;/art/reanim/），按扩展自动选择：
+		/// .json（MOD 配方）、.xnb（原生 ReanimReader）、.reanim（社区原始 XML）、.reanim.compiled / .reanim.complicated（PC DefMap 二进制，兼容裸 payload）。
+		/// </summary>
+		public static ModReanimDefinition RegisterReanimFromFile(string theFileName, string theReanimId = null, bool dryRun = false)
+		{
+			if (string.IsNullOrWhiteSpace(theFileName)) throw new ArgumentException("reanim file name is required");
+			string normalized = theFileName.Trim().Replace('\\', '/');
+			string lower = normalized.ToLowerInvariant();
+			if (lower.EndsWith(".json", StringComparison.Ordinal))
+			{
+				string owner = Owner;
+				string rp = Path.GetFileName(normalized);
+				string full = ModResourceGuard.ResolveInside(owner, "reanim", normalized);
+				if (!File.Exists(full)) throw new ArgumentException("reanim file not found: " + normalized);
+				FileInfo fi = new FileInfo(full);
+				if (fi.Length <= 0 || fi.Length > 4L * 1024 * 1024) throw new ArgumentException("JSON reanim file is empty or exceeds 4MB: " + normalized);
+				string json = File.ReadAllText(full, Encoding.UTF8);
+				List<JsonCandidate> all = ParseReanimJson(json, "Reanim JSON file 'art/reanim/" + rp + "'", null, owner);
+				List<JsonCandidate> chosen = all;
+				if (!string.IsNullOrEmpty(theReanimId))
+				{
+					string wanted = theReanimId.Trim(); int colon = wanted.IndexOf(':'); wanted = colon > 0 ? wanted.Substring(colon + 1) : wanted;
+					chosen = all.FindAll(x => string.Equals(x.Local, wanted, StringComparison.OrdinalIgnoreCase));
+					if (chosen.Count == 0) throw new ArgumentException("Reanim JSON file has no definition id '" + theReanimId + "': " + normalized);
+				}
+				else if (all.Count != 1) throw new ArgumentException("Reanim JSON file contains multiple definitions; pass the desired id or use LoadReanimFiles: " + normalized);
+				return RegisterJsonCandidates(chosen, dryRun)[0];
+			}
+			string ext = NativeReanimExtension(normalized);
+			if (ext == null) throw new ArgumentException("unsupported reanim file extension: " + normalized);
+			XnbCandidate c = ParseXnbCandidate(Owner, normalized, theReanimId, "RegisterReanimFromFile", false);
 			return RegisterXnbCandidates(new List<XnbCandidate> { c }, dryRun)[0];
 		}
 
@@ -384,7 +446,33 @@ namespace Lawn.Modding
 			{
 				string name = Path.GetFileName(files[i]);
 				if (!string.Equals(Path.GetExtension(name), ".xnb", StringComparison.OrdinalIgnoreCase)) continue;
-				candidates.Add(ParseXnbCandidate(owner, name, null, "art/reanim/" + name));
+				candidates.Add(ParseXnbCandidate(owner, name, null, "art/reanim/" + name, true));
+			}
+			return RegisterXnbCandidates(candidates, dryRun);
+		}
+
+		/// <summary>
+		/// 扫描 Mods/&lt;owner&gt;/art/reanim/ 顶层原生动画文件（*.xnb、*.reanim、*.reanim.compiled、*.reanim.complicated，按文件名序）并原子注册。
+		/// .json 配方仍由 LoadReanimFiles 加载；两者可同时使用。
+		/// </summary>
+		public static ModReanimDefinition[] LoadNativeReanimFiles(bool dryRun = false)
+		{
+			string owner = Owner;
+			string folder;
+			try { folder = Path.GetDirectoryName(ModResourceGuard.ResolveInside(owner, "reanim", "probe.xnb")); }
+			catch (Exception ex) { throw new ArgumentException("Reanim native: invalid current MOD owner: " + ex.Message, ex); }
+			if (!Directory.Exists(folder)) return new ModReanimDefinition[0];
+			string[] files;
+			try { files = Directory.GetFiles(folder, "*", SearchOption.TopDirectoryOnly); }
+			catch (Exception ex) { throw new ArgumentException("Reanim native: cannot enumerate art/reanim: " + ex.Message, ex); }
+			Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+			List<XnbCandidate> candidates = new List<XnbCandidate>();
+			for (int i = 0; i < files.Length; i++)
+			{
+				string name = Path.GetFileName(files[i]);
+				string ext = NativeReanimExtension(name);
+				if (ext == null) continue;
+				candidates.Add(ParseXnbCandidate(owner, name, null, "art/reanim/" + name, false));
 			}
 			return RegisterXnbCandidates(candidates, dryRun);
 		}
@@ -1125,7 +1213,9 @@ namespace Lawn.Modding
 				tx.mFont = font;
 				tx.mText = text;
 			}
-			tx.mFrame = (tx.mImage != null || (tx.mFont != null && tx.mText.Length > 0)) ? 0f : -1f;
+			bool hasVisual = tx.mImage != null || (tx.mFont != null && tx.mText.Length > 0);
+			if (!hasVisual) tx.mFrame = -1f;
+			else tx.mFrame = theFrame.Frame;
 			return tx;
 		}
 
@@ -1158,6 +1248,12 @@ namespace Lawn.Modding
 			{
 				ReanimatorDefinition engine; List<ModReanimTrackDef> source;
 				ModReanimXnb.ParseNative(theBytes, out engine, out source);
+				return engine;
+			}
+			if (ModLegacyReanim.IsLegacyExtension(theExtension))
+			{
+				ReanimatorDefinition engine; List<ModReanimTrackDef> source;
+				ModLegacyReanim.Parse(theBytes, theExtension, out engine, out source);
 				return engine;
 			}
 			if (!string.Equals(theExtension, ".json", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("unsupported reanimation resource extension: " + theExtension);

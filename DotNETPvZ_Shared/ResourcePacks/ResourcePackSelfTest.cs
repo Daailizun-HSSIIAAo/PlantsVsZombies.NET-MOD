@@ -40,6 +40,8 @@ namespace Lawn.ResourcePacks
 				Write(root, "pack_b/assets/pvz/sound/FOLEY_TESTLOOP.wav", "RIFF");
 				Write(root, "pack_b/assets/pvz/reanim/REANIM_CATTAIL.json", "{\"id\":\"pack_cat\",\"fps\":14,\"tracks\":[{\"name\":\"pack_anim\",\"frames\":[{}]}]}");
 				Write(root, "pack_b/assets/resourcepack_selftest/reanim/demo.json", "{\"id\":\"demo\",\"fps\":10,\"tracks\":[{\"name\":\"pack_body\",\"frames\":[{}]}]}");
+				WriteBytes(root, "pack_b/assets/pvz/reanim/REANIM_LEGACY_RAW.reanim", ModLegacyReanimSelfTest.BuildRawXmlBytes());
+				WriteBytes(root, "pack_b/assets/pvz/reanim/LEGACY_COMPILED.reanim.compiled", ModLegacyReanimSelfTest.BuildPcCompiled());
 				string sysFont = null;
 				foreach (string c in new[] { @"C:\Windows\Fonts\arial.ttf", @"C:\Windows\Fonts\segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" }) if (File.Exists(c)) { sysFont = c; break; }
 				if (sysFont != null)
@@ -86,6 +88,9 @@ namespace Lawn.ResourcePacks
 					ReanimatorDefinition eng;
 					bool reOk = ResourcePackManager.TryGetReanim(Owner + ":reanim/demo", out eng);
 					Expect(reOk && eng != null && Math.Abs(eng.mFPS - 10f) < 0.01f && eng.mTracks[0].mName == "pack_body", "MOD reanim file override [ok=" + reOk + " eng=" + (eng != null) + (eng != null ? " fps=" + eng.mFPS + " track=" + eng.mTracks[0].mName : "") + "]");
+					ReanimatorDefinition rawPackEngine, compiledPackEngine;
+					Expect(ResourcePackManager.TryGetReanim("pvz:reanim/REANIM_LEGACY_RAW", out rawPackEngine) && rawPackEngine != null && Math.Abs(rawPackEngine.mFPS - 15f) < 0.01f && rawPackEngine.mTrackCount == 2 && rawPackEngine.mTracks[0].mName == "anim_body", "resource pack raw .reanim logical mapping");
+					Expect(ResourcePackManager.TryGetReanim("pvz:reanim/LEGACY_COMPILED", out compiledPackEngine) && compiledPackEngine != null && Math.Abs(compiledPackEngine.mFPS - 12f) < 0.01f && compiledPackEngine.mTracks[0].mTransforms[1].mFrame == -1f && compiledPackEngine.mTracks[0].mTransforms[1].mTransY == 20f, "resource pack .reanim.compiled compound suffix logical mapping");
 					if (sysFont != null)
 					{
 						ModFontDefinition baseFont = ModFontRegistry.RegisterFontFromTrueType("base.ttf", "base", 16f);

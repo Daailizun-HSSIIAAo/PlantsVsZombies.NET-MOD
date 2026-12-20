@@ -47,6 +47,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAnimTrackSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModFontRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModReanimXnb.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLegacyReanim.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLegacyReanimSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModReanimXnbSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModFontSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSoundLoopSelfTest.cs" />

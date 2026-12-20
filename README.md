@@ -311,6 +311,7 @@ PlantsVsZombies.NET/
 - `--mod-verify` 内置「动画轨道控制 API 自检」：**30 项**断言，覆盖轨道/渲染组查询、单轨与前缀显隐、ShowOnlyTrack、图像覆写缺失降级、颜色与播放控制、定义级 `ModTrackRule`、僵尸/植物施加、读档重施加、附件挂接/脱离与卸载保持；用法见 [docs/ANIM_TRACK_API.md](docs/ANIM_TRACK_API.md)。
 - `anim_track_demo` 示例见 `Mods/Samples/AnimTrackDemo`（仅 GitHub 源码，默认不部署）。
 - 原生 `.xnb` 重动画并行加载与 MOD 字体注册（SpriteFont XNB + TTF/OTF 运行时栅格化）已实现，详见 [docs/FONT_XNB_API.md](docs/FONT_XNB_API.md)。
+- 重动画现已同时支持社区原始 XML `.reanim`、PC `.reanim.compiled` 及 `.reanim.complicated` 别名（含 MOD `RegisterReanimFromFile` / `LoadNativeReanimFiles` 与资源包覆盖），详见 [docs/ART_FX_AUDIO_API.md](docs/ART_FX_AUDIO_API.md)。
 - 独立 **资源包系统**（`ResourcePacks/`，与 `Mods/` 分开）：逻辑资源 Id、优先级与热切换、冲突查看、目录/zip、MOD 图片/字体/音效/重动画覆盖、原版图集/重动画/内置与本地化字体映射、游戏内管理器，详见 [docs/RESOURCE_PACK_API.md](docs/RESOURCE_PACK_API.md)。
 - 主界面自定义冒险关卡号统一显示为第 6 章 `6-1、6-2…`；多个 MOD 同时注册冒险模式时点击后弹出按 MOD 分类的选择面板（每页 4 项）。
 - `--mod-verify` 内置「命名空间内容/附加形态/读档标号重映射自检」：8 项，覆盖多 MOD 同名内容隔离、附加形态与多形态池合并、存档命名空间表重映射，以及自定义僵尸原型父子精英层级/有效基础类型/Behaviour 继承/循环检测。

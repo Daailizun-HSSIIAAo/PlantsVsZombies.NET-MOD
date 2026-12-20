@@ -190,7 +190,7 @@ namespace Lawn.ResourcePacks
 			string ns = parts[1].Trim().ToLowerInvariant();
 			string type = parts[2].Trim().ToLowerInvariant();
 			if (ns.Length == 0 || (type != "image" && type != "font" && type != "reanim" && type != "sound" && type != "music" && type != "text")) return null;
-			string ext = Path.GetExtension(parts[parts.Length - 1]).ToLowerInvariant();
+			string ext = FileExtensionForAsset(parts[parts.Length - 1]);
 			string rest = string.Join("/", parts, 3, parts.Length - 3);
 			if (ext.Length == 0 || rest.Length <= ext.Length) return null;
 			rest = rest.Substring(0, rest.Length - ext.Length).ToLowerInvariant();
@@ -202,11 +202,24 @@ namespace Lawn.ResourcePacks
 		{
 			if (type == "image") return ext == ".png" || ext == ".jpg" || ext == ".jpeg";
 			if (type == "font") return ext == ".xnb" || ext == ".ttf" || ext == ".otf";
-			if (type == "reanim") return ext == ".json" || ext == ".xnb";
+			if (type == "reanim") return ext == ".json" || ext == ".xnb" || ModLegacyReanim.IsLegacyExtension(ext);
 			if (type == "sound" || type == "music") return ext == ".wav" || ext == ".mp3" || ext == ".wma";
 			if (type == "text") return ext == ".txt" || ext == ".json";
 			return false;
 		}
+
+		private static string FileExtensionForAsset(string thePath)
+		{
+			string lower = (thePath ?? string.Empty).Trim().ToLowerInvariant();
+			if (lower.EndsWith(".reanim.compiled", StringComparison.Ordinal)) return ".reanim.compiled";
+			if (lower.EndsWith(".reanim.complicated", StringComparison.Ordinal)) return ".reanim.complicated";
+			if (lower.EndsWith(".reanim", StringComparison.Ordinal)) return ".reanim";
+			if (lower.EndsWith(".compiled", StringComparison.Ordinal)) return ".compiled";
+			if (lower.EndsWith(".complicated", StringComparison.Ordinal)) return ".complicated";
+			return Path.GetExtension(lower);
+		}
+
+		private static bool IsReanimExtension(string ext) { return ext == ".json" || ext == ".xnb" || ModLegacyReanim.IsLegacyExtension(ext); }
 
 		private static bool ParseManifest(byte[] bytes, string fallbackId, ResourcePackInfo info)
 		{
@@ -246,7 +259,7 @@ namespace Lawn.ResourcePacks
 				if (logical == null) continue;
 				FileInfo fi = new FileInfo(files[i]);
 				if (fi.Length <= 0 || fi.Length > 32 * 1024 * 1024) { Log("skip oversized/empty pack asset " + info.Id + ":" + rel); continue; }
-				info.Assets[logical] = new ResourcePackAsset { Pack = info, LogicalId = logical, RelativePath = rel, Extension = Path.GetExtension(rel).ToLowerInvariant(), FullPath = files[i] };
+				info.Assets[logical] = new ResourcePackAsset { Pack = info, LogicalId = logical, RelativePath = rel, Extension = FileExtensionForAsset(rel), FullPath = files[i] };
 			}
 		}
 
@@ -266,7 +279,7 @@ namespace Lawn.ResourcePacks
 				string logical = LogicalFromAssetPath(rel);
 				if (logical == null) continue;
 				if (kv.Value.Length <= 0 || kv.Value.Length > 32 * 1024 * 1024) { Log("skip oversized/empty pack asset " + info.Id + ":" + rel); continue; }
-				info.Assets[logical] = new ResourcePackAsset { Pack = info, LogicalId = logical, RelativePath = rel, Extension = Path.GetExtension(rel).ToLowerInvariant(), FullPath = full };
+				info.Assets[logical] = new ResourcePackAsset { Pack = info, LogicalId = logical, RelativePath = rel, Extension = FileExtensionForAsset(rel), FullPath = full };
 			}
 		}
 
@@ -795,7 +808,7 @@ namespace Lawn.ResourcePacks
 			EnsureInitialized(); def = null; string key = Key(logicalId); if (key.Length == 0) return false;
 			lock (sLock)
 			{
-				ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a) || (a.Extension != ".json" && a.Extension != ".xnb")) return false;
+				ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a) || !IsReanimExtension(a.Extension)) return false;
 				def = BuildReanimLocked(key, a); return def != null;
 			}
 		}
@@ -817,7 +830,7 @@ namespace Lawn.ResourcePacks
 			{
 				if (kv.Value != theType) continue;
 				string key = "pvz:reanim/" + kv.Key;
-				ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a) || (a.Extension != ".json" && a.Extension != ".xnb")) continue;
+				ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a) || !IsReanimExtension(a.Extension)) continue;
 				ReanimatorDefinition def = BuildReanimLocked(key, a);
 				if (def != null) return def;
 			}

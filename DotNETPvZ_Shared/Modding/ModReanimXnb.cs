@@ -148,7 +148,7 @@ namespace Lawn.Modding
 					meta.Frames.Add(new ModReanimFrame
 					{
 						Duration = 1f / fps, X = tx.mTransX == ReanimatorXnaHelpers.DEFAULT_FIELD_PLACEHOLDER ? 0f : tx.mTransX, Y = tx.mTransY == ReanimatorXnaHelpers.DEFAULT_FIELD_PLACEHOLDER ? 0f : tx.mTransY,
-						ScaleX = tx.mScaleX, ScaleY = tx.mScaleY, SkewX = tx.mSkewX, SkewY = tx.mSkewY, Alpha = tx.mAlpha,
+						ScaleX = tx.mScaleX, ScaleY = tx.mScaleY, SkewX = tx.mSkewX, SkewY = tx.mSkewY, Alpha = tx.mAlpha, Frame = tx.mFrame,
 						ImageId = tx.mImageName ?? string.Empty, Text = tx.mText ?? string.Empty, FontId = tx.mFontName ?? string.Empty
 					});
 				}
