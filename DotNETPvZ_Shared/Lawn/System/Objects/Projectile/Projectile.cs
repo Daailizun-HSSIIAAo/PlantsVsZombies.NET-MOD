@@ -1394,11 +1394,14 @@ namespace Lawn
 			TRect projectileRect = this.GetProjectileRect();
 			Lawn.Modding.ModProjectileDefinition enemyModDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
 			bool isEnemyBullet = this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA || (enemyModDef != null && enemyModDef.FromZombie);
+			// 投手类僵尸的抛物线弹药从空中落下，应能命中矮植株/贴地植物；只有平直飞行的僵尸子弹会从矮植株上方飞过。
+			bool isLobbedEnemyProjectile = (enemyModDef != null && enemyModDef.FromZombie && enemyModDef.Lobbed)
+				|| this.mProjectileType == ProjectileType.PROJECTILE_BASKETBALL || this.mProjectileType == ProjectileType.PROJECTILE_COBBIG;
 			int count = this.mBoard.mPlants.Count;
 			for (int i = 0; i < count; i++)
 			{
 				Plant plant = this.mBoard.mPlants[i];
-				if (!plant.mDead && this.mRow == plant.mRow && (!isEnemyBullet || !Projectile.IsLowProfilePlantForZombieBullet(plant)))
+				if (!plant.mDead && this.mRow == plant.mRow && (!isEnemyBullet || isLobbedEnemyProjectile || !Projectile.IsLowProfilePlantForZombieBullet(plant)))
 				{
 					TRect plantRect = plant.GetPlantRect();
 					int rectOverlap = GameConstants.GetRectOverlap(projectileRect, plantRect);
@@ -1415,7 +1418,7 @@ namespace Lawn
 			return null;
 		}
 
-		/// <summary>矮植株/贴地植物：僵尸发射的任何子弹（含自定义 FromZombie 子弹）从上方飞过，不参与碰撞。</summary>
+		/// <summary>矮植株/贴地植物：僵尸平直飞行的子弹（含自定义直线 FromZombie 子弹）从上方飞过；抛物线投掷子弹不适用此排除，可以命中它们。</summary>
 		private static bool IsLowProfilePlantForZombieBullet(Plant thePlant)
 		{
 			if (thePlant == null) return false;
