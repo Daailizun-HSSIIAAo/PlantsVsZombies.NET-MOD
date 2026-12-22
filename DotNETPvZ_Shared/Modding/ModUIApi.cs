@@ -98,6 +98,30 @@ namespace Lawn.Modding
 			return owner;
 		}
 
+		/// <summary>新框架控件取得焦点/原生控件取得焦点时，清除旧 ModUIApi 的焦点、指针捕获并停止旧输入框 IME。</summary>
+		internal static void ClearLegacyFocusForFrameworkSwitch()
+		{
+			bool hadFocus;
+			lock (sLock)
+			{
+				hadFocus = sFocus > 0;
+				sFocus = 0; sPressed = 0; sDragList = 0; sCapture = false;
+			}
+			if (hadFocus) { try { ModTextInputApi.Stop(); } catch { } }
+			ClearNativeWidgetFocus();
+		}
+
+		/// <summary>MOD 文本/控件获得输入时释放原生 WidgetManager 焦点，避免同一按键/IME 同时进入原生 EditWidget。</summary>
+		internal static void ClearNativeWidgetFocus()
+		{
+			try
+			{
+				Sexy.SexyAppBase app = Sexy.GlobalStaticVars.gSexyAppBase;
+				if (app != null && app.mWidgetManager != null) app.mWidgetManager.SetFocus(null);
+			}
+			catch { }
+		}
+
 		public static int AddButton(ModButtonSpec theSpec)
 		{
 			if (theSpec == null) throw new ArgumentNullException("theSpec");
@@ -124,6 +148,11 @@ namespace Lawn.Modding
 				string initial = theSpec.InitialText ?? string.Empty;
 				sWidgets.Add(new Entry { Handle = h, Owner = owner, Input = theSpec, Text = initial, Cursor = initial.Length, SelectionAnchor = -1, ViewLine = 0 });
 				if (theSpec.FocusOnOpen) { sFocus = h; }
+			}
+			if (theSpec.FocusOnOpen)
+			{
+				ModUIFramework.ClearFocus();
+				ClearNativeWidgetFocus();
 			}
 			if (theSpec.FocusOnOpen && !theSpec.ReadOnly) ModTextInputApi.Start();
 			return h;
@@ -228,6 +257,7 @@ namespace Lawn.Modding
 			{
 				// 新框架控件取得焦点时释放旧输入框焦点，避免双焦点同时接收按键/IME。
 				bool hadLegacy; lock (sLock) { hadLegacy = sFocus > 0; sFocus = 0; } if (hadLegacy) { try { ModTextInputApi.Stop(); } catch { } }
+				ClearNativeWidgetFocus();
 				return true;
 			}
 			if (ModDialogApi.HandleTouchBegan(x, y)) { sCapture = true; return true; }
@@ -243,15 +273,29 @@ namespace Lawn.Modding
 					if (e.List != null && Inside(e.List.X, e.List.Y, e.List.Width, e.List.Height, x, y)) { hit = e; break; }
 				}
 			}
-			if (hit == null) return false;
+			if (hit == null)
+			{
+				bool hadFocus;
+				lock (sLock) { hadFocus = sFocus > 0; sFocus = 0; sPressed = 0; sDragList = 0; sCapture = false; }
+				if (hadFocus) { try { ModTextInputApi.Stop(); } catch { } }
+				return false;
+			}
 			sCapture = true;
 			ModUIFramework.ClearFocus();
+			ClearNativeWidgetFocus();
 			if (hit.Button != null)
 			{
 				sPressed = hit.Handle;
 				if (hit.Button.WantsFocus) sFocus = hit.Handle;
 				Action callback = hit.Button.OnClick;
-				if (callback != null) { try { callback(); } catch (Exception ex) { ModDiagnostics.Log("UI", "button callback failed: " + ex.Message); } }
+				if (callback != null)
+				{
+					try
+					{
+						using (ModContext.Activate(new ModOwner(hit.Owner, hit.Owner, null))) callback();
+					}
+					catch (Exception ex) { ModDiagnostics.Log("UI", "button callback failed: " + ex.Message); }
+				}
 				return true;
 			}
 			if (hit.Input != null)
@@ -269,7 +313,14 @@ namespace Lawn.Modding
 			{
 				list.SelectedIndex = row;
 				Action<int> select = list.OnSelect;
-				if (select != null) { try { select(row); } catch (Exception ex) { ModDiagnostics.Log("UI", "list callback failed: " + ex.Message); } }
+				if (select != null)
+				{
+					try
+					{
+						using (ModContext.Activate(new ModOwner(hit.Owner, hit.Owner, null))) select(row);
+					}
+					catch (Exception ex) { ModDiagnostics.Log("UI", "list callback failed: " + ex.Message); }
+				}
 			}
 			return true;
 		}
@@ -325,7 +376,14 @@ namespace Lawn.Modding
 			if (focused.Button != null && keyCode == 13)
 			{
 				Action callback = focused.Button.OnClick;
-				if (callback != null) { try { callback(); } catch (Exception ex) { ModDiagnostics.Log("UI", "button callback failed: " + ex.Message); } }
+				if (callback != null)
+				{
+					try
+					{
+						using (ModContext.Activate(new ModOwner(focused.Owner, focused.Owner, null))) callback();
+					}
+					catch (Exception ex) { ModDiagnostics.Log("UI", "button callback failed: " + ex.Message); }
+				}
 				return true;
 			}
 			return false;
@@ -340,7 +398,14 @@ namespace Lawn.Modding
 		private static void NotifyInputChanged(Entry theEntry)
 		{
 			Action<string> changed = theEntry.Input != null ? theEntry.Input.OnChanged : null;
-			if (changed != null) { try { changed(theEntry.Text); } catch (Exception ex) { ModDiagnostics.Log("UI", "input OnChanged failed: " + ex.Message); } }
+			if (changed != null)
+			{
+				try
+				{
+					using (ModContext.Activate(new ModOwner(theEntry.Owner, theEntry.Owner, null))) changed(theEntry.Text);
+				}
+				catch (Exception ex) { ModDiagnostics.Log("UI", "input OnChanged failed: " + ex.Message); }
+			}
 		}
 
 		private static bool HandleInputKey(Entry e, int keyCode, bool ctrl, bool shift)
@@ -363,7 +428,16 @@ namespace Lawn.Modding
 			if (keyCode == 13)
 			{
 				if (p.Multiline && !ctrl) { if (!p.ReadOnly) { InsertTextAtCursor(e, "\n"); EnsureCursorVisible(e); } return true; }
-				Func<string, bool> submit = p.OnSubmit; bool accepted = submit != null ? submit(e.Text) : true;
+				Func<string, bool> submit = p.OnSubmit;
+				bool accepted = true;
+				if (submit != null)
+				{
+					try
+					{
+						using (ModContext.Activate(new ModOwner(e.Owner, e.Owner, null))) accepted = submit(e.Text);
+					}
+					catch (Exception ex) { ModDiagnostics.Log("UI", "input OnSubmit failed: " + ex.Message); accepted = true; }
+				}
 				if (accepted) { lock (sLock) { if (sFocus == e.Handle) sFocus = 0; } ModTextInputApi.Stop(); }
 				return true;
 			}
@@ -426,7 +500,7 @@ namespace Lawn.Modding
 		{
 			if (string.IsNullOrEmpty(text)) return false;
 			Entry focused = null; lock (sLock) { focused = sFocus > 0 ? Find(sFocus) : null; }
-			if (focused == null || focused.Input == null) return false;
+			if (focused == null || focused.Input == null) return ModUIFramework.HandleTextInput(text);
 			if (focused.Input.ReadOnly) return true;
 			string add = text.Replace("\r\n", "\n").Replace('\r', '\n'); InsertTextAtCursor(focused, add); EnsureCursorVisible(focused); return true;
 		}

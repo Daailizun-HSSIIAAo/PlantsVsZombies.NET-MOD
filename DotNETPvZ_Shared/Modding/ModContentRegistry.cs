@@ -297,6 +297,12 @@ namespace Lawn.Modding
 		private static readonly Dictionary<int, ModPlantFormPoolDefinition> sFormPools = new Dictionary<int, ModPlantFormPoolDefinition>();
 		// 每个 Owner 独立保存自己的 FormPool 贡献；sFormPools 仅是按贡献顺序合并出的运行期只读投影，撤销某 Owner 不会破坏其他 Owner。
 		private static readonly Dictionary<int, Dictionary<string, ModPlantFormPoolDefinition>> sFormPoolContributions = new Dictionary<int, Dictionary<string, ModPlantFormPoolDefinition>>();
+		// 缺失内容墓碑：读档时发现内容当前未加载，把其旧数字 Id 记为不可被其他命名空间复用的墓碑；
+		// 若之后同命名空间内容重新加载，可优先认领回自己的旧号段。Kind: 0 植物,1 子弹,2 僵尸原型。
+		private static readonly Dictionary<int, string>[] sContentTombstones = new Dictionary<int, string>[]
+		{
+			new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>()
+		};
 
 		private static readonly Dictionary<string, int> sProjectileIds = new Dictionary<string, int>(StringComparer.Ordinal);
 		private static readonly Dictionary<int, ModProjectileDefinition> sProjectiles = new Dictionary<int, ModProjectileDefinition>();
@@ -320,6 +326,90 @@ namespace Lawn.Modding
 		private static int sNextProjectileType = ModContentLimits.ProjectileBase;
 		private static int sNextZombieId = 1;
 		private static int[] sSelectableCache;
+
+		/// <summary>记录缺失内容的墓碑（旧数字 Id 属于哪个命名空间 Id），并让分配器跳过这些号段。</summary>
+		internal static void TombstoneContent(int theKind, int theOldTypeId, string theNamespacedId)
+		{
+			if (theKind < 0 || theKind > 2 || string.IsNullOrEmpty(theNamespacedId)) return;
+			lock (sLock)
+			{
+				if (!sContentTombstones[theKind].ContainsKey(theOldTypeId))
+					sContentTombstones[theKind][theOldTypeId] = theNamespacedId;
+			}
+		}
+
+		internal static bool IsContentTombstoned(int theKind, int theTypeId, out string theNamespacedId)
+		{
+			theNamespacedId = null;
+			if (theKind < 0 || theKind > 2) return false;
+			lock (sLock) { return sContentTombstones[theKind].TryGetValue(theTypeId, out theNamespacedId); }
+		}
+
+		internal static int GetTombstoneCount(int theKind)
+		{
+			if (theKind < 0 || theKind > 2) return 0;
+			lock (sLock) { return sContentTombstones[theKind].Count; }
+		}
+
+		/// <summary>分配数字 Id：先尝试为重新加载的同命名空间内容认领回自己的墓碑号段，再跳过仍被墓碑占用的号。</summary>
+		private static int AllocateNumericIdLocked(int theKind, Dictionary<int, bool> theOccupied, ref int theNext, int theMaxExclusive, string theNamespacedKey)
+		{
+			Dictionary<int, string> tombstones = sContentTombstones[theKind];
+			List<int> matching = null;
+			foreach (KeyValuePair<int, string> kv in tombstones)
+			{
+				if (!string.Equals(kv.Value, theNamespacedKey, StringComparison.OrdinalIgnoreCase)) continue;
+				if (matching == null) matching = new List<int>();
+				matching.Add(kv.Key);
+			}
+			if (matching != null)
+			{
+				matching.Sort();
+				for (int i = 0; i < matching.Count; i++)
+				{
+					int candidate = matching[i];
+					tombstones.Remove(candidate);
+					if (!theOccupied.ContainsKey(candidate))
+					{
+						if (candidate >= theNext) theNext = candidate + 1;
+						return candidate;
+					}
+				}
+			}
+			while (theNext < theMaxExclusive && (theOccupied.ContainsKey(theNext) || tombstones.ContainsKey(theNext))) theNext++;
+			if (theNext >= theMaxExclusive) throw new InvalidOperationException("自定义内容数字 Id 已耗尽");
+			int id = theNext++;
+			return id;
+		}
+
+		/// <summary>仅当命名空间内容当前存在且处于活动状态时解析数字 Id（缺失/停用内容不参与映射）。</summary>
+		internal static bool TryResolveActiveContentId(int theKind, string theNamespacedId, out int theNumericId)
+		{
+			theNumericId = -1;
+			if (string.IsNullOrEmpty(theNamespacedId)) return false;
+			lock (sLock)
+			{
+				int id;
+				if (theKind == 0)
+				{
+					if (!TryResolveNamespacedId(sPlantIds, theNamespacedId, out id)) return false;
+					ModPlantDefinition def; if (!sPlants.TryGetValue(id, out def) || def == null || !def.IsActive) return false;
+				}
+				else if (theKind == 1)
+				{
+					if (!TryResolveNamespacedId(sProjectileIds, theNamespacedId, out id)) return false;
+					ModProjectileDefinition def; if (!sProjectiles.TryGetValue(id, out def) || def == null || !def.IsActive) return false;
+				}
+				else if (theKind == 2)
+				{
+					if (!TryResolveNamespacedId(sZombieIds, theNamespacedId, out id)) return false;
+					ModZombieArchetypeDefinition def; if (!sZombies.TryGetValue(id, out def) || def == null || !def.IsActive) return false;
+				}
+				else return false;
+				theNumericId = id;
+				return true;
+			}
+		}
 
 		// ================= 注册 API =================
 
@@ -494,7 +584,9 @@ namespace Lawn.Modding
 				{
 					throw new InvalidOperationException("自定义植物数量已达上限");
 				}
-				int seedId = sNextPlantSeed++;
+				Dictionary<int, bool> occupiedPlants = new Dictionary<int, bool>();
+				foreach (int existingId in sPlants.Keys) occupiedPlants[existingId] = true;
+				int seedId = AllocateNumericIdLocked(0, occupiedPlants, ref sNextPlantSeed, ModContentLimits.SeedArraySize, namespacedKey);
 				theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
 				sPlantIds[namespacedKey] = seedId;
 				sPlants[seedId] = theDef;
@@ -668,7 +760,9 @@ namespace Lawn.Modding
 					sEngineProjectileDefs[existing] = new ProjectileDefinition((ProjectileType)existing, 0, theDef.Damage);
 					return existing;
 				}
-				int typeId = sNextProjectileType++;
+				Dictionary<int, bool> occupiedProjectiles = new Dictionary<int, bool>();
+				foreach (int existingId in sProjectiles.Keys) occupiedProjectiles[existingId] = true;
+				int typeId = AllocateNumericIdLocked(1, occupiedProjectiles, ref sNextProjectileType, int.MaxValue, namespacedKey);
 				theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
 				sProjectileIds[namespacedKey] = typeId;
 				sProjectiles[typeId] = theDef;
@@ -713,7 +807,9 @@ namespace Lawn.Modding
 					}
 					return existing;
 				}
-				int id = sNextZombieId++;
+				Dictionary<int, bool> occupiedZombies = new Dictionary<int, bool>();
+				foreach (int existingId in sZombies.Keys) occupiedZombies[existingId] = true;
+				int id = AllocateNumericIdLocked(2, occupiedZombies, ref sNextZombieId, int.MaxValue, namespacedKey);
 				theDef.OwnerId = owner; theDef.NamespacedId = namespacedKey; theDef.IsActive = true;
 				theDef.ParentNamespacedId = parentKey;
 				sZombieIds[namespacedKey] = id;

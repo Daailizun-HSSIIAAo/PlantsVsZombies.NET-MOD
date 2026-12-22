@@ -3,6 +3,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net9.0</TargetFramework>
+    <!-- Android 目标为 net10.0；允许构建期预补丁工具在更高主版本运行时上加载游戏程序集。 -->
+    <RollForward>LatestMajor</RollForward>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>ModPrepatch</AssemblyName>

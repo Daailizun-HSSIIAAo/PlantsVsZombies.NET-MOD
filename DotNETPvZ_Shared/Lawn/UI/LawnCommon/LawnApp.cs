@@ -1134,6 +1134,32 @@ namespace Lawn
         }
 
 
+        public void DoDisplaySettingsDialog()
+        {
+            if (base.GetDialog(Dialogs.DIALOG_DISPLAYSETTINGS) != null)
+            {
+                return;
+            }
+            DisplaySettingsDialog displayDialog = new DisplaySettingsDialog(this);
+            int theWidth = (int)Constants.InvertAndScale(460f);
+            int preferredHeight = displayDialog.GetPreferredHeight(theWidth);
+            LawnApp.CenterDialog(displayDialog, theWidth, preferredHeight);
+            base.AddDialog(Dialogs.DIALOG_DISPLAYSETTINGS, displayDialog);
+            this.mWidgetManager.SetFocus(displayDialog);
+        }
+
+
+        public bool KillDisplaySettingsDialog()
+        {
+            if (base.GetDialog(Dialogs.DIALOG_DISPLAYSETTINGS) == null)
+            {
+                return false;
+            }
+            this.KillDialog(Dialogs.DIALOG_DISPLAYSETTINGS);
+            return true;
+        }
+
+
         /// <summary>打开原版风格的 MOD 菜单（由原版选项菜单里的「MOD 菜单」按钮或 MOD 请求触发）。</summary>
         public void DoModMenu()
         {
@@ -1617,6 +1643,9 @@ namespace Lawn
                     case Dialogs.DIALOG_UPDATE_NOW:
                     case Dialogs.DIALOG_MORE_GAMES:
                         this.KillDialog((Dialogs)backFromDialogId);
+                        return;
+                    case Dialogs.DIALOG_DISPLAYSETTINGS:
+                        this.KillDisplaySettingsDialog();
                         return;
                     case Dialogs.DIALOG_NEWOPTIONS:
                         this.KillNewOptionsDialog();

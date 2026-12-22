@@ -66,9 +66,13 @@ namespace Lawn.Modding
 
 				// ---------- 1) 枚举范围与默认值 ----------
 				check("empty registry initially", ModNativeDialogApi.OpenCount == 0);
-				check("enum reserved segment", (int)Dialogs.DIALOG_MOD_FIRST == (int)Dialogs.DIALOG_MODADVENTURE + 1
+				check("enum reserved segment", (int)Dialogs.DIALOG_MODMENU == 60
+					&& (int)Dialogs.DIALOG_MODDETAIL == 61
+					&& (int)Dialogs.DIALOG_MODADVENTURE == 62
+					&& (int)Dialogs.DIALOG_MOD_FIRST == (int)Dialogs.DIALOG_MODADVENTURE + 1
 					&& (int)Dialogs.DIALOG_MOD_LAST == (int)Dialogs.DIALOG_MOD_FIRST + 5
-					&& (int)Dialogs.NUM_DIALOGS == (int)Dialogs.DIALOG_MOD_LAST + 1);
+					&& (int)Dialogs.DIALOG_DISPLAYSETTINGS > (int)Dialogs.DIALOG_MOD_LAST
+					&& (int)Dialogs.NUM_DIALOGS == (int)Dialogs.DIALOG_DISPLAYSETTINGS + 1);
 				check("six slots", ModNativeDialogApi.SlotCount == 6);
 				check("button id constants", ModNativeDialogHost.ButtonIdBase == 1000 && ModNativeDialogHost.MaxButtons == 4);
 				ModNativeDialogSpec defaults = new ModNativeDialogSpec();

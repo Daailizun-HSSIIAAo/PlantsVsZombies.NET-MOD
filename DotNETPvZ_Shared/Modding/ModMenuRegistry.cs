@@ -39,6 +39,7 @@ namespace Lawn.Modding
 		public string Label;
 		/// <summary>回调（面板中选中后回车触发）。</summary>
 		public Action Callback;
+		internal Action OriginalCallback;
 		/// <summary>所属 MOD id（由注册时正在加载的 MOD 自动归属）。</summary>
 		public string OwnerId;
 		/// <summary>所属 MOD 显示名。</summary>
@@ -131,6 +132,15 @@ namespace Lawn.Modding
 			string ownerId;
 			string ownerName;
 			ResolveOwner(theCallback, out ownerId, out ownerName);
+			Action original = theCallback;
+			Action scopedCallback = null;
+			if (original != null)
+			{
+				scopedCallback = delegate
+				{
+					using (ModContext.Activate(new ModOwner(ownerId, ownerName, null))) original();
+				};
+			}
 			lock (sLock)
 			{
 				ModMenuItem existing = sItems.FirstOrDefault(i => i.Id == theId);
@@ -139,13 +149,14 @@ namespace Lawn.Modding
 					if (!string.Equals(existing.OwnerId, ownerId, StringComparison.OrdinalIgnoreCase))
 						throw new InvalidOperationException("菜单项 Id 已被其他 MOD 使用: " + theId + " (" + existing.OwnerId + ")");
 					existing.Label = theLabel;
-					existing.Callback = theCallback;
+					existing.Callback = scopedCallback;
+					existing.OriginalCallback = original;
 					existing.OwnerName = ownerName;
 					existing.Scope = theScope;
 					existing.RequiresCheatMode = theRequiresCheatMode;
 					return;
 				}
-				sItems.Add(new ModMenuItem { Id = theId, Label = theLabel, Callback = theCallback, OwnerId = ownerId, OwnerName = ownerName, Scope = theScope, RequiresCheatMode = theRequiresCheatMode });
+				sItems.Add(new ModMenuItem { Id = theId, Label = theLabel, Callback = scopedCallback, OriginalCallback = original, OwnerId = ownerId, OwnerName = ownerName, Scope = theScope, RequiresCheatMode = theRequiresCheatMode });
 			}
 		}
 
@@ -167,10 +178,10 @@ namespace Lawn.Modding
 				theOwnerName = string.IsNullOrEmpty(ctxOwner.Name) ? ctxOwner.Id : ctxOwner.Name;
 				return;
 			}
-			string current = ModLoader.CurrentLoadingModId;
-			if (!string.IsNullOrEmpty(current))
+			string resolved = ModContext.ResolveSubscriberOwner();
+			if (!string.IsNullOrEmpty(resolved) && !string.Equals(resolved, "unknown", StringComparison.OrdinalIgnoreCase))
 			{
-				theOwnerId = current;
+				theOwnerId = resolved;
 			}
 			else if (theCallback != null && theCallback.Method != null && theCallback.Method.DeclaringType != null)
 			{
@@ -208,7 +219,18 @@ namespace Lawn.Modding
 		public static int RemoveItemsByOwner(string theOwnerId)
 		{
 			if (string.IsNullOrEmpty(theOwnerId)) return 0;
-			lock (sLock) { int n = sItems.RemoveAll(i => i != null && string.Equals(i.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)); return n + RemovePagesByOwner(theOwnerId); }
+			int n;
+			lock (sLock) { n = sItems.RemoveAll(i => i != null && string.Equals(i.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)); }
+			n += RemovePagesByOwner(theOwnerId);
+			// 公开单播桥接字段保持 ABI；清除确属被卸载 Owner（含其辅助 DLL/共享工具包闭包）的旧处理器，防止旧代码在热重载后继续响应。
+			try
+			{
+				if (OpenHandler != null && string.Equals(ModContext.ResolveDelegateOwner(OpenHandler), theOwnerId, StringComparison.OrdinalIgnoreCase)) OpenHandler = null;
+				if (CloseHandler != null && string.Equals(ModContext.ResolveDelegateOwner(CloseHandler), theOwnerId, StringComparison.OrdinalIgnoreCase)) CloseHandler = null;
+				if (OpenDetailHandler != null && string.Equals(ModContext.ResolveDelegateOwner(OpenDetailHandler), theOwnerId, StringComparison.OrdinalIgnoreCase)) OpenDetailHandler = null;
+			}
+			catch { }
+			return n;
 		}
 
 		/// <summary>热重载清理：移除回调委托属于指定（旧）MOD 程序集的全部菜单项。</summary>
@@ -226,7 +248,9 @@ namespace Lawn.Modding
 					{
 						return false;
 					}
-					Type declaring = i.Callback.Method.DeclaringType;
+					Action original = i.OriginalCallback ?? i.Callback;
+					if (original == null) return false;
+					Type declaring = original.Method != null ? original.Method.DeclaringType : null;
 					return declaring != null && declaring.Assembly == theAssembly;
 				});
 			}

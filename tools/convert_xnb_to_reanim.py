@@ -25,7 +25,11 @@ from typing import List, Optional, Sequence, Tuple
 
 
 DEFAULT_NUMERIC = (0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0)
+# Raw XML field order used by Transform.values / render_raw_reanim.
 NUMERIC_FIELDS = ("x", "y", "kx", "ky", "sx", "sy", "f", "a")
+# ReanimReader.ReadReanimTransform reads the eight floats in this order:
+# mAlpha, mFrame, mScaleX, mScaleY, mSkewX, mSkewY, mTransX, mTransY.
+XNB_NUMERIC_FIELDS = ("a", "f", "sx", "sy", "kx", "ky", "x", "y")
 MISSING = -99999.0  # ReanimatorXnaHelpers.DEFAULT_FIELD_PLACEHOLDER
 NEW, COPY_PREVIOUS, PLACEHOLDER = 0, 1, 2
 MAX_TRACKS = 4096
@@ -203,6 +207,9 @@ def parse_reanim_payload(payload: bytes) -> Definition:
     if track_count < 1 or track_count > MAX_TRACKS:
         raise ConversionError("invalid track count %d" % track_count)
     tracks: List[Track] = []
+    # ReanimReader.previous is static: CopyPrevious reuses the most recent
+    # stored transform, even across track boundaries.
+    previous_stored: Optional[Tuple[List[float], str, str, str]] = None
     for ti in range(track_count):
         where = "track %d" % ti
         name = r.payload_string(where + " name")
@@ -222,27 +229,40 @@ def parse_reanim_payload(payload: bytes) -> Definition:
             opt = r.u8(fwhere + " optimisation type")
             if opt not in (NEW, COPY_PREVIOUS, PLACEHOLDER):
                 raise ConversionError("%s has unknown optimisation type %d" % (fwhere, opt))
-            if opt == COPY_PREVIOUS or opt == PLACEHOLDER:
-                # CopyPrevious reuses one stored transform; Placeholder creates
-                # all-missing defaults. The engine resolves both to the previous
-                # effective frame of this track. Emit that resolved frame.
-                frames.append(Transform(tuple(prev_values), prev_image, prev_font, prev_text))
-                continue
+            if opt == PLACEHOLDER:
+                # ReanimReader.GetDefault(): every field is the missing
+                # placeholder, which the fill-in pass resolves to the previous
+                # effective frame of this track.
+                stored_values = [MISSING] * len(NUMERIC_FIELDS)
+                stored_image = ""
+                stored_font = ""
+                stored_text = ""
+            elif opt == COPY_PREVIOUS:
+                if previous_stored is None:
+                    raise ConversionError("%s uses CopyPrevious without a previous transform" % fwhere)
+                stored_values = list(previous_stored[0])
+                stored_image, stored_font, stored_text = previous_stored[1], previous_stored[2], previous_stored[3]
+            else:
+                # ReanimReader order is mFontName, mImageName, mText.
+                stored_font = r.payload_string(fwhere + " font name")
+                stored_image = r.payload_string(fwhere + " image name")
+                stored_text = r.payload_string(fwhere + " text")
+                stored_by_field: dict = {}
+                for field in XNB_NUMERIC_FIELDS:
+                    value = r.f32(fwhere + " " + field)
+                    if not math.isfinite(value):
+                        raise ConversionError("%s has non-finite %s" % (fwhere, field))
+                    stored_by_field[field] = value
+                # Reorder from the XNB wire order into raw XML field order.
+                stored_values = [stored_by_field[field] for field in NUMERIC_FIELDS]
+            previous_stored = (list(stored_values), stored_image, stored_font, stored_text)
 
-            # ReanimReader order is mFontName, mImageName, mText.
-            stored_font = r.payload_string(fwhere + " font name")
-            stored_image = r.payload_string(fwhere + " image name")
-            stored_text = r.payload_string(fwhere + " text")
-            stored_values = [r.f32(fwhere + " " + field) for field in NUMERIC_FIELDS]
-            for field, value in zip(NUMERIC_FIELDS, stored_values):
-                if not math.isfinite(value):
-                    raise ConversionError("%s has non-finite %s" % (fwhere, field))
             # ReanimationFillInMissingData fills the -99999 placeholder from
             # the previous effective frame. Since coordinate scaling is linear
             # with zero fixed point, carrying the previous raw numeric input
             # gives the exact same result when raw XML is re-imported.
             values = []
-            for field, stored, previous in zip(NUMERIC_FIELDS, stored_values, prev_values):
+            for stored, previous in zip(stored_values, prev_values):
                 values.append(previous if stored == MISSING else stored)
             # XNB image/font/text use null/empty to mean inheritance too.
             image = stored_image if stored_image != "" else prev_image

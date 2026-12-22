@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.Diagnostics;
 using Lawn;
@@ -106,29 +106,11 @@ namespace Sexy
 
 		public void OnResize(object sender, EventArgs e)
 		{
-
-			int DefaultW = 800;
-			int DefaultH = 480;
-			Rectangle bounds = Window.ClientBounds;
-			int W, H;
-			/*if ((bounds.Height * DefaultW) >= (bounds.Width * DefaultH))
-			{
-				W = bounds.Width;
-				H = (int)(DefaultH * bounds.Width / DefaultW);
-            }
-            else 
-			{
-				W = (int)(DefaultW * bounds.Height / DefaultH);
-				H = bounds.Height;
-			}*/
 			if (GlobalStaticVars.gSexyAppBase != null)
 			{
-				GlobalStaticVars.gSexyAppBase.mScreenScales.Init(bounds.Width, bounds.Height, DefaultW, DefaultH);
+				// 运行时窗口/全屏尺寸变化：按当前分辨率与缩放策略刷新 ScreenScales。
+				DisplayManager.OnWindowResized();
 			}
-
-			//GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = W;
-			//GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = H;
-			//GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 		}
 		public static bool RunWhenLocked
 		{
@@ -176,14 +158,11 @@ namespace Sexy
 			base.Window.OrientationChanged += new EventHandler<EventArgs>(this.Window_OrientationChanged);
 			ReportAchievement.Initialise();
 			base.Initialize();
-			GlobalStaticVars.gSexyAppBase.mScreenScales.Init(800, 480, 800, 480);
-			Main.graphics.PreferredBackBufferWidth = 800;
-			Main.graphics.PreferredBackBufferHeight = 480;
-			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 			GlobalStaticVars.gSexyAppBase.mIMEHandler = new MonoGame.IMEHelper.SdlIMEHandler(this);
 			GlobalStaticVars.gSexyAppBase.mIMEHandler.TextInput += (s, e) =>
 			{
-				GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
+				if (!Lawn.Modding.ModTextInputApi.HandleCommittedText(e.Character.ToString()))
+					GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
 			};
 
 		}
@@ -193,6 +172,8 @@ namespace Sexy
 			GraphicsState.Init();
 			Main.SetupForResolution();
 			GlobalStaticVars.initialize(this);
+			// 在游戏 App 创建后加载 display_settings.json 并应用到窗口与 ScreenScales。
+			DisplayManager.Initialize();
 			GlobalStaticVars.mGlobalContent.LoadSplashScreen();
 			GlobalStaticVars.gSexyAppBase.StartLoadingThread();
 		}

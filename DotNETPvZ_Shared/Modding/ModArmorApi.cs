@@ -48,24 +48,51 @@ namespace Lawn.Modding
 	/// <summary>防具事件。每个订阅者单独隔离异常；热重载时按旧程序集退订。</summary>
 	public static class ModArmorEvents
 	{
-		public static event Action<ModArmorEventArgs> ArmorEquipped;
-		public static event Action<ModArmorDamageEventArgs> ArmorAbsorbed;
-		public static event Action<ModArmorStateEventArgs> ArmorStateChanged;
-		public static event Action<ModArmorBrokenEventArgs> ArmorBroken;
-
-		private static void SafeInvoke<T>(Action<T> theHandler, T theArgs) where T : EventArgs
+		private static readonly ModOwnedEvent<Action<ModArmorEventArgs>> sEquipped = new ModOwnedEvent<Action<ModArmorEventArgs>>();
+		private static readonly ModOwnedEvent<Action<ModArmorDamageEventArgs>> sAbsorbed = new ModOwnedEvent<Action<ModArmorDamageEventArgs>>();
+		private static readonly ModOwnedEvent<Action<ModArmorStateEventArgs>> sStateChanged = new ModOwnedEvent<Action<ModArmorStateEventArgs>>();
+		private static readonly ModOwnedEvent<Action<ModArmorBrokenEventArgs>> sBroken = new ModOwnedEvent<Action<ModArmorBrokenEventArgs>>();
+		public static event Action<ModArmorEventArgs> ArmorEquipped
 		{
-			if (theHandler == null) return;
-			Delegate[] list = theHandler.GetInvocationList();
+			add { sEquipped.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sEquipped.Remove(value); }
+		}
+		public static event Action<ModArmorDamageEventArgs> ArmorAbsorbed
+		{
+			add { sAbsorbed.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sAbsorbed.Remove(value); }
+		}
+		public static event Action<ModArmorStateEventArgs> ArmorStateChanged
+		{
+			add { sStateChanged.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sStateChanged.Remove(value); }
+		}
+		public static event Action<ModArmorBrokenEventArgs> ArmorBroken
+		{
+			add { sBroken.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sBroken.Remove(value); }
+		}
+
+		private static void SafeInvoke<T>(ModOwnedEvent<Action<T>> theSlot, T theArgs) where T : EventArgs
+		{
+			KeyValuePair<Action<T>, string>[] list = theSlot.SnapshotOwned();
 			for (int i = 0; i < list.Length; i++)
 			{
 				try
 				{
-					string owner = null;
-					Type declaring = list[i] != null && list[i].Method != null ? list[i].Method.DeclaringType : null;
-					if (declaring != null) foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates()) if (st != null && st.Assembly == declaring.Assembly && st.Info != null) { owner = st.Info.Id; break; }
-					if (!string.IsNullOrEmpty(owner)) { using (ModContext.Activate(new ModOwner(owner, owner, null))) ((Action<T>)list[i])(theArgs); }
-					else ((Action<T>)list[i])(theArgs);
+					Action<T> handler = list[i].Key;
+					if (handler == null) continue;
+					string owner = list[i].Value;
+					if (string.IsNullOrEmpty(owner) || string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+					{
+						Type declaring = handler.Method != null ? handler.Method.DeclaringType : null;
+						if (declaring != null) foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates()) if (st != null && st.Assembly == declaring.Assembly && st.Info != null) { owner = st.Info.Id; break; }
+					}
+					if (!string.IsNullOrEmpty(owner) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+					{
+						using (ModContext.Activate(new ModOwner(owner, owner, null))) handler(theArgs);
+					}
+					else handler(theArgs);
 				}
 				catch (Exception ex)
 				{
@@ -74,35 +101,24 @@ namespace Lawn.Modding
 			}
 		}
 
-		internal static void RaiseEquipped(ModArmorEventArgs theArgs) { SafeInvoke(ArmorEquipped, theArgs); }
-		internal static void RaiseAbsorbed(ModArmorDamageEventArgs theArgs) { SafeInvoke(ArmorAbsorbed, theArgs); }
-		internal static void RaiseStateChanged(ModArmorStateEventArgs theArgs) { SafeInvoke(ArmorStateChanged, theArgs); }
-		internal static void RaiseBroken(ModArmorBrokenEventArgs theArgs) { SafeInvoke(ArmorBroken, theArgs); }
-
-		private static Action<T> WithoutAssembly<T>(Action<T> theHandler, Assembly theAssembly)
-		{
-			if (theHandler == null || theAssembly == null) return theHandler;
-			Delegate[] list = theHandler.GetInvocationList();
-			for (int i = list.Length - 1; i >= 0; i--)
-			{
-				Delegate d = list[i];
-				try
-				{
-					if (d.Method != null && d.Method.Module.Assembly == theAssembly)
-						theHandler = (Action<T>)Delegate.Remove(theHandler, d);
-				}
-				catch { }
-			}
-			return theHandler;
-		}
+		internal static void RaiseEquipped(ModArmorEventArgs theArgs) { SafeInvoke(sEquipped, theArgs); }
+		internal static void RaiseAbsorbed(ModArmorDamageEventArgs theArgs) { SafeInvoke(sAbsorbed, theArgs); }
+		internal static void RaiseStateChanged(ModArmorStateEventArgs theArgs) { SafeInvoke(sStateChanged, theArgs); }
+		internal static void RaiseBroken(ModArmorBrokenEventArgs theArgs) { SafeInvoke(sBroken, theArgs); }
 
 		internal static void RemoveHandlersFromAssembly(Assembly theAssembly)
 		{
 			if (theAssembly == null) return;
-			ArmorEquipped = WithoutAssembly(ArmorEquipped, theAssembly);
-			ArmorAbsorbed = WithoutAssembly(ArmorAbsorbed, theAssembly);
-			ArmorStateChanged = WithoutAssembly(ArmorStateChanged, theAssembly);
-			ArmorBroken = WithoutAssembly(ArmorBroken, theAssembly);
+			sEquipped.RemoveByAssembly(theAssembly);
+			sAbsorbed.RemoveByAssembly(theAssembly);
+			sStateChanged.RemoveByAssembly(theAssembly);
+			sBroken.RemoveByAssembly(theAssembly);
+		}
+
+		internal static int RemoveHandlersByOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return 0;
+			return sEquipped.RemoveByOwner(theOwnerId) + sAbsorbed.RemoveByOwner(theOwnerId) + sStateChanged.RemoveByOwner(theOwnerId) + sBroken.RemoveByOwner(theOwnerId);
 		}
 	}
 

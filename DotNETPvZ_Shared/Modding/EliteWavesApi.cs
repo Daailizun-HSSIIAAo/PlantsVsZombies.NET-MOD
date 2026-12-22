@@ -33,7 +33,16 @@ namespace Lawn.Modding
 		{
 			Func<object, int, int, int, int> resolver = PreviewEliteResolver;
 			if (resolver == null || theBoard == null) return 0;
-			try { return resolver(theBoard, theZombieType, theGridX, theGridY); }
+			try
+			{
+				string owner = ModContext.ResolveDelegateOwner(resolver);
+				if (!string.IsNullOrEmpty(owner))
+				{
+					using (ModContext.Activate(new ModOwner(owner, owner, null)))
+						return resolver(theBoard, theZombieType, theGridX, theGridY);
+				}
+				return resolver(theBoard, theZombieType, theGridX, theGridY);
+			}
 			catch { return 0; }
 		}
 
@@ -127,13 +136,11 @@ namespace Lawn.Modding
 			{
 				int n = sRules.RemoveAll(r => string.Equals(r.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase));
 				n += sDefaults.RemoveAll(d => string.Equals(d.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase));
-				// 单播扩展槽保持 public field ABI；仅当当前委托的方法/闭包确实属于被清理 Owner 的入口程序集时清空，避免误清后来接管者。
+				// 单播扩展槽保持 public field ABI；仅当当前委托的方法/闭包确实属于被清理 Owner（含随包辅助 DLL/共享工具包）时清空，避免误清后来接管者。
 				Func<object, int, int, int, int> resolver = PreviewEliteResolver;
 				try
 				{
-					ModLoader.LoadedModState state = ModLoader.GetLoadedState(theOwnerId);
-					Type declaring = resolver != null && resolver.Method != null ? resolver.Method.DeclaringType : null;
-					if (state != null && declaring != null && object.Equals(state.Assembly, declaring.Assembly))
+					if (resolver != null && string.Equals(ModContext.ResolveDelegateOwner(resolver), theOwnerId, StringComparison.OrdinalIgnoreCase))
 					{
 						PreviewEliteResolver = null; n++;
 					}

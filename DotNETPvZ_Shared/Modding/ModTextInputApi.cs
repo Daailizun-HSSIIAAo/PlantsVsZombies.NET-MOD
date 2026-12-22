@@ -9,6 +9,22 @@ namespace Lawn.Modding
 {
 	public static class ModTextInputApi
 	{
+		/// <summary>
+		/// 宿主 IME/软键盘提交文本入口：先送入当前获得焦点的 MOD 文本控件（旧 ModUIApi 输入框或保留式框架的可编辑控件）。
+		/// 返回 true 表示已被 MOD 控件消费，宿主不得再把同一字符作为按键交给原生 KeyChar。
+		/// </summary>
+		public static bool HandleCommittedText(string theText)
+		{
+			if (string.IsNullOrEmpty(theText)) return false;
+			try
+			{
+				if (ModUIApi.InsertInputText(theText)) return true;
+				if (ModUIFramework.HandleTextInput(theText)) return true;
+			}
+			catch { }
+			return false;
+		}
+
 		public static bool IsComposing
 		{
 			get

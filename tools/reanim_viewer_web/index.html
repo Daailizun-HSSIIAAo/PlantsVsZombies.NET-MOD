@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PvZ Reanim 查看器</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+            <path d="M7 22c1-8 5-13 11-16 2 4 1 8-1 11 4-2 7-2 10-1-2 5-6 8-12 8-3 0-6 0-8-2Z" fill="currentColor" opacity=".9"/>
+            <path d="M8 24c4-5 8-8 13-10" stroke="#0b130d" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Reanim 查看器</h1>
+          <span class="brand-sub">480×800 图集 · 引擎坐标语义</span>
+        </div>
+      </div>
+
+      <div class="source-bar" id="sourceBar" title="当前数据源">
+        <span class="source-indicator" id="sourceIndicator" aria-hidden="true"></span>
+        <span class="source-name" id="sourceName">尚未加载重动画</span>
+        <span class="format-badge" id="formatBadge" hidden>—</span>
+        <span class="source-meta" id="sourceMeta"></span>
+        <span class="watch-status" id="watchStatus" hidden>—</span>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" class="btn primary" id="btnOpen" title="打开本地的 .xnb / .reanim / .reanim.compiled">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><path d="M2.5 6.2c0-.7.5-1.2 1.2-1.2h3.4l1.7 1.7h7.5c.7 0 1.2.5 1.2 1.2v6.4c0 .7-.5 1.2-1.2 1.2H3.7c-.7 0-1.2-.5-1.2-1.2V6.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+          打开文件
+        </button>
+        <input type="file" id="fileInput" accept=".xnb,.reanim,.compiled" hidden>
+        <button type="button" class="btn" id="btnReload" disabled title="重新读取当前资源库文件">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><path d="M15.5 8.2A5.8 5.8 0 1 0 16 11.4M15.5 4.8v3.7h-3.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          重新载入
+        </button>
+        <button type="button" class="btn" id="btnDiagnostics" title="查看解析警告与缺失图像诊断">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><path d="M10 3.2 17 15.8H3L10 3.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M10 8v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="10" cy="13.7" r=".9" fill="currentColor"/></svg>
+          诊断
+          <span class="badge" id="diagBadge">0</span>
+        </button>
+        <label class="switch-chip" for="autoReload" title="每秒检查当前资源库文件，变更后自动重新载入">
+          <input type="checkbox" id="autoReload" checked>
+          <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+          <span>热重载</span>
+        </label>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="panel library-panel" aria-label="资源库">
+        <div class="panel-head">
+          <div class="panel-title">资源库</div>
+          <span class="panel-count" id="libraryCount">…</span>
+        </div>
+        <div class="search-wrap">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.2" stroke="currentColor" stroke-width="1.5"/><path d="m12.8 12.8 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <input id="librarySearch" type="search" placeholder="搜索文件…" autocomplete="off" spellcheck="false">
+          <kbd title="聚焦搜索">/</kbd>
+        </div>
+        <div class="library-list" id="libraryList"></div>
+        <div class="library-foot">
+          <span class="foot-dot"></span>
+          <span>也可将文件拖入窗口直接查看</span>
+        </div>
+      </aside>
+
+      <section class="stage-column" aria-label="预览与播放">
+        <div class="panel stage-panel">
+          <div class="stage-canvas-wrap" id="canvasWrap">
+            <canvas id="stageCanvas" tabindex="0" aria-label="重动画预览画布"></canvas>
+
+            <div class="stage-empty" id="stageEmpty" hidden>
+              <div class="spinner" id="stageSpinner" hidden></div>
+              <div class="empty-title" id="emptyTitle">正在准备查看器…</div>
+              <div class="empty-sub" id="emptySub"></div>
+            </div>
+
+            <div class="stage-info" id="stageInfo">—</div>
+
+            <div class="stage-badges">
+              <button type="button" class="stage-badge warn" id="btnStageDiag" hidden title="点击查看诊断"></button>
+            </div>
+
+            <div class="stage-tools" role="group" aria-label="视图控制">
+              <button type="button" class="tool-btn" id="btnZoomOut" title="缩小">−</button>
+              <span class="zoom-label" id="zoomLabel">100%</span>
+              <button type="button" class="tool-btn" id="btnZoomIn" title="放大">+</button>
+              <span class="tool-sep" aria-hidden="true"></span>
+              <button type="button" class="tool-btn wide" id="btnFitAll" title="适配整段动画的全部姿态">适应全部</button>
+              <button type="button" class="tool-btn wide" id="btnFitFrame" title="适配当前时间点的可见内容">当前帧</button>
+            </div>
+
+            <div class="stage-coords" id="stageCoords">拖动平移 · 滚轮缩放 · 双击适应</div>
+            <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="panel transport-panel">
+          <div class="transport-row">
+            <div class="transport-buttons">
+              <button type="button" class="icon-btn" id="btnStepBack" title="上一帧 (←)" disabled>
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true"><path d="M5.5 4.5v11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M14.5 5.2 7.8 10l6.7 4.8V5.2Z" fill="currentColor"/></svg>
+              </button>
+              <button type="button" class="play-btn" id="btnPlay" title="播放 / 暂停 (空格)" aria-label="播放" disabled>
+                <svg class="icon-play" viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M7 4.6v10.8L15.4 10 7 4.6Z"/></svg>
+                <svg class="icon-pause" viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true" hidden><rect x="5.4" y="4.5" width="3.2" height="11" rx=".8"/><rect x="11.4" y="4.5" width="3.2" height="11" rx=".8"/></svg>
+              </button>
+              <button type="button" class="icon-btn" id="btnStepFwd" title="下一帧 (→)" disabled>
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true"><path d="M14.5 4.5v11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M5.5 5.2 12.2 10l-6.7 4.8V5.2Z" fill="currentColor"/></svg>
+              </button>
+            </div>
+
+            <div class="timeline-wrap">
+              <div class="timeline-head">
+                <span id="timeReadout">t = 0.00 帧</span>
+                <span id="frameReadout" class="muted">未加载</span>
+              </div>
+              <div class="timeline-slider-wrap">
+                <input type="range" id="timeline" min="0" max="1" step="0.001" value="0" disabled aria-label="时间轴（帧）">
+              </div>
+            </div>
+          </div>
+
+          <div class="transport-options">
+            <label class="toggle-chip" for="loopToggle" title="到达末帧后回到开头">
+              <input type="checkbox" id="loopToggle" checked><span>循环</span>
+            </label>
+            <label class="toggle-chip" for="interpToggle" title="与引擎一致：在帧间线性插值位置、旋转、缩放、透明度及预计算三角函数">
+              <input type="checkbox" id="interpToggle" checked><span>插值</span>
+            </label>
+            <label class="toggle-chip" for="subpixelToggle" title="与引擎矩阵一致，为每个轨道额外平移 (-0.5, -0.5) 像素">
+              <input type="checkbox" id="subpixelToggle"><span>−0.5 像素</span>
+            </label>
+            <label class="toggle-chip" for="boardToggle" title="显示 800 × 480 逻辑画板参考框">
+              <input type="checkbox" id="boardToggle"><span>800×480 参考框</span>
+            </label>
+            <label class="toggle-chip" for="missingToggle" title="对图集中缺失的图像，在轨道原点绘制红色标记">
+              <input type="checkbox" id="missingToggle" checked><span>缺失标记</span>
+            </label>
+            <label class="speed-control" for="speedSelect">
+              <span>速度</span>
+              <select id="speedSelect" title="播放速度倍率">
+                <option value="0.1">0.1×</option>
+                <option value="0.25">0.25×</option>
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+              </select>
+            </label>
+            <span class="fps-readout" id="fpsReadout">—</span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel side-panel" aria-label="检查器与轨道">
+        <section class="inspector" id="inspectorSection" aria-label="变换检查器">
+          <div class="panel-head">
+            <div class="panel-title">变换检查器</div>
+            <span class="panel-count" id="inspectorTrackIndex"></span>
+          </div>
+          <div class="insp-empty" id="inspEmpty">加载重动画并选择一条轨道以查看实时变换。</div>
+          <div id="inspContent" hidden>
+            <div class="insp-head">
+              <div class="insp-name" id="inspName">—</div>
+              <div class="insp-sub" id="inspSub">—</div>
+            </div>
+            <div class="insp-status" id="inspStatus">
+              <span class="status-dot" id="inspStatusDot"></span>
+              <span id="inspStatusText">—</span>
+            </div>
+            <div class="field-grid" aria-label="当前插值变换">
+              <div class="field-cell"><div class="field-label">x</div><div class="field-value" id="valX">—</div></div>
+              <div class="field-cell"><div class="field-label">y</div><div class="field-value" id="valY">—</div></div>
+              <div class="field-cell"><div class="field-label">kx °</div><div class="field-value" id="valKx">—</div></div>
+              <div class="field-cell"><div class="field-label">ky °</div><div class="field-value" id="valKy">—</div></div>
+              <div class="field-cell"><div class="field-label">sx</div><div class="field-value" id="valSx">—</div></div>
+              <div class="field-cell"><div class="field-label">sy</div><div class="field-value" id="valSy">—</div></div>
+              <div class="field-cell"><div class="field-label">f</div><div class="field-value" id="valF">—</div></div>
+              <div class="field-cell"><div class="field-label">alpha</div><div class="field-value" id="valA">—</div></div>
+            </div>
+            <div class="insp-detail">
+              <div class="kv"><span>时间轴</span><span id="inspTime">—</span></div>
+              <div class="kv"><span>before → after</span><span id="inspFrames">—</span></div>
+              <div class="kv"><span>cel / 网格</span><span id="inspCel">—</span></div>
+              <div class="kv"><span>图像</span><span id="inspImage">—</span></div>
+              <div class="kv"><span>矩阵 [a b c d]</span><span id="inspMatrix">—</span></div>
+            </div>
+            <details class="raw-detail" id="rawDetail">
+              <summary>原始帧数值（before / after）</summary>
+              <div class="raw-line"><span class="raw-tag">B</span><span id="rawBefore">—</span></div>
+              <div class="raw-line"><span class="raw-tag">A</span><span id="rawAfter">—</span></div>
+            </details>
+          </div>
+        </section>
+
+        <section class="tracks-section" aria-label="轨道列表">
+          <div class="panel-head">
+            <div class="panel-title">轨道 <span class="title-muted" id="trackVisibleCount"></span></div>
+            <div class="track-actions">
+              <button type="button" id="btnShowAll" title="清除所有隐藏与独奏状态">全部显示</button>
+              <button type="button" id="btnClearSolo" title="退出独奏模式">取消独奏</button>
+            </div>
+          </div>
+          <div class="track-filter">
+            <input id="trackSearch" type="search" placeholder="筛选轨道名…" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="track-list" id="trackList"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <div class="drop-overlay-global" id="dropGlobal" hidden>
+    <div class="drop-card">
+      <div class="drop-icon" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="42" height="42" fill="none"><path d="M24 33V11m0 0-8 8m8-8 8 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 32.5v4c0 1.4 1.1 2.5 2.5 2.5h25c1.4 0 2.5-1.1 2.5-2.5v-4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </div>
+      <div class="drop-title">松开以查看重动画</div>
+      <div class="drop-sub">支持 .xnb · raw .reanim · .reanim.compiled</div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="diagModal" hidden role="dialog" aria-modal="true" aria-labelledby="diagTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="diagTitle">诊断</div>
+          <div class="modal-sub" id="diagSub">解析警告、缺失图像与图集状态</div>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseDiag" title="关闭 (Esc)" aria-label="关闭诊断">×</button>
+      </div>
+      <div class="modal-body" id="diagBody"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

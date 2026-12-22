@@ -386,3 +386,6 @@ Mods/MOD_PLANT_STATUS_API_DESIGN.md
 # Resource pack runtime cache / user priority state
 ResourcePacks/.cache/
 ResourcePacks/enabled.json
+
+# Local delivery docs (not distributed)
+localDocs

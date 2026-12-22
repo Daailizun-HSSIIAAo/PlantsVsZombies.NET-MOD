@@ -30,6 +30,7 @@ namespace Lawn
 			//this.mRunWhileLocked = LawnCommon.MakeNewCheckbox(11, this, this.mApp.mPlayerInfo.mRunWhileLocked);
 			this.mCheatCheckBox = LawnCommon.MakeNewCheckbox(11, this, this.mApp.mPlayerInfo.mHasUsedCheatKeys);
 			this.mModMenuButton = GameButton.MakeButton(200, this, "MOD 菜单");
+			this.mDisplaySettingsButton = GameButton.MakeButton(201, this, "显示设置");
 			this.mLinkCredits = new HyperlinkWidget(10, this);
 			this.mLinkCredits.SetFont(Resources.FONT_BRIANNETOD12);
 			this.mLinkCredits.mColor = new SexyColor(255, 255, 136);
@@ -78,6 +79,7 @@ namespace Lawn
 			this.mBackToMainButton.Dispose();
 			this.mBackToGameButton.Dispose();
 			this.mModMenuButton.Dispose();
+			this.mDisplaySettingsButton.Dispose();
 			base.Dispose();
 		}
 
@@ -109,6 +111,7 @@ namespace Lawn
 			this.AddWidget(this.mCheatCheckBox);
 			this.AddWidget(this.mBackToGameButton);
 			this.AddWidget(this.mModMenuButton);
+			this.AddWidget(this.mDisplaySettingsButton);
 			this.AddWidget(this.mLinkCredits);
 			if (this.mFromGameSelector)
 			{
@@ -130,6 +133,7 @@ namespace Lawn
 			this.RemoveWidget(this.mBackToMainButton);
 			this.RemoveWidget(this.mBackToGameButton);
 			this.RemoveWidget(this.mModMenuButton);
+			this.RemoveWidget(this.mDisplaySettingsButton);
 			this.RemoveWidget(this.mRestartButton);
 			this.RemoveWidget(this.mLinkCredits);
 			if (this.mFromGameSelector)
@@ -155,39 +159,43 @@ namespace Lawn
 			this.mVibrateCheckbox.mY += (int)Constants.InvertAndScale(25f);
 			if (this.mFromGameSelector)
 			{
-				int num = (int)Constants.InvertAndScale(100f);
-			this.mBackToGameButton.Resize(this.mWidth * 4 / 5 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, mHeight);
-			this.mHelpButton.Resize(this.mWidth / 2 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, mHeight);
-			this.mAboutButton.Resize(this.mWidth / 5 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, mHeight);
-			// MOD 菜单入口：左侧空列单按钮（避免与右下 credits 链接重叠）
-			int modW0 = (int)Constants.InvertAndScale(100f);
-			this.mModMenuButton.Resize(this.mWidth / 4 - modW0 / 2, theHeight - (int)Constants.InvertAndScale(96f), modW0, mHeight);
-			this.mLinkCredits.Resize(theWidth - (int)Constants.InvertAndScale(175f), theHeight - (int)Constants.InvertAndScale(90f), (int)Constants.InvertAndScale(190f), this.mLinkCredits.mFont.GetHeight() + (int)Constants.InvertAndScale(8f));
+				int num = (int)Constants.InvertAndScale(96f);
+				// 底部四列：关于 / 帮助 / 显示设置 / 返回游戏
+				this.mAboutButton.Resize(this.mWidth / 8 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, mHeight);
+				this.mHelpButton.Resize(this.mWidth * 3 / 8 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, mHeight);
+				this.mDisplaySettingsButton.Resize(this.mWidth * 5 / 8 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, mHeight);
+				this.mBackToGameButton.Resize(this.mWidth * 7 / 8 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, mHeight);
+				// MOD 菜单入口：左侧空列单按钮（避免与右下 credits 链接重叠）
+				int modW0 = (int)Constants.InvertAndScale(100f);
+				this.mModMenuButton.Resize(this.mWidth / 4 - modW0 / 2, theHeight - (int)Constants.InvertAndScale(96f), modW0, mHeight);
+				this.mLinkCredits.Resize(theWidth - (int)Constants.InvertAndScale(175f), theHeight - (int)Constants.InvertAndScale(90f), (int)Constants.InvertAndScale(190f), this.mLinkCredits.mFont.GetHeight() + (int)Constants.InvertAndScale(8f));
 				this.mVersionY = Constants.NewOptionsDialog_Version_Low_Y;
 				return;
 			}
 			if (this.mApp.mGameScene == GameScenes.SCENE_LEVEL_INTRO)
 			{
-				int num2 = (int)Constants.InvertAndScale(100f);
+				int num2 = (int)Constants.InvertAndScale(96f);
 				int introY = theHeight - (int)Constants.InvertAndScale(50f);
-				// 三列：返回游戏 / MOD 菜单 / 主菜单
-				this.mBackToGameButton.Resize(this.mWidth / 6 - num2 / 2, introY, num2, mHeight);
-				this.mModMenuButton.Resize(this.mWidth / 2 - num2 / 2, introY, num2, mHeight);
-				this.mBackToMainButton.Resize(this.mWidth * 5 / 6 - num2 / 2, introY, num2, mHeight);
+				// 四列：返回游戏 / MOD 菜单 / 显示设置 / 主菜单
+				this.mBackToGameButton.Resize(this.mWidth / 8 - num2 / 2, introY, num2, mHeight);
+				this.mModMenuButton.Resize(this.mWidth * 3 / 8 - num2 / 2, introY, num2, mHeight);
+				this.mDisplaySettingsButton.Resize(this.mWidth * 5 / 8 - num2 / 2, introY, num2, mHeight);
+				this.mBackToMainButton.Resize(this.mWidth * 7 / 8 - num2 / 2, introY, num2, mHeight);
 				this.mVersionY = Constants.NewOptionsDialog_Version_Low_Y;
 				return;
 			}
-			// 游戏中暂停菜单保持原版高度：第一行放三个按钮（返回游戏 / 重新开始 / MOD 菜单），第二行放主菜单与图鉴。
+			// 游戏中暂停菜单保持原版高度：第一行四列放返回游戏 / 重新开始 / MOD 菜单 / 显示设置，第二行放主菜单与图鉴。
 			int num3 = (int)Constants.InvertAndScale(124f);
+			int firstRowW = (int)Constants.InvertAndScale(96f);
 			int theY2 = theHeight - (int)Constants.InvertAndScale(79f);
 			int theY3 = theHeight - (int)Constants.InvertAndScale(46f);
 			int col1 = this.mWidth / 6 - num3 / 2;
 			int col2 = this.mWidth / 2 - num3 / 2;
-			int col3 = this.mWidth * 5 / 6 - num3 / 2;
 			int rowGap = (int)Constants.InvertAndScale(8f);
-			this.mBackToGameButton.Resize(col1, theY2, num3, mHeight);
-			this.mRestartButton.Resize(col2, theY2, num3, mHeight);
-			this.mModMenuButton.Resize(col3, theY2, num3, mHeight);
+			this.mBackToGameButton.Resize(this.mWidth / 8 - firstRowW / 2, theY2, firstRowW, mHeight);
+			this.mRestartButton.Resize(this.mWidth * 3 / 8 - firstRowW / 2, theY2, firstRowW, mHeight);
+			this.mModMenuButton.Resize(this.mWidth * 5 / 8 - firstRowW / 2, theY2, firstRowW, mHeight);
+			this.mDisplaySettingsButton.Resize(this.mWidth * 7 / 8 - firstRowW / 2, theY2, firstRowW, mHeight);
 			if (this.mApp.CanShowAlmanac())
 			{
 				this.mBackToMainButton.Resize(this.mWidth / 2 - num3 - rowGap / 2, theY3, num3, mHeight);
@@ -403,6 +411,9 @@ namespace Lawn
 				this.mApp.KillNewOptionsDialog();
 				this.mApp.DoModMenu();
 				return;
+			case 201:
+				this.mApp.DoDisplaySettingsDialog();
+				return;
 			default:
 				if (theId != 1000)
 				{
@@ -492,6 +503,7 @@ namespace Lawn
 		public LawnStoneButton mHelpButton;
 
 		public LawnStoneButton mModMenuButton;
+		public LawnStoneButton mDisplaySettingsButton;
 
 			
 		public bool mFromGameSelector;

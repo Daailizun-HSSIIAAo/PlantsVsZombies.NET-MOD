@@ -638,7 +638,6 @@ namespace HeadTuner
 				ModDrawApi.DrawText(line1, px + 10, py + 30, new Sexy.SexyColor(220, 245, 255, 255), Sexy.TodLib.DrawStringJustification.DS_ALIGN_LEFT, 1f, sFontId);
 				if (!string.IsNullOrEmpty(sStatus))
 					ModDrawApi.DrawText(sStatus, px + 10, py + PanelH - 24, new Sexy.SexyColor(170, 230, 180, 255), Sexy.TodLib.DrawStringJustification.DS_ALIGN_LEFT, 1f, sFontId);
-				if (sPanel != null) sPanel.Invalidate();
 			}
 			catch { }
 		}

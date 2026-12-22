@@ -229,7 +229,7 @@ namespace ModHooksGen
 				|| HasAttribute(method, "System.Runtime.CompilerServices.IteratorStateMachineAttribute")) return "stateMachine";
 			try
 			{
-				if (!IsSimpleType(method.ReturnType)) return "unsupportedReturn";
+				if (!IsSimpleType(method.ReturnType, true)) return "unsupportedReturn";
 				foreach (ParameterDefinition p in method.Parameters)
 				{
 					if (!IsSimpleType(p.ParameterType)) return "unsupportedParam";
@@ -247,15 +247,19 @@ namespace ModHooksGen
 			return null;
 		}
 
-		private static bool IsSimpleType(TypeReference t)
+		private static bool IsSimpleType(TypeReference t, bool allowVoid = false)
 		{
 			if (t == null) return false;
+			if (t.MetadataType == MetadataType.Void) return allowVoid;
 			if (t is ByReferenceType || t is PointerType || t is FunctionPointerType || t is GenericParameter
 				|| t is RequiredModifierType || t is OptionalModifierType || t is PinnedType || t is SentinelType
 				|| t is GenericInstanceType) return false;
-			if (t is ArrayType) return true;
+			if (t is ArrayType) return IsSimpleType(((ArrayType)t).ElementType, false);
 			// TypedReference 不能装进 object[]/泛型调用桥；ref struct（Span/ReadOnlySpan 等）也不能被 object[] 装箱。
-			if (t.MetadataType == MetadataType.TypedByReference || t.MetadataType == MetadataType.Void) return false;
+			if (t.MetadataType == MetadataType.TypedByReference) return false;
+			string fullName = t.FullName;
+			if (fullName == "System.TypedReference" || fullName == "System.ArgIterator" || fullName == "System.RuntimeArgumentHandle"
+				|| fullName == "System.RuntimeFieldHandle" || fullName == "System.RuntimeMethodHandle" || fullName == "System.RuntimeTypeHandle") return false;
 			// 触发值类型判定（外部类型解析失败则保守跳过该方法）
 			bool unused = t.IsValueType;
 			if (t.IsValueType)

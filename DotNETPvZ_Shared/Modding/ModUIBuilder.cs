@@ -8,7 +8,13 @@ namespace Lawn.Modding
 	public sealed class ModPanelBuilder
 	{
 		private readonly ModPanelSpec mSpec = new ModPanelSpec();
-		internal ModPanelBuilder(string id, string title, int x, int y, int w, int h) { mSpec.Id = id; mSpec.Title = title; mSpec.X = x; mSpec.Y = y; mSpec.Width = w; mSpec.Height = h; }
+		private readonly string mCreatorOwnerId;
+		internal ModPanelBuilder(string id, string title, int x, int y, int w, int h)
+		{
+			mSpec.Id = id; mSpec.Title = title; mSpec.X = x; mSpec.Y = y; mSpec.Width = w; mSpec.Height = h;
+			// 创建时捕获调用方 Owner；即使 Build 在异步/无环境作用域回调中执行也归回真实 MOD。
+			mCreatorOwnerId = ModContext.ResolveSubscriberOwner();
+		}
 		public ModPanelBuilder Modal(bool v = true) { mSpec.Modal = v; return this; }
 		public ModPanelBuilder PauseGame(bool v = true) { mSpec.PauseGame = v; return this; }
 		public ModPanelBuilder Layer(ModUILayer v) { mSpec.Layer = v; return this; }
@@ -28,7 +34,15 @@ namespace Lawn.Modding
 		public ModPanelBuilder OnDraw(Action<ModPanel, ModDrawContext> cb) { mSpec.OnDraw = cb; return this; }
 		public ModPanelBuilder OnClose(Action<ModPanel> cb) { mSpec.OnClose = cb; return this; }
 		public ModPanelBuilder OnShow(Action<ModPanel> cb) { mSpec.OnShow = cb; return this; }
-		public ModPanel Build() { ModPanel built = null; ModUIApi.RunInOwnerScope(ModContext.CurrentOwnerId, delegate { built = ModUIFramework.AddPanel(mSpec); }); return built; }
+		public ModPanel Build()
+		{
+			ModPanel built = null;
+			string owner = ModContext.CurrentOwnerId;
+			if (string.IsNullOrEmpty(owner) || string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase)) owner = mCreatorOwnerId;
+			if (string.IsNullOrEmpty(owner) || string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase)) owner = ModContext.ResolveSubscriberOwner();
+			ModUIApi.RunInOwnerScope(owner, delegate { built = ModUIFramework.AddPanel(mSpec); });
+			return built;
+		}
 	}
 
 	/// <summary>链式按钮构造器；AddTo 返回 ModCustomWidget 以便后续绑定拖拽/动画/主题状态。</summary>
@@ -96,18 +110,8 @@ namespace Lawn.Modding
 		public static ModUITween Animate(float from, float to, int durationMs, Action<float> onValue, ModUIEase ease = ModUIEase.OutQuad, Action onComplete = null)
 		{
 			if (onValue == null) throw new ArgumentNullException("onValue");
-			string tweenOwner = ModContext.CurrentOwnerId;
-			if (string.IsNullOrEmpty(tweenOwner))
-			{
-				// 补间可能由事件/指针回调创建，按回调闭包声明程序集反查真实 MOD，避免 Owner=null 导致热重载漏清旧动画。
-				try
-				{
-					Type declaring = onValue.Method != null ? onValue.Method.DeclaringType : null;
-					if (declaring != null) foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates())
-						if (st != null && st.Assembly == declaring.Assembly && st.Info != null) { tweenOwner = st.Info.Id; break; }
-				}
-				catch { }
-			}
+			// 补间可能在事件/指针回调/随包辅助 DLL/共享工具包中创建：按真实调用方/闭包归属捕获 Owner，避免热重载漏清旧动画。
+			string tweenOwner = ModContext.ResolveSubscriberOwner();
 			ModUITween t = new ModUITween { Owner = tweenOwner ?? string.Empty, StartMs = Environment.TickCount, DurationMs = Math.Max(0, durationMs), From = from, To = to, OnValue = onValue, OnComplete = onComplete, Ease = ease };
 			ModUIFramework.AddTween(t); return t;
 		}

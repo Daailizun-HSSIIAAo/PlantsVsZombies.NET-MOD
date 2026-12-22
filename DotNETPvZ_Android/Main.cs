@@ -106,31 +106,13 @@ namespace Sexy
 		//	PhoneApplicationService.Current.State.Clear();
 		//}
 
-		public void OnResize(object sender, EventArgs e) 
+		public void OnResize(object sender, EventArgs e)
 		{
-			
-			int DefaultW = 800;
-			int DefaultH = 480;
-			Rectangle bounds = Window.ClientBounds;
-			int W, H;
-			if ((bounds.Height * DefaultW) >= (bounds.Width * DefaultH))
-			{
-				W = bounds.Width;
-				H = (int)(DefaultH * bounds.Width / DefaultW);
-            }
-            else 
-			{
-				W = (int)(DefaultW * bounds.Height / DefaultH);
-				H = bounds.Height;
-			}
 			if (GlobalStaticVars.gSexyAppBase != null)
 			{
-				GlobalStaticVars.gSexyAppBase.mScreenScales.Init(GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Width, GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Height, DefaultW, DefaultH);
+				// Android 全屏下由 DisplayManager 按实际后缓冲刷新缩放（强制全屏由平台约束）。
+				DisplayManager.OnWindowResized();
 			}
-
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferWidth = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Width;
-			GraphicsState.mGraphicsDeviceManager.PreferredBackBufferHeight = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Height;
-			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 		}
 		public static bool RunWhenLocked
 		{
@@ -178,15 +160,12 @@ namespace Sexy
 			base.Window.OrientationChanged += new EventHandler<EventArgs>(this.Window_OrientationChanged);
 			ReportAchievement.Initialise();
 			base.Initialize();
-			GlobalStaticVars.gSexyAppBase.mScreenScales.Init(GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Width, GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Height, 800, 480);
-			//Main.graphics.PreferredBackBufferWidth = 800;
-			//Main.graphics.PreferredBackBufferHeight = 480;
-			GraphicsState.mGraphicsDeviceManager.ApplyChanges();
 			GlobalStaticVars.gSexyAppBase.mIMEHandler = new MonoGame.IMEHelper.AndroidIMEHandler(this);
 			GlobalStaticVars.gSexyAppBase.mIMEHandler.TextInput += (s, e) =>
 			{
 				Android.Util.Log.Info("PVZ-IME", "KeyChar: '" + e.Character + "'");
-				GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
+				if (!Lawn.Modding.ModTextInputApi.HandleCommittedText(e.Character.ToString()))
+					GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
 			};
 
 		}
@@ -196,6 +175,8 @@ namespace Sexy
 			GraphicsState.Init();
 			Main.SetupForResolution();
 			GlobalStaticVars.initialize(this);
+			// 在游戏 App 创建后加载 display_settings.json（Android 强制全屏并默认设备分辨率）。
+			DisplayManager.Initialize();
 			GlobalStaticVars.mGlobalContent.LoadSplashScreen();
 			GlobalStaticVars.gSexyAppBase.StartLoadingThread();
 		}
@@ -412,7 +393,8 @@ namespace Sexy
 
 		private void Window_TextInput(object sender, TextInputEventArgs e)
 		{
-			GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
+			if (!Lawn.Modding.ModTextInputApi.HandleCommittedText(e.Character.ToString()))
+				GlobalStaticVars.gSexyAppBase.KeyChar(new SexyChar(e.Character));
 
 			//this.Window.Title = builder.ToString();
 		}

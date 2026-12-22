@@ -134,6 +134,8 @@ namespace Lawn.Modding
 			public long Id;
 			public Action<ModHookArgs> Handler;
 			public Assembly Owner;
+			/// <summary>注册发起时的真实 MOD Owner（含随包辅助 DLL / 共享工具包回调）。</summary>
+			public string OwnerId;
 		}
 
 		private interface IHookSlot
@@ -144,7 +146,7 @@ namespace Lawn.Modding
 			int PostfixCount { get; }
 			IDisposable Add(bool thePrefix, Action<ModHookArgs> theHandler);
 			void Unregister(long theId);
-			void RemoveOwner(Assembly theAssembly);
+			void RemoveOwner(Assembly theAssembly, string theOwnerId);
 		}
 
 		private sealed class HookSubscription : IDisposable
@@ -208,6 +210,7 @@ namespace Lawn.Modding
 				entry.Handler = theHandler;
 				Type declaring = theHandler.Method.DeclaringType;
 				entry.Owner = declaring != null ? declaring.Assembly : null;
+				entry.OwnerId = ModContext.ResolveSubscriberOwner();
 				lock (this.mSync)
 				{
 					List<Entry> list = thePrefix ? this.Prefix : this.Postfix;
@@ -231,18 +234,25 @@ namespace Lawn.Modding
 				}
 			}
 
-			public void RemoveOwner(Assembly theAssembly)
+			public void RemoveOwner(Assembly theAssembly, string theOwnerId)
 			{
 				lock (this.mSync)
 				{
-					bool changed = this.Prefix.RemoveAll(delegate(Entry e) { return e.Owner == theAssembly; }) > 0;
-					changed |= this.Postfix.RemoveAll(delegate(Entry e) { return e.Owner == theAssembly; }) > 0;
+					bool changed = this.Prefix.RemoveAll(delegate(Entry e) { return MatchesOwner(e, theAssembly, theOwnerId); }) > 0;
+					changed |= this.Postfix.RemoveAll(delegate(Entry e) { return MatchesOwner(e, theAssembly, theOwnerId); }) > 0;
 					if (changed)
 					{
 						this.Rebuild(true);
 						this.Rebuild(false);
 					}
 				}
+			}
+
+			private static bool MatchesOwner(Entry e, Assembly theAssembly, string theOwnerId)
+			{
+				if (e == null) return false;
+				if (theAssembly != null && e.Owner == theAssembly) return true;
+				return !string.IsNullOrEmpty(theOwnerId) && string.Equals(e.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase);
 			}
 
 			private void Rebuild(bool thePrefix)
@@ -341,8 +351,22 @@ namespace Lawn.Modding
 			}
 			foreach (IHookSlot slot in sRegistry.Values)
 			{
-				slot.RemoveOwner(theAssembly);
+				slot.RemoveOwner(theAssembly, null);
 			}
+		}
+
+		/// <summary>按真实 Owner 清理全部 Hook（包含随包辅助 DLL 与共享工具包中声明但由该 MOD 发起注册的回调）。</summary>
+		internal static int RemoveHandlersByOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return 0;
+			int before = 0, after = 0;
+			foreach (IHookSlot slot in sRegistry.Values)
+			{
+				before += slot.PrefixCount + slot.PostfixCount;
+				slot.RemoveOwner(null, theOwnerId);
+				after += slot.PrefixCount + slot.PostfixCount;
+			}
+			return before - after;
 		}
 
 		// ================= 游戏侧派发入口（仅 LAWN 内部调用） =================
@@ -449,7 +473,7 @@ namespace Lawn.Modding
 				object backup = ShallowStateClone(theArgs);
 				try
 				{
-					string hookOwner = ResolveOwnerId(theEntries[i].Owner);
+					string hookOwner = ResolveEntryOwner(theEntries[i]);
 					if (!string.IsNullOrEmpty(hookOwner)) { using (ModContext.Activate(new ModOwner(hookOwner, hookOwner, theEntries[i].Owner))) theEntries[i].Handler(theArgs); }
 					else theEntries[i].Handler(theArgs);
 				}
@@ -469,7 +493,7 @@ namespace Lawn.Modding
 				object backup = ShallowStateClone(theArgs);
 				try
 				{
-					string hookOwner = ResolveOwnerId(theEntries[i].Owner);
+					string hookOwner = ResolveEntryOwner(theEntries[i]);
 					if (!string.IsNullOrEmpty(hookOwner)) { using (ModContext.Activate(new ModOwner(hookOwner, hookOwner, theEntries[i].Owner))) theEntries[i].Handler(theArgs); }
 					else theEntries[i].Handler(theArgs);
 				}
@@ -493,6 +517,13 @@ namespace Lawn.Modding
 			if (theAssembly == null) return null;
 			try { foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates()) if (st != null && st.Assembly == theAssembly && st.Info != null) return st.Info.Id; } catch { }
 			return null;
+		}
+
+		private static string ResolveEntryOwner(Entry theEntry)
+		{
+			if (theEntry == null) return null;
+			if (!string.IsNullOrEmpty(theEntry.OwnerId) && !string.Equals(theEntry.OwnerId, "unknown", StringComparison.OrdinalIgnoreCase)) return theEntry.OwnerId;
+			return ResolveOwnerId(theEntry.Owner);
 		}
 
 		private static readonly MethodInfo sMemberwiseClone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);

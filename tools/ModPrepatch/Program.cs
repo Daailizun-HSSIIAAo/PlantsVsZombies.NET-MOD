@@ -299,6 +299,11 @@ namespace ModPrepatch
                 Type modType = modAsm.GetType(patchType.FullName, false);
                 if (modType == null)
                 {
+                    // Cecil 嵌套类型 FullName 使用 '/', 反射 Assembly.GetType 使用 '+'。
+                    modType = modAsm.GetType(patchType.FullName.Replace('/', '+'), false);
+                }
+                if (modType == null)
+                {
                     throw new TypeLoadException("补丁类在反射上下文不可见: " + patchType.FullName);
                 }
 
@@ -320,13 +325,27 @@ namespace ModPrepatch
                     {
                         throw new NotSupportedException("预补丁器不支持实例补丁方法: " + patchType.FullName + "::" + patchMethod.Name);
                     }
-                    MethodInfo patchMi = modType.GetMethod(patchMethod.Name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.FlattenHierarchy, null, patchMethod.Parameters.Select(p => CecilToType(p.ParameterType)).ToArray(), null);
+                    MethodInfo patchMi = null;
+                    try
+                    {
+                        patchMi = modType.GetMethod(patchMethod.Name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.FlattenHierarchy, null, patchMethod.Parameters.Select(p => CecilToType(p.ParameterType)).ToArray(), null);
+                    }
+                    catch
+                    {
+                        // 复杂嵌套/泛型参数类型转换失败时按名称+参数数回退匹配，避免误拒合法补丁。
+                        patchMi = modType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
+                            .FirstOrDefault(m => m.Name == patchMethod.Name && m.GetParameters().Length == patchMethod.Parameters.Count);
+                    }
                     if (patchMi == null)
                     {
                         throw new MissingMethodException("补丁方法反射不可见: " + patchType.FullName + "::" + patchMethod.Name);
                     }
 
-                    InjectPatch(module, targetMd, target, kind, patchMethod, patchMi, mod.Id, log);
+                    if (!InjectPatch(module, targetMd, target, kind, patchMethod, patchMi, mod.Id, log))
+                    {
+                        log.WriteLine("[ModPrepatch]   跳过不支持的预补丁目标: " + patchType.FullName + "::" + patchMethod.Name + " -> " + Describe(targetMd));
+                        continue;
+                    }
                     applied++;
                     log.WriteLine("[ModPrepatch]   [补丁] " + mod.Id + " | " + patchType.FullName + "::" + patchMethod.Name + " [" + kind + "] -> " + Describe(targetMd));
                 }
@@ -386,27 +405,34 @@ namespace ModPrepatch
 
         private static MethodDefinition FindTargetInModule(ModuleDefinition module, MethodInfo target)
         {
-            // 首选元数据令牌身份：嵌套/闭合泛型类型的反射字符串格式与 Cecil 不一致，但同一程序集内令牌一致。
+            if (target == null) throw new ArgumentNullException("target");
+            // 首选元数据令牌身份：嵌套/闭合泛型类型的反射字符串格式与 Cecil 不一致，但同一模块内令牌一致。
             try
             {
-                IMetadataTokenProvider token = module.LookupToken(target.MetadataToken);
-                MethodDefinition byToken = token as MethodDefinition;
-                if (byToken != null && byToken.Name == target.Name && byToken.DeclaringType.FullName == target.DeclaringType.FullName.Replace('+', '/')) return byToken;
-                if (byToken != null && byToken.Name == target.Name) return byToken;
+                if (target.Module != null && module.Mvid == target.Module.ModuleVersionId)
+                {
+                    IMetadataTokenProvider token = module.LookupToken(target.MetadataToken);
+                    MethodDefinition byToken = token as MethodDefinition;
+                    if (byToken != null && byToken.Name == target.Name) return byToken;
+                }
             }
             catch
             {
                 // 非同一模块或令牌不可解析时回退名称匹配。
             }
-            string typeFullName = target.DeclaringType.FullName;
+            // 回退：把反射类型规范化为 Cecil FullName（嵌套 '/'、闭合泛型 <arg,...>、泛型参数 !n / !!n）。
+            MethodInfo defTarget = target.IsGenericMethod ? target.GetGenericMethodDefinition() : target;
+            Type declType = defTarget.DeclaringType;
+            if (declType != null && declType.IsGenericType && !declType.IsGenericTypeDefinition) declType = declType.GetGenericTypeDefinition();
+            string typeFullName = declType != null ? ReflectionTypeToCecilName(declType) : string.Empty;
             TypeDefinition td = module.GetTypes().FirstOrDefault(t => t.FullName == typeFullName);
             if (td == null)
             {
                 throw new MissingMemberException("游戏程序集中未找到目标类型: " + typeFullName);
             }
-            string[] paramNames = target.GetParameters().Select(p => p.ParameterType.FullName).ToArray();
+            string[] paramNames = defTarget.GetParameters().Select(p => ReflectionTypeToCecilName(p.ParameterType)).ToArray();
             MethodDefinition md = td.Methods.FirstOrDefault(m =>
-                m.Name == target.Name
+                m.Name == defTarget.Name
                 && m.Parameters.Count == paramNames.Length
                 && m.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(paramNames));
             if (md == null)
@@ -416,12 +442,51 @@ namespace ModPrepatch
             return md;
         }
 
+        /// <summary>把反射 Type 规范化为与 Mono.Cecil TypeReference.FullName 一致的名称。</summary>
+        private static string ReflectionTypeToCecilName(Type type)
+        {
+            if (type == null) return string.Empty;
+            if (type.IsByRef) return ReflectionTypeToCecilName(type.GetElementType()) + "&";
+            if (type.IsPointer) return ReflectionTypeToCecilName(type.GetElementType()) + "*";
+            if (type.IsArray)
+            {
+                int rank = type.GetArrayRank();
+                return ReflectionTypeToCecilName(type.GetElementType()) + "[" + new string(',', Math.Max(0, rank - 1)) + "]";
+            }
+            if (type.IsGenericParameter)
+            {
+                return (type.DeclaringMethod != null ? "!!" : "!") + type.GenericParameterPosition;
+            }
+            if (type.IsGenericType)
+            {
+                Type def = type.IsGenericTypeDefinition ? type : type.GetGenericTypeDefinition();
+                string defName = (def.FullName ?? def.Name).Replace('+', '/');
+                Type[] args = type.GetGenericArguments();
+                if (args.Length == 0) return defName;
+                return defName + "<" + string.Join(",", args.Select(ReflectionTypeToCecilName).ToArray()) + ">";
+            }
+            return (type.FullName ?? type.Name).Replace('+', '/');
+        }
+
         private static Type CecilToType(TypeReference reference)
         {
             ByReferenceType byRef = reference as ByReferenceType;
             if (byRef != null)
             {
                 return CecilToType(byRef.ElementType).MakeByRefType();
+            }
+            ArrayType arrayType = reference as ArrayType;
+            if (arrayType != null)
+            {
+                Type elem = CecilToType(arrayType.ElementType);
+                if (arrayType.Rank <= 1) return elem.MakeArrayType();
+                return elem.MakeArrayType(arrayType.Rank);
+            }
+            GenericInstanceType git = reference as GenericInstanceType;
+            if (git != null)
+            {
+                Type def = CecilToType(git.ElementType);
+                return def.MakeGenericType(git.GenericArguments.Select(CecilToType).ToArray());
             }
             switch (reference.FullName)
             {
@@ -447,7 +512,8 @@ namespace ModPrepatch
             {
                 target = Assembly.Load(an);
             }
-            return target.GetType(reference.FullName, false) ?? throw new TypeLoadException("类型不可解析: " + reference.FullName);
+            string reflectedName = reference.FullName.Replace('/', '+');
+            return target.GetType(reflectedName, false) ?? Type.GetType(reflectedName, false) ?? throw new TypeLoadException("类型不可解析: " + reference.FullName);
         }
 
         // ------------------------------------------------------------------
@@ -456,7 +522,84 @@ namespace ModPrepatch
         // 注入的 IL 一律经 Lawn.Modding.PrepatchBridge 反射调用补丁方法：
         // 若直接 call 补丁方法，JIT 编译期就会按名解析 MOD 程序集（早于 MOD 登记），
         // 而 .NET for Android 无 Reflection.Emit、MOD dll 也不在 bundle 内，必然失败。
-        private static void InjectPatch(ModuleDefinition module, MethodDefinition targetMd, MethodInfo target,
+        private static bool IsByRefLikeOrTypedReference(TypeReference t, HashSet<string> visited)
+        {
+            if (t == null) return false;
+            if (t is ByReferenceType || t is PointerType || t is FunctionPointerType || t is PinnedType || t is SentinelType) return true;
+            if (t.MetadataType == MetadataType.TypedByReference || t.MetadataType == MetadataType.Void) return true;
+            if (t is RequiredModifierType) return IsByRefLikeOrTypedReference(((RequiredModifierType)t).ElementType, visited);
+            if (t is OptionalModifierType) return IsByRefLikeOrTypedReference(((OptionalModifierType)t).ElementType, visited);
+            if (t is ArrayType) return IsByRefLikeOrTypedReference(((ArrayType)t).ElementType, visited);
+            if (t is GenericInstanceType)
+            {
+                GenericInstanceType git = (GenericInstanceType)t;
+                if (IsByRefLikeOrTypedReference(git.ElementType, visited)) return true;
+                foreach (TypeReference arg in git.GenericArguments) if (IsByRefLikeOrTypedReference(arg, visited)) return true;
+                return false;
+            }
+            if (t is GenericParameter)
+            {
+                GenericParameter gp = (GenericParameter)t;
+                if (gp.HasCustomAttributes)
+                {
+                    foreach (CustomAttribute ca in gp.CustomAttributes)
+                    {
+                        string attrName = ca.AttributeType.FullName;
+                        if (attrName == "System.Runtime.CompilerServices.IsByRefLikeAttribute" || attrName == "System.Runtime.CompilerServices.AllowsRefStructAttribute") return true;
+                    }
+                }
+                if (gp.Constraints != null)
+                {
+                    foreach (GenericParameterConstraint c in gp.Constraints)
+                    {
+                        if (c == null || !c.HasCustomAttributes) continue;
+                        foreach (CustomAttribute ca in c.CustomAttributes)
+                        {
+                            string attrName = ca.AttributeType.FullName;
+                            if (attrName == "System.Runtime.CompilerServices.IsByRefLikeAttribute" || attrName == "System.Runtime.CompilerServices.AllowsRefStructAttribute") return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            string name = t.FullName;
+            if (name == "System.TypedReference" || name == "System.ArgIterator" || name == "System.RuntimeArgumentHandle"
+                || name == "System.RuntimeFieldHandle" || name == "System.RuntimeMethodHandle" || name == "System.RuntimeTypeHandle") return true;
+            try
+            {
+                TypeDefinition resolved = t.Resolve();
+                if (resolved != null)
+                {
+                    if (!visited.Add(resolved.FullName)) return false;
+                    if (resolved.FullName == "System.TypedReference" || resolved.FullName == "System.ArgIterator") return true;
+                    if (resolved.HasCustomAttributes)
+                    {
+                        foreach (CustomAttribute ca in resolved.CustomAttributes)
+                        {
+                            if (ca.AttributeType.FullName == "System.Runtime.CompilerServices.IsByRefLikeAttribute") return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool IsUnsafeSignatureType(TypeReference t)
+        {
+            return IsByRefLikeOrTypedReference(t, new HashSet<string>(StringComparer.Ordinal));
+        }
+
+        private static bool NeedsBox(TypeReference t)
+        {
+            if (t == null) return false;
+            if (t is GenericParameter) return true;
+            if (t is RequiredModifierType) return NeedsBox(((RequiredModifierType)t).ElementType);
+            if (t is OptionalModifierType) return NeedsBox(((OptionalModifierType)t).ElementType);
+            return t.IsValueType;
+        }
+
+        private static bool InjectPatch(ModuleDefinition module, MethodDefinition targetMd, MethodInfo target,
             string kind, MethodDefinition patchMethod, MethodInfo patchMi, string modId, TextWriter log)
         {
             if (targetMd.Body == null)
@@ -466,8 +609,16 @@ namespace ModPrepatch
             // 含 try/catch/finally/filter 的方法保守跳过：把 prologue 插到指令表索引0会让原 TryStart 落在保护区外，产生非法IL。
             if (targetMd.Body.HasExceptionHandlers)
             {
-                return;
+                return false;
             }
+            // 非泛型 ref struct / TypedReference / byref / 指针等无法装箱进桥 object[]，保守跳过而不是生成不可验证 IL。
+            if (targetMd.ReturnType.FullName != "System.Void" && IsUnsafeSignatureType(targetMd.ReturnType)) return false;
+            foreach (ParameterDefinition tp in targetMd.Parameters)
+            {
+                if (IsUnsafeSignatureType(tp.ParameterType)) return false;
+            }
+            // 值类型实例方法的 this 是托管指针，无法直接装箱进桥 object[]。
+            if (!targetMd.IsStatic && targetMd.DeclaringType != null && targetMd.DeclaringType.IsValueType) return false;
 
             TypeDefinition bridgeType = module.GetType("Lawn.Modding.PrepatchBridge");
             if (bridgeType == null)
@@ -487,6 +638,7 @@ namespace ModPrepatch
             {
                 InjectPostfix(module, bridgeType, targetMd, patchMethod, modAsmName, targetParams, isInstance);
             }
+            return true;
         }
 
         /// <summary>栈布局：ldstr asm, ldstr type, ldstr method, newarr object[已填参]；末尾为桥接调用指令。</summary>
@@ -517,7 +669,7 @@ namespace ModPrepatch
                 {
                     into.Add(resultLocalLoader(p));
                     TypeReference boxType = targetMd.ReturnType;
-                    if (boxType.IsValueType)
+                    if (NeedsBox(boxType))
                     {
                         into.Add(processor.Create(OpCodes.Box, boxType));
                     }
@@ -526,7 +678,7 @@ namespace ModPrepatch
                 {
                     LoadPatchArgument(processor, into, p, targetParams, isInstance, targetMd, module);
                     TypeReference sourceType = GetPatchArgumentSourceType(p, targetParams, isInstance, targetMd);
-                    if (sourceType != null && sourceType.IsValueType)
+                    if (sourceType != null && NeedsBox(sourceType))
                     {
                         into.Add(processor.Create(OpCodes.Box, sourceType));
                     }
@@ -572,13 +724,20 @@ namespace ModPrepatch
             Instruction store = processor.Create(OpCodes.Stloc, skip);
             Instruction load = processor.Create(OpCodes.Ldloc, skip);
             Instruction branch = processor.Create(OpCodes.Brtrue, first);
-            Instruction defaultRet = CreateDefaultReturn(processor, targetMd);
+            List<Instruction> defaultRet = CreateDefaultReturn(processor, targetMd);
             Instruction ret = processor.Create(OpCodes.Ret);
             prologue.Add(store);
             prologue.Add(load);
             prologue.Add(branch);
-            prologue.Add(defaultRet);
-            prologue.Add(ret);
+            if (targetMd.ReturnType.FullName == "System.Void")
+            {
+                prologue.Add(defaultRet[0]);
+            }
+            else
+            {
+                prologue.AddRange(defaultRet);
+                prologue.Add(ret);
+            }
             for (int i = prologue.Count - 1; i >= 0; i--)
             {
                 targetMd.Body.Instructions.Insert(0, prologue[i]);
@@ -737,12 +896,12 @@ namespace ModPrepatch
             into.Add(processor.Create(OpCodes.Ldarg, argIndex));
         }
 
-        private static Instruction CreateDefaultReturn(ILProcessor processor, MethodDefinition targetMd)
+        private static List<Instruction> CreateDefaultReturn(ILProcessor processor, MethodDefinition targetMd)
         {
             TypeReference returnType = targetMd.ReturnType;
             if (returnType.FullName == "System.Void")
             {
-                return processor.Create(OpCodes.Ret);
+                return new List<Instruction> { processor.Create(OpCodes.Ret) };
             }
             switch (returnType.FullName)
             {
@@ -754,29 +913,34 @@ namespace ModPrepatch
                 case "System.Char":
                 case "System.UInt16":
                 case "System.UInt32":
-                    return processor.Create(OpCodes.Ldc_I4_0);
+                    return new List<Instruction> { processor.Create(OpCodes.Ldc_I4_0) };
                 case "System.Int64":
                 case "System.UInt64":
                     Instruction i8 = processor.Create(OpCodes.Ldc_I8);
                     i8.Operand = 0L;
-                    return i8;
+                    return new List<Instruction> { i8 };
                 case "System.Single":
                     Instruction r4 = processor.Create(OpCodes.Ldc_R4);
                     r4.Operand = 0f;
-                    return r4;
+                    return new List<Instruction> { r4 };
                 case "System.Double":
                     Instruction r8 = processor.Create(OpCodes.Ldc_R8);
                     r8.Operand = 0.0;
-                    return r8;
+                    return new List<Instruction> { r8 };
                 default:
-                    if (returnType.IsValueType)
+                    if (returnType.IsValueType || returnType is GenericParameter)
                     {
-                        // 局部变量零初始化即默认值
+                        // 局部变量显式 initobj 零初始化（覆盖泛型参数/结构体默认值）
                         VariableDefinition zero = new VariableDefinition(returnType);
                         targetMd.Body.Variables.Add(zero);
-                        return processor.Create(OpCodes.Ldloc, zero);
+                        return new List<Instruction>
+                        {
+                            processor.Create(OpCodes.Ldloca, zero),
+                            processor.Create(OpCodes.Initobj, returnType),
+                            processor.Create(OpCodes.Ldloc, zero)
+                        };
                     }
-                    return processor.Create(OpCodes.Ldnull);
+                    return new List<Instruction> { processor.Create(OpCodes.Ldnull) };
             }
         }
 

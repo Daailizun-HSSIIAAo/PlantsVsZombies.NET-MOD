@@ -78,6 +78,7 @@ namespace DotNETPvZ
             bool modMapSelfTest = Lawn.Modding.ModMapSelfTest.Run(sb);
             bool modSeedPacketStyleSelfTest = Lawn.Modding.ModSeedPacketStyleSelfTest.Run(sb);
             bool modCustomContentSelfTest = Lawn.Modding.ModCustomContentSelfTest.Run(sb);
+            bool displaySelfTest = Sexy.DisplaySelfTest.Run(sb);
             Lawn.Modding.ModLoadResult result = Lawn.Modding.ModLoader.LoadMods(baseDir, null);
             sb.AppendLine(string.Format("MOD 加载: 成功 {0} 个, 失败 {1} 个", result.LoadedCount, result.FailedCount));
             int patchCount = 0;
@@ -126,14 +127,14 @@ namespace DotNETPvZ
 	        bool modNativeDialogSelfTest = Lawn.Modding.ModNativeDialogSelfTest.Run(sb);
 	        bool modWorldExtensionSelfTest = Lawn.Modding.ModWorldExtensionSelfTest.Run(sb);
 	        bool modUISelfTest = Lawn.Modding.ModUISelfTest.Run(sb);
-	        sb.AppendLine(result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modMapSelfTest && modSeedPacketStyleSelfTest && modCustomContentSelfTest && modArtAudioSelfTest && modReanimSelfTest && modAnimTrackSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest && modLevelSpawnSelfTest && modAlmanacVisibilitySelfTest && modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest && modFontSelfTest && modSoundLoopSelfTest && resourcePackSelfTest && modNativeDialogSelfTest && modWorldExtensionSelfTest && modUISelfTest ? "结果: PASS" : "结果: FAIL");
+	        sb.AppendLine(result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modMapSelfTest && modSeedPacketStyleSelfTest && modCustomContentSelfTest && modArtAudioSelfTest && modReanimSelfTest && modAnimTrackSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest && modLevelSpawnSelfTest && modAlmanacVisibilitySelfTest && modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest && modFontSelfTest && modSoundLoopSelfTest && resourcePackSelfTest && modNativeDialogSelfTest && modWorldExtensionSelfTest && modUISelfTest && displaySelfTest ? "结果: PASS" : "结果: FAIL");
             try
             {
                 File.WriteAllText(Path.Combine(baseDir, "mod_verify_report.txt"), sb.ToString());
             }
             catch { }
             try { Console.Out.Write(sb.ToString()); } catch { }
-	        Environment.ExitCode = (result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modMapSelfTest && modSeedPacketStyleSelfTest && modCustomContentSelfTest && modArtAudioSelfTest && modReanimSelfTest && modAnimTrackSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest && modLevelSpawnSelfTest && modAlmanacVisibilitySelfTest && modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest && modFontSelfTest && modSoundLoopSelfTest && resourcePackSelfTest && modNativeDialogSelfTest && modWorldExtensionSelfTest && modUISelfTest) ? 0 : 2;
+	        Environment.ExitCode = (result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modMapSelfTest && modSeedPacketStyleSelfTest && modCustomContentSelfTest && modArtAudioSelfTest && modReanimSelfTest && modAnimTrackSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest && modLevelSpawnSelfTest && modAlmanacVisibilitySelfTest && modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest && modFontSelfTest && modSoundLoopSelfTest && resourcePackSelfTest && modNativeDialogSelfTest && modWorldExtensionSelfTest && modUISelfTest && displaySelfTest) ? 0 : 2;
         }
 
         /// <summary>自动全量 Hook 运行时桥自检（仅当 LAWN 已由 tools\ModHooksGen 注入时执行）。</summary>
@@ -306,7 +307,10 @@ namespace DotNETPvZ
         {
             try
             {
-                int loaded = Lawn.Modding.ModLoader.LoadedMods.Count;
+                // shared 程序集常驻 Default ALC、设计上不可热重载，自检只统计可重载的隔离 ALC MOD。
+                int loaded = 0;
+                foreach (Lawn.Modding.ModLoader.LoadedModState state in Lawn.Modding.ModLoader.SnapshotLoadedStates())
+                    if (state != null && state.Info != null && !state.Info.Shared) loaded++;
                 int ok = Lawn.Modding.ModHotReloader.ReloadAllLoadedMods();
                 bool pass = loaded > 0 && ok == loaded;
                 sb.AppendLine("热重载自检: " + (pass ? "通过" : "失败") + "（成功 " + ok + "/" + loaded + "）" + Lawn.Modding.ModHotReloader.LastMessage);

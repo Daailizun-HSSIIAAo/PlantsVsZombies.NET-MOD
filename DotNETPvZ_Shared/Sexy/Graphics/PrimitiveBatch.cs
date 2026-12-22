@@ -24,16 +24,27 @@ namespace Sexy
 		
 		public void SetupMatrices()
 		{
-			float offsetX = GlobalStaticVars.gSexyAppBase.mScreenScales.mTransX
-			* 480f / (float)this.device.PresentationParameters.BackBufferHeight;
-			float offsetY = GlobalStaticVars.gSexyAppBase.mScreenScales.mTransY
-				* 800f / (float)this.device.PresentationParameters.BackBufferWidth;
-			this.basicEffect.View = Matrix.CreateOrthographicOffCenter(0f - offsetX,
-				800 + offsetX/*(float)this.device.PresentationParameters.BackBufferWidth*/,
-				480 + offsetY/*(float)this.device.PresentationParameters.BackBufferHeight*/, 
-				0f - offsetY, 0f, 1f);
-			this.screenWidth = this.device.PresentationParameters.BackBufferWidth;
-			this.screenHeight = this.device.PresentationParameters.BackBufferHeight;
+			int backBufferWidth = Math.Max(1, this.device.PresentationParameters.BackBufferWidth);
+			int backBufferHeight = Math.Max(1, this.device.PresentationParameters.BackBufferHeight);
+			ScreenScales scales = GlobalStaticVars.gSexyAppBase != null ? GlobalStaticVars.gSexyAppBase.mScreenScales : null;
+			float scaleX = scales != null && scales.ScaleX > 0.00001f ? scales.ScaleX : (float)backBufferWidth / 800f;
+			float scaleY = scales != null && scales.ScaleY > 0.00001f ? scales.ScaleY : (float)backBufferHeight / 480f;
+			float transX = scales != null ? scales.TranslationX : 0f;
+			float transY = scales != null ? scales.TranslationY : 0f;
+			int virtualWidth = scales != null ? scales.VirtualWidth : 800;
+			int virtualHeight = scales != null ? scales.VirtualHeight : 480;
+			float offsetX = transX / scaleX;
+			float offsetY = transY / scaleY;
+			this.basicEffect.View = Matrix.CreateOrthographicOffCenter(
+				-offsetX,
+				virtualWidth + offsetX,
+				virtualHeight + offsetY,
+				-offsetY,
+				0f,
+				1f);
+			this.screenWidth = backBufferWidth;
+			this.screenHeight = backBufferHeight;
+			this.screenScaleVersion = scales != null ? scales.Version : 0;
 		}
 
 		
@@ -180,7 +191,11 @@ namespace Sexy
 			{
 				throw new InvalidOperationException("End must be called before Begin can be called again.");
 			}
-			if (this.screenWidth != this.device.PresentationParameters.BackBufferWidth || this.screenHeight != this.device.PresentationParameters.BackBufferHeight)
+			ScreenScales scales = GlobalStaticVars.gSexyAppBase != null ? GlobalStaticVars.gSexyAppBase.mScreenScales : null;
+			int currentScaleVersion = scales != null ? scales.Version : 0;
+			if (this.screenWidth != this.device.PresentationParameters.BackBufferWidth
+				|| this.screenHeight != this.device.PresentationParameters.BackBufferHeight
+				|| this.screenScaleVersion != currentScaleVersion)
 			{
 				this.SetupMatrices();
 			}
@@ -429,6 +444,8 @@ namespace Sexy
 		private int screenWidth;
 		
 		private int screenHeight;
+
+		private int screenScaleVersion = -1;
 		
 		private bool mHasTransform = true;
 		

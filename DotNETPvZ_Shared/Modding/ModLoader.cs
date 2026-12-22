@@ -123,6 +123,29 @@ namespace Lawn.Modding
 				return new List<LoadedModState>(sLoadedStates.Values);
 			}
 		}
+
+		private static string NormalizeDirectory(string theDirectory)
+		{
+			if (string.IsNullOrEmpty(theDirectory)) return string.Empty;
+			try { return Path.GetFullPath(theDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+			catch { return theDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+		}
+
+		/// <summary>按加载目录（稳定身份，不随 mod.json Id 变更）查找已加载实例。</summary>
+		internal static LoadedModState GetLoadedStateByDirectory(string theDirectory)
+		{
+			string normalized = NormalizeDirectory(theDirectory);
+			if (normalized.Length == 0) return null;
+			lock (sStateLock)
+			{
+				foreach (LoadedModState st in sLoadedStates.Values)
+				{
+					if (st != null && string.Equals(NormalizeDirectory(st.Directory), normalized, StringComparison.OrdinalIgnoreCase))
+						return st;
+				}
+			}
+			return null;
+		}
 #if ANDROID
 		/// <summary>Android：MOD 简单名 → 隔离 ALC 实例（供默认上下文的解析钩子回落）。</summary>
 		private static readonly Dictionary<string, Assembly> sAndroidModAssemblies = new Dictionary<string, Assembly>();
@@ -197,8 +220,14 @@ namespace Lawn.Modding
 
 		/// <summary>成功加载的 MOD 清单（加载顺序）；供 MOD（如 modMenu）展示。</summary>
 		private static readonly List<ModInfo> sLoadedMods = new List<ModInfo>();
-		/// <summary>当前正在执行 OnModLoaded 入口的 MOD id（供 ModMenuRegistry / ModConfigRegistry 归属识别）。</summary>
-		internal static string CurrentLoadingModId;
+		/// <summary>当前线程正在执行 OnModLoaded 入口的 MOD id（供 ModMenuRegistry / ModConfigRegistry 归属识别）。</summary>
+		[ThreadStatic]
+		private static string tCurrentLoadingModId;
+		internal static string CurrentLoadingModId
+		{
+			get { return tCurrentLoadingModId; }
+			set { tCurrentLoadingModId = value; }
+		}
 
 		/// <summary>成功加载的 MOD 清单快照（只读）。</summary>
 		public static IReadOnlyList<ModInfo> LoadedMods
@@ -466,11 +495,17 @@ namespace Lawn.Modding
 						}
 					}
 
+					string missingDependency;
+					if (!AllHardDependenciesLoaded(mod, out missingDependency))
+					{
+						result.FailedCount++;
+						result.Errors.Add(mod.Id + ": 前置依赖未成功加载: " + missingDependency);
+						logLine("[ModLoader][错误] MOD " + mod.Id + " 前置依赖未成功加载，拒绝在残缺环境中加载: " + missingDependency);
+						continue;
+					}
 					try
 					{
-						int errorsBeforeLoad = result.Errors.Count, failedBeforeLoad = result.FailedCount;
-						LoadOneMod(mod, modDir, result, logLine);
-						if (result.Errors.Count == errorsBeforeLoad && result.FailedCount == failedBeforeLoad)
+						if (LoadOneMod(mod, modDir, result, logLine))
 						{
 							result.LoadedCount++;
 							sLoadedMods.Add(mod);
@@ -525,139 +560,152 @@ namespace Lawn.Modding
 		}
 
 		// ------------------------------------------------------------------
-		internal static void LoadOneMod(ModInfo theMod, string theModDir, ModLoadResult theResult, Action<string> theLog)
+		internal sealed class StagedMod
 		{
-			if (string.IsNullOrWhiteSpace(theMod.Id) || theMod.Id == "." || theMod.Id == ".." || theMod.Id.IndexOf('/') >= 0 || theMod.Id.IndexOf('\\') >= 0 || theMod.Id.IndexOf('\0') >= 0 || theMod.Id.IndexOf(':') >= 0)
-				throw new InvalidDataException("MOD id 含非法路径字符或穿越段: " + theMod.Id);
-			// 定位入口程序集
-			string assemblyPath = null;
-			if (!string.IsNullOrEmpty(theMod.Assembly))
-			{
-				// 入口 DLL 必须严格位于自身 MOD 目录内：拒绝绝对路径、盘符、.. 穿越到其他目录或共享依赖。
-				string rootFull = Path.GetFullPath(theModDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-				if (Path.IsPathRooted(theMod.Assembly) || theMod.Assembly.IndexOf('\0') >= 0) throw new InvalidDataException("MOD assembly 必须是所属目录内的相对路径");
-				string candidate = Path.GetFullPath(Path.Combine(theModDir, theMod.Assembly));
-				if (!candidate.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("MOD assembly 越出所属 MOD 目录: " + theMod.Assembly);
-				assemblyPath = candidate;
-			}
-			else
-			{
-				assemblyPath = Directory.GetFiles(theModDir, "*.dll")
-					.FirstOrDefault(f => !Path.GetFileName(f).Equals("Lib.Harmony.dll", StringComparison.OrdinalIgnoreCase)
-						&& !Path.GetFileName(f).StartsWith("0_", StringComparison.Ordinal));
-			}
-			if (assemblyPath == null || !File.Exists(assemblyPath))
-			{
-				throw new FileNotFoundException("MOD 目录内未找到入口程序集(.dll): " + theModDir);
-			}
+			public ModInfo Info;
+			public string Directory;
+			public string AssemblyPath;
+			public Assembly Assembly;
+			public AssemblyLoadContext Context;
+			public bool Consumed;
+		}
 
-			theLog("[ModLoader] 加载 MOD: " + theMod.Id + " v" + theMod.Version + " (" + Path.GetFileName(assemblyPath) + ")");
-
-			// 独立上下文加载，实现依赖隔离
-			ModAssemblyLoadContext context;
-			Assembly assembly;
-			if (theMod.Shared)
-			{
-				// 共享契约（官方 API）：唯一实例进入默认 ALC，依赖方通过同一 Assembly 引用其公共类型。
-				context = null;
-				assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
-				lock (sSharedAssemblyNames)
-				{
-					sSharedAssemblyNames[theMod.Id] = new List<string> { assembly.GetName().Name };
-					sSharedProviderAssemblies[theMod.Id] = new List<Assembly> { assembly };
-				}
-			}
-			else
-			{
-				List<string> allowedShared = new List<string>();
-				if (theMod.Dependencies != null)
-				{
-					lock (sSharedAssemblyNames)
-					{
-						foreach (string depId in theMod.Dependencies)
-						{
-							List<string> names;
-							if (sSharedAssemblyNames.TryGetValue(depId, out names)) allowedShared.AddRange(names);
-						}
-					}
-				}
-				if (theMod.OptionalDependencies != null)
-				{
-					lock (sSharedAssemblyNames)
-					{
-						foreach (string depId in theMod.OptionalDependencies)
-						{
-							List<string> names;
-							if (sSharedAssemblyNames.TryGetValue(depId, out names)) allowedShared.AddRange(names);
-						}
-					}
-				}
-				context = new ModAssemblyLoadContext(theMod.Id, theModDir, allowedShared);
-				// 从内存流加载：不长期锁定 dll 文件，MOD 作者可在游戏运行时直接覆盖 dll 触发热重载。
-				using (FileStream assemblyStream = File.OpenRead(assemblyPath))
-				{
-					assembly = context.LoadFromStream(assemblyStream);
-				}
-			}
-#if ANDROID
-			EnsureAndroidResolveHook();
-			sAndroidModAssemblies[assembly.GetName().Name] = assembly;
-#endif
-
-			// 共享 API 版本预检：在任何补丁应用/入口调用前解析依赖方程序集声明的 [AddAllRequiresApi]。
-			CheckDeclaredApiRequirements(assembly, theMod, theLog);
-
-			List<string> patchers;
-#if ANDROID
-			// Android：.NET for Android 运行时不支持 Reflection.Emit，Harmony 运行时补丁不可用
-			// （PatchFunctions.UpdateWrapper 抛 NotImplementedException）。补丁型 MOD 改由
-			// 构建期 tools\ModPrepatch（Mono.Cecil）把补丁 IL 注入 LAWN.dll；
-			// 这里只做发现与报告，跳过运行时 Harmony 阶段。
-			patchers = DiscoverPatchMethods(assembly, theMod.PatchClasses);
-			foreach (string patcher in patchers)
-			{
-				theResult.AppliedPatches.Add(theMod.Id + " | " + patcher + " [构建期预补丁]");
-				theLog("[ModLoader]   [补丁] " + patcher + " (构建期预补丁)");
-			}
-			theLog("[ModLoader]   MOD " + theMod.Id + " 补丁 " + patchers.Count + " 个（构建期 Cecil 预补丁；运行时 Harmony 跳过）");
-#else
-			Harmony harmony = new Harmony("pvzmod." + theMod.Id);
-			sLoadedHarmonies[theMod.Id] = harmony;
-
+		/// <summary>
+		/// 阶段一：只读解析清单/加载程序集到全新 ALC 并完成 API 与补丁类预检，不修改任何全局注册/旧版状态。
+		/// 失败时卸载新 ALC，旧版本保持原样继续工作。
+		/// </summary>
+		internal static bool TryStageMod(ModInfo theMod, string theModDir, out StagedMod staged, out string theError, Action<string> theLog)
+		{
+			staged = null; theError = null;
+			ModAssemblyLoadContext context = null;
 			try
 			{
+				if (theMod == null) throw new ArgumentNullException("theMod");
+				if (string.IsNullOrWhiteSpace(theMod.Id) || theMod.Id == "." || theMod.Id == ".." || theMod.Id.IndexOf('/') >= 0 || theMod.Id.IndexOf('\\') >= 0 || theMod.Id.IndexOf('\0') >= 0 || theMod.Id.IndexOf(':') >= 0)
+					throw new InvalidDataException("MOD id 含非法路径字符或穿越段: " + theMod.Id);
+				string assemblyPath = null;
+				if (!string.IsNullOrEmpty(theMod.Assembly))
+				{
+					string rootFull = Path.GetFullPath(theModDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+					if (Path.IsPathRooted(theMod.Assembly) || theMod.Assembly.IndexOf('\0') >= 0) throw new InvalidDataException("MOD assembly 必须是所属目录内的相对路径");
+					string candidate = Path.GetFullPath(Path.Combine(theModDir, theMod.Assembly));
+					if (!candidate.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("MOD assembly 越出所属 MOD 目录: " + theMod.Assembly);
+					assemblyPath = candidate;
+				}
+				else
+				{
+					assemblyPath = Directory.GetFiles(theModDir, "*.dll")
+						.FirstOrDefault(f => !Path.GetFileName(f).Equals("Lib.Harmony.dll", StringComparison.OrdinalIgnoreCase)
+							&& !Path.GetFileName(f).StartsWith("0_", StringComparison.Ordinal));
+				}
+				if (assemblyPath == null || !File.Exists(assemblyPath))
+					throw new FileNotFoundException("MOD 目录内未找到入口程序集(.dll): " + theModDir);
+				if (theLog != null) theLog("[ModLoader] 加载 MOD: " + theMod.Id + " v" + theMod.Version + " (" + Path.GetFileName(assemblyPath) + ")");
+
+				Assembly assembly;
+				if (theMod.Shared)
+				{
+					context = null;
+					assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+				}
+				else
+				{
+					List<string> allowedShared = new List<string>();
+					lock (sSharedAssemblyNames)
+					{
+						if (theMod.Dependencies != null) foreach (string depId in theMod.Dependencies)
+						{
+							List<string> names;
+							if (sSharedAssemblyNames.TryGetValue(depId, out names)) allowedShared.AddRange(names);
+						}
+						if (theMod.OptionalDependencies != null) foreach (string depId in theMod.OptionalDependencies)
+						{
+							List<string> names;
+							if (sSharedAssemblyNames.TryGetValue(depId, out names)) allowedShared.AddRange(names);
+						}
+					}
+					context = new ModAssemblyLoadContext(theMod.Id, theModDir, allowedShared);
+					using (FileStream assemblyStream = File.OpenRead(assemblyPath))
+					{
+						assembly = context.LoadFromStream(assemblyStream);
+					}
+				}
+				CheckDeclaredApiRequirements(assembly, theMod, theLog);
 				if (theMod.PatchClasses != null && theMod.PatchClasses.Count > 0)
 				{
-					// 白名单模式：只应用清单列出的补丁类
+					foreach (string className in theMod.PatchClasses)
+					{
+						if (assembly.GetType(className, false) == null)
+							throw new TypeLoadException("mod.json 指定的补丁类不存在: " + className);
+					}
+				}
+				staged = new StagedMod { Info = theMod, Directory = theModDir, AssemblyPath = assemblyPath, Assembly = assembly, Context = context };
+				return true;
+			}
+			catch (Exception ex)
+			{
+				if (context != null) { try { context.Unload(); } catch { } }
+				theError = ex.Message;
+				if (theLog != null) theLog("[ModLoader][错误] MOD " + (theMod != null ? theMod.Id : "<null>") + " 预加载失败（未改动旧版/全局状态）: " + ex);
+				return false;
+			}
+		}
+
+		internal static void DisposeStagedMod(StagedMod staged, Action<string> theLog)
+		{
+			if (staged == null || staged.Consumed) return;
+			staged.Consumed = true;
+			try { if (staged.Context != null) staged.Context.Unload(); } catch (Exception ex) { if (theLog != null) theLog("[ModLoader] 卸载未提交的新 ALC 失败（忽略）: " + ex.Message); }
+		}
+
+		/// <summary>
+		/// 阶段二：把已预检的新程序集提交为活动版本（应用 Harmony 补丁 → 发现报告 → 调用入口）。
+		/// 任一步失败都会回滚本版本补丁/注册/事件/共享映射/ALC，不写入 sLoadedStates。
+		/// </summary>
+		internal static bool CommitStagedMod(StagedMod staged, ModLoadResult theResult, Action<string> theLog, out LoadedModState newState)
+		{
+			newState = null;
+			ModInfo theMod = staged.Info;
+			Assembly assembly = staged.Assembly;
+			Harmony harmony = null;
+			int failedBeforeAll = theResult.FailedCount, errorsBeforeAll = theResult.Errors.Count;
+			try
+			{
+				if (theMod.Shared)
+				{
+					lock (sSharedAssemblyNames)
+					{
+						sSharedAssemblyNames[theMod.Id] = new List<string> { assembly.GetName().Name };
+						sSharedProviderAssemblies[theMod.Id] = new List<Assembly> { assembly };
+					}
+				}
+				List<string> patchers;
+#if ANDROID
+				EnsureAndroidResolveHook();
+				sAndroidModAssemblies[assembly.GetName().Name] = assembly;
+				patchers = DiscoverPatchMethods(assembly, theMod.PatchClasses);
+				foreach (string patcher in patchers)
+				{
+					theResult.AppliedPatches.Add(theMod.Id + " | " + patcher + " [构建期预补丁]");
+					theLog("[ModLoader]   [补丁] " + patcher + " (构建期预补丁)");
+				}
+				theLog("[ModLoader]   MOD " + theMod.Id + " 补丁 " + patchers.Count + " 个（构建期 Cecil 预补丁；运行时 Harmony 跳过）");
+#else
+				harmony = new Harmony("pvzmod." + theMod.Id);
+				sLoadedHarmonies[theMod.Id] = harmony;
+				if (theMod.PatchClasses != null && theMod.PatchClasses.Count > 0)
+				{
 					foreach (string className in theMod.PatchClasses)
 					{
 						Type type = assembly.GetType(className, false);
-						if (type == null)
-						{
-							throw new TypeLoadException("mod.json 指定的补丁类不存在: " + className);
-						}
+						if (type == null) throw new TypeLoadException("mod.json 指定的补丁类不存在: " + className);
 						harmony.CreateClassProcessor(type).Patch();
 					}
 				}
 				else
 				{
-					// 扫描模式：应用程序集内全部 [HarmonyPatch] 类
 					harmony.PatchAll(assembly);
 				}
-			}
-			catch (Exception patchError)
-			{
-				// PatchAll 中途失败时撤销已成功应用的前缀补丁；否则失败 MOD 会在未登记状态下继续影响原版方法。
-				try { harmony.UnpatchAll(harmony.Id); } catch { }
-				try { sLoadedHarmonies.Remove(theMod.Id); } catch { }
-				try { InvalidateSharedProvider(theMod.Id); } catch { }
-				theLog("[ModLoader][错误] MOD " + theMod.Id + " 补丁应用失败，已撤销本 MOD 已应用补丁: " + patchError.Message);
-				throw;
-			}
-
-			try
-			{
-				// 报告 1：从 MOD 程序集独立发现补丁方法（不依赖 Harmony 内部结构）
 				patchers = DiscoverPatchMethods(assembly, theMod.PatchClasses);
 				foreach (string patcher in patchers)
 				{
@@ -665,84 +713,364 @@ namespace Lawn.Modding
 					theLog("[ModLoader]   [补丁] " + patcher);
 				}
 				theLog("[ModLoader]   MOD " + theMod.Id + " 应用补丁 " + patchers.Count + " 个");
-
-				// 报告 2：运行时归属确认（best-effort，按 Harmony id 过滤被补丁方法）
 				TryRecordRuntimePatches(theMod, harmony, theResult, theLog);
+#endif
+				int errorsBeforeEntry = theResult.Errors.Count, failedBeforeEntry = theResult.FailedCount;
+				CurrentLoadingModId = theMod.Id;
+				using (ModContext.Push(theMod.Id, theMod.Name, assembly))
+				{
+					try { InvokeEntryIfPresent(assembly, theMod, theResult, theLog); }
+					finally { CurrentLoadingModId = null; }
+				}
+				if (theResult.Errors.Count > errorsBeforeEntry || theResult.FailedCount > failedBeforeEntry)
+				{
+					throw new InvalidOperationException("入口 OnModLoaded 执行失败，已回滚: " + (theResult.Errors.Count > 0 ? theResult.Errors[theResult.Errors.Count - 1] : "unknown"));
+				}
+
+				LoadedModState state = new LoadedModState();
+				state.Info = theMod;
+				state.Directory = staged.Directory;
+				state.Assembly = assembly;
+				state.Context = staged.Context;
+#if !ANDROID
+				state.Harmony = harmony;
+#endif
+				staged.Consumed = true;
+				lock (sStateLock) { sLoadedStates[theMod.Id] = state; }
+				newState = state;
+				return true;
 			}
-			catch (Exception reportError)
+			catch (Exception ex)
 			{
-				// 报告/反射枚举失败也属于补丁阶段失败：同样撤销已应用补丁，不能带着半登记状态返回。
-				try { harmony.UnpatchAll(harmony.Id); } catch { }
-				try { sLoadedHarmonies.Remove(theMod.Id); } catch { }
-				try { InvalidateSharedProvider(theMod.Id); } catch { }
-				theLog("[ModLoader][错误] MOD " + theMod.Id + " 补丁报告阶段失败，已撤销补丁: " + reportError.Message);
-				throw;
+				// 只有尚未记账的失败（补丁/报告阶段异常）在这里补记一次；入口异常已由 InvokeEntryIfPresent 记账。
+				if (!(theResult.Errors.Count > errorsBeforeAll && theResult.FailedCount > failedBeforeAll))
+				{
+					theResult.FailedCount++;
+					theResult.Errors.Add(theMod.Id + ": " + ex.Message);
+				}
+				if (theLog != null) theLog("[ModLoader][错误] MOD " + theMod.Id + " 提交失败，回滚新版补丁/注册/共享映射: " + ex.Message);
+				RollbackStagedCommit(staged, harmony, theLog);
+				return false;
+			}
+		}
+
+		private static void RollbackStagedCommit(StagedMod staged, Harmony harmony, Action<string> theLog)
+		{
+			if (staged == null) return;
+			string ownerId = staged.Info != null ? staged.Info.Id : null;
+			Assembly assembly = staged.Assembly;
+			try { if (!string.IsNullOrEmpty(ownerId)) CleanupOwnerRuntime(ownerId, assembly, theLog); } catch { }
+#if !ANDROID
+			try { if (harmony != null) harmony.UnpatchAll(harmony.Id); } catch { }
+			if (!string.IsNullOrEmpty(ownerId))
+			{
+				Harmony current;
+				if (sLoadedHarmonies.TryGetValue(ownerId, out current) && ReferenceEquals(current, harmony)) sLoadedHarmonies.Remove(ownerId);
 			}
 #endif
-
-			// 入口约定：事件型 MOD（不打补丁）通过 OnModLoaded 入口订阅 ModEvents
-			int errorsBeforeEntry = theResult.Errors.Count, failedBeforeEntry = theResult.FailedCount;
-			CurrentLoadingModId = theMod.Id;
-			using (ModContext.Push(theMod.Id, theMod.Name, assembly))
+			try { if (!string.IsNullOrEmpty(ownerId)) InvalidateSharedProvider(ownerId); } catch { }
+#if ANDROID
+			try
 			{
-				try
+				if (assembly != null)
 				{
-					InvokeEntryIfPresent(assembly, theMod, theResult, theLog);
-				}
-				finally
-				{
-					CurrentLoadingModId = null;
+					string simpleName = assembly.GetName().Name;
+					Assembly mapped;
+					if (sAndroidModAssemblies.TryGetValue(simpleName, out mapped) && ReferenceEquals(mapped, assembly)) sAndroidModAssemblies.Remove(simpleName);
+					PrepatchBridge.InvalidateAssembly(simpleName);
 				}
 			}
-			// 入口异常属于加载失败：事务回滚本 MOD 已应用的补丁/注册/Harmony/ALC，不写入已加载状态。
-			if (theResult.Errors.Count > errorsBeforeEntry || theResult.FailedCount > failedBeforeEntry)
-			{
-				try { ModCleanupRegistry.RunOwnerCleanup(theMod.Id, theLog); } catch { }
-				try { ModEvents.RemoveHandlersFromAssembly(assembly); } catch { }
-				try { ModArmorEvents.RemoveHandlersFromAssembly(assembly); } catch { }
-				try { ModVanillaObjectApi.UnregisterByOwner(theMod.Id); } catch { }
-				try { ModOwnedRuntimeSettings.UnregisterByOwner(theMod.Id); } catch { }
-				try { InvalidateSharedProvider(theMod.Id); } catch { }
-				try { ModStatusEvents.RemoveByOwner(theMod.Id); } catch { }
-				try { ModZombieDamageApi.RemoveHandlersByOwner(theMod.Id); ModPlantDamageApi.RemoveHandlersByOwner(theMod.Id); } catch { }
-				try { EliteWavesApi.RemoveByOwner(theMod.Id); } catch { }
-				try { ModMenuRegistry.RemoveItemsByOwner(theMod.Id); ModMenuRegistry.RemovePagesByOwner(theMod.Id); } catch { }
-				try { ModWaveApi.ClearWavePlansByOwner(theMod.Id); } catch { }
-#if !ANDROID
-				try { if (harmony != null) harmony.UnpatchAll(harmony.Id); } catch { }
+			catch { }
 #endif
-				try { if (context != null) context.Unload(); } catch { }
-				return;
+			if (!staged.Consumed)
+			{
+				staged.Consumed = true;
+				try { if (staged.Context != null) staged.Context.Unload(); } catch { }
 			}
+		}
 
-			// 记录运行时状态供热重载使用
-			LoadedModState state = new LoadedModState();
-			state.Info = theMod;
-			state.Directory = theModDir;
-			state.Assembly = assembly;
-			state.Context = context;
+		/// <summary>完整加载单个 MOD（阶段化 + 事务提交）；失败已计入 result.FailedCount/Errors 并完成回滚。</summary>
+		internal static bool LoadOneMod(ModInfo theMod, string theModDir, ModLoadResult theResult, Action<string> theLog)
+		{
+			StagedMod staged;
+			string error;
+			if (!TryStageMod(theMod, theModDir, out staged, out error, theLog))
+			{
+				theResult.FailedCount++;
+				theResult.Errors.Add((theMod != null ? theMod.Id : "<null>") + ": " + error);
+				return false;
+			}
+			LoadedModState state;
+			if (!CommitStagedMod(staged, theResult, theLog, out state))
+			{
+				return false;
+			}
+			return true;
+		}
+
+		/// <summary>检查 MOD 的全部硬依赖当前均已成功加载（运行期失败/禁用/热卸载后下游不得继续加载）。</summary>
+		internal static bool AllHardDependenciesLoaded(ModInfo theMod, out string theMissing)
+		{
+			theMissing = null;
+			if (theMod == null || theMod.Dependencies == null) return true;
+			List<string> missing = new List<string>();
+			foreach (string dep in theMod.Dependencies)
+			{
+				if (string.IsNullOrEmpty(dep)) continue;
+				if (string.Equals(dep, theMod.Id, StringComparison.OrdinalIgnoreCase)) continue;
+				if (!IsModLoaded(dep)) missing.Add(dep);
+			}
+			if (missing.Count == 0) return true;
+			theMissing = string.Join(", ", missing.ToArray());
+			return false;
+		}
+
+		/// <summary>返回当前已加载、硬依赖指定 provider 的下游 MOD Id（可含传递闭包），不含 provider 自身。</summary>
+		internal static List<string> GetHardDependents(string theProviderId, bool theTransitive)
+		{
+			List<string> result = new List<string>();
+			if (string.IsNullOrEmpty(theProviderId)) return result;
+			List<LoadedModState> states = SnapshotLoadedStates();
+			HashSet<string> targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { theProviderId };
+			bool changed = true;
+			while (changed)
+			{
+				changed = false;
+				foreach (LoadedModState st in states)
+				{
+					if (st == null || st.Info == null || string.IsNullOrEmpty(st.Info.Id) || st.Info.Dependencies == null) continue;
+					if (targets.Contains(st.Info.Id)) continue;
+					bool depends = false;
+					foreach (string dep in st.Info.Dependencies)
+						if (!string.IsNullOrEmpty(dep) && targets.Contains(dep)) { depends = true; break; }
+					if (!depends) continue;
+					targets.Add(st.Info.Id);
+					if (!result.Contains(st.Info.Id)) result.Add(st.Info.Id);
+					changed = true;
+				}
+				if (!theTransitive) break;
+			}
+			return result;
+		}
+
+		private static void RunCleanupStep(Action<string> theLog, string theOwnerId, string theStep, Action theAction)
+		{
+			try { theAction(); }
+			catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] " + theOwnerId + " " + theStep + " 失败（忽略）: " + ex.Message); }
+		}
+
+		/// <summary>按真实 Owner 清理全部引擎代持注册/事件/Hook/UI/资源与运行时设置（包含随包辅助 DLL / 共享工具包回调）。</summary>
+		internal static void CleanupOwnerRuntime(string theOwnerId, Assembly theAssembly, Action<string> theLog)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return;
+			RunCleanupStep(theLog, theOwnerId, "旧版 UI 控件", delegate { ModUIApi.ClearWidgetsByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "旧版对话框", delegate { ModDialogApi.CloseAllByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "原生对话框", delegate { ModNativeDialogApi.CloseAllByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "重动画", delegate { ModReanimRegistry.RemoveReanimsByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "字体", delegate { ModFontRegistry.RemoveFontsByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "出怪覆盖", delegate { ModLevelSpawnApi.RemoveByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "原生粒子", delegate { ModParticleRegistry.RemoveParticlesByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "美术", delegate { ModArtRegistry.RemoveArtsByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "地图", delegate { ModMapRegistry.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "种子包样式", delegate { ModSeedPacketStyleRegistry.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "波次计划", delegate { ModWaveApi.ClearWavePlansByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "原版对象覆盖", delegate { ModVanillaObjectApi.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "运行时设置", delegate { ModOwnedRuntimeSettings.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "状态事件", delegate { ModStatusEvents.RemoveByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "伤害事件", delegate { ModZombieDamageApi.RemoveHandlersByOwner(theOwnerId); ModPlantDamageApi.RemoveHandlersByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "精英规则", delegate { EliteWavesApi.RemoveByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "菜单项/子页", delegate { ModMenuRegistry.RemoveItemsByOwner(theOwnerId); ModMenuRegistry.RemovePagesByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "防具", delegate { ModArmorRegistry.RemoveArmorsByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "世界扩展", delegate { ModGridApi.ClearGridAttributesByOwner(theOwnerId); ModGridItemApi.ClearGridItemsByOwner(theOwnerId); ModCoinApi.ClearCoinsByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "轻量特效", delegate { ModEffects.RemoveByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "音效", delegate { ModSoundRegistry.RemoveSoundsByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "音乐", delegate { ModMusicApi.UnloadAllByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "事件", delegate { ModEvents.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModEvents.RemoveHandlersFromAssembly(theAssembly); });
+			RunCleanupStep(theLog, theOwnerId, "防具事件", delegate { ModArmorEvents.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModArmorEvents.RemoveHandlersFromAssembly(theAssembly); });
+			RunCleanupStep(theLog, theOwnerId, "通用 Hook", delegate { ModHooks.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModHooks.RemoveHandlersFromAssembly(theAssembly); });
+			RunCleanupStep(theLog, theOwnerId, "动态 Hook", delegate { ModDynamicHooks.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModDynamicHooks.RemoveHandlersFromAssembly(theAssembly); });
+			RunCleanupStep(theLog, theOwnerId, "内容定义", delegate { ModContentRegistry.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "配置", delegate { ModConfigRegistry.RemoveByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "关卡", delegate { ModLevelRegistry.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "状态定义", delegate { ModStatusRegistry.UnregisterStatusesByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "生成回调", delegate { ModSpawnApi.RemoveHandlersByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "图鉴", delegate { ModAlmanacRegistry.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "存档内存", delegate { ModSavePersistence.PurgeOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "服务", delegate { ModServiceRegistry.RemoveByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "清理回调", delegate { ModCleanupRegistry.RunOwnerCleanup(theOwnerId, theLog); });
+		}
+
+		internal static void InvokeUnloadingEntry(Assembly theAssembly, ModInfo theMod, Action<string> theLog)
+		{
+			if (theAssembly == null) return;
+			try
+			{
+				foreach (Type type in theAssembly.GetTypes())
+				{
+					MethodInfo entry = type.GetMethod("OnModUnloading", BindingFlags.Public | BindingFlags.Static, null, new Type[] { typeof(ModInfo) }, null);
+					if (entry == null) continue;
+					try
+					{
+						entry.Invoke(null, new object[] { theMod });
+						if (theLog != null) theLog("[ModHotReload] 旧版本清理入口 OnModUnloading 已调用 (" + type.FullName + ")");
+					}
+					catch (Exception ex)
+					{
+						if (theLog != null) theLog("[ModHotReload] OnModUnloading 异常（隔离）: " + ex.Message);
+					}
+				}
+			}
+			catch { }
+		}
+
+		/// <summary>安全卸载一个已加载状态：卸载事件/入口 → 全 Owner 清理 → 撤销补丁 → 移除状态 → 卸载 ALC。</summary>
+		internal static void UnloadState(LoadedModState theState, string theReason, Action<string> theLog, bool theNotifyEvents)
+		{
+			if (theState == null) return;
+			string ownerId = theState.Info != null ? theState.Info.Id : null;
+			if (string.IsNullOrEmpty(ownerId)) return;
+			try
+			{
+				using (ModContext.Push(ownerId, theState.Info.Name, theState.Assembly))
+				{
+					if (theNotifyEvents) { try { ModEvents.RaiseModUnloading(theState.Info); } catch { } }
+					InvokeUnloadingEntry(theState.Assembly, theState.Info, theLog);
+					CleanupOwnerRuntime(ownerId, theState.Assembly, theLog);
+				}
+			}
+			catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] " + ownerId + " 卸载阶段异常（忽略）: " + ex.Message); }
 #if !ANDROID
-			state.Harmony = harmony;
+			try { if (theState.Harmony != null) theState.Harmony.UnpatchAll(theState.Harmony.Id); } catch { }
+			lock (sStateLock)
+			{
+				Harmony loaded;
+				if (sLoadedHarmonies.TryGetValue(ownerId, out loaded) && ReferenceEquals(loaded, theState.Harmony)) sLoadedHarmonies.Remove(ownerId);
+			}
 #endif
 			lock (sStateLock)
 			{
-				sLoadedStates[theMod.Id] = state;
+				LoadedModState current;
+				if (sLoadedStates.TryGetValue(ownerId, out current) && ReferenceEquals(current, theState)) sLoadedStates.Remove(ownerId);
 			}
+#if ANDROID
+			try
+			{
+				if (theState.Assembly != null)
+				{
+					string simpleName = theState.Assembly.GetName().Name;
+					Assembly mapped;
+					if (sAndroidModAssemblies.TryGetValue(simpleName, out mapped) && ReferenceEquals(mapped, theState.Assembly)) sAndroidModAssemblies.Remove(simpleName);
+					PrepatchBridge.InvalidateAssembly(simpleName);
+				}
+			}
+			catch { }
+#endif
+			try { InvalidateSharedProvider(ownerId); } catch { }
+			try { if (theState.Context != null) theState.Context.Unload(); }
+			catch (Exception ex) { if (theLog != null) theLog("[ModLoader] 卸载旧程序集上下文失败（忽略）: " + ex.Message); }
+			RemoveLoadedModInfo(ownerId);
+		}
+
+		/// <summary>级联卸载依赖指定 provider 的已加载下游 MOD，并把根因通过 ModReloaded(false) 广播/记录。</summary>
+		internal static int UnloadDependentsOf(string theProviderId, string theReason, Action<string> theLog)
+		{
+			List<string> dependents = GetHardDependents(theProviderId, true);
+			int count = 0;
+			for (int i = 0; i < dependents.Count; i++)
+			{
+				LoadedModState depState = GetLoadedState(dependents[i]);
+				if (depState == null) continue;
+				string reason = "前置 MOD " + theProviderId + " 失效: " + theReason;
+				if (theLog != null) theLog("[ModLoader] 依赖失效级联卸载下游 MOD " + dependents[i] + " -> " + reason);
+				UnloadState(depState, reason, theLog, true);
+				try { ModEvents.RaiseModReloaded(depState.Info ?? new ModInfo { Id = dependents[i] }, false, reason); } catch { }
+				count++;
+			}
+			return count;
 		}
 
 		/// <summary>热重载成功后刷新 ModInfo（LoadedMods 快照与内部状态保持一致）。</summary>
 		internal static void ReplaceLoadedModInfo(ModInfo theNewInfo)
 		{
+			ReplaceLoadedModInfo(theNewInfo != null ? theNewInfo.Id : null, theNewInfo);
+		}
+
+		/// <summary>版本换代刷新清单：旧 Id 与新 Id 不同时移除旧条目，同 Id 时替换；不留下幽灵元数据。</summary>
+		internal static void ReplaceLoadedModInfo(string theOldId, ModInfo theNewInfo)
+		{
+			if (theNewInfo == null) return;
 			lock (sStateLock)
 			{
+				if (!string.IsNullOrEmpty(theOldId) && !string.Equals(theOldId, theNewInfo.Id, StringComparison.OrdinalIgnoreCase))
+				{
+					sLoadedMods.RemoveAll(m => m != null && string.Equals(m.Id, theOldId, StringComparison.OrdinalIgnoreCase));
+				}
 				for (int i = sLoadedMods.Count - 1; i >= 0; i--)
 				{
-					if (string.Equals(sLoadedMods[i].Id, theNewInfo.Id, StringComparison.OrdinalIgnoreCase))
+					if (sLoadedMods[i] != null && string.Equals(sLoadedMods[i].Id, theNewInfo.Id, StringComparison.OrdinalIgnoreCase))
 					{
 						sLoadedMods.RemoveAt(i);
 					}
 				}
 				sLoadedMods.Add(theNewInfo);
+			}
+		}
+
+		/// <summary>热重载新版提交失败后恢复旧版：保留旧 ALC/程序集，重新应用旧补丁并重跑入口重建清理掉的注册。</summary>
+		internal static bool ReactivateState(LoadedModState theOldState, Action<string> theLog)
+		{
+			if (theOldState == null || theOldState.Info == null || theOldState.Assembly == null) return false;
+			string ownerId = theOldState.Info.Id;
+			try
+			{
+#if ANDROID
+				EnsureAndroidResolveHook();
+				sAndroidModAssemblies[theOldState.Assembly.GetName().Name] = theOldState.Assembly;
+#else
+				Harmony harmony = new Harmony("pvzmod." + ownerId);
+				theOldState.Harmony = harmony;
+				lock (sStateLock) { sLoadedHarmonies[ownerId] = harmony; }
+				if (theOldState.Info.PatchClasses != null && theOldState.Info.PatchClasses.Count > 0)
+				{
+					foreach (string className in theOldState.Info.PatchClasses)
+					{
+						Type type = theOldState.Assembly.GetType(className, false);
+						if (type == null) throw new TypeLoadException("旧版补丁类不存在: " + className);
+						harmony.CreateClassProcessor(type).Patch();
+					}
+				}
+				else
+				{
+					harmony.PatchAll(theOldState.Assembly);
+				}
+#endif
+				if (theOldState.Info.Shared)
+				{
+					lock (sSharedAssemblyNames)
+					{
+						sSharedAssemblyNames[ownerId] = new List<string> { theOldState.Assembly.GetName().Name };
+						sSharedProviderAssemblies[ownerId] = new List<Assembly> { theOldState.Assembly };
+					}
+				}
+				ModLoadResult entryResult = new ModLoadResult();
+				CurrentLoadingModId = ownerId;
+				using (ModContext.Push(ownerId, theOldState.Info.Name, theOldState.Assembly))
+				{
+					try { InvokeEntryIfPresent(theOldState.Assembly, theOldState.Info, entryResult, theLog); }
+					finally { CurrentLoadingModId = null; }
+				}
+				lock (sStateLock) { sLoadedStates[ownerId] = theOldState; }
+				if (theLog != null)
+				{
+					if (entryResult.FailedCount == 0) theLog("[ModHotReload] 已回滚并恢复旧版 MOD " + ownerId + " v" + theOldState.Info.Version);
+					else theLog("[ModHotReload][警告] 旧版 " + ownerId + " 重新激活时入口仍有异常（旧程序集保留）: " + string.Join("; ", entryResult.Errors.ToArray()));
+				}
+				return entryResult.FailedCount == 0;
+			}
+			catch (Exception ex)
+			{
+				if (theLog != null) theLog("[ModHotReload][错误] 回滚旧版 " + ownerId + " 失败: " + ex);
+				return false;
 			}
 		}
 
@@ -760,87 +1088,47 @@ namespace Lawn.Modding
 			return ParseManifest(Path.Combine(theModDirectory, "mod.json"), Path.GetFileName(theModDirectory));
 		}
 
-		/// <summary>注销旧版本 MOD 的运行时状态并请求卸载其程序集（热重载用）。</summary>
+		/// <summary>注销旧版本 MOD 的运行时状态并请求卸载其程序集（热重载/禁用/删除用）。</summary>
 		internal static void UnregisterState(LoadedModState theState, Action<string> theLog)
 		{
-			if (theState == null)
+			UnloadState(theState, "MOD 已卸载或禁用", theLog, true);
+		}
+
+		/// <summary>热重载新版提交成功后的旧版收尾：移除旧 Id 状态映射（若改名）、卸载旧 ALC/共享提供者。</summary>
+		internal static void FinalizeReplacedState(LoadedModState theOldState, string theNewId, Action<string> theLog)
+		{
+			if (theOldState == null) return;
+			string oldId = theOldState.Info != null ? theOldState.Info.Id : null;
+			if (!string.IsNullOrEmpty(oldId) && !string.Equals(oldId, theNewId, StringComparison.OrdinalIgnoreCase))
 			{
-				return;
-			}
-			string oldOwnerId = theState.Info != null ? theState.Info.Id : null;
-			if (!string.IsNullOrEmpty(oldOwnerId))
-			{
-				try { ModUIApi.ClearWidgetsByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 清理旧版 UI 控件失败（忽略）: " + ex.Message); }
-				try { ModDialogApi.CloseAllByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 关闭旧版 UI 对话框失败（忽略）: " + ex.Message); }
-				try { ModNativeDialogApi.CloseAllByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 关闭原生对话框失败（忽略）: " + ex.Message); }
-				try { ModReanimRegistry.RemoveReanimsByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版重动画失败（忽略）: " + ex.Message); }
-			try { ModFontRegistry.RemoveFontsByOwner(oldOwnerId); }
-			catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版字体失败（忽略）: " + ex.Message); }
-			try { ModLevelSpawnApi.RemoveByOwner(oldOwnerId); }
-			catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 清理旧版关卡出怪/精英类型覆盖失败（忽略）: " + ex.Message); }
-				try { ModParticleRegistry.RemoveParticlesByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版原生粒子失败（忽略）: " + ex.Message); }
-				try { ModArtRegistry.RemoveArtsByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版美术失败（忽略）: " + ex.Message); }
-				try { ModMapRegistry.UnregisterByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 注销旧版地图失败（忽略）: " + ex.Message); }
-				try { ModSeedPacketStyleRegistry.UnregisterByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 注销旧版种子包样式失败（忽略）: " + ex.Message); }
-				try { ModWaveApi.ClearWavePlansByOwner(oldOwnerId); } catch { }
-				try { ModVanillaObjectApi.UnregisterByOwner(oldOwnerId); } catch { }
-				try { ModOwnedRuntimeSettings.UnregisterByOwner(oldOwnerId); } catch { }
-				try { ModStatusEvents.RemoveByOwner(oldOwnerId); } catch { }
-				try { ModZombieDamageApi.RemoveHandlersByOwner(oldOwnerId); ModPlantDamageApi.RemoveHandlersByOwner(oldOwnerId); } catch { }
-				try { EliteWavesApi.RemoveByOwner(oldOwnerId); } catch { }
-				try { ModMenuRegistry.RemoveItemsByOwner(oldOwnerId); ModMenuRegistry.RemovePagesByOwner(oldOwnerId); } catch { }
-				try { ModArmorRegistry.RemoveArmorsByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 停用旧版防具定义失败（忽略）: " + ex.Message); }
-				try { ModGridApi.ClearGridAttributesByOwner(oldOwnerId); ModGridItemApi.ClearGridItemsByOwner(oldOwnerId); ModCoinApi.ClearCoinsByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 清理旧版世界扩展定义失败（忽略）: " + ex.Message); }
-				try { ModEffects.RemoveByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 清理旧版特效失败（忽略）: " + ex.Message); }
-				try { ModSoundRegistry.RemoveSoundsByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版音效失败（忽略）: " + ex.Message); }
-				try { ModMusicApi.UnloadAllByOwner(oldOwnerId); }
-				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版音乐失败（忽略）: " + ex.Message); }
-			}
-			lock (sStateLock)
-			{
-				LoadedModState current;
-				if (sLoadedStates.TryGetValue(theState.Info.Id, out current) && ReferenceEquals(current, theState))
+				lock (sStateLock)
 				{
-					sLoadedStates.Remove(theState.Info.Id);
+					LoadedModState current;
+					if (sLoadedStates.TryGetValue(oldId, out current) && ReferenceEquals(current, theOldState)) sLoadedStates.Remove(oldId);
+					Harmony oldHarmony;
+					if (sLoadedHarmonies.TryGetValue(oldId, out oldHarmony) && ReferenceEquals(oldHarmony, theOldState.Harmony)) sLoadedHarmonies.Remove(oldId);
 				}
+				try { InvalidateSharedProvider(oldId); } catch { }
 			}
-			Harmony loadedHarmony;
-			if (sLoadedHarmonies.TryGetValue(theState.Info.Id, out loadedHarmony) && ReferenceEquals(loadedHarmony, theState.Harmony))
-			{
-				sLoadedHarmonies.Remove(theState.Info.Id);
-			}
+			try { if (theOldState.Context != null) theOldState.Context.Unload(); }
+			catch (Exception ex) { if (theLog != null) theLog("[ModHotReload] 卸载旧版 ALC 失败（忽略）: " + ex.Message); }
 #if ANDROID
-			string simpleName = theState.Assembly.GetName().Name;
-			Assembly mapped;
-			if (sAndroidModAssemblies.TryGetValue(simpleName, out mapped) && ReferenceEquals(mapped, theState.Assembly))
-			{
-				sAndroidModAssemblies.Remove(simpleName);
-			}
-			PrepatchBridge.InvalidateAssembly(simpleName);
-#endif
 			try
 			{
-				if (theState.Context != null) theState.Context.Unload();
-			}
-			catch (Exception ex)
-			{
-				if (theLog != null)
+				if (theOldState.Assembly != null)
 				{
-					theLog("[ModHotReload] 卸载旧程序集上下文失败（忽略）: " + ex.Message);
+					string simpleName = theOldState.Assembly.GetName().Name;
+					PrepatchBridge.InvalidateAssembly(simpleName);
+					Assembly mapped;
+					if (sAndroidModAssemblies.TryGetValue(simpleName, out mapped) && ReferenceEquals(mapped, theOldState.Assembly))
+					{
+						// 同一简单名的新版已在 Commit 阶段登记；只有未被替换时才清除旧映射。
+						sAndroidModAssemblies.Remove(simpleName);
+					}
 				}
 			}
+			catch { }
+#endif
 		}
 
 		/// <summary>

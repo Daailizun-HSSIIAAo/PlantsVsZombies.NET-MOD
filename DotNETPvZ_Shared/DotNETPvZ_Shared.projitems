@@ -18,6 +18,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHotReloader.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModEvents.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDrawApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDisplayApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModRendering.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModArtRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModEffects.cs" />
@@ -281,6 +282,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\Leaderboard\ZombiePile\ZombiePileObjectType.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\Leaderboard\ZombiePile\ZombiePileWidget.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\LoadingScreen.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\DisplaySettingsDialog.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\MoreGamesListWidget.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\NewOptionsDialog.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\UI\NewOptionsDialogs.cs" />
@@ -423,6 +425,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\EaseFunction.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\EncodingParser.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\FlagsMod.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Sexy\FreeScaling\DisplaySelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Sexy\FreeScaling\DisplaySettings.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Sexy\FreeScaling\DisplayManager.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\FreeScaling\ScreenScales.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Generic\Common.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Generic\Constants.cs" />

@@ -572,132 +572,248 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 读档前按存档命名空间表把旧数字标号映射为当前 MOD 系统分配的新数字标号：
-		/// 植物 SeedType、SeedPacket、子弹 ProjectileType、僵尸 mModZombieDefId/mModProjectileType、植物形态索引及系统条目。
-		/// 同 Id 的 MOD 新增/移除/加载顺序变化不会再把旧数字解释成别的类。
+		/// 读档前按存档命名空间表把旧数字标号映射为当前 MOD 系统分配的新数字标号，并对当前缺失/停用的内容执行：
+		/// 1) 在 ModContentRegistry 中登记不可复用墓碑（同命名空间重新加载时可认领回自己的旧号段，绝不复用给其他内容）；
+		/// 2) 对引用缺失内容的实体做安全淘汰（植物/僵尸/子弹移除回池、种子包置空、僵尸缺失子弹类型恢复 -1），
+		///    不再保留可能被重新分配后指向其他 MOD 的旧数字，也不再因单个缺失实体中止整个读档。
+		/// 缺失的植物形态回退到基础形态 0 并重置形态计数。
 		/// </summary>
 		internal static void RemapLoadedContent(Board theBoard, ModSaveLoadedData theData)
 		{
 			if (theBoard == null || theData == null || theData.ContentItems.Count == 0) return;
-			string contentConflict = null;
 			try
 			{
 				Dictionary<int, int>[] maps = new Dictionary<int, int>[] { new Dictionary<int, int>(), new Dictionary<int, int>(), new Dictionary<int, int>() };
+				HashSet<int>[] missingTypes = new HashSet<int>[] { new HashSet<int>(), new HashSet<int>(), new HashSet<int>() };
+				Dictionary<int, string>[] missingNames = new Dictionary<int, string>[] { new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>() };
 				Dictionary<int, Dictionary<int, int>> formMaps = new Dictionary<int, Dictionary<int, int>>();
 				Dictionary<int, Dictionary<int, string>> missingForms = new Dictionary<int, Dictionary<int, string>>();
-				Dictionary<int, string>[] missingByKind = new Dictionary<int, string>[] { new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>() };
+				// 第一遍：解析植物/子弹/僵尸原型的内容映射；缺失项写入墓碑。
 				for (int i = 0; i < theData.ContentItems.Count; i++)
 				{
 					SavedContentId item = theData.ContentItems[i];
 					if (item == null || string.IsNullOrEmpty(item.NamespacedId)) continue;
-					if (item.Kind >= 0 && item.Kind <= 2)
+					if (item.Kind < 0 || item.Kind > 2) continue;
+					int newId;
+					if (ModContentRegistry.TryResolveActiveContentId(item.Kind, item.NamespacedId, out newId))
 					{
-						int newId = -1;
-						bool ok = item.Kind == 0 ? ModContentRegistry.TryGetPlantSeedTypeById(item.NamespacedId, out newId) : item.Kind == 1 ? ModContentRegistry.TryGetProjectileTypeById(item.NamespacedId, out newId) : ModContentRegistry.TryGetZombieArchetypeId(item.NamespacedId, out newId);
-						if (ok) maps[item.Kind][item.TypeId] = newId;
-						else { missingByKind[item.Kind][item.TypeId] = item.NamespacedId; Log("读档内容映射：当前未加载 " + item.NamespacedId + "（旧数字 " + item.TypeId + "）"); }
+						maps[item.Kind][item.TypeId] = newId;
 					}
-					else if (item.Kind == 3)
+					else
 					{
-						int newSeed = MapId(maps[0], item.TypeId);
-						ModPlantFormDefinition[] newForms = ModContentRegistry.GetPlantForms(newSeed);
-						int newFormIndex = -1;
-						for (int f = 0; f < newForms.Length; f++) if (newForms[f] != null && string.Equals(newForms[f].NamespacedId, item.NamespacedId, StringComparison.OrdinalIgnoreCase)) { newFormIndex = f; break; }
-						if (newFormIndex >= 0)
-						{
-							Dictionary<int, int> fm;
-							if (!formMaps.TryGetValue(item.TypeId, out fm)) { fm = new Dictionary<int, int>(); formMaps[item.TypeId] = fm; }
-							fm[item.SubId] = newFormIndex;
-						}
-						else { Dictionary<int, string> mf; if (!missingForms.TryGetValue(item.TypeId, out mf)) { mf = new Dictionary<int, string>(); missingForms[item.TypeId] = mf; } mf[item.SubId] = item.NamespacedId; Log("读档形态映射：当前未找到 " + item.NamespacedId + "（旧索引 " + item.SubId + "）"); }
+						missingTypes[item.Kind].Add(item.TypeId);
+						missingNames[item.Kind][item.TypeId] = item.NamespacedId;
+						ModContentRegistry.TombstoneContent(item.Kind, item.TypeId, item.NamespacedId);
+						Log("读档内容缺失（已登记墓碑并安全淘汰受影响实体）: " + item.NamespacedId + "（旧数字 " + item.TypeId + "）");
 					}
 				}
-				Dictionary<int, int> plantOldSeeds = new Dictionary<int, int>();
-				foreach (Plant plant in theBoard.mPlants)
+				// 第二遍：形态按 (旧植物 seed, 旧形态索引) → 新形态索引；缺失形态记录墓碑并回退基础形态。
+				for (int i = 0; i < theData.ContentItems.Count; i++)
 				{
+					SavedContentId item = theData.ContentItems[i];
+					if (item == null || item.Kind != 3 || string.IsNullOrEmpty(item.NamespacedId)) continue;
+					int newSeed;
+					if (!maps[0].TryGetValue(item.TypeId, out newSeed))
+					{
+						Dictionary<int, string> mf; if (!missingForms.TryGetValue(item.TypeId, out mf)) { mf = new Dictionary<int, string>(); missingForms[item.TypeId] = mf; }
+						mf[item.SubId] = item.NamespacedId;
+						continue;
+					}
+					ModPlantFormDefinition[] newForms = ModContentRegistry.GetPlantForms(newSeed);
+					int newFormIndex = -1;
+					for (int f = 0; f < newForms.Length; f++)
+						if (newForms[f] != null && string.Equals(newForms[f].NamespacedId, item.NamespacedId, StringComparison.OrdinalIgnoreCase)) { newFormIndex = f; break; }
+					if (newFormIndex >= 0)
+					{
+						Dictionary<int, int> fm; if (!formMaps.TryGetValue(item.TypeId, out fm)) { fm = new Dictionary<int, int>(); formMaps[item.TypeId] = fm; }
+						fm[item.SubId] = newFormIndex;
+					}
+					else
+					{
+						Dictionary<int, string> mf; if (!missingForms.TryGetValue(item.TypeId, out mf)) { mf = new Dictionary<int, string>(); missingForms[item.TypeId] = mf; }
+						mf[item.SubId] = item.NamespacedId;
+						Log("读档形态缺失（将回退基础形态）: " + item.NamespacedId + "（旧种子 " + item.TypeId + " 旧索引 " + item.SubId + "）");
+					}
+				}
+
+				// 植物：缺失自定义植物整株安全淘汰；形态缺失回退 0 号形态并清计数。
+				Dictionary<int, int> plantOldSeeds = new Dictionary<int, int>();
+				Dictionary<int, int> plantOldForms = new Dictionary<int, int>();
+				for (int i = theBoard.mPlants.Count - 1; i >= 0; i--)
+				{
+					Plant plant = theBoard.mPlants[i];
 					if (plant == null) continue;
 					int oldSeed = (int)plant.mSeedType;
+					if (missingTypes[0].Contains(oldSeed))
+					{
+						string missingId; missingNames[0].TryGetValue(oldSeed, out missingId);
+						Log("读档安全淘汰植物 entityId=" + plant.ModSaveId + "：缺失内容 " + (missingId ?? oldSeed.ToString()) + "（旧 SeedType=" + oldSeed + "）");
+						EvictPlant(theBoard, plant);
+						continue;
+					}
 					plantOldSeeds[plant.ModSaveId] = oldSeed;
-					if (!maps[0].ContainsKey(oldSeed) && missingByKind[0].ContainsKey(oldSeed) && IsNumericSlotReused(0, oldSeed, missingByKind[0][oldSeed])) { contentConflict = "读档冲突：缺失植物 " + missingByKind[0][oldSeed] + " 的旧 SeedType=" + oldSeed + " 已被其他内容占用"; break; }
-					int newSeed = MapId(maps[0], oldSeed);
-					plant.mSeedType = (SeedType)newSeed;
+					plantOldForms[plant.ModSaveId] = plant.mModFormIndex;
+					int newSeed;
+					if (maps[0].TryGetValue(oldSeed, out newSeed)) plant.mSeedType = (SeedType)newSeed;
+					int oldForm = plant.mModFormIndex;
 					Dictionary<int, int> fm;
-					if (HasMissingFormCollision(oldSeed, newSeed, plant.mModFormIndex, formMaps, missingForms)) { contentConflict = "读档冲突：缺失形态 " + missingForms[oldSeed][plant.mModFormIndex] + " 的旧索引与当前其他形态内容重叠"; break; }
 					if (formMaps.TryGetValue(oldSeed, out fm))
 					{
 						int mappedForm;
-						if (fm.TryGetValue(plant.mModFormIndex, out mappedForm)) plant.mModFormIndex = mappedForm;
+						if (fm.TryGetValue(oldForm, out mappedForm)) plant.mModFormIndex = mappedForm;
+					}
+					Dictionary<int, string> mf;
+					if (missingForms.TryGetValue(oldSeed, out mf) && mf.ContainsKey(oldForm))
+					{
+						plant.mModFormIndex = 0;
+						plant.mModFormSwitchCooldown = 0;
+						plant.mModFormSunCounter = 0;
+						plant.mModFormAttackCounter = 0;
+						Log("读档植物 entityId=" + plant.ModSaveId + " 形态缺失回退基础形态 0");
 					}
 				}
-				foreach (Projectile projectile in theBoard.mProjectiles)
+
+				// 子弹：缺失自定义子弹安全淘汰。
+				for (int i = theBoard.mProjectiles.Count - 1; i >= 0; i--)
 				{
+					Projectile projectile = theBoard.mProjectiles[i];
 					if (projectile == null) continue;
-					if (contentConflict == null && !maps[1].ContainsKey((int)projectile.mProjectileType) && missingByKind[1].ContainsKey((int)projectile.mProjectileType) && IsNumericSlotReused(1, (int)projectile.mProjectileType, missingByKind[1][(int)projectile.mProjectileType])) { contentConflict = "读档冲突：缺失子弹 " + missingByKind[1][(int)projectile.mProjectileType] + " 的旧 ProjectileType 已被其他内容占用"; break; }
-					projectile.mProjectileType = (ProjectileType)MapId(maps[1], (int)projectile.mProjectileType);
+					int oldType = (int)projectile.mProjectileType;
+					if (missingTypes[1].Contains(oldType))
+					{
+						string missingId; missingNames[1].TryGetValue(oldType, out missingId);
+						Log("读档安全淘汰子弹 entityId=" + projectile.ModSaveId + "：缺失内容 " + (missingId ?? oldType.ToString()) + "（旧 ProjectileType=" + oldType + "）");
+						EvictProjectile(theBoard, projectile);
+						continue;
+					}
+					int newType;
+					if (maps[1].TryGetValue(oldType, out newType)) projectile.mProjectileType = (ProjectileType)newType;
 				}
-				foreach (Zombie zombie in theBoard.mZombies)
+
+				// 僵尸：缺失原型整只安全淘汰；缺失子弹覆写恢复 -1（不保留旧数字）。
+				for (int i = theBoard.mZombies.Count - 1; i >= 0; i--)
 				{
+					Zombie zombie = theBoard.mZombies[i];
 					if (zombie == null) continue;
-					if (contentConflict == null && !maps[2].ContainsKey(zombie.mModZombieDefId) && missingByKind[2].ContainsKey(zombie.mModZombieDefId) && IsNumericSlotReused(2, zombie.mModZombieDefId, missingByKind[2][zombie.mModZombieDefId])) { contentConflict = "读档冲突：缺失僵尸原型 " + missingByKind[2][zombie.mModZombieDefId] + " 的旧数字 Id 已被其他内容占用"; break; }
-					zombie.mModZombieDefId = MapId(maps[2], zombie.mModZombieDefId);
-					zombie.mModProjectileType = MapId(maps[1], zombie.mModProjectileType);
+					int oldDef = zombie.mModZombieDefId;
+					if (oldDef > 0 && missingTypes[2].Contains(oldDef))
+					{
+						string missingId; missingNames[2].TryGetValue(oldDef, out missingId);
+						Log("读档安全淘汰僵尸 entityId=" + zombie.ModSaveId + "：缺失内容 " + (missingId ?? oldDef.ToString()) + "（旧原型 Id=" + oldDef + "）");
+						EvictZombie(theBoard, zombie);
+						continue;
+					}
+					int newDef;
+					if (maps[2].TryGetValue(oldDef, out newDef)) zombie.mModZombieDefId = newDef;
+					int oldProj = zombie.mModProjectileType;
+					if (oldProj >= 0 && missingTypes[1].Contains(oldProj))
+					{
+						zombie.mModProjectileType = -1;
+						Log("读档僵尸 entityId=" + zombie.ModSaveId + " 缺失自定义子弹类型 " + oldProj + "，已重置为 -1");
+					}
+					else
+					{
+						int newProj;
+						if (oldProj >= 0 && maps[1].TryGetValue(oldProj, out newProj)) zombie.mModProjectileType = newProj;
+					}
 				}
+
+				// 种子包：缺失植物槽位置空（SEED_NONE）；缺失入口形态回退 0。
 				if (theBoard.mSeedBank != null && theBoard.mSeedBank.mSeedPackets != null)
 				{
 					for (int i = 0; i < theBoard.mSeedBank.mSeedPackets.Length; i++)
 					{
 						SeedPacket packet = theBoard.mSeedBank.mSeedPackets[i];
-						if (packet == null) continue;
+						if (packet == null || packet.mPacketType == SeedType.SEED_NONE) continue;
 						int oldSeed = (int)packet.mPacketType;
-						if (packet.mModEntryFormIndex >= 0 && HasMissingFormCollision(oldSeed, MapId(maps[0], oldSeed), packet.mModEntryFormIndex, formMaps, missingForms)) { contentConflict = "读档冲突：缺失入口形态 " + missingForms[oldSeed][packet.mModEntryFormIndex] + " 的旧索引与当前其他形态内容重叠"; break; }
-						packet.mPacketType = (SeedType)MapId(maps[0], oldSeed);
+						if (missingTypes[0].Contains(oldSeed))
+						{
+							string missingId; missingNames[0].TryGetValue(oldSeed, out missingId);
+							packet.mPacketType = SeedType.SEED_NONE;
+							packet.mModEntryFormIndex = 0;
+							Log("读档清空种子包槽 " + i + "：缺失内容 " + (missingId ?? oldSeed.ToString()));
+							continue;
+						}
+						int newSeed;
+						if (maps[0].TryGetValue(oldSeed, out newSeed)) packet.mPacketType = (SeedType)newSeed;
+						int oldForm = packet.mModEntryFormIndex;
 						Dictionary<int, int> fm;
 						if (formMaps.TryGetValue(oldSeed, out fm))
 						{
 							int mappedForm;
-							if (fm.TryGetValue(packet.mModEntryFormIndex, out mappedForm)) packet.mModEntryFormIndex = mappedForm;
+							if (fm.TryGetValue(oldForm, out mappedForm)) packet.mModEntryFormIndex = mappedForm;
 						}
+						Dictionary<int, string> mf;
+						if (missingForms.TryGetValue(oldSeed, out mf) && mf.ContainsKey(oldForm)) packet.mModEntryFormIndex = 0;
 					}
 				}
+
+				// 系统字段：只应用已解析的新 Id；缺失项写入安全默认值（0 / -1），不写回旧数字。
 				for (int i = 0; i < theData.SysItems.Count; i++)
 				{
 					SavedSysInt item = theData.SysItems[i];
-					if (item.FieldIndex == 0) item.Value = MapId(maps[2], item.Value);
-					else if (item.FieldIndex == 3) item.Value = MapId(maps[1], item.Value);
+					if (item.FieldIndex == 0)
+					{
+						if (missingTypes[2].Contains(item.Value)) item.Value = 0;
+						else { int nv; if (maps[2].TryGetValue(item.Value, out nv)) item.Value = nv; }
+					}
+					else if (item.FieldIndex == 3)
+					{
+						if (item.Value >= 0 && missingTypes[1].Contains(item.Value)) item.Value = -1;
+						else { int nv; if (maps[1].TryGetValue(item.Value, out nv)) item.Value = nv; }
+					}
 					else if (item.FieldIndex == 4)
 					{
 						int oldSeed;
-						Dictionary<int, int> fm;
-						if (plantOldSeeds.TryGetValue(item.EntityId, out oldSeed) && formMaps.TryGetValue(oldSeed, out fm))
+						if (plantOldSeeds.TryGetValue(item.EntityId, out oldSeed))
 						{
-							int mappedForm;
-							if (fm.TryGetValue(item.Value, out mappedForm)) item.Value = mappedForm;
+							if (missingTypes[0].Contains(oldSeed)) { item.Value = 0; }
+							else
+							{
+								Dictionary<int, int> fm;
+								if (formMaps.TryGetValue(oldSeed, out fm))
+								{
+									int mappedForm;
+									if (fm.TryGetValue(item.Value, out mappedForm)) item.Value = mappedForm;
+								}
+								Dictionary<int, string> mf;
+								if (missingForms.TryGetValue(oldSeed, out mf) && mf.ContainsKey(plantOldForms.ContainsKey(item.EntityId) ? plantOldForms[item.EntityId] : item.Value)) item.Value = 0;
+							}
 						}
 					}
 				}
 			}
-			catch (Exception ex) { Log("内容命名空间映射异常（已忽略，继续读取）: " + ex.Message); }
-			if (contentConflict != null) throw new InvalidDataException(contentConflict + "；已中止本次读档以避免存档内容被静默解释为其他 MOD 内容。");
+			catch (Exception ex) { Log("内容命名空间映射/安全淘汰异常（已忽略，继续读取）: " + ex.Message); }
 		}
 
-		private static bool IsNumericSlotReused(int kind, int oldId, string missingNamespacedId)
+		private static void EvictPlant(Board theBoard, Plant thePlant)
 		{
-			string actual = null;
-			if (kind == 0) { ModPlantDefinition d = ModContentRegistry.GetPlantDefinition(oldId); actual = d != null && d.IsActive ? d.NamespacedId : null; }
-			else if (kind == 1) { ModProjectileDefinition d = ModContentRegistry.GetProjectileDefinition(oldId); actual = d != null && d.IsActive ? d.NamespacedId : null; }
-			else if (kind == 2) { ModZombieArchetypeDefinition d = ModContentRegistry.GetZombieArchetype(oldId); actual = d != null && d.IsActive ? d.NamespacedId : null; }
-			return !string.IsNullOrEmpty(actual) && !string.Equals(actual, missingNamespacedId, StringComparison.OrdinalIgnoreCase);
+			if (theBoard == null || thePlant == null) return;
+			try { theBoard.mPlants.Remove(thePlant); } catch { }
+			try { thePlant.mDead = true; } catch { }
+			try { thePlant.PrepareForReuse(); } catch { }
 		}
 
-		private static bool HasMissingFormCollision(int oldSeed, int newSeed, int oldFormIndex, Dictionary<int, Dictionary<int, int>> formMaps, Dictionary<int, Dictionary<int, string>> missingForms)
+		private static void EvictProjectile(Board theBoard, Projectile theProjectile)
 		{
-			if (oldFormIndex < 0 || missingForms == null || formMaps == null) return false;
-			Dictionary<int, string> missing; if (!missingForms.TryGetValue(oldSeed, out missing) || missing == null || !missing.ContainsKey(oldFormIndex)) return false;
-			Dictionary<int, int> mapped; if (formMaps.TryGetValue(oldSeed, out mapped) && mapped != null && mapped.ContainsKey(oldFormIndex)) return false;
-			ModPlantFormDefinition[] current = ModContentRegistry.GetPlantForms(newSeed);
-			if (current == null || oldFormIndex >= current.Length || current[oldFormIndex] == null) return true;
-			string actualId = current[oldFormIndex].NamespacedId;
-			return !string.IsNullOrEmpty(actualId) && !string.Equals(actualId, missing[oldFormIndex], StringComparison.OrdinalIgnoreCase);
+			if (theBoard == null || theProjectile == null) return;
+			try { theBoard.mProjectiles.Remove(theProjectile); } catch { }
+			try { theProjectile.mDead = true; } catch { }
+			try { theProjectile.PrepareForReuse(); } catch { }
+		}
+
+		private static void EvictZombie(Board theBoard, Zombie theZombie)
+		{
+			if (theBoard == null || theZombie == null) return;
+			List<List<Zombie>> rows = new List<List<Zombie>> { theBoard.mZombiesRow1, theBoard.mZombiesRow2, theBoard.mZombiesRow3, theBoard.mZombiesRow4, theBoard.mZombiesRow5, theBoard.mZombiesRow6 };
+			try { theBoard.mZombies.Remove(theZombie); } catch { }
+			for (int i = 0; i < rows.Count; i++)
+			{
+				if (rows[i] == null) continue;
+				try { rows[i].RemoveAll(delegate(Zombie z) { return object.ReferenceEquals(z, theZombie); }); } catch { }
+			}
+			try { theZombie.mDead = true; } catch { }
+			try { theZombie.PrepareForReuse(); } catch { }
 		}
 
 		internal static void ApplyLoaded(Board theBoard, ModSaveLoadedData theData)

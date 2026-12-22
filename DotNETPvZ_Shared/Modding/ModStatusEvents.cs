@@ -13,8 +13,7 @@ namespace Lawn.Modding
 		private static readonly List<Sub> sApplied = new List<Sub>(), sExpired = new List<Sub>(), sRemoved = new List<Sub>();
 		private static string CallerOwner()
 		{
-			ModOwner active = ModContext.Current ?? ModContext.ResolveOwner(Assembly.GetCallingAssembly());
-			return active != null && !string.IsNullOrEmpty(active.Id) ? active.Id : "unknown";
+			return ModContext.ResolveSubscriberOwner();
 		}
 		private static void Add(List<Sub> list, Delegate handler) { if (handler == null) return; string owner = CallerOwner(); lock (sGate) list.Add(new Sub { Handler = handler, Owner = owner }); }
 		private static void Remove(List<Sub> list, Delegate handler) { if (handler == null) return; lock (sGate) for (int i = list.Count - 1; i >= 0; i--) if (list[i].Handler != null && list[i].Handler.Equals(handler)) list.RemoveAt(i); }

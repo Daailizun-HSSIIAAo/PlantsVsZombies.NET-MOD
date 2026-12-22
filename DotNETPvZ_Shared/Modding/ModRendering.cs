@@ -28,6 +28,33 @@ namespace Lawn.Modding
 		private static Texture2D sWhite;
 		private static Texture2D sGlow;
 		private static int sDepth;
+		// 圆角矩形/描边的白色 alpha 遮罩缓存：同一几何形状只生成一次纹理，绘制时用颜色染色并一次提交。
+		// 没有这层缓存时 ModUIPaint 每个圆角面板/按钮都要逐行 FillRect，而每次 FillRect 都是一次独立的 SpriteBatch 批次。
+		private static readonly Dictionary<ShapeMaskKey, Texture2D> sShapeMasks = new Dictionary<ShapeMaskKey, Texture2D>();
+		private static GraphicsDevice sShapeMaskDevice;
+		private const int MaxCachedShapeMasks = 192;
+		private const int MaxShapeMaskDimension = 2048;
+		private const long MaxShapeMaskPixels = 4L * 1024L * 1024L;
+
+		private struct ShapeMaskKey : IEquatable<ShapeMaskKey>
+		{
+			public int Width, Height, Radius, Thickness;
+			public bool Outline;
+			public bool Equals(ShapeMaskKey o) { return this.Width == o.Width && this.Height == o.Height && this.Radius == o.Radius && this.Thickness == o.Thickness && this.Outline == o.Outline; }
+			public override bool Equals(object obj) { return obj is ShapeMaskKey && this.Equals((ShapeMaskKey)obj); }
+			public override int GetHashCode()
+			{
+				unchecked
+				{
+					int h = this.Width;
+					h = (h * 397) ^ this.Height;
+					h = (h * 397) ^ this.Radius;
+					h = (h * 397) ^ this.Thickness;
+					h = (h * 397) ^ (this.Outline ? 1 : 0);
+					return h;
+				}
+			}
+		}
 
 		internal static void ResetFrame()
 		{
@@ -48,6 +75,12 @@ namespace Lawn.Modding
 		private static void EnsureResources(GraphicsDevice d)
 		{
 			if (sBatch == null || sBatch.GraphicsDevice != d) sBatch = new SpriteBatch(d);
+			if (sShapeMaskDevice != d)
+			{
+				foreach (KeyValuePair<ShapeMaskKey, Texture2D> kv in sShapeMasks) { try { if (kv.Value != null && !kv.Value.IsDisposed) kv.Value.Dispose(); } catch { } }
+				sShapeMasks.Clear();
+				sShapeMaskDevice = d;
+			}
 			if (sWhite == null || sWhite.GraphicsDevice != d)
 			{
 				sWhite = new Texture2D(d, 1, 1, false, SurfaceFormat.Color);
@@ -207,6 +240,81 @@ namespace Lawn.Modding
 					new Vector2(0f, 0.5f), new Vector2(length, width), SpriteEffects.None);
 			}
 			finally { sDepth--; }
+		}
+
+		/// <summary>缓存或生成圆角矩形（实心）或圆角描边的白色遮罩；返回 null 表示尺寸不适合缓存。</summary>
+		private static Texture2D GetShapeMask(GraphicsDevice d, ShapeMaskKey key)
+		{
+			Texture2D cached;
+			if (sShapeMasks.TryGetValue(key, out cached) && cached != null && !cached.IsDisposed) return cached;
+			if (sShapeMasks.Count >= MaxCachedShapeMasks)
+			{
+				// 简单容量保护：形状缓存只用于省去重复逐行绘制，清空后仍可正常工作。
+				foreach (KeyValuePair<ShapeMaskKey, Texture2D> kv in sShapeMasks) { try { if (kv.Value != null && !kv.Value.IsDisposed) kv.Value.Dispose(); } catch { } }
+				sShapeMasks.Clear();
+			}
+			int w = key.Width, h = key.Height, r = Math.Max(0, Math.Min(key.Radius, Math.Min(w, h) / 2));
+			Color[] pixels = new Color[w * h];
+			for (int y = 0; y < h; y++)
+			{
+				int dy = y < r ? r - y - 1 : (y >= h - r ? y - (h - r) : 0);
+				int inset = dy > 0 ? r - (int)Math.Sqrt(Math.Max(0, r * r - dy * dy)) : 0;
+				int left = inset, right = w - inset;
+				if (right <= left) continue;
+				int row = y * w;
+				if (!key.Outline)
+				{
+					for (int x = left; x < right; x++) pixels[row + x] = Color.White;
+				}
+				else
+				{
+					int t = key.Thickness;
+					if (y < t || y >= h - t)
+					{
+						for (int x = left; x < right; x++) pixels[row + x] = Color.White;
+					}
+					else
+					{
+						int tw = Math.Min(t, right - left);
+						for (int x = left; x < left + tw; x++) pixels[row + x] = Color.White;
+						if (right - left > t) for (int x = right - t; x < right; x++) pixels[row + x] = Color.White;
+					}
+				}
+			}
+			Texture2D texture = null;
+			try
+			{
+				texture = new Texture2D(d, w, h, false, SurfaceFormat.Color);
+				texture.SetData(pixels);
+				sShapeMasks[key] = texture;
+				return texture;
+			}
+			catch (Exception ex)
+			{
+				if (texture != null) { try { texture.Dispose(); } catch { } }
+				// 失败时不缓存，交给调用方回退逐行绘制；日志只记录一次避免刷屏。
+				if (!sShapeMaskFailedLogged) { sShapeMaskFailedLogged = true; Log("rounded mask unavailable: " + ex.Message); }
+				return null;
+			}
+		}
+		private static bool sShapeMaskFailedLogged;
+
+		/// <summary>用一张缓存遮罩纹理一次绘制整个圆角矩形/描边。返回 false 时调用方回退旧的逐行路径。</summary>
+		internal static bool FillRoundedShape(int x, int y, int w, int h, int radius, int thickness, bool outline, Color tint)
+		{
+			if (w <= 0 || h <= 0) return true;
+			if (tint.A == 0) return true;
+			if (w > MaxShapeMaskDimension || h > MaxShapeMaskDimension || (long)w * h > MaxShapeMaskPixels) return false;
+			GraphicsDevice d = Device;
+			if (d == null || d.IsDisposed) return true;
+			EnsureResources(d);
+			ShapeMaskKey key = new ShapeMaskKey { Width = w, Height = h, Radius = Math.Max(0, Math.Min(radius, Math.Min(w, h) / 2)), Thickness = thickness, Outline = outline };
+			Texture2D mask = GetShapeMask(d, key);
+			if (mask == null) return false;
+			sDepth++;
+			try { DrawCore(mask, new Vector2(x, y), null, tint, 0f, Vector2.Zero, Vector2.One, SpriteEffects.None); }
+			finally { sDepth--; }
+			return true;
 		}
 
 		internal static bool DrawArt(string artId, int x, int y, SexyColor tint, float rotation, bool mirrorX, bool mirrorY, int frameIndex, int stretchedWidth = 0, int stretchedHeight = 0, bool stretched = false)
@@ -394,6 +502,23 @@ namespace Lawn.Modding
 			if (font == null) { Log("font not registered: " + fontId); return; }
 			Lawn.Loc_Font previousLocalizeFont = Lawn.Loc_Font.kArial;
 			bool switchedLocalizeFont = false;
+			int oldTransX = g.mTransX, oldTransY = g.mTransY;
+			TRect oldClipRect = g.mClipRect;
+			bool pushedTransform = false;
+			GraphicsDevice device = g.GraphicsDevice;
+			RasterizerState oldRaster = null;
+			BlendState oldBlend = null;
+			Rectangle oldScissor = Rectangle.Empty;
+			try
+			{
+				if (device != null && !device.IsDisposed)
+				{
+					oldRaster = device.RasterizerState;
+					oldBlend = device.BlendState;
+					oldScissor = device.ScissorRectangle;
+				}
+			}
+			catch { }
 			try
 			{
 				if (GlobalStaticVars.mGlobalContent != null)
@@ -402,11 +527,68 @@ namespace Lawn.Modding
 					GlobalStaticVars.mGlobalContent.SetLocalizeFont(Lawn.Loc_Font.kArial);
 					switchedLocalizeFont = true;
 				}
+				// UI-06：文本不再绕过 MOD 裁剪栈与复合变换。把逻辑裁剪框映射到文本后端的原生 scissor 区域，
+				// 并把当前逻辑矩阵压入 Graphics 变换栈；TodCommon 的 g.mTransX/Y 偏移在本次绘制内清零，
+				// 与图元批处理保持完全相同的坐标系。异常/结束后可靠恢复原生状态。
+				int baseX = oldClipRect.mX, baseY = oldClipRect.mY, baseW = oldClipRect.mWidth, baseH = oldClipRect.mHeight;
+				if (baseW <= 0 || baseH <= 0)
+				{
+					baseX = 0; baseY = 0; baseW = Math.Max(1, ModDrawApi.ScreenWidth); baseH = Math.Max(1, ModDrawApi.ScreenHeight);
+				}
+				int clipLeft = baseX, clipTop = baseY, clipRight = baseX + baseW, clipBottom = baseY + baseH;
+				if (sState.HasClip)
+				{
+					Rectangle c = sState.Clip;
+					if (c.Width <= 0 || c.Height <= 0)
+					{
+						clipLeft = clipTop = clipRight = clipBottom = 0;
+					}
+					else
+					{
+						Vector2 p0 = Vector2.Transform(new Vector2(c.Left, c.Top), sState.Matrix);
+						Vector2 p1 = Vector2.Transform(new Vector2(c.Right, c.Top), sState.Matrix);
+						Vector2 p2 = Vector2.Transform(new Vector2(c.Left, c.Bottom), sState.Matrix);
+						Vector2 p3 = Vector2.Transform(new Vector2(c.Right, c.Bottom), sState.Matrix);
+						int minX = (int)Math.Floor(Math.Min(Math.Min(p0.X, p1.X), Math.Min(p2.X, p3.X)));
+						int maxX = (int)Math.Ceiling(Math.Max(Math.Max(p0.X, p1.X), Math.Max(p2.X, p3.X)));
+						int minY = (int)Math.Floor(Math.Min(Math.Min(p0.Y, p1.Y), Math.Min(p2.Y, p3.Y)));
+						int maxY = (int)Math.Ceiling(Math.Max(Math.Max(p0.Y, p1.Y), Math.Max(p2.Y, p3.Y)));
+						clipLeft = Math.Max(clipLeft, minX); clipTop = Math.Max(clipTop, minY);
+						clipRight = Math.Min(clipRight, maxX); clipBottom = Math.Min(clipBottom, maxY);
+					}
+				}
+				if (clipRight <= clipLeft || clipBottom <= clipTop) g.mClipRect = new TRect(0, 0, 0, 0);
+				else g.mClipRect = new TRect(clipLeft, clipTop, clipRight - clipLeft, clipBottom - clipTop);
+				g.mTransX = 0; g.mTransY = 0;
+				if (!sState.Matrix.Equals(Matrix.Identity))
+				{
+					SexyTransform2D st = new SexyTransform2D(sState.Matrix);
+					// concatenate=false：文本后端与 ModRendering 图元一样只使用 MOD 逻辑矩阵，不叠加引擎内部暂时变换。
+					g.pushTransform(ref st, false);
+					pushedTransform = true;
+				}
 				TodCommon.TodDrawString(g, text, x, y, font, color, justification, scale);
 			}
 			catch (Exception ex) { Log("text draw failed: " + ex.Message); }
 			finally
 			{
+				try
+				{
+					if (pushedTransform) g.popTransform();
+					g.mClipRect = oldClipRect;
+					g.mTransX = oldTransX; g.mTransY = oldTransY;
+				}
+				catch { }
+				try
+				{
+					if (device != null && !device.IsDisposed)
+					{
+						device.ScissorRectangle = oldScissor;
+						device.RasterizerState = oldRaster;
+						device.BlendState = oldBlend;
+					}
+				}
+				catch { }
 				// 渲染单个 MOD 文本的临时本地化字体切换不得泄漏为全局永久状态，异常路径也恢复先前 Loc_Font。
 				if (switchedLocalizeFont) { try { GlobalStaticVars.mGlobalContent.SetLocalizeFont(previousLocalizeFont); } catch { } }
 			}

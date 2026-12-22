@@ -108,6 +108,14 @@ namespace Lawn.Modding
 				if (key >= 32 && key <= 126) { if (!editing) { list.EditingFilter = true; } list.SetFilter(f + (char)key); return true; }
 				return false;
 			};
+			w.OnTextInput = delegate(string text)
+			{
+				if (string.IsNullOrEmpty(text)) return false;
+				list.EditingFilter = true;
+				list.SetFilter((list.Filter ?? string.Empty) + text);
+				return true;
+			};
+			w.OnBlur = delegate(ModCustomWidget c, ModUIPointerEvent e) { list.EditingFilter = false; ModTextInputApi.Stop(); };
 			w.OnDraw = delegate(ModCustomWidget c, ModDrawContext d)
 			{
 				ModUIRect r = c.Rect; ModUIPaint.RoundedRect(r, th.CornerRadius, th.PanelBackground); ModUIPaint.RoundedOutline(r, th.CornerRadius, c.IsFocused ? th.BorderHover : th.Border); string font = spec.FontId ?? th.FontId; int fh = ModDrawApi.MeasureTextHeight(font);

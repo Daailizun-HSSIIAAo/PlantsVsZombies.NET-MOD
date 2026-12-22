@@ -84,6 +84,8 @@ namespace Lawn.Modding
 			public long Id;
 			public Action<ModDynamicHookArgs> Handler;
 			public Assembly Owner;
+			/// <summary>注册发起时的真实 MOD Owner（含随包辅助 DLL / 共享工具包回调）。</summary>
+			public string OwnerId;
 		}
 
 		private sealed class Slot
@@ -162,6 +164,7 @@ namespace Lawn.Modding
 			entry.Handler = theHandler;
 			Type declaring = theHandler.Method.DeclaringType;
 			entry.Owner = declaring != null ? declaring.Assembly : null;
+			entry.OwnerId = ModContext.ResolveSubscriberOwner();
 			lock (sSync)
 			{
 				Dictionary<int, Slot> old = sSlots;
@@ -278,6 +281,31 @@ namespace Lawn.Modding
 			}
 		}
 
+		/// <summary>按真实 Owner 清理全部动态 Hook（含随包辅助 DLL / 共享工具包声明、由该 MOD 发起注册的委托）。</summary>
+		internal static int RemoveHandlersByOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId) || !HasAny) return 0;
+			int removed = 0;
+			lock (sSync)
+			{
+				Dictionary<int, Slot> old = sSlots;
+				Dictionary<int, Slot> copy = new Dictionary<int, Slot>();
+				foreach (KeyValuePair<int, Slot> pair in old)
+				{
+					Slot slot = pair.Value;
+					int n = slot.Prefix.RemoveAll(delegate(Entry e) { return string.Equals(e.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase); });
+					n += slot.Postfix.RemoveAll(delegate(Entry e) { return string.Equals(e.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase); });
+					removed += n;
+					slot.PrefixSnapshot = slot.Prefix.ToArray();
+					slot.PostfixSnapshot = slot.Postfix.ToArray();
+					if (slot.PrefixSnapshot.Length > 0 || slot.PostfixSnapshot.Length > 0) copy[pair.Key] = slot;
+				}
+				sSlots = copy;
+				HasAny = copy.Count > 0;
+			}
+			return removed;
+		}
+
 		// ================= 注入 IL 调用的桥入口 =================
 
 		/// <summary>Prefix 桥：返回 false 表示取消原方法。</summary>
@@ -304,7 +332,7 @@ namespace Lawn.Modding
 				ModDynamicHookArgs stateBackup = new ModDynamicHookArgs { HookName = ctx.HookName, Instance = ctx.Instance, Args = ctx.Args, Result = ctx.Result, Canceled = ctx.Canceled };
 				try
 				{
-					string dynOwner = ResolveOwnerId(entries[i].Owner);
+					string dynOwner = ResolveEntryOwner(entries[i]);
 					if (!string.IsNullOrEmpty(dynOwner)) { using (ModContext.Activate(new ModOwner(dynOwner, dynOwner, entries[i].Owner))) entries[i].Handler(ctx); }
 					else entries[i].Handler(ctx);
 				}
@@ -344,7 +372,7 @@ namespace Lawn.Modding
 				ModDynamicHookArgs stateBackup = new ModDynamicHookArgs { HookName = ctx.HookName, Instance = ctx.Instance, Args = ctx.Args, Result = ctx.Result };
 				try
 				{
-					string dynOwner = ResolveOwnerId(entries[i].Owner);
+					string dynOwner = ResolveEntryOwner(entries[i]);
 					if (!string.IsNullOrEmpty(dynOwner)) { using (ModContext.Activate(new ModOwner(dynOwner, dynOwner, entries[i].Owner))) entries[i].Handler(ctx); }
 					else entries[i].Handler(ctx);
 				}
@@ -371,6 +399,13 @@ namespace Lawn.Modding
 			if (theAssembly == null) return null;
 			try { foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates()) if (st != null && st.Assembly == theAssembly && st.Info != null) return st.Info.Id; } catch { }
 			return null;
+		}
+
+		private static string ResolveEntryOwner(Entry theEntry)
+		{
+			if (theEntry == null) return null;
+			if (!string.IsNullOrEmpty(theEntry.OwnerId) && !string.Equals(theEntry.OwnerId, "unknown", StringComparison.OrdinalIgnoreCase)) return theEntry.OwnerId;
+			return ResolveOwnerId(theEntry.Owner);
 		}
 	}
 }

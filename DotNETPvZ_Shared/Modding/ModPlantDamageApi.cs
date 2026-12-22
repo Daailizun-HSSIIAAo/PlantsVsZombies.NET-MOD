@@ -54,7 +54,7 @@ namespace Lawn.Modding
 		private static readonly ModOwnedEvent<Action<ModPlantDamageContext>> sTakingDamage = new ModOwnedEvent<Action<ModPlantDamageContext>>();
 		public static event Action<ModPlantDamageContext> PlantTakingDamage
 		{
-			add { ModOwner o = ModContext.Current ?? ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()); sTakingDamage.Add(value, o != null ? o.Id : "unknown"); }
+			add { sTakingDamage.Add(value, ModContext.ResolveSubscriberOwner()); }
 			remove { sTakingDamage.Remove(value); }
 		}
 		public static int RemoveHandlersByOwner(string ownerId) { return sTakingDamage.RemoveByOwner(ownerId); }

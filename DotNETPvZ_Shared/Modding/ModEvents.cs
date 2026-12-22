@@ -179,96 +179,241 @@ namespace Lawn.Modding
 	{
 		// —— 应用/输入/UI ——
 		/// <summary>每逻辑帧一次。</summary>
-		public static event EventHandler<ModFrameEventArgs> UpdateFrame;
+		private static readonly ModOwnedEvent<EventHandler<ModFrameEventArgs>> sUpdateFrame = new ModOwnedEvent<EventHandler<ModFrameEventArgs>>();
+		public static event EventHandler<ModFrameEventArgs> UpdateFrame
+		{
+			add { sUpdateFrame.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sUpdateFrame.Remove(value); }
+		}
 
 		/// <summary>按键按下（键派发给 Widget 之前通知；仅观察，不消费按键）。</summary>
-		public static event EventHandler<ModKeyEventArgs> KeyPressed;
+		private static readonly ModOwnedEvent<EventHandler<ModKeyEventArgs>> sKeyPressed = new ModOwnedEvent<EventHandler<ModKeyEventArgs>>();
+		public static event EventHandler<ModKeyEventArgs> KeyPressed
+		{
+			add { sKeyPressed.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sKeyPressed.Remove(value); }
+		}
 
 		/// <summary>阳光数量变化。</summary>
-		public static event EventHandler<ModSunEventArgs> SunChanged;
+		private static readonly ModOwnedEvent<EventHandler<ModSunEventArgs>> sSunChanged = new ModOwnedEvent<EventHandler<ModSunEventArgs>>();
+		public static event EventHandler<ModSunEventArgs> SunChanged
+		{
+			add { sSunChanged.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sSunChanged.Remove(value); }
+		}
 
 		/// <summary>每绘制帧一次（Widget 绘制之后、EndFrame 之前；可在此绘制覆盖层）。</summary>
-		public static event EventHandler<ModDrawEventArgs> UIDraw;
+		private static readonly ModOwnedEvent<EventHandler<ModDrawEventArgs>> sUIDraw = new ModOwnedEvent<EventHandler<ModDrawEventArgs>>();
+		public static event EventHandler<ModDrawEventArgs> UIDraw
+		{
+			add { sUIDraw.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sUIDraw.Remove(value); }
+		}
 
 		/// <summary>全部 MOD 加载/补丁应用完成后一次。</summary>
-		public static event EventHandler<ModsLoadedEventArgs> ModsLoaded;
+		private static readonly ModOwnedEvent<EventHandler<ModsLoadedEventArgs>> sModsLoaded = new ModOwnedEvent<EventHandler<ModsLoadedEventArgs>>();
+		public static event EventHandler<ModsLoadedEventArgs> ModsLoaded
+		{
+			add { sModsLoaded.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sModsLoaded.Remove(value); }
+		}
 
 		/// <summary>某个 MOD 即将被卸载（热重载/关闭），旧程序集仍可执行清理入口。</summary>
-		public static event EventHandler<ModLifecycleEventArgs> ModUnloading;
+		private static readonly ModOwnedEvent<EventHandler<ModLifecycleEventArgs>> sModUnloading = new ModOwnedEvent<EventHandler<ModLifecycleEventArgs>>();
+		public static event EventHandler<ModLifecycleEventArgs> ModUnloading
+		{
+			add { sModUnloading.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sModUnloading.Remove(value); }
+		}
 
 		/// <summary>某个 MOD 热重载完成后（旧实例卸载 + 新版本加载/打补丁/入口调用）。</summary>
-		public static event EventHandler<ModLifecycleEventArgs> ModReloaded;
+		private static readonly ModOwnedEvent<EventHandler<ModLifecycleEventArgs>> sModReloaded = new ModOwnedEvent<EventHandler<ModLifecycleEventArgs>>();
+		public static event EventHandler<ModLifecycleEventArgs> ModReloaded
+		{
+			add { sModReloaded.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sModReloaded.Remove(value); }
+		}
 
 		// —— 关卡/波次 ——
 		/// <summary>关卡开始（Board.StartLevel 入口）。</summary>
-		public static event EventHandler<ModBoardEventArgs> LevelStarted;
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sLevelStarted = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		public static event EventHandler<ModBoardEventArgs> LevelStarted
+		{
+			add { sLevelStarted.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sLevelStarted.Remove(value); }
+		}
 
 		/// <summary>读档完成：Board.LoadFromFile 已还原实体、MOD 数据、系统内置 mMod* 字段并修复 nextId 后触发（不走 LevelStarted）。</summary>
-		public static event EventHandler<ModBoardEventArgs> LevelLoaded;
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sLevelLoaded = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		public static event EventHandler<ModBoardEventArgs> LevelLoaded
+		{
+			add { sLevelLoaded.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sLevelLoaded.Remove(value); }
+		}
 
 		/// <summary>一波僵尸开始生成（Wave 为 mCurrentWave 快照）。</summary>
-		public static event EventHandler<ModBoardEventArgs> WaveStarted;
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sWaveStarted = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		public static event EventHandler<ModBoardEventArgs> WaveStarted
+		{
+			add { sWaveStarted.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sWaveStarted.Remove(value); }
+		}
 
 		/// <summary>关卡胜利。</summary>
-		public static event EventHandler<ModBoardEventArgs> LevelWon;
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sLevelWon = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		public static event EventHandler<ModBoardEventArgs> LevelWon
+		{
+			add { sLevelWon.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sLevelWon.Remove(value); }
+		}
 
 		/// <summary>关卡失败（僵尸进屋）。</summary>
-		public static event EventHandler<ModBoardEventArgs> LevelLost;
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sLevelLost = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		public static event EventHandler<ModBoardEventArgs> LevelLost
+		{
+			add { sLevelLost.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sLevelLost.Remove(value); }
+		}
 
 		// —— 植物 ——
 		/// <summary>植物种下。</summary>
-		public static event EventHandler<ModPlantEventArgs> PlantAdded;
+		private static readonly ModOwnedEvent<EventHandler<ModPlantEventArgs>> sPlantAdded = new ModOwnedEvent<EventHandler<ModPlantEventArgs>>();
+		public static event EventHandler<ModPlantEventArgs> PlantAdded
+		{
+			add { sPlantAdded.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sPlantAdded.Remove(value); }
+		}
 
 		/// <summary>植物死亡（mDead 刚被置位）。</summary>
-		public static event EventHandler<ModPlantEventArgs> PlantDied;
+		private static readonly ModOwnedEvent<EventHandler<ModPlantEventArgs>> sPlantDied = new ModOwnedEvent<EventHandler<ModPlantEventArgs>>();
+		public static event EventHandler<ModPlantEventArgs> PlantDied
+		{
+			add { sPlantDied.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sPlantDied.Remove(value); }
+		}
 
 		/// <summary>植物从棋盘移除（对象回收前）。</summary>
-		public static event EventHandler<ModPlantEventArgs> PlantRemoved;
+		private static readonly ModOwnedEvent<EventHandler<ModPlantEventArgs>> sPlantRemoved = new ModOwnedEvent<EventHandler<ModPlantEventArgs>>();
+		public static event EventHandler<ModPlantEventArgs> PlantRemoved
+		{
+			add { sPlantRemoved.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sPlantRemoved.Remove(value); }
+		}
 
 		/// <summary>植物每 tick 更新后。</summary>
-		public static event EventHandler<ModPlantEventArgs> PlantUpdated;
+		private static readonly ModOwnedEvent<EventHandler<ModPlantEventArgs>> sPlantUpdated = new ModOwnedEvent<EventHandler<ModPlantEventArgs>>();
+		public static event EventHandler<ModPlantEventArgs> PlantUpdated
+		{
+			add { sPlantUpdated.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sPlantUpdated.Remove(value); }
+		}
 
 		/// <summary>植物形态切换后（ModContentRegistry 驱动；携带旧/新形态序号与名称）。</summary>
-		public static event EventHandler<ModPlantFormChangedEventArgs> PlantFormChanged;
+		private static readonly ModOwnedEvent<EventHandler<ModPlantFormChangedEventArgs>> sPlantFormChanged = new ModOwnedEvent<EventHandler<ModPlantFormChangedEventArgs>>();
+		public static event EventHandler<ModPlantFormChangedEventArgs> PlantFormChanged
+		{
+			add { sPlantFormChanged.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sPlantFormChanged.Remove(value); }
+		}
 
 		/// <summary>植物完成一轮阳光生产后；可设 BonusSunDrops 追加额外阳光（原版/自定义均生效）。</summary>
-		public static event EventHandler<ModPlantProducedSunEventArgs> PlantProducedSun;
+		private static readonly ModOwnedEvent<EventHandler<ModPlantProducedSunEventArgs>> sPlantProducedSun = new ModOwnedEvent<EventHandler<ModPlantProducedSunEventArgs>>();
+		public static event EventHandler<ModPlantProducedSunEventArgs> PlantProducedSun
+		{
+			add { sPlantProducedSun.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sPlantProducedSun.Remove(value); }
+		}
 
 		// —— 僵尸 ——
 		/// <summary>僵尸生成加入棋盘。</summary>
-		public static event EventHandler<ModZombieEventArgs> ZombieAdded;
+		private static readonly ModOwnedEvent<EventHandler<ModZombieEventArgs>> sZombieAdded = new ModOwnedEvent<EventHandler<ModZombieEventArgs>>();
+		public static event EventHandler<ModZombieEventArgs> ZombieAdded
+		{
+			add { sZombieAdded.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sZombieAdded.Remove(value); }
+		}
 
 		/// <summary>僵尸受到伤害调用。</summary>
-		public static event EventHandler<ModZombieDamagedEventArgs> ZombieDamaged;
+		private static readonly ModOwnedEvent<EventHandler<ModZombieDamagedEventArgs>> sZombieDamaged = new ModOwnedEvent<EventHandler<ModZombieDamagedEventArgs>>();
+		public static event EventHandler<ModZombieDamagedEventArgs> ZombieDamaged
+		{
+			add { sZombieDamaged.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sZombieDamaged.Remove(value); }
+		}
 
 		/// <summary>僵尸死亡（mDead 刚被置位）。</summary>
-		public static event EventHandler<ModZombieEventArgs> ZombieDied;
+		private static readonly ModOwnedEvent<EventHandler<ModZombieEventArgs>> sZombieDied = new ModOwnedEvent<EventHandler<ModZombieEventArgs>>();
+		public static event EventHandler<ModZombieEventArgs> ZombieDied
+		{
+			add { sZombieDied.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sZombieDied.Remove(value); }
+		}
 
 		/// <summary>僵尸从棋盘移除（对象回收前）。</summary>
-		public static event EventHandler<ModZombieEventArgs> ZombieRemoved;
+		private static readonly ModOwnedEvent<EventHandler<ModZombieEventArgs>> sZombieRemoved = new ModOwnedEvent<EventHandler<ModZombieEventArgs>>();
+		public static event EventHandler<ModZombieEventArgs> ZombieRemoved
+		{
+			add { sZombieRemoved.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sZombieRemoved.Remove(value); }
+		}
 
 		/// <summary>僵尸每 tick 更新后。</summary>
-		public static event EventHandler<ModZombieEventArgs> ZombieUpdated;
+		private static readonly ModOwnedEvent<EventHandler<ModZombieEventArgs>> sZombieUpdated = new ModOwnedEvent<EventHandler<ModZombieEventArgs>>();
+		public static event EventHandler<ModZombieEventArgs> ZombieUpdated
+		{
+			add { sZombieUpdated.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sZombieUpdated.Remove(value); }
+		}
 
 		// —— 子弹 ——
 		/// <summary>子弹发射/加入棋盘。</summary>
-		public static event EventHandler<ModProjectileEventArgs> ProjectileAdded;
+		private static readonly ModOwnedEvent<EventHandler<ModProjectileEventArgs>> sProjectileAdded = new ModOwnedEvent<EventHandler<ModProjectileEventArgs>>();
+		public static event EventHandler<ModProjectileEventArgs> ProjectileAdded
+		{
+			add { sProjectileAdded.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sProjectileAdded.Remove(value); }
+		}
 
 		/// <summary>子弹命中僵尸（伤害结算后、Die 前；TargetZombie 可能为 null）。</summary>
-		public static event EventHandler<ModProjectileEventArgs> ProjectileHit;
+		private static readonly ModOwnedEvent<EventHandler<ModProjectileEventArgs>> sProjectileHit = new ModOwnedEvent<EventHandler<ModProjectileEventArgs>>();
+		public static event EventHandler<ModProjectileEventArgs> ProjectileHit
+		{
+			add { sProjectileHit.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sProjectileHit.Remove(value); }
+		}
 
 		/// <summary>子弹从棋盘移除（对象回收前）。</summary>
-		public static event EventHandler<ModProjectileEventArgs> ProjectileRemoved;
+		private static readonly ModOwnedEvent<EventHandler<ModProjectileEventArgs>> sProjectileRemoved = new ModOwnedEvent<EventHandler<ModProjectileEventArgs>>();
+		public static event EventHandler<ModProjectileEventArgs> ProjectileRemoved
+		{
+			add { sProjectileRemoved.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sProjectileRemoved.Remove(value); }
+		}
 
 		/// <summary>子弹每 tick 更新后。</summary>
-		public static event EventHandler<ModProjectileEventArgs> ProjectileUpdated;
+		private static readonly ModOwnedEvent<EventHandler<ModProjectileEventArgs>> sProjectileUpdated = new ModOwnedEvent<EventHandler<ModProjectileEventArgs>>();
+		public static event EventHandler<ModProjectileEventArgs> ProjectileUpdated
+		{
+			add { sProjectileUpdated.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sProjectileUpdated.Remove(value); }
+		}
 
 		// —— 金币/阳光 ——
 		/// <summary>金币/阳光加入棋盘。</summary>
-		public static event EventHandler<ModCoinEventArgs> CoinAdded;
+		private static readonly ModOwnedEvent<EventHandler<ModCoinEventArgs>> sCoinAdded = new ModOwnedEvent<EventHandler<ModCoinEventArgs>>();
+		public static event EventHandler<ModCoinEventArgs> CoinAdded
+		{
+			add { sCoinAdded.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sCoinAdded.Remove(value); }
+		}
 
 		/// <summary>金币/阳光从棋盘移除。</summary>
-		public static event EventHandler<ModCoinEventArgs> CoinRemoved;
+		private static readonly ModOwnedEvent<EventHandler<ModCoinEventArgs>> sCoinRemoved = new ModOwnedEvent<EventHandler<ModCoinEventArgs>>();
+		public static event EventHandler<ModCoinEventArgs> CoinRemoved
+		{
+			add { sCoinRemoved.Add(value, ModContext.ResolveSubscriberOwner()); }
+			remove { sCoinRemoved.Remove(value); }
+		}
 
 		/// <summary>累计被隔离的订阅者异常数（调试用）。</summary>
 		public static int IsolatedExceptionCount;
@@ -278,48 +423,48 @@ namespace Lawn.Modding
 		{
 			get
 			{
-				return UpdateFrame != null || KeyPressed != null || SunChanged != null || UIDraw != null || ModsLoaded != null
-					|| ModUnloading != null || ModReloaded != null
-					|| LevelStarted != null || LevelLoaded != null || WaveStarted != null || LevelWon != null || LevelLost != null
-					|| PlantAdded != null || PlantDied != null || PlantRemoved != null || PlantUpdated != null || PlantFormChanged != null || PlantProducedSun != null
-					|| ZombieAdded != null || ZombieDamaged != null || ZombieDied != null || ZombieRemoved != null || ZombieUpdated != null
-					|| ProjectileAdded != null || ProjectileHit != null || ProjectileRemoved != null || ProjectileUpdated != null
-					|| CoinAdded != null || CoinRemoved != null;
+				return sUpdateFrame.Count > 0 || sKeyPressed.Count > 0 || sSunChanged.Count > 0 || sUIDraw.Count > 0 || sModsLoaded.Count > 0
+					|| sModUnloading.Count > 0 || sModReloaded.Count > 0
+					|| sLevelStarted.Count > 0 || sLevelLoaded.Count > 0 || sWaveStarted.Count > 0 || sLevelWon.Count > 0 || sLevelLost.Count > 0
+					|| sPlantAdded.Count > 0 || sPlantDied.Count > 0 || sPlantRemoved.Count > 0 || sPlantUpdated.Count > 0 || sPlantFormChanged.Count > 0 || sPlantProducedSun.Count > 0
+					|| sZombieAdded.Count > 0 || sZombieDamaged.Count > 0 || sZombieDied.Count > 0 || sZombieRemoved.Count > 0 || sZombieUpdated.Count > 0
+					|| sProjectileAdded.Count > 0 || sProjectileHit.Count > 0 || sProjectileRemoved.Count > 0 || sProjectileUpdated.Count > 0
+					|| sCoinAdded.Count > 0 || sCoinRemoved.Count > 0;
 			}
 		}
 
 		public static void RaiseUpdateFrame(int theFrameCount)
 		{
-			EventHandler<ModFrameEventArgs> handler = UpdateFrame;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sUpdateFrame.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, new ModFrameEventArgs { FrameCount = theFrameCount });
+			SafeInvoke(handler, new ModFrameEventArgs { FrameCount = theFrameCount });
 		}
 
 		/// <summary>派发按键事件；返回是否有订阅者消费了该按键（仅观察，不消费）。</summary>
 		public static bool RaiseKeyPressed(int theKeyCode)
 		{
 			if (ModUIApi.HandleKey(theKeyCode)) return true;
-			EventHandler<ModKeyEventArgs> handler = KeyPressed;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sKeyPressed.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return false;
 			}
 			ModKeyEventArgs args = new ModKeyEventArgs { KeyCode = theKeyCode };
-			SafeInvoke(handler, null, args);
+			SafeInvoke(handler, args);
 			return args.Handled;
 		}
 
 		public static void RaiseSunChanged(int theOldSun, int theNewSun)
 		{
-			EventHandler<ModSunEventArgs> handler = SunChanged;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sSunChanged.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, new ModSunEventArgs { OldSun = theOldSun, NewSun = theNewSun });
+			SafeInvoke(handler, new ModSunEventArgs { OldSun = theOldSun, NewSun = theNewSun });
 		}
 
 		public static void RaiseUIDraw(object theGraphics, GameTime theGameTime)
@@ -339,10 +484,10 @@ namespace Lawn.Modding
 				float dt = theGameTime != null ? (float)theGameTime.ElapsedGameTime.TotalSeconds : 0f;
 				ModEffects.Advance(dt);
 				ModEffects.DrawAll();
-				EventHandler<ModDrawEventArgs> handler = UIDraw;
-				if (handler != null)
+				KeyValuePair<Delegate, string>[] handler = sUIDraw.SnapshotOwnedDelegates();
+				if (handler.Length > 0)
 				{
-					SafeInvoke(handler, null, new ModDrawEventArgs { Graphics = theGraphics, GameTime = theGameTime });
+					SafeInvoke(handler, new ModDrawEventArgs { Graphics = theGraphics, GameTime = theGameTime });
 				}
 				ModUIApi.DrawAll(theGraphics);
 			}
@@ -355,32 +500,32 @@ namespace Lawn.Modding
 
 		public static void RaiseModsLoaded(IReadOnlyList<ModInfo> theMods)
 		{
-			EventHandler<ModsLoadedEventArgs> handler = ModsLoaded;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sModsLoaded.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, new ModsLoadedEventArgs { Mods = theMods });
+			SafeInvoke(handler, new ModsLoadedEventArgs { Mods = theMods });
 		}
 
 		internal static void RaiseModUnloading(ModInfo theMod)
 		{
-			EventHandler<ModLifecycleEventArgs> handler = ModUnloading;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sModUnloading.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, new ModLifecycleEventArgs { Mod = theMod });
+			SafeInvoke(handler, new ModLifecycleEventArgs { Mod = theMod });
 		}
 
 		internal static void RaiseModReloaded(ModInfo theMod, bool theSuccess, string theError)
 		{
-			EventHandler<ModLifecycleEventArgs> handler = ModReloaded;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sModReloaded.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, new ModLifecycleEventArgs { Mod = theMod, Success = theSuccess, Error = theError });
+			SafeInvoke(handler, new ModLifecycleEventArgs { Mod = theMod, Success = theSuccess, Error = theError });
 		}
 
 		/// <summary>
@@ -389,114 +534,127 @@ namespace Lawn.Modding
 		/// </summary>
 		internal static void RemoveHandlersFromAssembly(System.Reflection.Assembly theAssembly)
 		{
-			if (theAssembly == null)
-			{
-				return;
-			}
-			UpdateFrame = WithoutAssembly(UpdateFrame, theAssembly);
-			KeyPressed = WithoutAssembly(KeyPressed, theAssembly);
-			SunChanged = WithoutAssembly(SunChanged, theAssembly);
-			UIDraw = WithoutAssembly(UIDraw, theAssembly);
-			ModsLoaded = WithoutAssembly(ModsLoaded, theAssembly);
-			ModUnloading = WithoutAssembly(ModUnloading, theAssembly);
-			ModReloaded = WithoutAssembly(ModReloaded, theAssembly);
-			LevelStarted = WithoutAssembly(LevelStarted, theAssembly);
-			LevelLoaded = WithoutAssembly(LevelLoaded, theAssembly);
-			WaveStarted = WithoutAssembly(WaveStarted, theAssembly);
-			LevelWon = WithoutAssembly(LevelWon, theAssembly);
-			LevelLost = WithoutAssembly(LevelLost, theAssembly);
-			PlantAdded = WithoutAssembly(PlantAdded, theAssembly);
-			PlantDied = WithoutAssembly(PlantDied, theAssembly);
-			PlantRemoved = WithoutAssembly(PlantRemoved, theAssembly);
-			PlantUpdated = WithoutAssembly(PlantUpdated, theAssembly);
-			PlantFormChanged = WithoutAssembly(PlantFormChanged, theAssembly);
-			PlantProducedSun = WithoutAssembly(PlantProducedSun, theAssembly);
-			ZombieAdded = WithoutAssembly(ZombieAdded, theAssembly);
-			ZombieDamaged = WithoutAssembly(ZombieDamaged, theAssembly);
-			ZombieDied = WithoutAssembly(ZombieDied, theAssembly);
-			ZombieRemoved = WithoutAssembly(ZombieRemoved, theAssembly);
-			ZombieUpdated = WithoutAssembly(ZombieUpdated, theAssembly);
-			ProjectileAdded = WithoutAssembly(ProjectileAdded, theAssembly);
-			ProjectileHit = WithoutAssembly(ProjectileHit, theAssembly);
-			ProjectileRemoved = WithoutAssembly(ProjectileRemoved, theAssembly);
-			ProjectileUpdated = WithoutAssembly(ProjectileUpdated, theAssembly);
-			CoinAdded = WithoutAssembly(CoinAdded, theAssembly);
-			CoinRemoved = WithoutAssembly(CoinRemoved, theAssembly);
+			if (theAssembly == null) return;
+			sUpdateFrame.RemoveByAssembly(theAssembly);
+			sKeyPressed.RemoveByAssembly(theAssembly);
+			sSunChanged.RemoveByAssembly(theAssembly);
+			sUIDraw.RemoveByAssembly(theAssembly);
+			sModsLoaded.RemoveByAssembly(theAssembly);
+			sModUnloading.RemoveByAssembly(theAssembly);
+			sModReloaded.RemoveByAssembly(theAssembly);
+			sLevelStarted.RemoveByAssembly(theAssembly);
+			sLevelLoaded.RemoveByAssembly(theAssembly);
+			sWaveStarted.RemoveByAssembly(theAssembly);
+			sLevelWon.RemoveByAssembly(theAssembly);
+			sLevelLost.RemoveByAssembly(theAssembly);
+			sPlantAdded.RemoveByAssembly(theAssembly);
+			sPlantDied.RemoveByAssembly(theAssembly);
+			sPlantRemoved.RemoveByAssembly(theAssembly);
+			sPlantUpdated.RemoveByAssembly(theAssembly);
+			sPlantFormChanged.RemoveByAssembly(theAssembly);
+			sPlantProducedSun.RemoveByAssembly(theAssembly);
+			sZombieAdded.RemoveByAssembly(theAssembly);
+			sZombieDamaged.RemoveByAssembly(theAssembly);
+			sZombieDied.RemoveByAssembly(theAssembly);
+			sZombieRemoved.RemoveByAssembly(theAssembly);
+			sZombieUpdated.RemoveByAssembly(theAssembly);
+			sProjectileAdded.RemoveByAssembly(theAssembly);
+			sProjectileHit.RemoveByAssembly(theAssembly);
+			sProjectileRemoved.RemoveByAssembly(theAssembly);
+			sProjectileUpdated.RemoveByAssembly(theAssembly);
+			sCoinAdded.RemoveByAssembly(theAssembly);
+			sCoinRemoved.RemoveByAssembly(theAssembly);
 		}
 
-		private static EventHandler<TEventArgs> WithoutAssembly<TEventArgs>(EventHandler<TEventArgs> theHandler, System.Reflection.Assembly theAssembly) where TEventArgs : EventArgs
+		/// <summary>按 Owner（含随包辅助 DLL/共享工具包回调的真实归属）自动退订全部事件。</summary>
+		internal static int RemoveHandlersByOwner(string theOwnerId)
 		{
-			if (theHandler == null)
-			{
-				return null;
-			}
-			Delegate[] list = theHandler.GetInvocationList();
-			EventHandler<TEventArgs> kept = null;
-			for (int i = 0; i < list.Length; i++)
-			{
-				EventHandler<TEventArgs> item = (EventHandler<TEventArgs>)list[i];
-				Type declaring = item.Method.DeclaringType;
-				if (declaring != null && declaring.Assembly == theAssembly)
-				{
-					continue;
-				}
-				kept += item;
-			}
-			return kept;
+			if (string.IsNullOrEmpty(theOwnerId)) return 0;
+			int removed = 0;
+			removed += sUpdateFrame.RemoveByOwner(theOwnerId);
+			removed += sKeyPressed.RemoveByOwner(theOwnerId);
+			removed += sSunChanged.RemoveByOwner(theOwnerId);
+			removed += sUIDraw.RemoveByOwner(theOwnerId);
+			removed += sModsLoaded.RemoveByOwner(theOwnerId);
+			removed += sModUnloading.RemoveByOwner(theOwnerId);
+			removed += sModReloaded.RemoveByOwner(theOwnerId);
+			removed += sLevelStarted.RemoveByOwner(theOwnerId);
+			removed += sLevelLoaded.RemoveByOwner(theOwnerId);
+			removed += sWaveStarted.RemoveByOwner(theOwnerId);
+			removed += sLevelWon.RemoveByOwner(theOwnerId);
+			removed += sLevelLost.RemoveByOwner(theOwnerId);
+			removed += sPlantAdded.RemoveByOwner(theOwnerId);
+			removed += sPlantDied.RemoveByOwner(theOwnerId);
+			removed += sPlantRemoved.RemoveByOwner(theOwnerId);
+			removed += sPlantUpdated.RemoveByOwner(theOwnerId);
+			removed += sPlantFormChanged.RemoveByOwner(theOwnerId);
+			removed += sPlantProducedSun.RemoveByOwner(theOwnerId);
+			removed += sZombieAdded.RemoveByOwner(theOwnerId);
+			removed += sZombieDamaged.RemoveByOwner(theOwnerId);
+			removed += sZombieDied.RemoveByOwner(theOwnerId);
+			removed += sZombieRemoved.RemoveByOwner(theOwnerId);
+			removed += sZombieUpdated.RemoveByOwner(theOwnerId);
+			removed += sProjectileAdded.RemoveByOwner(theOwnerId);
+			removed += sProjectileHit.RemoveByOwner(theOwnerId);
+			removed += sProjectileRemoved.RemoveByOwner(theOwnerId);
+			removed += sProjectileUpdated.RemoveByOwner(theOwnerId);
+			removed += sCoinAdded.RemoveByOwner(theOwnerId);
+			removed += sCoinRemoved.RemoveByOwner(theOwnerId);
+			return removed;
 		}
 
 		// ================= 关卡/波次 =================
 
 		internal static void RaiseLevelStarted(Lawn.Board theBoard)
 		{
-			EventHandler<ModBoardEventArgs> handler = LevelStarted;
-			if (handler == null || theBoard == null)
+			KeyValuePair<Delegate, string>[] handler = sLevelStarted.SnapshotOwnedDelegates();
+			if (handler.Length == 0 || theBoard == null)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, new ModBoardEventArgs { Board = theBoard, Level = theBoard.mLevel });
+			SafeInvoke(handler, new ModBoardEventArgs { Board = theBoard, Level = theBoard.mLevel });
 		}
 
 		/// <summary>读档数据还原完成后触发，供 MOD 重新初始化派生状态/清瞬态数据/重解析配置。</summary>
 		internal static void RaiseLevelLoaded(Lawn.Board theBoard)
 		{
-			EventHandler<ModBoardEventArgs> handler = LevelLoaded;
-			if (handler == null || theBoard == null)
+			KeyValuePair<Delegate, string>[] handler = sLevelLoaded.SnapshotOwnedDelegates();
+			if (handler.Length == 0 || theBoard == null)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, new ModBoardEventArgs { Board = theBoard, Level = theBoard.mLevel });
+			SafeInvoke(handler, new ModBoardEventArgs { Board = theBoard, Level = theBoard.mLevel });
 		}
 
 		internal static void RaiseWaveStarted(Lawn.Board theBoard, int theWave)
 		{
-			EventHandler<ModBoardEventArgs> handler = WaveStarted;
-			if (handler == null || theBoard == null)
+			KeyValuePair<Delegate, string>[] handler = sWaveStarted.SnapshotOwnedDelegates();
+			if (handler.Length == 0 || theBoard == null)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, new ModBoardEventArgs { Board = theBoard, Level = theWave });
+			SafeInvoke(handler, new ModBoardEventArgs { Board = theBoard, Level = theWave });
 		}
 
 		internal static void RaiseLevelWon(Lawn.Board theBoard)
 		{
 			Lawn.Modding.ModLevelRegistry.HandleLevelWon(theBoard);
-			EventHandler<ModBoardEventArgs> handler = LevelWon;
-			if (handler == null || theBoard == null)
+			KeyValuePair<Delegate, string>[] handler = sLevelWon.SnapshotOwnedDelegates();
+			if (handler.Length == 0 || theBoard == null)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, new ModBoardEventArgs { Board = theBoard, Level = theBoard.mLevel });
+			SafeInvoke(handler, new ModBoardEventArgs { Board = theBoard, Level = theBoard.mLevel });
 		}
 
 		internal static void RaiseLevelLost(Lawn.Board theBoard)
 		{
-			EventHandler<ModBoardEventArgs> handler = LevelLost;
-			if (handler == null || theBoard == null)
+			KeyValuePair<Delegate, string>[] handler = sLevelLost.SnapshotOwnedDelegates();
+			if (handler.Length == 0 || theBoard == null)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, new ModBoardEventArgs { Board = theBoard, Level = theBoard.mLevel });
+			SafeInvoke(handler, new ModBoardEventArgs { Board = theBoard, Level = theBoard.mLevel });
 		}
 
 		// ================= 植物 =================
@@ -522,63 +680,63 @@ namespace Lawn.Modding
 
 		internal static void RaisePlantAdded(Lawn.Board theBoard, Lawn.Plant thePlant)
 		{
-			EventHandler<ModPlantEventArgs> handler = PlantAdded;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sPlantAdded.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewPlantArgs(theBoard, thePlant));
+			SafeInvoke(handler, NewPlantArgs(theBoard, thePlant));
 		}
 
 		internal static void RaisePlantDied(Lawn.Board theBoard, Lawn.Plant thePlant)
 		{
-			EventHandler<ModPlantEventArgs> handler = PlantDied;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sPlantDied.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewPlantArgs(theBoard, thePlant));
+			SafeInvoke(handler, NewPlantArgs(theBoard, thePlant));
 		}
 
 		internal static void RaisePlantRemoved(Lawn.Board theBoard, Lawn.Plant thePlant)
 		{
-			EventHandler<ModPlantEventArgs> handler = PlantRemoved;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sPlantRemoved.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewPlantArgs(theBoard, thePlant));
+			SafeInvoke(handler, NewPlantArgs(theBoard, thePlant));
 		}
 
 		internal static void RaisePlantUpdated(Lawn.Board theBoard, Lawn.Plant thePlant)
 		{
-			EventHandler<ModPlantEventArgs> handler = PlantUpdated;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sPlantUpdated.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewPlantArgs(theBoard, thePlant));
+			SafeInvoke(handler, NewPlantArgs(theBoard, thePlant));
 		}
 
 		/// <summary>派发一轮阳光生产完成事件，返回所有订阅者累计请求的额外阳光枚数。</summary>
 		internal static int RaisePlantProducedSun(Lawn.Board theBoard, Lawn.Plant thePlant)
 		{
-			EventHandler<ModPlantProducedSunEventArgs> handler = PlantProducedSun;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sPlantProducedSun.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return 0;
 			}
 			ModPlantProducedSunEventArgs args = new ModPlantProducedSunEventArgs();
 			ModPlantEventArgs baseArgs = NewPlantArgs(theBoard, thePlant);
 			args.Board = baseArgs.Board; args.Plant = baseArgs.Plant; args.Level = baseArgs.Level; args.SeedType = baseArgs.SeedType; args.Row = baseArgs.Row; args.Col = baseArgs.Col;
-			SafeInvoke(handler, null, args);
+			SafeInvoke(handler, args);
 			return Math.Max(0, args.BonusSunDrops);
 		}
 
 		internal static void RaisePlantFormChanged(Lawn.Board theBoard, Lawn.Plant thePlant, int theOldFormIndex, int theNewFormIndex, string theFormName, string theMechanic)
 		{
-			EventHandler<ModPlantFormChangedEventArgs> handler = PlantFormChanged;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sPlantFormChanged.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
@@ -589,7 +747,7 @@ namespace Lawn.Modding
 			args.NewFormIndex = theNewFormIndex;
 			args.FormName = theFormName;
 			args.Mechanic = theMechanic;
-			SafeInvoke(handler, null, args);
+			SafeInvoke(handler, args);
 		}
 
 		// ================= 僵尸 =================
@@ -613,18 +771,18 @@ namespace Lawn.Modding
 
 		internal static void RaiseZombieAdded(Lawn.Board theBoard, Lawn.Zombie theZombie)
 		{
-			EventHandler<ModZombieEventArgs> handler = ZombieAdded;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sZombieAdded.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewZombieArgs(theBoard, theZombie));
+			SafeInvoke(handler, NewZombieArgs(theBoard, theZombie));
 		}
 
 		internal static void RaiseZombieDamaged(Lawn.Board theBoard, Lawn.Zombie theZombie, int theDamage, uint theDamageFlags)
 		{
-			EventHandler<ModZombieDamagedEventArgs> handler = ZombieDamaged;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sZombieDamaged.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
@@ -642,37 +800,37 @@ namespace Lawn.Modding
 			}
 			args.Damage = theDamage;
 			args.DamageFlags = theDamageFlags;
-			SafeInvoke(handler, null, args);
+			SafeInvoke(handler, args);
 		}
 
 		internal static void RaiseZombieDied(Lawn.Board theBoard, Lawn.Zombie theZombie)
 		{
-			EventHandler<ModZombieEventArgs> handler = ZombieDied;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sZombieDied.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewZombieArgs(theBoard, theZombie));
+			SafeInvoke(handler, NewZombieArgs(theBoard, theZombie));
 		}
 
 		internal static void RaiseZombieRemoved(Lawn.Board theBoard, Lawn.Zombie theZombie)
 		{
-			EventHandler<ModZombieEventArgs> handler = ZombieRemoved;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sZombieRemoved.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewZombieArgs(theBoard, theZombie));
+			SafeInvoke(handler, NewZombieArgs(theBoard, theZombie));
 		}
 
 		internal static void RaiseZombieUpdated(Lawn.Board theBoard, Lawn.Zombie theZombie)
 		{
-			EventHandler<ModZombieEventArgs> handler = ZombieUpdated;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sZombieUpdated.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewZombieArgs(theBoard, theZombie));
+			SafeInvoke(handler, NewZombieArgs(theBoard, theZombie));
 		}
 
 		// ================= 子弹 =================
@@ -697,42 +855,42 @@ namespace Lawn.Modding
 
 		internal static void RaiseProjectileAdded(Lawn.Board theBoard, Lawn.Projectile theProjectile)
 		{
-			EventHandler<ModProjectileEventArgs> handler = ProjectileAdded;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sProjectileAdded.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewProjectileArgs(theBoard, theProjectile, null));
+			SafeInvoke(handler, NewProjectileArgs(theBoard, theProjectile, null));
 		}
 
 		internal static void RaiseProjectileHit(Lawn.Board theBoard, Lawn.Projectile theProjectile, Lawn.Zombie theTargetZombie)
 		{
-			EventHandler<ModProjectileEventArgs> handler = ProjectileHit;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sProjectileHit.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewProjectileArgs(theBoard, theProjectile, theTargetZombie));
+			SafeInvoke(handler, NewProjectileArgs(theBoard, theProjectile, theTargetZombie));
 		}
 
 		internal static void RaiseProjectileRemoved(Lawn.Board theBoard, Lawn.Projectile theProjectile)
 		{
-			EventHandler<ModProjectileEventArgs> handler = ProjectileRemoved;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sProjectileRemoved.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewProjectileArgs(theBoard, theProjectile, null));
+			SafeInvoke(handler, NewProjectileArgs(theBoard, theProjectile, null));
 		}
 
 		internal static void RaiseProjectileUpdated(Lawn.Board theBoard, Lawn.Projectile theProjectile)
 		{
-			EventHandler<ModProjectileEventArgs> handler = ProjectileUpdated;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sProjectileUpdated.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewProjectileArgs(theBoard, theProjectile, null));
+			SafeInvoke(handler, NewProjectileArgs(theBoard, theProjectile, null));
 		}
 
 		// ================= 金币/阳光 =================
@@ -756,43 +914,55 @@ namespace Lawn.Modding
 
 		internal static void RaiseCoinAdded(Lawn.Board theBoard, Lawn.Coin theCoin)
 		{
-			EventHandler<ModCoinEventArgs> handler = CoinAdded;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sCoinAdded.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewCoinArgs(theBoard, theCoin));
+			SafeInvoke(handler, NewCoinArgs(theBoard, theCoin));
 		}
 
 		internal static void RaiseCoinRemoved(Lawn.Board theBoard, Lawn.Coin theCoin)
 		{
-			EventHandler<ModCoinEventArgs> handler = CoinRemoved;
-			if (handler == null)
+			KeyValuePair<Delegate, string>[] handler = sCoinRemoved.SnapshotOwnedDelegates();
+			if (handler.Length == 0)
 			{
 				return;
 			}
-			SafeInvoke(handler, null, NewCoinArgs(theBoard, theCoin));
+			SafeInvoke(handler, NewCoinArgs(theBoard, theCoin));
 		}
 
 		/// <summary>
 		/// 逐个订阅者调用并隔离异常：任何订阅者抛异常都不影响其余订阅者与游戏主循环。
 		/// </summary>
-		private static void SafeInvoke<TEventArgs>(EventHandler<TEventArgs> theHandler, object theSender, TEventArgs theArgs) where TEventArgs : EventArgs
+		private static void SafeInvoke<TEventArgs>(KeyValuePair<Delegate, string>[] theHandlers, TEventArgs theArgs) where TEventArgs : EventArgs
 		{
-			Delegate[] handlers = theHandler.GetInvocationList();
-			for (int i = 0; i < handlers.Length; i++)
+			for (int i = 0; i < theHandlers.Length; i++)
 			{
+				Delegate item = theHandlers[i].Key;
+				if (item == null) continue;
 				try
 				{
-					string eventOwner = null;
-					try
+					string owner = theHandlers[i].Value;
+					if (string.IsNullOrEmpty(owner) || string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
 					{
-						Type declaring = handlers[i] != null && handlers[i].Method != null ? handlers[i].Method.DeclaringType : null;
-						if (declaring != null) foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates()) if (st != null && st.Assembly == declaring.Assembly && st.Info != null) { eventOwner = st.Info.Id; break; }
+						try
+						{
+							Type declaring = item.Method != null ? item.Method.DeclaringType : null;
+							if (declaring != null)
+							{
+								foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates())
+									if (st != null && st.Assembly == declaring.Assembly && st.Info != null) { owner = st.Info.Id; break; }
+							}
+						}
+						catch { }
 					}
-					catch { }
-					if (!string.IsNullOrEmpty(eventOwner)) { using (ModContext.Activate(new ModOwner(eventOwner, eventOwner, null))) ((EventHandler<TEventArgs>)handlers[i]).Invoke(theSender, theArgs); }
-					else ((EventHandler<TEventArgs>)handlers[i]).Invoke(theSender, theArgs);
+					if (!string.IsNullOrEmpty(owner) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+					{
+						using (ModContext.Activate(new ModOwner(owner, owner, null)))
+							((EventHandler<TEventArgs>)item)(null, theArgs);
+					}
+					else ((EventHandler<TEventArgs>)item)(null, theArgs);
 				}
 				catch (Exception ex)
 				{

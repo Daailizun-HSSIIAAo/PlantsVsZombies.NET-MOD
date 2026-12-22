@@ -241,6 +241,12 @@ namespace Sexy
 			{
 				return;
 			}
+			// 原生控件（如 EditWidget）接管焦点时，MOD 旧/新输入框必须失焦并停止 IME，保证同一时刻仅一个文本焦点。
+			if (aWidget != null)
+			{
+				try { Lawn.Modding.ModUIApi.ClearLegacyFocusForFrameworkSwitch(); } catch { }
+				try { Lawn.Modding.ModUIFramework.ClearFocus(); } catch { }
+			}
 			if (this.mFocusWidget != null)
 			{
 				this.mFocusWidget.LostFocus();

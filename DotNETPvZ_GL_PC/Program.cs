@@ -71,6 +71,7 @@ namespace DotNETPvZ
             sb.AppendLine("=== PvZ.NET MOD 系统 P0 自检 ===");
             sb.AppendLine("时间: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             sb.AppendLine("游戏目录: " + baseDir);
+            bool displaySelfTest = Sexy.DisplaySelfTest.Run(sb);
             Lawn.Modding.ModLoadResult result = Lawn.Modding.ModLoader.LoadMods(baseDir, null);
             sb.AppendLine(string.Format("MOD 加载: 成功 {0} 个, 失败 {1} 个", result.LoadedCount, result.FailedCount));
             int patchCount = 0;
@@ -92,14 +93,14 @@ namespace DotNETPvZ
             }
             bool selfTest = RunHarmonySelfTest();
             sb.AppendLine("Harmony 运行时自检: " + (selfTest ? "通过（补丁钩子实际执行）" : "失败！" + (sSelfTestError ?? string.Empty)));
-            sb.AppendLine(result.Success && selfTest ? "结果: PASS" : "结果: FAIL");
+            sb.AppendLine(result.Success && selfTest && displaySelfTest ? "结果: PASS" : "结果: FAIL");
             try
             {
                 File.WriteAllText(Path.Combine(baseDir, "mod_verify_report.txt"), sb.ToString());
             }
             catch { }
             try { Console.Out.Write(sb.ToString()); } catch { }
-            Environment.ExitCode = (result.Success && selfTest) ? 0 : 2;
+            Environment.ExitCode = (result.Success && selfTest && displaySelfTest) ? 0 : 2;
         }
 
         /// <summary>
