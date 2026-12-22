@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace Lawn
 {
@@ -251,6 +251,9 @@ namespace Lawn
 		GAMEMODE_QUICKPLAY_50,
 		
 		GAMEMODE_CHALLENGE_ZOMBIQUARIUM,
+
+		/// <summary>MOD 专用空白地图模板：无原版关卡数据/自然波次/挑战规则，由自定义关卡 OnReady 与 API 自行搭建场景。</summary>
+		GAMEMODE_MOD_BLANK_TEMPLATE,
 		
 		NUM_GAME_MODES
 	}

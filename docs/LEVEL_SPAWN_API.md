@@ -120,7 +120,7 @@ ModLevelRegistry.TryGetEffectivePointMultipliersForContext(gameMode, level, cust
 - **僵尸点数倍率 `ZombiePointsMultiplier`**：在 `Board.PickZombieWaves` / `ComputeWaveZombiePoints` 规划每波基础点数后、旗波预置与各模式倍率之前缩放每波 `ZombiePicker.mZombiePoints` 预算。原版随机选怪获得更多点数→更多/更强僵尸；`ModWaveApi.GetWaveZombiePoints` 返回缩放后的实际预算。只影响预计划点数预算，不改单个僵尸 `mZombieValue` 定义。
 - **精英点数独立倍率 `ElitePointsMultiplier`**：与僵尸点数分开配置。
 - **精英点数预算顺序**：先得到乘过僵尸点数倍率的 `scaledWavePoints = round(baseWavePoints × Z)`；再按系统1比例计算基础精英点数预算 `rawEliteBudget = scaledWavePoints × ratioNum / ratioDen`（使用浮点，不截断成0）；最后乘精英点数独立倍率 `E`：`exactBudget = rawEliteBudget × E + 上波小数余量`。因此**精英点数总预算倍率 = Z × E**（相对未乘倍率的原版预算），例如两者都设 4 时总预算 ×16：原始1点僵尸波基础点数为1 → 僵尸点数4 → 基础精英预算0.8 → 精英倍率后3.2，小数余量跨波累积并在读档时恢复，不再因 int 除法变成0。
-- **精英造价保持原版 1/2/4 点**（`ElitePoints`、`BaseElitePoints` 均为原始注册点数，不乘 Z/E）；倍率只放大预算池，所以点数倍率真正转化为更多/更强精英，而不是同时抬高价格互相抵消。系统2的 `1/精英点数` 权重同样使用原始点数。
+- **精英造价保持原版 1/2/4 点**（`ElitePoints`、`BaseElitePoints` 均为原始注册点数，不乘 Z/E）；倍率只放大预算池，所以点数倍率真正转化为更多/更强精英，而不是同时抬高价格互相抵消。系统2权重使用注册固定权重 `ZombieWeight / ElitePoints`（原始精英点数作分母）；允许池解析时 `ZombieWeight <= 0` 的精英被剔除。
 - 官方 `elite_waves` 已接入：允许池条目保留 `BaseElitePoints` 原始值，`ElitePoints` 为本关实际生效值（日志同时打印 basePoints/points 与倍率）；系统1预算/花费/行点数、系统2权重和日志全部使用生效值。
 - 两倍率必须为非负有限数值（允许 0；NaN/Infinity/负数抛 `ArgumentException` 且旧设置不变）。支持小数，缩放采用四舍五入 `AwayFromZero` 并防 int 溢出。
 - 同一 Owner+关卡键再次注册替换自己；不同 Owner 冲突时 `Priority` 大者胜，同 Priority 后注册者胜。优先顺序与出怪 API 一致：自定义关卡 Id > `pvz:adventure:<level>` > `pvz:mode:<GameMode>`。
@@ -294,3 +294,30 @@ PC `LAWN.exe --mod-verify`：
 
 - 「关卡出怪/精英类型修改 API 自检」**40 passed**：关卡键/非法键、允许出怪表 bool 映射与空表禁用、字段独立、优先级与同优先级后注册胜出、去重/快照隔离、无效输入原子拒绝、空列表禁用、Clear 与 Owner 清理、上下文 `自定义Id > 冒险关号 > GameMode`、其他 MOD 覆盖自定义关卡精英白名单并恢复、普通波次计划确定性重写、精确每波列表顺序/重复数量/快照/优先级/批量设置/回退/清除等。
 - 「自定义关卡精英白名单优先级自检」12 passed 与官方 `elite_waves` 自有自检保持通过。
+
+## 7. 自定义原型预算选怪（ModWaveApi）
+
+`ModLevelSpawnApi` 允许出怪表只能选原版 `ZombieType` 枚举；要让 MOD 注册的自定义**普通基础原型**进入按僵尸点数消耗的随机选怪，使用 `ModWaveApi.RegisterWavePlan`（按自定义关卡 `LevelKey` 生效）。**随机原型池只抽基础原型，绝不抽精英原型；僵尸点数 `ZombiePoints` 与精英点数 `ElitePoints` 分开，不求和、不重复扣费。**
+
+```csharp
+ModWaveApi.RegisterWavePlan(new ModWavePlanDefinition {
+    Id = "mini3_point_budget",
+    LevelKey = "plant_zombie_plus.plant_zombies_3",
+    Priority = 0,
+    IncludeVanillaPool = true,       // 原版 mZombieAllowed 池也参与统一僵尸预算，花费 mZombieValue、权重大致沿用原版
+    Options = new List<ModWaveZombieOption> {
+        new ModWaveZombieOption { ArchetypeId = "plant_zombie_plus:new.snow_pea", MinWave = 0 },          // Weight 默认0：读取原型 ZombieWeight=1600
+        new ModWaveZombieOption { ArchetypeId = "plant_zombie_plus:new.winter_melon_pult", MinWave = 7 }, // ZombieWeight=800
+        // 只能填普通基础原型（ElitePoints=0 且无父级）；填精英原型会被忽略
+    }
+});
+```
+
+- **每波预算**：`Board.PickZombieWaves` 中原版公式（及旗波/模式倍率、`ModLevelDefinition.ZombiePointsMultiplier`）得出的 `ZombiePicker.mZombiePoints`，在旗波预置普通/旗帜后剩余的预算进入统一选怪。
+- **点数不重复**：`ZombiePoints` 只属于普通基础原型；精英形态（`ElitePoints > 0` 或有父级）的 `ZombiePoints = 0`，`ModContentRegistry.GetZombiePoints(eliteId)` 返回0，不继承基础点数。`ElitePoints` 是精英升级的独立消耗，只在精英系统单独的精英预算中扣除。
+- **基础花费**：自定义基础原型 = `ModContentRegistry.GetZombiePoints(id)`；`ModWaveApi.GetCustomZombieWaveCost(id)` 对基础原型返回该值（例：寒冰射手2、双发3、卷心菜3、玉米4、西瓜5、冰西瓜6），对精英形态返回0（不是随机候选）。
+- **默认权重与候选过滤**：每个注册原型新增 `ZombieWeight`（默认1000，AddAll `.ZombieWeight(n)`，查询 `ModContentRegistry.GetZombieWeight(id)` / `ModZombieView.ZombieWeight`）。`ModWaveZombieOption.Weight <= 0`（默认0）时使用原型注册的 `ZombieWeight`；显式正数可覆盖单条规则权重；有效权重<=0 的原型不进入随机原型池。候选项 `MinWave <= wave <= MaxWave(-1不限)` 且 `Cost <= 剩余预算`；按有效权重加权随机抽取，扣预算直到预算不足或槽位满50。原版候选权重仍取 `mPickWeight`，同样受 `mZombieAllowed`、`mFirstAllowedWave` 约束（若使用 `ModLevelSpawnApi.SetAllowedZombieTypes` 自定义覆盖表，则原版解锁波次限制不再生效）。
+- **出怪与独立精英升级**：`SpawnZombieWave` 遇到自定义计划槽位时调用 `AddZombieFromWaveArchetype`，在 `ZombieAdded` 广播前套用普通基础原型（含原生防具/动画/Behaviour）。`elite_waves` 使用独立精英点数预算与 `ElitePoints`（铁门1/铁桶2/铁门铁桶4）在出怪时把基础僵尸升级为精英；`GetWaveVanillaZombiePlan(board,wave)` 包含原版槽位与自定义基础原型槽位，仅跳过已经是精英形态的槽位，`elite_waves` 通过 `IsPreselectedEliteWaveZombie(zombie)` 防止预定精英被二次转化。`IsPreselectedCustomWaveZombie(zombie)` 可用于判断任意已规划自定义原型。
+- **查询与存档**：`GetWaveZombiePlan(board,wave)` 返回槽位宿主 `ZombieType`（自定义槽为占位基础类型）；`GetWaveArchetypePlan(board,wave)` 返回平行数组，0=原版槽位，正值=自定义普通基础原型数字 Id；`GetActiveWavePlanId(board)` 查询当前生效规则。自定义槽位计划以命名空间原型 Id 写入引擎 MOD 存档段，读档后自动恢复。
+- **自动僵尸预览**：选卡界面右侧预告由 `CutScene.PlaceStreetZombies` 直接读取 `Board.mModWaveArchetypes` 实际计划槽位统计会出的自定义普通原型（不再把占位宿主重复算作原版僵尸），按与其它预告僵尸相同的比例放置并继续经 `EliteWavesApi.ResolvePreviewElite` 做系统2权重精英预览；无需再写 `ModLevelDefinition.PreviewZombieArchetypeIds` 或调用 `RegisterPreviewZombies`。旧的额外预览注册 API 保留兼容，但已由实际计划自动展示的 Id 不重复放置。
+- **清理**：`UnregisterWavePlan(id)` / `ClearWavePlansByOwner(owner)`；样例自检新增规则注册、基础花费、精英不携带僵尸点数、基础/精英默认权重及自动预览不依赖手动注册断言（示例自检 117 passed）。

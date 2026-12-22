@@ -37,6 +37,8 @@ namespace Lawn.Modding
 
 		private static readonly object sLock = new object();
 		private static readonly Dictionary<string, Entry> sEntries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+		// 正在被租用的 Image 反向索引；即使所属定义已退役/替换，也必须能通过旧引用递减到 0 并释放纹理。
+		private static readonly Dictionary<Image, Entry> sLeasedImages = new Dictionary<Image, Entry>();
 
 		private static string Owner { get { string o = ModContext.CurrentOwnerId; return string.IsNullOrEmpty(o) ? "unknown" : o; } }
 		private static string Key(string theId)
@@ -104,7 +106,12 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				Entry old;
-				if (sEntries.TryGetValue(theDef.NamespacedId, out old)) RetireLocked(old);
+				if (sEntries.TryGetValue(theDef.NamespacedId, out old))
+				{
+					// 同一个可变定义对象再次注册：保持旧 Entry 的资源/租约与活动状态，不能退役新对象自身。
+					if (object.ReferenceEquals(old.Def, theDef)) { theDef.IsActive = true; return theDef; }
+					RetireLocked(old);
+				}
 				sEntries[theDef.NamespacedId] = entry;
 				int artCount = 0;
 				foreach (Entry item in sEntries.Values)
@@ -126,6 +133,7 @@ namespace Lawn.Modding
 		{
 			if (e.Image != null)
 			{
+				sLeasedImages.Remove(e.Image);
 				try { e.Image.Dispose(); } catch { }
 				e.Image = null;
 			}
@@ -207,6 +215,7 @@ namespace Lawn.Modding
 			if (e == null || e.Removed || e.Failed || e.Image != null) return e;
 			if (e.Attempted) return e;
 			e.Attempted = true;
+			Texture2D pendingTexture = null;
 			try
 			{
 				Graphics g = GlobalStaticVars.g;
@@ -238,6 +247,7 @@ namespace Lawn.Modding
 				{
 					tex = Texture2D.FromStream(device, fs);
 				}
+				pendingTexture = tex;
 				if (tex == null) { e.Failed = true; return e; }
 				if (e.Def.FrameWidth > 0)
 				{
@@ -269,9 +279,12 @@ namespace Lawn.Modding
 					img.mNumRows = Math.Max(1, tex.Height / e.Def.FrameHeight);
 				}
 				e.Image = img;
+				if (img != null) sLeasedImages[img] = e;
+				pendingTexture = null; // Image 已接管 Texture2D 所有权
 			}
 			catch (Exception ex)
 			{
+				if (pendingTexture != null) { try { pendingTexture.Dispose(); } catch { } pendingTexture = null; }
 				e.Failed = true;
 				e.Image = null;
 				Log("failed to load " + e.Def.NamespacedId + ": " + ex.Message);
@@ -387,13 +400,10 @@ namespace Lawn.Modding
 			if (image == null) return;
 			lock (sLock)
 			{
-				foreach (Entry e in sEntries.Values)
-				{
-					if (!ReferenceEquals(e.Image, image)) continue;
-					e.RefCount = Math.Max(0, e.RefCount - 1);
-					if (e.Removed && e.RefCount == 0) DisposeEntry(e);
-					return;
-				}
+				Entry e;
+				if (!sLeasedImages.TryGetValue(image, out e) || !ReferenceEquals(e.Image, image)) return;
+				e.RefCount = Math.Max(0, e.RefCount - 1);
+				if (e.Removed && e.RefCount == 0) DisposeEntry(e);
 			}
 		}
 	}

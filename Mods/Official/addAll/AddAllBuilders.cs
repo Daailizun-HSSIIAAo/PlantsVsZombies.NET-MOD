@@ -77,6 +77,8 @@ namespace PvZ.Modding.AddAll
 		public ProjectileBuilder CustomImage(string artId, int frameCount = 1, int frameTicks = 1) { this.mDef.VisualArtId = artId ?? string.Empty; this.mDef.VisualFrameCount = Math.Max(1, frameCount); this.mDef.VisualFrameTicks = Math.Max(1, frameTicks); return this; }
 		public ProjectileBuilder Damage(int v) { this.mDef.Damage = v; return this; }
 		public ProjectileBuilder FromZombie(bool v = true) { this.mDef.FromZombie = v; return this; }
+		/// <summary>true=碰撞僵尸时忽略发射行 mRow，完全按当前坐标矩形重叠判定（直接命中/心灵控制目标/溅射均适用）；默认false保持只打本行。</summary>
+		public ProjectileBuilder IgnoreZombieRow(bool v = true) { this.mDef.IgnoreZombieRow = v; return this; }
 		public ProjectileBuilder Chill(bool v = true) { this.mDef.Chill = v; return this; }
 		public ProjectileBuilder Tint(int r, int g, int b) { this.mDef.TintR = r; this.mDef.TintG = g; this.mDef.TintB = b; return this; }
 		public ProjectileBuilder Splash(float radius, int damage = 0) { this.mDef.SplashRadius = Math.Max(0f, radius); this.mDef.SplashDamage = Math.Max(0, damage); return this; }
@@ -117,6 +119,10 @@ namespace PvZ.Modding.AddAll
 		public ZombieBuilder Name(string v) { this.mDef.Name = v; return this; }
 		public ZombieBuilder Base(int v) { this.mDef.BaseZombieType = v; return this; }
 		public ZombieBuilder ElitePoints(int v) { this.mDef.ElitePoints = v; return this; }
+		/// <summary>设置僵尸点数（普通出怪预算消耗；与精英点数独立）。</summary>
+		public ZombieBuilder ZombiePoints(int v) { this.mDef.ZombiePoints = v; return this; }
+		/// <summary>设置注册默认权重（基础波次选怪 / 精英池筛选与系统2权重=权重/精英点数）。</summary>
+		public ZombieBuilder ZombieWeight(int v) { this.mDef.ZombieWeight = v; return this; }
 		/// <summary>图鉴显示策略：Auto=精英默认隐藏/新僵尸默认显示；Show 强制显示；Hide 强制隐藏。</summary>
 		public ZombieBuilder AlmanacVisibility(ModAlmanacVisibility v) { this.mDef.AlmanacVisibility = v; return this; }
 		/// <summary>强制在图鉴显示（省略=true）；精英也可使用自动文案或配合自写 ModAlmanacEntry。</summary>

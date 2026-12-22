@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Lawn;
 using Microsoft.Xna.Framework;
 
@@ -338,6 +338,8 @@ namespace Sexy.TodLib
 
         public static void TodDrawString(Graphics g, string theText, int thePosX, int thePosY, Font theFont, SexyColor theColor, DrawStringJustification theJustification, float scale)
         {
+            theFont.mGraphicsScaleX = 1f;
+            theFont.mGraphicsScaleY = 1f;
             theFont.mScaleY = scale;
             theFont.mScaleX = scale;
             string theString = TodStringFile.TodStringTranslate(theText);
@@ -361,6 +363,8 @@ namespace Sexy.TodLib
 
         public static void TodDrawStringLayer(Graphics g, string theText, int thePosX, int thePosY, Font theFont, SexyColor theColor, DrawStringJustification theJustification, float scale, int layer)
         {
+            theFont.mGraphicsScaleX = 1f;
+            theFont.mGraphicsScaleY = 1f;
             theFont.mScaleY = scale;
             theFont.mScaleX = scale;
             string theString = TodStringFile.TodStringTranslate(theText);
@@ -383,6 +387,8 @@ namespace Sexy.TodLib
 
         public static void TodDrawStringCenterBy(Graphics g, string theText, int thePosX, int thePosY, Font theFont, SexyColor theColor, DrawStringJustification theJustification, float scale, string centerString)
         {
+            theFont.mGraphicsScaleX = 1f;
+            theFont.mGraphicsScaleY = 1f;
             theFont.mScaleY = scale;
             theFont.mScaleX = scale;
             string theString = TodStringFile.TodStringTranslate(theText);

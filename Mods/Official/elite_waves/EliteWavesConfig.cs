@@ -17,6 +17,8 @@ namespace EliteWaves
 		public int BaseElitePoints;
 		/// <summary>精英原型自身花费的点数（原版 1/2/4 点制，不乘任何关卡倍率；关卡倍率作用于系统1的精英点数预算）。</summary>
 		public int ElitePoints;
+		/// <summary>精英原型注册的固定默认权重 ZombieWeight；权重&lt;=0 不入池，系统2命中后权重=Weight/ElitePoints。</summary>
+		public int Weight;
 	}
 
 	internal sealed class EliteWavesRule
@@ -257,6 +259,11 @@ namespace EliteWaves
 					EliteWavesLog.Warn("允许池原型 ElitePoints < 0，非法配置已剔除: " + id + " (" + def.ElitePoints + ")");
 					continue;
 				}
+				if (def.ZombieWeight <= 0)
+				{
+					EliteWavesLog.Warn("允许池原型 ZombieWeight <= 0，按权重筛选剔除: " + id + " (" + def.ZombieWeight + ")");
+					continue;
+				}
 				if (!seen.Add(archetypeId)) continue;
 				EliteWavesPoolEntry e = new EliteWavesPoolEntry();
 				e.Id = def.Id;
@@ -265,6 +272,7 @@ namespace EliteWaves
 				e.BaseElitePoints = def.ElitePoints;
 				// 花费保持原型原始点数；关卡僵尸点数/精英点数倍率仅放大“精英点数预算”，不抬高单个精英的价格。
 				e.ElitePoints = def.ElitePoints;
+				e.Weight = def.ZombieWeight;
 				pool.Add(e);
 			}
 			return pool;

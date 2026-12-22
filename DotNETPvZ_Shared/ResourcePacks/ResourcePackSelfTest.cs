@@ -101,6 +101,13 @@ namespace Lawn.ResourcePacks
 						Expect(baseFont != null && baseWrapper != null && refW > 0 && overW > refW, "MOD font TTF file override + size map [ref=" + refW + " over=" + overW + "]");
 						Font packFont; IModFontRenderer localized;
 						Expect(ResourcePackManager.TryGetFont("pvz:font/Yahei", out packFont) && packFont != null && packFont.StringWidth("Hello") > 0 && ResourcePackManager.TryGetLocalizedFontRenderer((int)Loc_Font.kYahei, out localized) && localized != null, "builtin/localized font logical mapping");
+						// 热禁用后旧控件仍持有的包装器必须保持可用（不能释放其渲染器）；重新启用时应复用同一包装器对象并热替换渲染器。
+						bool disabledOk = ResourcePackManager.SetPackEnabled("pack_b", false);
+						int widthWhileDisabled = packFont != null ? packFont.StringWidth("Hello") : 0;
+						bool enabledAgainOk = ResourcePackManager.SetPackEnabled("pack_b", true);
+						Font packFontAfter;
+						bool reloaded = ResourcePackManager.TryGetFont("pvz:font/Yahei", out packFontAfter) && packFontAfter != null;
+						Expect(disabledOk && widthWhileDisabled > 0 && enabledAgainOk && reloaded && object.ReferenceEquals(packFont, packFontAfter) && packFontAfter.StringWidth("Hello") > 0, "hot disable keeps stable font wrapper usable; re-enable swaps renderer on same wrapper");
 					}
 					ReanimatorDefinition vanilla = ResourcePackManager.ResolveVanillaReanim((int)ReanimationType.REANIM_CATTAIL);
 					Expect(vanilla != null && Math.Abs(vanilla.mFPS - 14f) < 0.01f && vanilla.mTracks[0].mName == "pack_anim", "vanilla ReanimationType logical mapping [vanilla=" + (vanilla != null) + (vanilla != null ? " fps=" + vanilla.mFPS + " track=" + vanilla.mTracks[0].mName : "") + "]");

@@ -254,9 +254,15 @@ namespace ModHooksGen
 				|| t is RequiredModifierType || t is OptionalModifierType || t is PinnedType || t is SentinelType
 				|| t is GenericInstanceType) return false;
 			if (t is ArrayType) return true;
-			if (t.MetadataType == MetadataType.TypedByReference || t.MetadataType == MetadataType.Void) return true;
+			// TypedReference 不能装进 object[]/泛型调用桥；ref struct（Span/ReadOnlySpan 等）也不能被 object[] 装箱。
+			if (t.MetadataType == MetadataType.TypedByReference || t.MetadataType == MetadataType.Void) return false;
 			// 触发值类型判定（外部类型解析失败则保守跳过该方法）
 			bool unused = t.IsValueType;
+			if (t.IsValueType)
+			{
+				TypeDefinition resolved = t.Resolve();
+				if (resolved != null && HasAttribute(resolved, "System.Runtime.CompilerServices.IsByRefLikeAttribute")) return false;
+			}
 			return true;
 		}
 
@@ -443,6 +449,12 @@ namespace ModHooksGen
 					if (ReferenceEquals(flow.Operand, ret))
 					{
 						flow.Operand = suffixFirst;
+					}
+					else
+					{
+						// switch 的后继目标是 Instruction[]，逐项重定向返回分支，避免绕过 postfix。
+						Instruction[] table = flow.Operand as Instruction[];
+						if (table != null) for (int ti = 0; ti < table.Length; ti++) if (ReferenceEquals(table[ti], ret)) table[ti] = suffixFirst;
 					}
 				}
 			}

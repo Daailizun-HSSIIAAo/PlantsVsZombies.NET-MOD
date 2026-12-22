@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -322,7 +322,7 @@ namespace Sexy.TodLib
 						{
 							mNewFont.DrawString(g, g.mTransX + theX + num, g.mTransY + theY, TodStringFile.TodWriteStringBuilder, theCurrentFormat.mNewColor);
 						}
-						num += TodStringFile.TodWriteStringBuilder.ToString().length() * GlobalStaticVars.mGlobalContent.GetLocalizedFontSize();
+						num += TodStringFile.MeasureRunWidth(mNewFont, TodStringFile.TodWriteStringBuilder.ToString());
 						TodStringFile.TodWriteStringBuilder.Remove(0, TodStringFile.TodWriteStringBuilder.Length);
 						string theFormat = theString.Substring(num4, num5 - (num3 + 1));
 						TodStringFile.TodWriteStringSetFormat(theFormat, ref theCurrentFormat);
@@ -355,7 +355,15 @@ namespace Sexy.TodLib
 			{
 				mNewFont.DrawString(g, g.mTransX + theX + num, g.mTransY + theY, TodStringFile.TodWriteStringBuilder, theCurrentFormat.mNewColor);
 			}
-			return num + TodStringFile.TodWriteStringBuilder.ToString().length() * GlobalStaticVars.mGlobalContent.GetLocalizedFontSize();
+			return num + TodStringFile.MeasureRunWidth(mNewFont, TodStringFile.TodWriteStringBuilder.ToString());
+		}
+
+		/// <summary>资源包替换字体按实际字形宽度累计；原版字体保持字符数×本地化字号。</summary>
+		private static int MeasureRunWidth(Font theFont, string theText)
+		{
+			if (string.IsNullOrEmpty(theText)) return 0;
+			if (theFont != null && theFont.UsesReplacementRenderer) return Math.Max(0, theFont.StringWidth(theText));
+			return theText.Length * GlobalStaticVars.mGlobalContent.GetLocalizedFontSize();
 		}
 
 		
@@ -467,7 +475,9 @@ namespace Sexy.TodLib
 					num5 = i;
 					i++;
 				}
-				num4 += GlobalStaticVars.mGlobalContent.GetLocalizedFontSize();
+				// 资源包替换字体（如思源宋体/Noto）为比例字体，不能按固定字符步进估算宽度；按实际字形宽度换行。
+				if (mNewFont != null && mNewFont.UsesReplacementRenderer) num4 += Math.Max(1, mNewFont.StringWidth(c.ToString()));
+				else num4 += GlobalStaticVars.mGlobalContent.GetLocalizedFontSize();
 				if (num4 > theRect.mWidth)
 				{
 					int num15;

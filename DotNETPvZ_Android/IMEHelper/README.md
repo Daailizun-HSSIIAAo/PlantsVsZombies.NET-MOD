@@ -6,7 +6,7 @@
 
 ## 为什么 vendored 而不是引用 NuGet 包
 
-官方包只带 `monoandroid9.0` 资产，与本工程的目标框架 `net9.0-android`（.NET for Android）
+官方包只带 `monoandroid9.0` 资产，与本工程的目标框架 `net10.0-android`（.NET for Android）
 不兼容（NuGet 会报 NU1202），因此把源码复制进来直接参与编译：
 
 - `MonoGame.IMEHelper.Common\*` → 本目录（IMEHandler 基类、TextInputEventArgs、

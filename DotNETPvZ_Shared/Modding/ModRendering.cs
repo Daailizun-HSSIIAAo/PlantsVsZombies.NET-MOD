@@ -310,7 +310,8 @@ namespace Lawn.Modding
 		internal static void SetClipRect(int x, int y, int w, int h)
 		{
 			if (sState == sInitial) sState = sInitial.Clone();
-			if (w <= 0 || h <= 0) { sState.HasClip = false; sState.Clip = Rectangle.Empty; return; }
+			// 空裁剪区域是“什么都不画”，不能视为无裁剪而放行全部图元。
+			if (w <= 0 || h <= 0) { sState.HasClip = true; sState.Clip = Rectangle.Empty; return; }
 			sState.HasClip = true;
 			sState.Clip = new Rectangle(x, y, w, h);
 		}
@@ -391,12 +392,24 @@ namespace Lawn.Modding
 			if (g == null || text == null) return;
 			Font font = ResolveFont(fontId);
 			if (font == null) { Log("font not registered: " + fontId); return; }
+			Lawn.Loc_Font previousLocalizeFont = Lawn.Loc_Font.kArial;
+			bool switchedLocalizeFont = false;
 			try
 			{
-				GlobalStaticVars.mGlobalContent.SetLocalizeFont(Lawn.Loc_Font.kArial);
+				if (GlobalStaticVars.mGlobalContent != null)
+				{
+					previousLocalizeFont = GlobalStaticVars.mGlobalContent.GetLocalizeFontId();
+					GlobalStaticVars.mGlobalContent.SetLocalizeFont(Lawn.Loc_Font.kArial);
+					switchedLocalizeFont = true;
+				}
 				TodCommon.TodDrawString(g, text, x, y, font, color, justification, scale);
 			}
 			catch (Exception ex) { Log("text draw failed: " + ex.Message); }
+			finally
+			{
+				// 渲染单个 MOD 文本的临时本地化字体切换不得泄漏为全局永久状态，异常路径也恢复先前 Loc_Font。
+				if (switchedLocalizeFont) { try { GlobalStaticVars.mGlobalContent.SetLocalizeFont(previousLocalizeFont); } catch { } }
+			}
 		}
 
 		internal static void DrawTextOutlined(string text, int x, int y, SexyColor color, DrawStringJustification justification, string fontId)

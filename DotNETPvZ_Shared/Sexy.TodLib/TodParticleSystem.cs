@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Sexy.TodLib
@@ -44,6 +44,7 @@ namespace Sexy.TodLib
 			}
 			this.mEmitterList.Clear();
 			this.mParticleDef = null;
+			this.mModGeneration = 0;
 			this.mParticleHolder = null;
 			this.mDead = false;
 			this.mDontUpdate = false;
@@ -304,6 +305,8 @@ namespace Sexy.TodLib
 
 		
 		public bool mActive;
+		/// <summary>引擎代持 MOD 句柄的池世代标记；自然结束回池/重新分配后旧句柄不可再操作复用的新粒子系统。</summary>
+		public int mModGeneration;
 
 		
 		private static Stack<TodParticleSystem> unusedObjects = new Stack<TodParticleSystem>(50);

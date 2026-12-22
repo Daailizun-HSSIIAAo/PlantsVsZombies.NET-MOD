@@ -51,7 +51,13 @@ namespace Lawn.Modding
 	public static class ModPlantDamageApi
 	{
 		/// <summary>任意植物将受到伤害前触发；可修改 ctx.Amount / ctx.Cancel()。逐订阅者异常隔离。</summary>
-		public static event Action<ModPlantDamageContext> PlantTakingDamage;
+		private static readonly ModOwnedEvent<Action<ModPlantDamageContext>> sTakingDamage = new ModOwnedEvent<Action<ModPlantDamageContext>>();
+		public static event Action<ModPlantDamageContext> PlantTakingDamage
+		{
+			add { ModOwner o = ModContext.Current ?? ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()); sTakingDamage.Add(value, o != null ? o.Id : "unknown"); }
+			remove { sTakingDamage.Remove(value); }
+		}
+		public static int RemoveHandlersByOwner(string ownerId) { return sTakingDamage.RemoveByOwner(ownerId); }
 
 		/// <summary>统一植物受伤函数（公开便捷入口）。返回最终实际扣除的伤害值（被取消时为 0）。</summary>
 		public static int Damage(object thePlant, int theDamage)
@@ -81,14 +87,13 @@ namespace Lawn.Modding
 			ctx.Amount = theDamage;
 			ctx.DamageFlags = theDamageFlags;
 			ctx.HealthBefore = thePlant.mPlantHealth;
-			Action<ModPlantDamageContext> handler = PlantTakingDamage;
-			if (handler != null)
+			var list = sTakingDamage.SnapshotOwned();
+			if (list.Length > 0)
 			{
-				Delegate[] list = handler.GetInvocationList();
 				for (int i = 0; i < list.Length; i++)
 				{
-					try { ((Action<ModPlantDamageContext>)list[i])(ctx); }
-					catch (Exception ex) { Console.WriteLine("[mod_damage] PlantTakingDamage 订阅者异常（已隔离）: " + ex.Message); }
+					try { using (ModContext.Activate(new ModOwner(list[i].Value, list[i].Value, null))) list[i].Key(ctx); }
+					catch (Exception ex) { ModDiagnostics.Log("PlantDamage.Event", ex.GetType().Name + ": " + ex.Message); }
 				}
 			}
 			if (ctx.Cancelled || ctx.Amount <= 0) return 0;

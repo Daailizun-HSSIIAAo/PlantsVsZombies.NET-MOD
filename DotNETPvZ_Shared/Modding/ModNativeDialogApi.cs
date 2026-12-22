@@ -22,6 +22,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Sexy;
+using Sexy.TodLib;
 
 namespace Lawn.Modding
 {
@@ -35,6 +36,14 @@ namespace Lawn.Modding
 		public int Width = 380;
 		public int Height = 180;
 		public bool Draggable = true;
+		/// <summary>true 时使用 X/Y 逻辑坐标定位原生对话框；false 保持原版居中。</summary>
+		public bool CustomPosition;
+		public int X, Y;
+		/// <summary>可选图标美术 Id，在原生对话框内容左上绘制。</summary>
+		public string IconArtId;
+		/// <summary>true：Message 使用可滚动的长文本区域（滚轮/PageUp/PageDown），保留原版标题/按钮。</summary>
+		public bool Scrollable;
+		public string FontId;
 	}
 
 	/// <summary>Owner-scoped native LawnDialog facade. Overlay ModDialogApi semantics are unchanged.</summary>
@@ -107,7 +116,7 @@ namespace Lawn.Modding
 				lock (sLock) { entry.Host = host; }
 				int width, height;
 				ComputeDialogSize(app, theSpec, out width, out height);
-				LawnApp.CenterDialog(host, width, height);
+				if (theSpec.CustomPosition) host.Resize(theSpec.X, theSpec.Y, width, height); else LawnApp.CenterDialog(host, width, height);
 				app.AddDialog((Dialogs)entry.Slot, host);
 				// AddDialog registers the modal; make it the keyboard-focus widget like ModMenu does.
 				app.mWidgetManager.SetFocus(host);
@@ -492,6 +501,12 @@ namespace Lawn.Modding
 			return -1;
 		}
 
+		internal static bool HandleWheel(int delta)
+		{
+			ModNativeDialogHost host = null; lock (sLock) { if (sEntries.Count > 0) host = sEntries[sEntries.Count - 1].Host; }
+			if (host == null || host.mSpec == null || !host.mSpec.Scrollable) return false; host.ScrollBy(-Math.Sign(delta) * 36); return true;
+		}
+
 		private static int NextHandleLocked()
 		{
 			sNextHandle++;
@@ -619,10 +634,14 @@ namespace Lawn.Modding
 		internal const int MaxButtons = 4;
 
 		private readonly List<LawnStoneButton> mButtons = new List<LawnStoneButton>();
+		internal readonly ModNativeDialogSpec mSpec;
+		private readonly List<string> mWrapped = new List<string>();
+		private int mScrollOffset;
 
 		internal ModNativeDialogHost(LawnApp theApp, int theDialogId, ModNativeDialogSpec theSpec)
 			: base(theApp, null, theDialogId, true, theSpec.Title ?? string.Empty, theSpec.Message ?? string.Empty, string.Empty, 0)
 		{
+			this.mSpec = theSpec;
 			this.mAllowDrag = theSpec.Draggable;
 			// Reserve the same vertical band LawnDialog.Draw subtracts for its buttons.
 			this.mButtonHeight = (int)Constants.InvertAndScale(33f);
@@ -635,6 +654,42 @@ namespace Lawn.Modding
 				}
 			}
 		}
+
+		internal void ScrollBy(int delta)
+		{
+			if (this.mSpec == null || !this.mSpec.Scrollable) return; int max = Math.Max(0, this.mWrapped.Count * 20 - Math.Max(1, this.mHeight - 150)); this.mScrollOffset = Math.Max(0, Math.Min(max, this.mScrollOffset + delta)); this.MarkDirty();
+		}
+
+		private void EnsureWrapped()
+		{
+			this.mWrapped.Clear(); string msg = this.mSpec != null ? (this.mSpec.Message ?? string.Empty) : string.Empty; int maxW = Math.Max(40, this.mWidth - 56);
+			foreach (string raw in msg.Replace("\r\n", "\n").Split('\n'))
+			{
+				if (raw.Length == 0) { this.mWrapped.Add(string.Empty); continue; } int start = 0;
+				for (int i = 1; i <= raw.Length; i++) { if (i == raw.Length || ModDrawApi.MeasureTextWidth(raw.Substring(start, i - start + 1), this.mSpec != null ? this.mSpec.FontId : null) > maxW) { this.mWrapped.Add(raw.Substring(start, i - start)); start = i; } }
+			}
+		}
+
+		public override void Draw(Graphics g)
+		{
+			bool customText = this.mSpec != null && this.mSpec.Scrollable; string saved = this.mDialogLines;
+			if (customText) this.mDialogLines = string.Empty;
+			try { base.Draw(g); } finally { if (customText) this.mDialogLines = saved; }
+			if (this.mSpec == null) return;
+			if (!string.IsNullOrEmpty(this.mSpec.IconArtId)) { try { ModDrawApi.DrawImageStretched(this.mSpec.IconArtId, this.mX + 18, this.mY + 30, 34, 34); } catch { } }
+			if (customText)
+			{
+				this.EnsureWrapped(); int left = this.mX + 24, top = this.mY + 72, width = Math.Max(20, this.mWidth - 48), height = Math.Max(24, this.mHeight - 146); ModDrawApi.SetClipRect(left, top, width, height);
+				try
+				{
+					for (int i = 0; i < this.mWrapped.Count; i++) { int y = top + i * 20 - this.mScrollOffset; if (y + 20 < top || y >= top + height) continue; ModDrawApi.DrawText(this.mWrapped[i], left, y, new SexyColor(32, 28, 22), DrawStringJustification.DS_ALIGN_LEFT, 1f, this.mSpec.FontId); }
+					int max = Math.Max(0, this.mWrapped.Count * 20 - height); if (max > 0) { int track = height, thumb = Math.Max(18, track * height / (this.mWrapped.Count * 20)); int ty = top + (track - thumb) * this.mScrollOffset / max; ModDrawApi.FillRect(left + width + 4, top, 4, track, new SexyColor(120, 100, 76)); ModDrawApi.FillRect(left + width + 4, ty, 4, thumb, new SexyColor(196, 158, 98)); }
+				}
+				finally { ModDrawApi.ClearClipRect(); }
+			}
+		}
+
+		public override void MouseWheel(int theDelta) { if (this.mSpec != null && this.mSpec.Scrollable) { this.ScrollBy(-Math.Sign(theDelta) * 36); return; } base.MouseWheel(theDelta); }
 
 		public override void Dispose()
 		{
@@ -724,6 +779,7 @@ namespace Lawn.Modding
 		public override void KeyDown(KeyCode theKey)
 		{
 			int code = (int)theKey;
+			if (this.mSpec != null && this.mSpec.Scrollable && (code == 33 || code == 34)) { this.ScrollBy(code == 33 ? -Math.Max(36, this.mHeight - 160) : Math.Max(36, this.mHeight - 160)); return; }
 			if (theKey == KeyCode.KEYCODE_ESCAPE || code == 110 || code == 78)
 			{
 				// ESC / N: close without firing OnButton.

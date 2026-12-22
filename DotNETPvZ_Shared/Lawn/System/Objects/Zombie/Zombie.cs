@@ -1509,6 +1509,8 @@ namespace Lawn
         public void Draw(Graphics g)
         {
             g.SetDrawMode(Graphics.DrawMode.DRAWMODE_NORMAL);
+            // 通用空模板：BaseZombieType=Empty 的 MOD 僵尸跳过全部原版绘制，只执行自定义 DrawCallback。
+            if (Lawn.Modding.ModContentRegistry.DispatchZombieDraw(this, g, false)) return;
             if (this.mZombieHeight == ZombieHeight.HEIGHT_GETTING_BUNGEE_DROPPED)
             {
                 return;
@@ -1576,6 +1578,7 @@ namespace Lawn
                 GlobalMembersAttachment.AttachmentDraw(this.mAttachmentID, @new, false, true);
                 @new.PrepareForReuse();
             }
+            Lawn.Modding.ModContentRegistry.DispatchZombieOverlayDraw(this, g);
             g.ClearClipRect();
         }
 
@@ -5475,6 +5478,7 @@ namespace Lawn
 
         public void DrawShadow(Graphics g)
         {
+            if (Lawn.Modding.ModContentRegistry.DispatchZombieDraw(this, g, true)) return;
             ZombieDrawPosition zombieDrawPosition = default(ZombieDrawPosition);
             this.GetDrawPos(ref zombieDrawPosition);
             if (this.mApp.mGameScene == GameScenes.SCENE_ZOMBIES_WON && !this.SetupDrawZombieWon(g))

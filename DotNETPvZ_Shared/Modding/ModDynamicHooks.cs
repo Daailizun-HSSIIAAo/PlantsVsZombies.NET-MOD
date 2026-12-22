@@ -300,12 +300,18 @@ namespace Lawn.Modding
 			ctx.Args = theArgs;
 			for (int i = 0; i < entries.Length; i++)
 			{
+				object[] argsBackup = ctx.Args != null ? (object[])ctx.Args.Clone() : null;
+				ModDynamicHookArgs stateBackup = new ModDynamicHookArgs { HookName = ctx.HookName, Instance = ctx.Instance, Args = ctx.Args, Result = ctx.Result, Canceled = ctx.Canceled };
 				try
 				{
-					entries[i].Handler(ctx);
+					string dynOwner = ResolveOwnerId(entries[i].Owner);
+					if (!string.IsNullOrEmpty(dynOwner)) { using (ModContext.Activate(new ModOwner(dynOwner, dynOwner, entries[i].Owner))) entries[i].Handler(ctx); }
+					else entries[i].Handler(ctx);
 				}
 				catch (Exception ex)
 				{
+					ctx.Canceled = stateBackup.Canceled; ctx.Result = stateBackup.Result; ctx.HookName = stateBackup.HookName; ctx.Instance = stateBackup.Instance; ctx.Args = stateBackup.Args;
+					if (argsBackup != null && ctx.Args != null) for (int ai = 0; ai < argsBackup.Length && ai < ctx.Args.Length; ai++) ctx.Args[ai] = argsBackup[ai];
 					Interlocked.Increment(ref sIsolatedExceptionCount);
 					TryLogIsolated(ex);
 				}
@@ -334,12 +340,18 @@ namespace Lawn.Modding
 			ctx.Result = theResult;
 			for (int i = 0; i < entries.Length; i++)
 			{
+				object[] argsBackup = ctx.Args != null ? (object[])ctx.Args.Clone() : null;
+				ModDynamicHookArgs stateBackup = new ModDynamicHookArgs { HookName = ctx.HookName, Instance = ctx.Instance, Args = ctx.Args, Result = ctx.Result };
 				try
 				{
-					entries[i].Handler(ctx);
+					string dynOwner = ResolveOwnerId(entries[i].Owner);
+					if (!string.IsNullOrEmpty(dynOwner)) { using (ModContext.Activate(new ModOwner(dynOwner, dynOwner, entries[i].Owner))) entries[i].Handler(ctx); }
+					else entries[i].Handler(ctx);
 				}
 				catch (Exception ex)
 				{
+					ctx.Result = stateBackup.Result; ctx.HookName = stateBackup.HookName; ctx.Instance = stateBackup.Instance; ctx.Args = stateBackup.Args;
+					if (argsBackup != null && ctx.Args != null) for (int ai = 0; ai < argsBackup.Length && ai < ctx.Args.Length; ai++) ctx.Args[ai] = argsBackup[ai];
 					Interlocked.Increment(ref sIsolatedExceptionCount);
 					TryLogIsolated(ex);
 				}
@@ -349,17 +361,16 @@ namespace Lawn.Modding
 
 		private static void TryLogIsolated(Exception theException)
 		{
-			try
-			{
-				lock (sLogLock)
-				{
-					File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mods_log.txt"),
-						DateTime.Now + " [ModDynamicHooks] isolated handler exception: " + theException + "\r\n");
-				}
-			}
-			catch
-			{
-			}
+			// 统一有界/去重/每类别96条上限，避免每帧失败的前缀/动态Hook无界同步写盘。
+			if (theException == null) return;
+			ModDiagnostics.Log("ModDynamicHooks.Isolated", theException.GetType().Name + ": " + theException.Message);
+		}
+
+		private static string ResolveOwnerId(Assembly theAssembly)
+		{
+			if (theAssembly == null) return null;
+			try { foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates()) if (st != null && st.Assembly == theAssembly && st.Info != null) return st.Info.Id; } catch { }
+			return null;
 		}
 	}
 }

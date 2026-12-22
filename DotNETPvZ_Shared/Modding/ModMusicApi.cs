@@ -71,8 +71,16 @@ namespace Lawn.Modding
 			if (local.Length == 0) return false;
 			int colon = local.IndexOf(':');
 			if (colon == local.Length - 1) return false;
-			if (colon > 0) { owner = local.Substring(0, colon); local = local.Substring(colon + 1); }
+			if (colon > 0)
+			{
+				string prefix = local.Substring(0, colon);
+				// 音乐注册/播放只允许调用者自己的 owner，禁止用 ../ 或他人命名空间逃出 Mods/<owner>/art/music。
+				if (!string.Equals(prefix, Owner, StringComparison.OrdinalIgnoreCase)) return false;
+				owner = Owner; local = local.Substring(colon + 1);
+			}
 			else if (colon == 0) return false;
+			if (local.Length == 0 || local == "." || local == ".." || local.IndexOf('/') >= 0 || local.IndexOf('\\') >= 0 || local.IndexOf('\0') >= 0 || local.IndexOf(':') >= 0) return false;
+			if (string.IsNullOrEmpty(owner) || owner == "." || owner == ".." || owner.IndexOf('/') >= 0 || owner.IndexOf('\\') >= 0 || owner.IndexOf('\0') >= 0 || owner.IndexOf(':') >= 0) return false;
 			return true;
 		}
 
@@ -299,7 +307,7 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				string key = Key(musicId);
-				if (key.Length == 0 || sCurrent == null || !ReferenceEquals(sCurrent.Track.NamespacedId, key)) return false;
+			if (key.Length == 0 || sCurrent == null || !string.Equals(sCurrent.Track.NamespacedId, key, StringComparison.OrdinalIgnoreCase)) return false;
 				try { return sCurrent.Instance != null && sCurrent.Instance.State == SoundState.Playing && !sCurrent.Paused; }
 				catch { return false; }
 			}

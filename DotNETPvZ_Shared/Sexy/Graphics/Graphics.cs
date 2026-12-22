@@ -371,11 +371,6 @@ namespace Sexy
 		public void SetFont(Font theFont)
 		{
 			this.mFont = theFont;
-			if (this.mFont != null)
-			{
-				this.mFont.mScaleX = this.mScaleX;
-				this.mFont.mScaleY = this.mScaleY;
-			}
 		}
 
 		
@@ -463,10 +458,6 @@ namespace Sexy
 		public void SetScaleX(float scaleX)
 		{
 			this.mScaleX = scaleX;
-			if (this.mFont != null)
-			{
-				this.mFont.mScaleX = this.mScaleX;
-			}
 			this.mScaleOrigX = 0.5f;
 		}
 
@@ -474,10 +465,6 @@ namespace Sexy
 		public void SetScaleY(float scaleY)
 		{
 			this.mScaleY = scaleY;
-			if (this.mFont != null)
-			{
-				this.mFont.mScaleY = scaleY;
-			}
 			this.mScaleOrigY = 0.5f;
 		}
 
@@ -562,12 +549,19 @@ namespace Sexy
 		}
 
 		
+		private void DrawFontStringBuilder(Font theFont, int theX, int theY, StringBuilder theText, Color theColor)
+		{
+			float ox = theFont.mGraphicsScaleX, oy = theFont.mGraphicsScaleY;
+			theFont.mGraphicsScaleX = this.mScaleX; theFont.mGraphicsScaleY = this.mScaleY;
+			try { theFont.DrawString(this, theX, theY, theText, theColor); }
+			finally { theFont.mGraphicsScaleX = ox; theFont.mGraphicsScaleY = oy; }
+		}
 		public void DrawStringLayer(string theString, int theX, int theY, int theLayer)
 		{
 			this.EndDrawImageTransformed();
 			if (this.mFont != null)
 			{
-				this.mFont.DrawStringLayer(this, theX + this.mTransX, theY + this.mTransY, theString, this.mColorizeImages ? base.mColor : Color.White, theLayer);
+				this.DrawFontStringLayer(this.mFont, theX + this.mTransX, theY + this.mTransY, theString, this.mColorizeImages ? base.mColor : Color.White, theLayer);
 			}
 		}
 
@@ -575,7 +569,7 @@ namespace Sexy
 		public void DrawStringLayer(string theString, int theX, int theY, int theLayer, int maxWidth)
 		{
 			float num = 1f;
-			float num2 = (float)this.mFont.StringWidth(theString);
+			float num2 = (float)this.mFont.StringWidth(theString) * this.mScaleX;
 			if (num2 > (float)maxWidth)
 			{
 				num = (float)maxWidth / num2;
@@ -590,7 +584,7 @@ namespace Sexy
 		{
 			if (this.mFont != null)
 			{
-				this.mFont.DrawString(this, theX + this.mTransX, theY + this.mTransY, theString, base.mColor);
+				this.DrawFontString(this.mFont, theX + this.mTransX, theY + this.mTransY, theString, base.mColor);
 			}
 		}
 
@@ -599,7 +593,7 @@ namespace Sexy
 		{
 			if (this.mFont != null)
 			{
-				this.mFont.DrawString(this, theX + this.mTransX, theY + this.mTransY, theString, this.mColorizeImages ? base.mColor : Color.White);
+				this.DrawFontStringBuilder(this.mFont, theX + this.mTransX, theY + this.mTransY, theString, this.mColorizeImages ? base.mColor : Color.White);
 			}
 		}
 
@@ -1119,9 +1113,24 @@ namespace Sexy
 		}
 
 		
+		// 共享 Font 实例不允许被某个 Graphics 的临时缩放污染；每次文字绘制只在调用期间叠加本 Graphics 的设备缩放。
+		private void DrawFontString(Font theFont, int theX, int theY, string theText, Color theColor)
+		{
+			float ox = theFont.mGraphicsScaleX, oy = theFont.mGraphicsScaleY;
+			theFont.mGraphicsScaleX = this.mScaleX; theFont.mGraphicsScaleY = this.mScaleY;
+			try { theFont.DrawString(this, theX, theY, theText, theColor); }
+			finally { theFont.mGraphicsScaleX = ox; theFont.mGraphicsScaleY = oy; }
+		}
+		private void DrawFontStringLayer(Font theFont, int theX, int theY, string theText, Color theColor, int theLayer)
+		{
+			float ox = theFont.mGraphicsScaleX, oy = theFont.mGraphicsScaleY;
+			theFont.mGraphicsScaleX = this.mScaleX; theFont.mGraphicsScaleY = this.mScaleY;
+			try { theFont.DrawStringLayer(this, theX, theY, theText, theColor, theLayer); }
+			finally { theFont.mGraphicsScaleX = ox; theFont.mGraphicsScaleY = oy; }
+		}
 		public int StringWidth(string theString)
 		{
-			return this.mFont.StringWidth(theString);
+			return (int)((float)this.mFont.StringWidth(theString) * this.mScaleX);
 		}
 
 		
@@ -1192,7 +1201,7 @@ namespace Sexy
 		
 		public int WriteString(string theString, int theX, int theY, int theWidth, int theJustification, bool drawString, int theOffset, int theLength, int theOldColor)
 		{
-			this.mFont.DrawString(this, theX, theY, theString, new SexyColor(theOldColor.ToString()));
+			this.DrawFontString(this.mFont, theX, theY, theString, new SexyColor(theOldColor.ToString()));
 			return theX;
 		}
 
@@ -1232,7 +1241,7 @@ namespace Sexy
 				{
 					vector.X += ((float)theRect.mWidth - wordWrappedSubStrings.StringDimensions[j].X) / 2f;
 				}
-				this.mFont.DrawStringLayer(this, (int)(vector.X + 0.5f), (int)(vector.Y + 0.5f), wordWrappedSubStrings.Strings[j], base.mColor, layer);
+				this.DrawFontStringLayer(this.mFont, (int)(vector.X + 0.5f), (int)(vector.Y + 0.5f), wordWrappedSubStrings.Strings[j], base.mColor, layer);
 				vector.Y += wordWrappedSubStrings.StringDimensions[j].Y;
 			}
 			return (int)vector.Y;
@@ -1288,7 +1297,7 @@ namespace Sexy
 				}
 				if (doDraw)
 				{
-					this.mFont.DrawString(this, (int)(vector.X + 0.5f), (int)(vector.Y + 0.5f), wordWrappedSubStrings.Strings[j], base.mColor);
+					this.DrawFontString(this.mFont, (int)(vector.X + 0.5f), (int)(vector.Y + 0.5f), wordWrappedSubStrings.Strings[j], base.mColor);
 				}
 				vector.Y += wordWrappedSubStrings.StringDimensions[j].Y;
 			}
@@ -1298,7 +1307,7 @@ namespace Sexy
 		
 		public void DrawStringColor(string theLine, int theX, int theY, int theOldColor)
 		{
-			this.mFont.DrawString(this, theX, theY, theLine, new SexyColor(theOldColor.ToString()));
+			this.DrawFontString(this.mFont, theX, theY, theLine, new SexyColor(theOldColor.ToString()));
 		}
 
 		
@@ -1587,6 +1596,11 @@ namespace Sexy
 		
 		public bool MatchesHardWareClipRect(TRect clip)
 		{
+			ScreenScales scales = GlobalStaticVars.gSexyAppBase != null ? GlobalStaticVars.gSexyAppBase.mScreenScales : null;
+			if (scales != null)
+			{
+				scales.Scale(ref clip);
+			}
 			return Graphics.hardwareClippedRectangle == clip.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
 		}
 
@@ -1601,13 +1615,15 @@ namespace Sexy
 		{
 			this.EndFrame();
 			TRect aRect = this.mClipRect;
-			GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(ref aRect);
+			ScreenScales scales = GlobalStaticVars.gSexyAppBase != null ? GlobalStaticVars.gSexyAppBase.mScreenScales : null;
+			if (scales != null)
+			{
+				scales.Scale(ref aRect);
+			}
 			aRect = aRect.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
 			this.GraphicsDevice.ScissorRectangle = aRect;
 			Graphics.hardwareClippingEnabled = true;
-			TRect bRect = this.mClipRect;
-			GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(ref bRect);
-			Graphics.hardwareClippedRectangle = bRect;
+			Graphics.hardwareClippedRectangle = aRect;
 			this.BeginFrame(Graphics.hardwareClipState, spriteSortMode);
 		}
 
@@ -1632,11 +1648,15 @@ namespace Sexy
 			this.EndFrame();
 			theClip.mX += this.mTransX;
 			theClip.mY += this.mTransY;
-			GlobalStaticVars.gSexyAppBase.mScreenScales.Scale(ref theClip);
-			Rectangle rectangle = theClip.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
+			ScreenScales scales = GlobalStaticVars.gSexyAppBase != null ? GlobalStaticVars.gSexyAppBase.mScreenScales : null;
+			if (scales != null)
+			{
+				scales.Scale(ref theClip);
+			}
+			TRect clipped = theClip.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
 			Graphics.hardwareClippingEnabled = true;
-			Graphics.hardwareClippedRectangle = (TRect)rectangle;
-			this.GraphicsDevice.ScissorRectangle = rectangle;
+			Graphics.hardwareClippedRectangle = clipped;
+			this.GraphicsDevice.ScissorRectangle = clipped;
 			this.BeginFrame(Graphics.hardwareClipState, sortMode);
 		}
 

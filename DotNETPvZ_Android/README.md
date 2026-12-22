@@ -2,15 +2,15 @@
 
 本项目是《植物大战僵尸 .NET》的 Android 端，已从旧版 Xamarin.Android 工程
 （`monoandroid9.0` + `packages.config`）迁移为 **SDK 风格 .NET for Android 工程**
-（`net9.0-android`），可直接用 .NET 9 SDK 在命令行构建 APK。
+（`net10.0-android`），可直接用 .NET 10 SDK（含 Android 工作负载）在命令行构建 APK。
 
 ## 构建前置条件
 
-1. **.NET 9 SDK**（含 android 工作负载）：
+1. **.NET 10 SDK**（含 android 工作负载；本工程目标 `net10.0-android`）：
    ```
    dotnet workload install android
    ```
-2. **Android SDK**（含 platform-tools、platforms;android-35 或更高、build-tools）：
+2. **Android SDK**（含 platform-tools、platforms;android-36 或更高、build-tools）：
    - 设置环境变量 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）指向 SDK 目录；
    - 或保持默认：工程文件内置回退，若存在 `D:\AndroidSDK` 且未设置环境变量则自动使用
      （见 `DotNETPvZ_Android.csproj` 中的条件属性，可在其他机器上安全忽略）。
@@ -21,6 +21,8 @@
    Expand-Archive ..\Assets.zip -DestinationPath Assets -Force
    ```
 
+> **运行时注意：** Release 构建显式设置 `<RunAOTCompilation>false</RunAOTCompilation>`（替代已弃用的 `AotAssemblies`）并关闭 `AndroidEnableMarshalMethods`。.NET 10 MonoVM 的 LLVM marshal-method 优化在本工程继承 MonoGame Java Activity 时可能缺少 `n_onCreate` 回调，导致启动 `UnsatisfiedLinkError`；关闭后由运行时动态注册 JNI，已在本机安装验证可正常进入游戏。
+
 ## 构建
 
 ```powershell
@@ -28,7 +30,7 @@
 dotnet build DotNETPvZ_Android\DotNETPvZ_Android.csproj -c Release
 
 # 产物
-DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
+DotNETPvZ_Android\bin\Release\net10.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
 ```
 
 - 应用名称：`植物大战僵尸MOD版`；应用标识：`net.mnjs.pvzcsharp.mod`；版本 1.0.0（versionCode 10000）；minSdk 21 / targetSdk 35。
@@ -41,7 +43,7 @@ DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
 
 ```powershell
 # USB 调试开启后：
-adb install -r DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
+adb install -r DotNETPvZ_Android\bin\Release\net10.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
 ```
 
 或把 APK 传到手机上直接安装（需允许"未知来源"）。游戏竖/横屏随传感器旋转
@@ -52,13 +54,13 @@ adb install -r DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.m
 | 项 | 说明 |
 | --- | --- |
 | **MOD 系统** | Android 端暂不启用：`Modding/ModLoader.cs` 在 `ANDROID` 符号下为空实现桩，游戏可正常游玩但不加载 `Mods\`。PC 端 P0 MOD 系统不受影响。 |
-| **输入法（IME）** | 官方 `MonoGame.IMEHelper.Android` 包只支持旧 monoandroid 运行时，与 net9.0-android 不兼容。工程内 `AndroidImeShim.cs` 提供了同命名空间的空实现保证编译与游玩；代价是游戏内文本编辑（作弊码输入框等）不会弹出系统键盘。 |
+| **输入法（IME）** | 官方 `MonoGame.IMEHelper.Android` 包只支持旧 monoandroid 运行时，与 net10.0-android 不兼容。工程内 `AndroidImeShim.cs` 提供了同命名空间的空实现保证编译与游玩；代价是游戏内文本编辑（作弊码输入框等）不会弹出系统键盘。 |
 | **存档路径** | 共享代码使用 `AppDomain.CurrentDomain.BaseDirectory`，Android 上对应用私有目录，读写权限正常。 |
 | **真机验证** | 当前环境无可用设备/完整模拟器镜像，适配以"构建产物完整、清单与打包校验通过"为准；首次真机运行如有问题请反馈日志（`adb logcat`）。 |
 
 ## 迁移记录（旧 Xamarin → SDK 风格）
 
-- `DotNETPvZ_Android.csproj`：重写为 `Microsoft.NET.Sdk` + `net9.0-android`；
+- `DotNETPvZ_Android.csproj`：重写为 `Microsoft.NET.Sdk` + `net10.0-android`；
   `MonoGame.Framework.Android` / `Newtonsoft.Json` 改为 PackageReference；
   继续通过 `DotNETPvZ_Shared.projitems` 引入共享游戏代码（与 DX_PC / GL_PC 相同）。
 - `Properties\AndroidManifest.xml`：改为 manifest 合并模板，package/versionCode 等

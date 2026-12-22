@@ -137,7 +137,8 @@ namespace ModPrepatch
             }
 
             string outPath = inPlace ? gameDll : gameDll + ".patched";
-            if (applied > 0)
+            // 事务性产物：任一 MOD 预补丁失败都不写出半应用程序集、不打幂等标记，避免后续构建把损坏产物当已完成。
+            if (applied > 0 && failed == 0)
             {
                 AddPrepatchMarker(module);
                 // 构建产物刚落盘时 Defender/索引服务可能瞬时持有句柄：重试写
@@ -161,8 +162,13 @@ namespace ModPrepatch
                     throw last;
                 }
             }
+            if (!(applied > 0 && failed == 0) && !inPlace && File.Exists(outPath))
+            {
+                try { File.Delete(outPath); Console.WriteLine("[ModPrepatch] 已删除上次遗留的输出产物，避免失败结果被误用: " + outPath); } catch { }
+            }
             module.Dispose();
-            Console.WriteLine("[ModPrepatch] 完成：应用补丁 " + applied + " 个，失败 MOD " + failed + " 个；输出 " + (applied > 0 ? outPath : "(无补丁，未写出)"));
+            bool wroteOutput = applied > 0 && failed == 0;
+            Console.WriteLine("[ModPrepatch] 完成：应用补丁 " + applied + " 个，失败 MOD " + failed + " 个；输出 " + (wroteOutput ? outPath : "(有失败或无可应用补丁，未写出)"));
             return failed == 0 ? 0 : 1;
         }
 
@@ -310,6 +316,10 @@ namespace ModPrepatch
                     {
                         throw new NotSupportedException("预补丁器不支持 " + kind + " 语义（" + patchType.FullName + "::" + patchMethod.Name + "）");
                     }
+                    if (!patchMethod.IsStatic)
+                    {
+                        throw new NotSupportedException("预补丁器不支持实例补丁方法: " + patchType.FullName + "::" + patchMethod.Name);
+                    }
                     MethodInfo patchMi = modType.GetMethod(patchMethod.Name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.FlattenHierarchy, null, patchMethod.Parameters.Select(p => CecilToType(p.ParameterType)).ToArray(), null);
                     if (patchMi == null)
                     {
@@ -376,6 +386,18 @@ namespace ModPrepatch
 
         private static MethodDefinition FindTargetInModule(ModuleDefinition module, MethodInfo target)
         {
+            // 首选元数据令牌身份：嵌套/闭合泛型类型的反射字符串格式与 Cecil 不一致，但同一程序集内令牌一致。
+            try
+            {
+                IMetadataTokenProvider token = module.LookupToken(target.MetadataToken);
+                MethodDefinition byToken = token as MethodDefinition;
+                if (byToken != null && byToken.Name == target.Name && byToken.DeclaringType.FullName == target.DeclaringType.FullName.Replace('+', '/')) return byToken;
+                if (byToken != null && byToken.Name == target.Name) return byToken;
+            }
+            catch
+            {
+                // 非同一模块或令牌不可解析时回退名称匹配。
+            }
             string typeFullName = target.DeclaringType.FullName;
             TypeDefinition td = module.GetTypes().FirstOrDefault(t => t.FullName == typeFullName);
             if (td == null)
@@ -440,6 +462,11 @@ namespace ModPrepatch
             if (targetMd.Body == null)
             {
                 throw new InvalidOperationException("目标方法无方法体: " + Describe(targetMd));
+            }
+            // 含 try/catch/finally/filter 的方法保守跳过：把 prologue 插到指令表索引0会让原 TryStart 落在保护区外，产生非法IL。
+            if (targetMd.Body.HasExceptionHandlers)
+            {
+                return;
             }
 
             TypeDefinition bridgeType = module.GetType("Lawn.Modding.PrepatchBridge");
@@ -617,6 +644,12 @@ namespace ModPrepatch
                     if (flow.Operand as Instruction == ret)
                     {
                         flow.Operand = suffixFirst;
+                    }
+                    else
+                    {
+                        // switch 的跳转表是 Instruction[]：其中指向 ret 的分支同样必须改到 postfix 首指令。
+                        Instruction[] table = flow.Operand as Instruction[];
+                        if (table != null) for (int ti = 0; ti < table.Length; ti++) if (table[ti] == ret) table[ti] = suffixFirst;
                     }
                 }
             }

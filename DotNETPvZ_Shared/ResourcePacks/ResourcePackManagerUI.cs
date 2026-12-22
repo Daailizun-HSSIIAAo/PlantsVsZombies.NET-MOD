@@ -57,14 +57,14 @@ namespace Lawn.ResourcePacks
 
 	internal sealed class ResourcePackManagerDialog : LawnDialog
 	{
-		private const int RowBase = 3200, PrevId = 3210, NextId = 3211, ToggleId = 3220, UpId = 3221, DownId = 3222, ConflictsId = 3223, ReloadId = 3224;
+		private const int RowBase = 3200, PrevId = 3210, NextId = 3211, ToggleId = 3220, UpId = 3221, DownId = 3222, ConflictsId = 3223, ReloadId = 3224, CloseId = 3225;
 		private const int PageSize = 5;
 		private readonly List<LawnStoneButton> mRows = new List<LawnStoneButton>();
-		private readonly LawnStoneButton mPrev, mNext, mToggle, mUp, mDown, mConflicts, mReload;
+		private readonly LawnStoneButton mPrev, mNext, mToggle, mUp, mDown, mConflicts, mReload, mClose;
 		private ResourcePackInfo[] mPacks = new ResourcePackInfo[0];
 		private int mSelectedIdHash, mPage;
 
-		public ResourcePackManagerDialog(LawnApp theApp) : base(theApp, null, 9010, true, "资源包管理", "", "[DIALOG_BUTTON_CANCEL]", 3)
+		public ResourcePackManagerDialog(LawnApp theApp) : base(theApp, null, 9010, true, "资源包管理", "", "关闭", 3)
 		{
 			this.mDialogLines = "资源包独立存放于 ResourcePacks/（与 Mods/ 分开）。列表按优先级从高到低排列；点击选择，再启用/停用或上移/下移。";
 			for (int i = 0; i < PageSize; i++) this.mRows.Add(GameButton.MakeButton(RowBase + i, this, ""));
@@ -75,6 +75,9 @@ namespace Lawn.ResourcePacks
 			this.mDown = GameButton.MakeButton(DownId, this, "下移");
 			this.mConflicts = GameButton.MakeButton(ConflictsId, this, "查看冲突");
 			this.mReload = GameButton.MakeButton(ReloadId, this, "重新扫描");
+			this.mClose = GameButton.MakeButton(CloseId, this, "关闭");
+			// 原版底部大按钮在手机分辨率下会被列表/操作按钮挤出可见区域；统一使用面板内固定行的“关闭”按钮，隐藏原版按钮防止重复。
+			if (this.mLawnYesButton != null) { this.mLawnYesButton.mLabel = "关闭"; this.mLawnYesButton.mVisible = false; }
 			this.mTallBottom = true;
 			this.CalcSize(0, 70);
 			this.Refresh();
@@ -129,27 +132,27 @@ namespace Lawn.ResourcePacks
 			int smallW = (btnW - 12) / 3;
 			this.mPrev.Resize(x, actionY, smallW, h); this.mNext.Resize(x + (btnW - smallW), actionY, smallW, h);
 			this.mToggle.Resize(x, actionY + 36, smallW, h); this.mUp.Resize(x + (btnW - smallW) / 2, actionY + 36, smallW, h); this.mDown.Resize(x + btnW - smallW, actionY + 36, smallW, h);
-			this.mConflicts.Resize(x, actionY + 72, (btnW - 6) / 2, h); this.mReload.Resize(x + btnW - (btnW - 6) / 2, actionY + 72, (btnW - 6) / 2, h);
+			this.mConflicts.Resize(x, actionY + 72, smallW, h); this.mReload.Resize(x + smallW + 6, actionY + 72, smallW, h); this.mClose.Resize(x + (smallW + 6) * 2, actionY + 72, btnW - (smallW + 6) * 2, h);
 		}
 
 		public override void AddedToManager(WidgetManager theWidgetManager)
 		{
 			base.AddedToManager(theWidgetManager);
 			for (int i = 0; i < this.mRows.Count; i++) this.AddWidget(this.mRows[i]);
-			this.AddWidget(this.mPrev); this.AddWidget(this.mNext); this.AddWidget(this.mToggle); this.AddWidget(this.mUp); this.AddWidget(this.mDown); this.AddWidget(this.mConflicts); this.AddWidget(this.mReload);
+			this.AddWidget(this.mPrev); this.AddWidget(this.mNext); this.AddWidget(this.mToggle); this.AddWidget(this.mUp); this.AddWidget(this.mDown); this.AddWidget(this.mConflicts); this.AddWidget(this.mReload); this.AddWidget(this.mClose);
 		}
 
 		public override void RemovedFromManager(WidgetManager theWidgetManager)
 		{
 			for (int i = 0; i < this.mRows.Count; i++) this.RemoveWidget(this.mRows[i]);
-			this.RemoveWidget(this.mPrev); this.RemoveWidget(this.mNext); this.RemoveWidget(this.mToggle); this.RemoveWidget(this.mUp); this.RemoveWidget(this.mDown); this.RemoveWidget(this.mConflicts); this.RemoveWidget(this.mReload);
+			this.RemoveWidget(this.mPrev); this.RemoveWidget(this.mNext); this.RemoveWidget(this.mToggle); this.RemoveWidget(this.mUp); this.RemoveWidget(this.mDown); this.RemoveWidget(this.mConflicts); this.RemoveWidget(this.mReload); this.RemoveWidget(this.mClose);
 			base.RemovedFromManager(theWidgetManager);
 		}
 
 		public override void Dispose()
 		{
 			for (int i = 0; i < this.mRows.Count; i++) this.mRows[i].Dispose();
-			this.mPrev.Dispose(); this.mNext.Dispose(); this.mToggle.Dispose(); this.mUp.Dispose(); this.mDown.Dispose(); this.mConflicts.Dispose(); this.mReload.Dispose();
+			this.mPrev.Dispose(); this.mNext.Dispose(); this.mToggle.Dispose(); this.mUp.Dispose(); this.mDown.Dispose(); this.mConflicts.Dispose(); this.mReload.Dispose(); this.mClose.Dispose();
 			base.Dispose();
 		}
 
@@ -176,8 +179,14 @@ namespace Lawn.ResourcePacks
 				return;
 			}
 			if (theId == ReloadId) { ResourcePackManager.Reload(); this.mSelectedIdHash = 0; this.mPage = 0; this.Refresh(); return; }
-			if (this.mLawnYesButton != null && theId == this.mLawnYesButton.mId) { this.mApp.KillDialog((Dialogs)9010); return; }
+			if (theId == CloseId || (this.mLawnYesButton != null && theId == this.mLawnYesButton.mId)) { this.mApp.KillDialog((Dialogs)9010); return; }
 			base.ButtonDepress(theId);
+		}
+
+		public override void KeyDown(KeyCode theKey)
+		{
+			if (theKey == KeyCode.KEYCODE_ESCAPE) { this.mApp.KillDialog((Dialogs)9010); return; }
+			base.KeyDown(theKey);
 		}
 	}
 

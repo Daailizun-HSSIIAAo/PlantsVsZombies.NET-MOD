@@ -84,7 +84,7 @@ namespace Lawn.Modding
 		{
 			get
 			{
-				return this.FailedCount == 0;
+				return this.FailedCount == 0 && this.Errors.Count == 0;
 			}
 		}
 	}
@@ -269,19 +269,31 @@ namespace Lawn.Modding
 				}
 			}
 
-			protected override Assembly Load(AssemblyName theName)
+		protected override Assembly Load(AssemblyName theName)
+		{
+			string simpleName = theName != null ? theName.Name : null;
+			// 保留运行时/共享契约程序集绝不允许 MOD 私带副本；已声明允许的共享依赖只走引擎注册的精确程序集。
+			bool reserved = !string.IsNullOrEmpty(simpleName) && (string.Equals(simpleName, "Lib.Harmony", StringComparison.OrdinalIgnoreCase)
+				|| string.Equals(simpleName, "0Harmony", StringComparison.OrdinalIgnoreCase)
+				|| string.Equals(simpleName, "LAWN", StringComparison.OrdinalIgnoreCase)
+				|| string.Equals(simpleName, "DotNETPvZ_Shared", StringComparison.OrdinalIgnoreCase));
+			if (reserved && !this.mAllowedShared.Contains(simpleName)) return null;
+			if (this.mAllowedShared.Contains(theName.Name))
 			{
-				if (this.mAllowedShared.Contains(theName.Name) && ModLoader.TryGetSharedAssembly(theName.Name, out Assembly shared))
-				{
-					return shared;
+				if (!ModLoader.TryGetSharedAssembly(theName, out Assembly shared))
+					throw new FileLoadException("共享契约不兼容或提供者未加载: " + theName.FullName);
+				return shared;
 				}
 				try
 				{
-					string text = Path.Combine(this.mModDirectory, theName.Name + ".dll");
-					if (File.Exists(text))
-					{
-						return base.LoadFromAssemblyPath(text);
-					}
+				if (reserved) return null;
+				string text = Path.Combine(this.mModDirectory, theName.Name + ".dll");
+				if (File.Exists(text))
+				{
+					// 从内存加载私有辅助依赖，避免 LoadFromAssemblyPath 长期映射并锁定 DLL 文件导致无法更新/覆盖。
+					byte[] bytes = File.ReadAllBytes(text);
+					using (MemoryStream ms = new MemoryStream(bytes, false)) return base.LoadFromStream(ms);
+				}
 				}
 				catch
 				{
@@ -291,20 +303,38 @@ namespace Lawn.Modding
 		}
 
 		private static readonly Dictionary<string, List<string>> sSharedAssemblyNames = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, List<Assembly>> sSharedProviderAssemblies = new Dictionary<string, List<Assembly>>(StringComparer.OrdinalIgnoreCase);
+		internal static void InvalidateSharedProvider(string theModId)
+		{
+			if (string.IsNullOrEmpty(theModId)) return;
+			lock (sSharedLock) { sSharedAssemblyNames.Remove(theModId); sSharedProviderAssemblies.Remove(theModId); }
+		}
 		private static readonly object sSharedLock = new object();
 
-		internal static bool TryGetSharedAssembly(string theSimpleName, out Assembly theAssembly)
+		internal static bool TryGetSharedAssembly(AssemblyName theRequested, out Assembly theAssembly)
 		{
 			theAssembly = null;
+			if (theRequested == null || string.IsNullOrEmpty(theRequested.Name)) return false;
 			lock (sSharedLock)
 			{
-				foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+				foreach (List<Assembly> registered in sSharedProviderAssemblies.Values)
+				foreach (Assembly a in registered)
 				{
-					if (a != null && string.Equals(a.GetName().Name, theSimpleName, StringComparison.OrdinalIgnoreCase))
+					if (a == null) continue;
+					AssemblyName actual = a.GetName();
+					if (!string.Equals(actual.Name, theRequested.Name, StringComparison.OrdinalIgnoreCase)) continue;
+					byte[] wantedToken = theRequested.GetPublicKeyToken();
+					byte[] actualToken = actual.GetPublicKeyToken();
+					if (wantedToken != null && wantedToken.Length > 0)
 					{
-						theAssembly = a;
-						return true;
+						if (actualToken == null || actualToken.Length != wantedToken.Length) continue;
+						bool sameToken = true;
+						for (int ti = 0; ti < wantedToken.Length; ti++) if (wantedToken[ti] != actualToken[ti]) { sameToken = false; break; }
+						if (!sameToken) continue;
 					}
+					if (theRequested.Version != null && (actual.Version == null || actual.Version < theRequested.Version)) continue;
+					theAssembly = a;
+					return true;
 				}
 			}
 			return false;
@@ -319,6 +349,8 @@ namespace Lawn.Modding
 		{
 			ModLoadResult result = new ModLoadResult();
 			List<string> logLines = new List<string>();
+			// 统一持久诊断与加载日志到同一次 LoadMods 指定的游戏目录，自定义 baseDirectory 时不再分裂到进程默认目录。
+			try { if (!string.IsNullOrEmpty(baseDirectory)) ModDiagnostics.LogDirectoryOverride = baseDirectory; } catch { }
 			DateTime start = DateTime.Now;
 
 			Action<string> logLine = delegate(string line)
@@ -383,8 +415,23 @@ namespace Lawn.Modding
 					return result;
 				}
 
-				// 2. 按依赖拓扑 + order 排序加载；缺失依赖/循环依赖直接标记失败并隔离。
-				mods = ResolveLoadOrder(mods.OrderBy(m => m.Order).ThenBy(m => m.Id, StringComparer.OrdinalIgnoreCase).ToList(), result, logLine);
+				// 2. 重复 Id 在进入拓扑前全部拒载，绝不让禁用副本/顺序影响真正启用副本；缺失依赖或循环依赖另行标记。
+				List<ModInfo> uniqueMods = new List<ModInfo>();
+				foreach (var idGroup in mods.GroupBy(m => (m.Id ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase))
+				{
+					if (idGroup.Key.Length > 0 && idGroup.Count() > 1)
+					{
+						foreach (ModInfo duplicate in idGroup)
+						{
+							result.FailedCount++;
+							result.Errors.Add((duplicate.Id ?? idGroup.Key) + ": MOD id 重复，已拒载全部重复项");
+							logLine("[ModLoader][错误] MOD id 重复，拒载: " + duplicate.Id + " (" + duplicate.Name + ")");
+						}
+						continue;
+					}
+					uniqueMods.AddRange(idGroup);
+				}
+				mods = ResolveLoadOrder(uniqueMods.OrderBy(m => m.Order).ThenBy(m => m.Id, StringComparer.OrdinalIgnoreCase).ToList(), result, logLine);
 				HashSet<string> seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 				foreach (ModInfo mod in mods)
@@ -421,9 +468,13 @@ namespace Lawn.Modding
 
 					try
 					{
+						int errorsBeforeLoad = result.Errors.Count, failedBeforeLoad = result.FailedCount;
 						LoadOneMod(mod, modDir, result, logLine);
-						result.LoadedCount++;
-						sLoadedMods.Add(mod);
+						if (result.Errors.Count == errorsBeforeLoad && result.FailedCount == failedBeforeLoad)
+						{
+							result.LoadedCount++;
+							sLoadedMods.Add(mod);
+						}
 					}
 					catch (Exception ex3)
 					{
@@ -476,11 +527,18 @@ namespace Lawn.Modding
 		// ------------------------------------------------------------------
 		internal static void LoadOneMod(ModInfo theMod, string theModDir, ModLoadResult theResult, Action<string> theLog)
 		{
+			if (string.IsNullOrWhiteSpace(theMod.Id) || theMod.Id == "." || theMod.Id == ".." || theMod.Id.IndexOf('/') >= 0 || theMod.Id.IndexOf('\\') >= 0 || theMod.Id.IndexOf('\0') >= 0 || theMod.Id.IndexOf(':') >= 0)
+				throw new InvalidDataException("MOD id 含非法路径字符或穿越段: " + theMod.Id);
 			// 定位入口程序集
 			string assemblyPath = null;
 			if (!string.IsNullOrEmpty(theMod.Assembly))
 			{
-				assemblyPath = Path.IsPathRooted(theMod.Assembly) ? theMod.Assembly : Path.Combine(theModDir, theMod.Assembly);
+				// 入口 DLL 必须严格位于自身 MOD 目录内：拒绝绝对路径、盘符、.. 穿越到其他目录或共享依赖。
+				string rootFull = Path.GetFullPath(theModDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+				if (Path.IsPathRooted(theMod.Assembly) || theMod.Assembly.IndexOf('\0') >= 0) throw new InvalidDataException("MOD assembly 必须是所属目录内的相对路径");
+				string candidate = Path.GetFullPath(Path.Combine(theModDir, theMod.Assembly));
+				if (!candidate.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("MOD assembly 越出所属 MOD 目录: " + theMod.Assembly);
+				assemblyPath = candidate;
 			}
 			else
 			{
@@ -506,6 +564,7 @@ namespace Lawn.Modding
 				lock (sSharedAssemblyNames)
 				{
 					sSharedAssemblyNames[theMod.Id] = new List<string> { assembly.GetName().Name };
+					sSharedProviderAssemblies[theMod.Id] = new List<Assembly> { assembly };
 				}
 			}
 			else
@@ -565,39 +624,64 @@ namespace Lawn.Modding
 			Harmony harmony = new Harmony("pvzmod." + theMod.Id);
 			sLoadedHarmonies[theMod.Id] = harmony;
 
-			if (theMod.PatchClasses != null && theMod.PatchClasses.Count > 0)
+			try
 			{
-				// 白名单模式：只应用清单列出的补丁类
-				foreach (string className in theMod.PatchClasses)
+				if (theMod.PatchClasses != null && theMod.PatchClasses.Count > 0)
 				{
-					Type type = assembly.GetType(className, false);
-					if (type == null)
+					// 白名单模式：只应用清单列出的补丁类
+					foreach (string className in theMod.PatchClasses)
 					{
-						throw new TypeLoadException("mod.json 指定的补丁类不存在: " + className);
+						Type type = assembly.GetType(className, false);
+						if (type == null)
+						{
+							throw new TypeLoadException("mod.json 指定的补丁类不存在: " + className);
+						}
+						harmony.CreateClassProcessor(type).Patch();
 					}
-					harmony.CreateClassProcessor(type).Patch();
+				}
+				else
+				{
+					// 扫描模式：应用程序集内全部 [HarmonyPatch] 类
+					harmony.PatchAll(assembly);
 				}
 			}
-			else
+			catch (Exception patchError)
 			{
-				// 扫描模式：应用程序集内全部 [HarmonyPatch] 类
-				harmony.PatchAll(assembly);
+				// PatchAll 中途失败时撤销已成功应用的前缀补丁；否则失败 MOD 会在未登记状态下继续影响原版方法。
+				try { harmony.UnpatchAll(harmony.Id); } catch { }
+				try { sLoadedHarmonies.Remove(theMod.Id); } catch { }
+				try { InvalidateSharedProvider(theMod.Id); } catch { }
+				theLog("[ModLoader][错误] MOD " + theMod.Id + " 补丁应用失败，已撤销本 MOD 已应用补丁: " + patchError.Message);
+				throw;
 			}
 
-			// 报告 1：从 MOD 程序集独立发现补丁方法（不依赖 Harmony 内部结构）
-			patchers = DiscoverPatchMethods(assembly, theMod.PatchClasses);
-			foreach (string patcher in patchers)
+			try
 			{
-				theResult.AppliedPatches.Add(theMod.Id + " | " + patcher);
-				theLog("[ModLoader]   [补丁] " + patcher);
-			}
-			theLog("[ModLoader]   MOD " + theMod.Id + " 应用补丁 " + patchers.Count + " 个");
+				// 报告 1：从 MOD 程序集独立发现补丁方法（不依赖 Harmony 内部结构）
+				patchers = DiscoverPatchMethods(assembly, theMod.PatchClasses);
+				foreach (string patcher in patchers)
+				{
+					theResult.AppliedPatches.Add(theMod.Id + " | " + patcher);
+					theLog("[ModLoader]   [补丁] " + patcher);
+				}
+				theLog("[ModLoader]   MOD " + theMod.Id + " 应用补丁 " + patchers.Count + " 个");
 
-			// 报告 2：运行时归属确认（best-effort，按 Harmony id 过滤被补丁方法）
-			TryRecordRuntimePatches(theMod, harmony, theResult, theLog);
+				// 报告 2：运行时归属确认（best-effort，按 Harmony id 过滤被补丁方法）
+				TryRecordRuntimePatches(theMod, harmony, theResult, theLog);
+			}
+			catch (Exception reportError)
+			{
+				// 报告/反射枚举失败也属于补丁阶段失败：同样撤销已应用补丁，不能带着半登记状态返回。
+				try { harmony.UnpatchAll(harmony.Id); } catch { }
+				try { sLoadedHarmonies.Remove(theMod.Id); } catch { }
+				try { InvalidateSharedProvider(theMod.Id); } catch { }
+				theLog("[ModLoader][错误] MOD " + theMod.Id + " 补丁报告阶段失败，已撤销补丁: " + reportError.Message);
+				throw;
+			}
 #endif
 
 			// 入口约定：事件型 MOD（不打补丁）通过 OnModLoaded 入口订阅 ModEvents
+			int errorsBeforeEntry = theResult.Errors.Count, failedBeforeEntry = theResult.FailedCount;
 			CurrentLoadingModId = theMod.Id;
 			using (ModContext.Push(theMod.Id, theMod.Name, assembly))
 			{
@@ -609,6 +693,26 @@ namespace Lawn.Modding
 				{
 					CurrentLoadingModId = null;
 				}
+			}
+			// 入口异常属于加载失败：事务回滚本 MOD 已应用的补丁/注册/Harmony/ALC，不写入已加载状态。
+			if (theResult.Errors.Count > errorsBeforeEntry || theResult.FailedCount > failedBeforeEntry)
+			{
+				try { ModCleanupRegistry.RunOwnerCleanup(theMod.Id, theLog); } catch { }
+				try { ModEvents.RemoveHandlersFromAssembly(assembly); } catch { }
+				try { ModArmorEvents.RemoveHandlersFromAssembly(assembly); } catch { }
+				try { ModVanillaObjectApi.UnregisterByOwner(theMod.Id); } catch { }
+				try { ModOwnedRuntimeSettings.UnregisterByOwner(theMod.Id); } catch { }
+				try { InvalidateSharedProvider(theMod.Id); } catch { }
+				try { ModStatusEvents.RemoveByOwner(theMod.Id); } catch { }
+				try { ModZombieDamageApi.RemoveHandlersByOwner(theMod.Id); ModPlantDamageApi.RemoveHandlersByOwner(theMod.Id); } catch { }
+				try { EliteWavesApi.RemoveByOwner(theMod.Id); } catch { }
+				try { ModMenuRegistry.RemoveItemsByOwner(theMod.Id); ModMenuRegistry.RemovePagesByOwner(theMod.Id); } catch { }
+				try { ModWaveApi.ClearWavePlansByOwner(theMod.Id); } catch { }
+#if !ANDROID
+				try { if (harmony != null) harmony.UnpatchAll(harmony.Id); } catch { }
+#endif
+				try { if (context != null) context.Unload(); } catch { }
+				return;
 			}
 
 			// 记录运行时状态供热重载使用
@@ -682,8 +786,21 @@ namespace Lawn.Modding
 				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版原生粒子失败（忽略）: " + ex.Message); }
 				try { ModArtRegistry.RemoveArtsByOwner(oldOwnerId); }
 				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 释放旧版美术失败（忽略）: " + ex.Message); }
+				try { ModMapRegistry.UnregisterByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 注销旧版地图失败（忽略）: " + ex.Message); }
+				try { ModSeedPacketStyleRegistry.UnregisterByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 注销旧版种子包样式失败（忽略）: " + ex.Message); }
+				try { ModWaveApi.ClearWavePlansByOwner(oldOwnerId); } catch { }
+				try { ModVanillaObjectApi.UnregisterByOwner(oldOwnerId); } catch { }
+				try { ModOwnedRuntimeSettings.UnregisterByOwner(oldOwnerId); } catch { }
+				try { ModStatusEvents.RemoveByOwner(oldOwnerId); } catch { }
+				try { ModZombieDamageApi.RemoveHandlersByOwner(oldOwnerId); ModPlantDamageApi.RemoveHandlersByOwner(oldOwnerId); } catch { }
+				try { EliteWavesApi.RemoveByOwner(oldOwnerId); } catch { }
+				try { ModMenuRegistry.RemoveItemsByOwner(oldOwnerId); ModMenuRegistry.RemovePagesByOwner(oldOwnerId); } catch { }
 				try { ModArmorRegistry.RemoveArmorsByOwner(oldOwnerId); }
 				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 停用旧版防具定义失败（忽略）: " + ex.Message); }
+				try { ModGridApi.ClearGridAttributesByOwner(oldOwnerId); ModGridItemApi.ClearGridItemsByOwner(oldOwnerId); ModCoinApi.ClearCoinsByOwner(oldOwnerId); }
+				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 清理旧版世界扩展定义失败（忽略）: " + ex.Message); }
 				try { ModEffects.RemoveByOwner(oldOwnerId); }
 				catch (Exception ex) { if (theLog != null) theLog("[ModCleanup] 清理旧版特效失败（忽略）: " + ex.Message); }
 				try { ModSoundRegistry.RemoveSoundsByOwner(oldOwnerId); }
@@ -744,7 +861,8 @@ namespace Lawn.Modding
 				int reqMajor = Convert.ToInt32(cad.ConstructorArguments[0].Value);
 				int reqMinor = Convert.ToInt32(cad.ConstructorArguments[1].Value);
 				Assembly api = null;
-				foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+				foreach (List<Assembly> registered in sSharedProviderAssemblies.Values)
+				foreach (Assembly a in registered)
 				{
 					if (a != null && string.Equals(a.GetName().Name, "AddAllMod", StringComparison.OrdinalIgnoreCase)) { api = a; break; }
 				}
@@ -791,6 +909,7 @@ namespace Lawn.Modding
 				}
 				catch (Exception ex)
 				{
+					theResult.FailedCount++;
 					theResult.Errors.Add(theMod.Id + ": OnModLoaded 入口异常 - " + ex.Message);
 					theLog("[ModLoader][错误] MOD " + theMod.Id + " 入口 OnModLoaded 异常: " + ex);
 				}
@@ -1090,8 +1209,8 @@ namespace Lawn.Modding
 				{
 					sb.Append(line).Append("\r\n");
 				}
-				ModDiagnostics.TakePending(sb);
-				File.WriteAllText(Path.Combine(theBaseDirectory, "mods_log.txt"), sb.ToString());
+			// 整段日志构建完成后交给诊断锁一次性写盘，避免并发 Log 追加被本次 WriteAllText 覆盖。
+			ModDiagnostics.WriteLoadLog(Path.Combine(theBaseDirectory, "mods_log.txt"), sb.ToString());
 			}
 			catch
 			{

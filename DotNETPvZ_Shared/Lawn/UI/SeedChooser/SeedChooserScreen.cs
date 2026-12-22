@@ -280,7 +280,9 @@ namespace Lawn
 				g.DrawImage(AtlasResources.IMAGE_SEEDCHOOSER_IMITATERADDON, (int)Constants.InvertAndScale(304f), (int)Constants.InvertAndScale(18f));
 				if (!this.mImitaterButton.mDisabled)
 				{
-					g.DrawImageCel(AtlasResources.IMAGE_SEEDPACKETS, this.mImitaterButton.mX, this.mImitaterButton.mY, 48);
+					// 与普通选卡同一绘制管线：应用官方蓝/紫/金主题或 MOD 覆盖样式，并叠加模仿者自身头像与右下角阳光费用。
+					// 之前直接 DrawImageCel(IMAGE_SEEDPACKETS, ..., 48) 会绕过 ModSeedPacketStyleRegistry。
+					SeedPacket.DrawSmallSeedPacket(g, (float)this.mImitaterButton.mX, (float)this.mImitaterButton.mY, SeedType.SEED_IMITATER, SeedType.SEED_NONE, 0f, 255, true, false, true, true);
 				}
 			}
 			int mNumPackets = this.mBoard.mSeedBank.mNumPackets;

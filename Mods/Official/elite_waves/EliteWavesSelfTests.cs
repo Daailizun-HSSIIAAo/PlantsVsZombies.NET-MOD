@@ -40,12 +40,25 @@ namespace EliteWaves
 					&& q.Selected.Count == 2 && q.Spent == 4 && q.Remaining == 1 && !q.Overdraw
 					&& p.Pending[0].Count == 2;
 			});
-			Test("pool uniform redraw skips non-matching or over-budget entries", delegate
+			Test("system1 weighted selection skips non-matching or over-budget entries", delegate
 			{
 				EliteWavesPoolEntry a = Entry(1, 0, 2);
 				EliteWavesPoolEntry b = Entry(2, 4, 1);
 				EliteWavesWavePlan p = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { a, b }, new int[] { 0, 0 }, 2, false, Seq(0.9, 0.1));
 				return p.Selected.Count == 1 && p.Selected[0].ArchetypeId == 1 && p.Spent == 2 && p.Remaining == 0;
+			});
+			Test("system1 weighted pick uses registered ZombieWeight directly (not divided by elite points)", delegate
+			{
+				// 权重3000与1000，总4000；roll=0.8(3200)应选id2。若错误按/ElitePoints则id1权重3000/id2权重500，会选到id1。
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { Entry(1, 0, 1, 3000), Entry(2, 0, 2, 1000) };
+				EliteWavesWavePlan p = EliteWavesSystem1.PlanWave(pool, new int[] { 0, 0, 0 }, 4, false, Seq(0.8));
+				return p.Selected.Count == 2 && p.Selected[0].ArchetypeId == 2 && p.Selected[1].ArchetypeId == 2 && p.Spent == 4 && p.Remaining == 0 && !p.Overdraw;
+			});
+			Test("system1 ignores zero or negative weight entries", delegate
+			{
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { Entry(1, 0, 1, 0), Entry(2, 0, 1, -5), Entry(3, 0, 1, 1000) };
+				EliteWavesWavePlan p = EliteWavesSystem1.PlanWave(pool, new int[] { 0, 0 }, 2, false, Seq(0.0));
+				return p.Selected.Count == 2 && p.Selected[0].ArchetypeId == 3 && p.Selected[1].ArchetypeId == 3;
 			});
 			Test("unlimited overdraw selects once, stops immediately and does not deduct remaining", delegate
 			{
@@ -106,6 +119,15 @@ namespace EliteWaves
 				EliteWavesPoolEntry a = EliteWavesSystem2.PickWeighted(pool, Seq(0.0));
 				EliteWavesPoolEntry b = EliteWavesSystem2.PickWeighted(pool, Seq(0.6));
 				EliteWavesPoolEntry c = EliteWavesSystem2.PickWeighted(pool, Seq(0.9));
+				return a.ArchetypeId == 1 && b.ArchetypeId == 2 && c.ArchetypeId == 4;
+			});
+			Test("system2 weighted pick uses registered fixed weight / elite points", delegate
+			{
+				// 权重：3000/1=3000, 1000/2=500, 2000/4=500；总4000，边界3000与3500。
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { Entry(1, 0, 1, 3000), Entry(2, 0, 2, 1000), Entry(4, 0, 4, 2000) };
+				EliteWavesPoolEntry a = EliteWavesSystem2.PickWeighted(pool, Seq(0.70));
+				EliteWavesPoolEntry b = EliteWavesSystem2.PickWeighted(pool, Seq(0.80));
+				EliteWavesPoolEntry c = EliteWavesSystem2.PickWeighted(pool, Seq(0.95));
 				return a.ArchetypeId == 1 && b.ArchetypeId == 2 && c.ArchetypeId == 4;
 			});
 			Test("system2 zero-point weight is 1", delegate
@@ -206,11 +228,17 @@ namespace EliteWaves
 
 		private static EliteWavesPoolEntry Entry(int id, int baseType, int points)
 		{
+			return Entry(id, baseType, points, 1000);
+		}
+
+		private static EliteWavesPoolEntry Entry(int id, int baseType, int points, int weight)
+		{
 			EliteWavesPoolEntry e = new EliteWavesPoolEntry();
 			e.Id = "test." + id;
 			e.ArchetypeId = id;
 			e.BaseZombieType = baseType;
 			e.ElitePoints = points;
+			e.Weight = weight;
 			return e;
 		}
 

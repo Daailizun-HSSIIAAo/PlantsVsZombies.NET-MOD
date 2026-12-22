@@ -132,6 +132,11 @@ namespace Lawn.Modding
 			theDef.Id = local;
 			theDef.NamespacedId = owner + ":" + local;
 			theDef.IsActive = true;
+			lock (sLock)
+			{
+				Entry same;
+				if (sEntries.TryGetValue(theDef.NamespacedId, out same) && same != null && object.ReferenceEquals(same.Def, theDef)) { theDef.IsActive = true; return theDef; }
+			}
 			Entry fresh = new Entry { Def = theDef };
 			BuildEngine(fresh);
 			lock (sLock)
@@ -139,6 +144,7 @@ namespace Lawn.Modding
 				Entry old;
 				if (sEntries.TryGetValue(theDef.NamespacedId, out old))
 				{
+					if (object.ReferenceEquals(old.Def, theDef)) { theDef.IsActive = true; return theDef; }
 					old.Def.IsActive = false;
 					ModParticleApi.KillByDefinition(old.Engine);
 					Release(old);
@@ -300,15 +306,15 @@ namespace Lawn.Modding
 
 	public static class ModParticleApi
 	{
-		private sealed class Live { public TodParticleSystem System; public string Key; }
+		private sealed class Live { public TodParticleSystem System; public string Key; public int Generation; }
 		private static readonly Dictionary<int, Live> sLive = new Dictionary<int, Live>();
 		private static int sNextHandle = 0x40000000;
 
-		private static bool IsEngineAlive(TodParticleSystem s)
+		private static bool IsEngineAlive(TodParticleSystem s, int expectedGeneration)
 		{
 			try
 			{
-				if (s == null || !s.mActive || s.mDead) return false;
+				if (s == null || !s.mActive || s.mDead || expectedGeneration == 0 || s.mModGeneration != expectedGeneration) return false;
 				EffectSystem fx = EffectSystem.gEffectSystem;
 				return fx != null && fx.mParticleHolder != null && fx.mParticleHolder.mParticleSystems.Contains(s);
 			}
@@ -318,7 +324,7 @@ namespace Lawn.Modding
 		{
 			List<int> handles = new List<int>();
 			foreach (KeyValuePair<int, Live> kv in sLive)
-				if (ReferenceEquals(kv.Value.System.mParticleDef, def)) handles.Add(kv.Key);
+				if (ReferenceEquals(kv.Value.System.mParticleDef, def) && IsEngineAlive(kv.Value.System, kv.Value.Generation)) handles.Add(kv.Key);
 			for (int i = 0; i < handles.Count; i++) { try { KillParticle(handles[i]); } catch { } }
 		}
 
@@ -334,7 +340,8 @@ namespace Lawn.Modding
 				TodParticleSystem system = fx.mParticleHolder.AllocParticleSystemFromDef(x, y, renderOrder, def, ParticleEffect.PARTICLE_NONE);
 				if (system == null) return 0;
 				int handle = sNextHandle++;
-				sLive[handle] = new Live { System = system, Key = key };
+				system.mModGeneration = handle;
+				sLive[handle] = new Live { System = system, Key = key, Generation = handle };
 				return handle;
 			}
 			catch (Exception ex) { ModDiagnostics.Log("Particle", "spawn failed: " + ex.Message); return 0; }
@@ -346,8 +353,9 @@ namespace Lawn.Modding
 				Live live;
 				if (!sLive.TryGetValue(handle, out live)) return false;
 				sLive.Remove(handle);
-				if (!IsEngineAlive(live.System)) return false;
+				if (!IsEngineAlive(live.System, live.Generation)) return false;
 				live.System.ParticleSystemDie();
+				live.System.mModGeneration = 0;
 				return true;
 			}
 			catch { return false; }
@@ -356,7 +364,7 @@ namespace Lawn.Modding
 		{
 			Live live;
 			if (!sLive.TryGetValue(handle, out live)) return false;
-			if (IsEngineAlive(live.System)) return true;
+			if (IsEngineAlive(live.System, live.Generation)) return true;
 			sLive.Remove(handle);
 			return false;
 		}

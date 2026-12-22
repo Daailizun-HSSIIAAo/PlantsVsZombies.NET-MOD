@@ -573,6 +573,8 @@ namespace Sexy
 		
 		public bool MouseMove(int x, int y)
 		{
+			// 桌面鼠标悬停：无按下/焦点时也先分发 MOD 控件 hover/离开与悬停音效；未消费时继续原版鼠标分发。
+			if (Lawn.Modding.ModUIApi.HandlePointerMove(x, y)) return true;
 			
 			this.mLastInputUpdateCnt = this.mUpdateCnt;
 			this.mMouseIn = true;
@@ -622,6 +624,8 @@ namespace Sexy
 		
 		public void MouseWheel(int theDelta)
 		{
+			if (Lawn.Modding.ModUIApi.HandleWheel(theDelta)) return;
+			Lawn.Modding.ModNativeDialogApi.HandleWheel(theDelta);
 		}
 
 		

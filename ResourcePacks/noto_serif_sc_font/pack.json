@@ -1,0 +1,21 @@
+{
+  "id": "noto_serif_sc_font",
+  "name": "思源宋体界面字体",
+  "version": "1.0.0",
+  "description": "将原版界面字体统一替换为思源宋体（Noto Serif SC Regular，与 Adobe 思源宋体同源），SIL OFL 1.1 开放授权，许可全文见包内 OFL.txt。",
+  "enabledByDefault": true,
+  "fontSize": 24,
+  "fontSizes": {
+    "pvz:font/FONT_BRIANNETOD16": 24,
+    "pvz:font/FONT_HOUSEOFTERROR16": 26,
+    "pvz:font/FONT_CONTINUUMBOLD14": 24,
+    "pvz:font/FONT_CONTINUUMBOLD14OUTLINE": 24,
+    "pvz:font/FONT_DWARVENTODCRAFT12": 22,
+    "pvz:font/FONT_DWARVENTODCRAFT15": 25,
+    "pvz:font/FONT_DWARVENTODCRAFT18": 28,
+    "pvz:font/FONT_PICO129": 16,
+    "pvz:font/FONT_BRIANNETOD12": 20,
+    "pvz:font/Yahei": 30,
+    "pvz:font/Arial": 30
+  }
+}

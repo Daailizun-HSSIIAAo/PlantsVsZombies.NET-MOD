@@ -61,9 +61,10 @@ Android 设备根同样是 `files/ResourcePacks/`（与 `files/Mods/` 同级）�
 4. `Remap MOD reanim`：资源包覆盖 `my_mod:reanim/<id>` 时，`ModReanimRegistry` 实例使用资源包构建的引擎定义；资源包切换会清理受影响的旧实例（下次播放生效）。
 5. 原版重动画：`ReanimationEnsureDefinitionLoaded` 先查资源包 `pvz:reanim/<枚举名或去REANIM_名>`；命中写入该原版实例定义，未启用/移除后重新加载原版 XNB。
 6. 原版图片：资源包 `pvz:image/IMAGE_*` 在引擎加载图集后覆盖 `AtlasResources.IMAGE_*` 静态字段，支持图集字段直读与 `GetImageInAtlasById`；热切换恢复原图后按新优先级重套。
-7. 原版字体：`Resources.FONT_*` 字段由资源包包装字体替换；`pvz:font/Yahei`/`Arial` 覆盖本地化整段文字渲染（含 `StringWidth`/`StringHeight` 新度量）；`ModRendering.ResolveFont` 与重动画文字帧自动使用资源包字体。
+7. 原版字体：`Resources.FONT_*` 字段由资源包包装字体替换；`pvz:font/Yahei`/`Arial` 覆盖本地化整段文字渲染（含 `StringWidth`/`StringHeight` 新度量）；`ModRendering.ResolveFont` 与重动画文字帧自动使用资源包字体。替换内置 `FONT_*` 时，包装器会继承被替换原字体的 `mAscent` / `mAscentPadding` / `mLineSpacingOffset` / `characterOffsetMagic` 遗留布局度量（例如 `FONT_DWARVENTODCRAFT15` 原始 `mAscent=-55`），在 `Font_Scale` 缩放与 `GameButton.DrawStoneButton` 的 `(高度 + GetAscent())/2` 居中公式下保持与原字体一致的文字垂直位置；TTF 自身字形上升高度只用于内部基线计算，不能直接充当这个负的布局偏移。
 8. MOD 图片：`ModArtRegistry.ResolveImage/AcquireParticleImage/AcquireImageForOwner` 在返回注册图之前先查资源包 `owner:image/<local>`。
-9. MOD 字体：`ModFontRegistry.ResolveFont` 在返回注册字体前查资源包 `owner:font/<local>`；TTF/OTF 按包 `fontSize/fontSizes` 动态栅格化，XNB 走 SpriteFont。
+9. MOD 字体：`ModFontRegistry.ResolveFont` 在返回注册字体前查资源包 `owner:font/<local>`；TTF/OTF 按包 `fontSize/fontSizes` 动态栅格化，XNB 走 SpriteFont。资源包 TTF/XNB 渲染使用与原版 `Font.DrawString` 相同的 `Graphics.HardwareClip()`/`EndHardwareClip()` 裁剪路径并跳过 `alpha==0` 文本，禁止把界面可见区域外/被遮挡的隐藏文本泄漏绘制。
+9A. 字体热切换生命周期：同一逻辑字体在资源包重新启用/换包时复用**稳定包装器 Font 对象**，只把新渲染器换入并释放旧渲染器；热禁用时已创建的按钮/控件可能仍持有旧包装器引用，因此不会立即释放其渲染器（否则旧控件文字消失、`StringWidth=0` 或 `Graphics.WriteWordWrapped` 空引用）。重新启用后旧控件也自动使用新字体。原版 `FONT_*` 字段在替换前为 `null` 时跳过覆盖，绝不在禁用时把 `null` 写回。
 10. MOD 音效：`ModAudioApi.Play` / `ModAudioApi.PlayLoop`（及暂停/恢复/实时音量音高声道/停止）在创建声部时按 `owner:sound/<local>` 选择有效 `SoundEffect`：优先资源包替换采样，否则解码 MOD 原文件。MOD 循环仍由 `ModSoundRegistry` 的循环句柄池独立管理（32 总声部/每音效 8，循环不被一次性回收），资源包热切换后旧循环保持到被停止、新建循环使用新优先级采样。
 11. 原版音效（采样层）：`XNASoundManager.GetSoundInstance` 与 `TodFoley.PlayFoleyPitch` 仍由原版逻辑选择变体、计算防重复、循环标记、音高/音量、Foley 实例与引用计数；只把最终选中的采样创建成资源包替换音频的 `SoundEffectInstance`，并交给同一个 `XNASoundInstance`。因此：
     - `pvz:sound/SOUND_*` 精确替换某一个原版采样变体：原版照常随机选择、防重复；若多个变体各自都有覆盖文件，每个变体保留自己的替换音频；

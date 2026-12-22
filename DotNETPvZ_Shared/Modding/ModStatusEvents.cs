@@ -1,63 +1,51 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Lawn.Modding
 {
-	/// <summary>状态变化通用事件（僵尸与植物同时受益）。实体参数为 Zombie/Plant 实例（object 暴露）；逐订阅者异常隔离。</summary>
+	/// <summary>状态变化通用事件；引擎记录每次订阅的 MOD Owner，热重载/卸载自动退订，回调异常不扩散。</summary>
 	public static class ModStatusEvents
 	{
-		/// <summary>状态成功施加（层数结算后）：实体、状态 Id、最终层数、ApplyStatus 的 theSource 原样。</summary>
-		public static event Action<object, string, int, object> StatusApplied;
-
-		/// <summary>状态自然到期：实体、状态 Id。</summary>
-		public static event Action<object, string> StatusExpired;
-
-		/// <summary>状态被主动移除/清空/所属定义失活清理：实体、状态 Id。</summary>
-		public static event Action<object, string> StatusRemoved;
-
+		private sealed class Sub { public Delegate Handler; public string Owner; }
+		private static readonly object sGate = new object();
+		private static readonly List<Sub> sApplied = new List<Sub>(), sExpired = new List<Sub>(), sRemoved = new List<Sub>();
+		private static string CallerOwner()
+		{
+			ModOwner active = ModContext.Current ?? ModContext.ResolveOwner(Assembly.GetCallingAssembly());
+			return active != null && !string.IsNullOrEmpty(active.Id) ? active.Id : "unknown";
+		}
+		private static void Add(List<Sub> list, Delegate handler) { if (handler == null) return; string owner = CallerOwner(); lock (sGate) list.Add(new Sub { Handler = handler, Owner = owner }); }
+		private static void Remove(List<Sub> list, Delegate handler) { if (handler == null) return; lock (sGate) for (int i = list.Count - 1; i >= 0; i--) if (list[i].Handler != null && list[i].Handler.Equals(handler)) list.RemoveAt(i); }
+		public static event Action<object, string, int, object> StatusApplied { add { Add(sApplied, value); } remove { Remove(sApplied, value); } }
+		public static event Action<object, string> StatusExpired { add { Add(sExpired, value); } remove { Remove(sExpired, value); } }
+		public static event Action<object, string> StatusRemoved { add { Add(sRemoved, value); } remove { Remove(sRemoved, value); } }
+		private static KeyValuePair<Delegate,string>[] Snapshot(List<Sub> list) { lock (sGate) { var a = new KeyValuePair<Delegate,string>[list.Count]; for (int i = 0; i < a.Length; i++) a[i] = new KeyValuePair<Delegate,string>(list[i].Handler, list[i].Owner); return a; } }
+		/// <summary>按 MOD Owner 自动退订全部状态事件；由加载失败回滚、禁用和热重载清理调用。</summary>
+		public static int RemoveByOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return 0; int n = 0; lock (sGate)
+			{
+				foreach (List<Sub> list in new List<Sub>[] { sApplied, sExpired, sRemoved })
+					for (int i = list.Count - 1; i >= 0; i--) if (string.Equals(list[i].Owner, theOwnerId, StringComparison.OrdinalIgnoreCase)) { list.RemoveAt(i); n++; }
+			}
+			return n;
+		}
 		internal static void RaiseApplied(object theEntity, string theStatusId, int theStacks, object theSource)
 		{
-			Console.WriteLine("[mod_status] 施加 " + theStatusId + " -> " + EntityName(theEntity) + " 层=" + theStacks + " 来源=" + (theSource != null ? theSource.GetType().Name : "null"));
-			Action<object, string, int, object> handler = StatusApplied;
-			if (handler == null) return;
-			Delegate[] list = handler.GetInvocationList();
-			for (int i = 0; i < list.Length; i++)
-			{
-				try { ((Action<object, string, int, object>)list[i])(theEntity, theStatusId, theStacks, theSource); }
-				catch (Exception ex) { Console.WriteLine("[mod_status] StatusApplied 订阅者异常（已隔离）: " + ex.Message); }
-			}
+			var list = Snapshot(sApplied); if (list.Length == 0) return;
+			for (int i = 0; i < list.Length; i++) { try { using (ModContext.Activate(new ModOwner(list[i].Value, list[i].Value, null))) ((Action<object, string, int, object>)list[i].Key)(theEntity, theStatusId, theStacks, theSource); } catch (Exception ex) { ModDiagnostics.Log("StatusEvents", "StatusApplied subscriber exception: " + ex.Message); } }
 		}
-
 		internal static void RaiseExpired(object theEntity, string theStatusId)
 		{
-			Console.WriteLine("[mod_status] 到期 " + theStatusId + " <- " + EntityName(theEntity));
-			Action<object, string> handler = StatusExpired;
-			if (handler == null) return;
-			Delegate[] list = handler.GetInvocationList();
-			for (int i = 0; i < list.Length; i++)
-			{
-				try { ((Action<object, string>)list[i])(theEntity, theStatusId); }
-				catch (Exception ex) { Console.WriteLine("[mod_status] StatusExpired 订阅者异常（已隔离）: " + ex.Message); }
-			}
+			var list = Snapshot(sExpired); if (list.Length == 0) return;
+			for (int i = 0; i < list.Length; i++) { try { using (ModContext.Activate(new ModOwner(list[i].Value, list[i].Value, null))) ((Action<object, string>)list[i].Key)(theEntity, theStatusId); } catch (Exception ex) { ModDiagnostics.Log("StatusEvents", "StatusExpired subscriber exception: " + ex.Message); } }
 		}
-
 		internal static void RaiseRemoved(object theEntity, string theStatusId)
 		{
-			Console.WriteLine("[mod_status] 移除 " + theStatusId + " <- " + EntityName(theEntity));
-			Action<object, string> handler = StatusRemoved;
-			if (handler == null) return;
-			Delegate[] list = handler.GetInvocationList();
-			for (int i = 0; i < list.Length; i++)
-			{
-				try { ((Action<object, string>)list[i])(theEntity, theStatusId); }
-				catch (Exception ex) { Console.WriteLine("[mod_status] StatusRemoved 订阅者异常（已隔离）: " + ex.Message); }
-			}
-		}
-
-		private static string EntityName(object e)
-		{
-			if (e is Plant) return "Plant";
-			if (e is Zombie) return "Zombie";
-			return e != null ? e.GetType().Name : "null";
+			var list = Snapshot(sRemoved); if (list.Length == 0) return;
+			for (int i = 0; i < list.Length; i++) { try { using (ModContext.Activate(new ModOwner(list[i].Value, list[i].Value, null))) ((Action<object, string>)list[i].Key)(theEntity, theStatusId); } catch (Exception ex) { ModDiagnostics.Log("StatusEvents", "StatusRemoved subscriber exception: " + ex.Message); } }
 		}
 	}
 }

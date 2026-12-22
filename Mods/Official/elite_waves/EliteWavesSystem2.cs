@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace EliteWaves
 {
-	/// <summary>系统2：每只原型怪 1/N 概率精英化；命中后按 1/ElitePoints 权重从基础原型一致的允许池中抽选（0 点权重 1）。</summary>
+	/// <summary>系统2：每只原型怪 1/N 概率精英化；命中后按“注册固定权重 ZombieWeight / ElitePoints”从基础原型一致且权重>0的允许池中抽选（0点按分母1处理）。</summary>
 	internal static class EliteWavesSystem2
 	{
 		public static bool RollElite(int theChanceDenominator, Func<double> nextUnit)
@@ -38,7 +38,9 @@ namespace EliteWaves
 
 		private static double Weight(EliteWavesPoolEntry theEntry)
 		{
-			return theEntry.ElitePoints > 0 ? 1.0 / (double)theEntry.ElitePoints : 1.0;
+			double fixedWeight = theEntry.Weight > 0 ? theEntry.Weight : 0.0;
+			if (fixedWeight <= 0.0) return 0.0;
+			return fixedWeight / (double)Math.Max(1, theEntry.ElitePoints);
 		}
 
 		public static List<EliteWavesPoolEntry> CandidatesForBase(List<EliteWavesPoolEntry> thePool, int theBaseZombieType)

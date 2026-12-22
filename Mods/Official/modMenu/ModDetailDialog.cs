@@ -4,8 +4,9 @@
 // 入口：「MOD 菜单」列表页/搜索结果中点击某个 MOD 入口按钮
 //       （LawnApp.DoModDetailDialog(modId)）——MOD 内容的唯一入口路径。
 // 两级界面解耦：MOD 菜单（一级）只负责分类列表与翻页；每个 MOD 的具体内容
-// 在这个独立面板里呈现，面板内翻页分三段（仍属于同一 MOD 的二级界面，不跨 MOD）：
+// 在这个独立面板里呈现，面板内分三段（仍属于同一 MOD 的二级界面，不跨 MOD）：
 //   * 概览页：版本 / ID / 作者、简介、依赖（加载状态）、联动（含说明）；
+//     完整说明放在固定高度文本窗内，用触摸上下滑动连续浏览（不截断、不拆成多页按钮，不响应滚轮）；
 //   * 配置段：该 MOD 登记的配置项（ModConfigRegistry），按钮前缀 (设)，
 //     点击即切换/循环并持久化到 Mods/<modId>/mod_config.ini；
 //   * 功能段：该 MOD 登记的功能项（ModMenuRegistry），前缀 (内)/(全) 区分
@@ -26,6 +27,15 @@ namespace Lawn
 		/// <summary>面板设计宽度（与 LawnApp.DoModDetailDialog 中 InvertAndScale(500f) 对应）。</summary>
 		private const int DesignDialogWidth = 500;
 		private const int DesignContentWidth = DesignDialogWidth - 34 * 2;
+		private int ScaledContentWidth
+		{
+			get
+			{
+				int margin = (int)Constants.InvertAndScale(34f);
+				int width = this.mWidth > 0 ? this.mWidth : (int)Constants.InvertAndScale(DesignDialogWidth);
+				return Math.Max(80, width - margin * 2);
+			}
+		}
 		private const int MaxInfoLines = 5;
 
 		private readonly ModInfo mMod;
@@ -34,6 +44,8 @@ namespace Lawn
 		private readonly List<ModMenuItem> mFeatureItems = new List<ModMenuItem>();
 		private readonly Dictionary<int, ModConfigItem> mConfigButtons = new Dictionary<int, ModConfigItem>();
 		private readonly Dictionary<int, ModMenuItem> mFeatureButtons = new Dictionary<int, ModMenuItem>();
+		private readonly List<ModMenuPage> mPageItems = new List<ModMenuPage>();
+		private readonly Dictionary<int, ModMenuPage> mPageButtons = new Dictionary<int, ModMenuPage>();
 		private readonly string mModTitle;
 
 		public ModDetailDialog(LawnApp theApp, ModInfo theMod)
@@ -68,6 +80,12 @@ namespace Lawn
 				LawnStoneButton btn = this.AddRowButton(this.FormatFeatureLabel(item));
 				this.mFeatureButtons.Add(btn.mId, item);
 			}
+			foreach (ModMenuPage page in ModMenuRegistry.GetPages(theMod.Id))
+			{
+				this.mPageItems.Add(page);
+				LawnStoneButton btn = this.AddRowButton("(页) " + (page.Spec.Title ?? page.Id));
+				this.mPageButtons.Add(btn.mId, page);
+			}
 			this.RebuildPages();
 		}
 
@@ -75,6 +93,12 @@ namespace Lawn
 		protected override bool ShowSearchButton
 		{
 			get { return false; }
+		}
+
+		/// <summary>详情概览保留一页，完整说明放在固定高度文本窗内由触摸上下滑动浏览，不再截断也不强制拆页。</summary>
+		protected override int MaxVisibleInfoLines
+		{
+			get { return int.MaxValue; }
 		}
 
 		private string FormatConfigLabel(ModConfigItem theItem)
@@ -93,17 +117,16 @@ namespace Lawn
 		{
 			List<PanelPage> pages = new List<PanelPage>();
 
-			// ---- 概览页：版本 / 作者 / 简介 / 依赖 / 联动 ----
-			PanelPage info = new PanelPage();
-			info.Title = this.mModTitle;
+			// ---- 概览段：版本 / 作者 / 简介 / 依赖 / 联动；长文本自动按页面分页，不再截断丢字 ----
+			List<string> overviewLines = new List<string>();
 			StringBuilder meta = new StringBuilder();
 			meta.Append("版本 v").Append(this.mMod.Version ?? "0.0.0");
 			meta.Append("  |  ID: ").Append(this.mMod.Id);
 			meta.Append("  |  作者: ").Append(string.IsNullOrEmpty(this.mMod.Author) ? "未知" : this.mMod.Author);
-			info.InfoLines.Add(meta.ToString());
+			overviewLines.AddRange(this.WrapText(meta.ToString(), ScaledContentWidth, 0));
 			if (!string.IsNullOrEmpty(this.mMod.Description))
 			{
-				info.InfoLines.AddRange(this.WrapText("简介: " + this.mMod.Description, DesignContentWidth, 2));
+				overviewLines.AddRange(this.WrapText("简介: " + this.mMod.Description, ScaledContentWidth, 0));
 			}
 			if (this.mMod.Dependencies != null && this.mMod.Dependencies.Count > 0)
 			{
@@ -111,16 +134,9 @@ namespace Lawn
 				foreach (string depId in this.mMod.Dependencies)
 				{
 					ModInfo dep = this.FindLoadedMod(depId);
-					if (dep != null)
-					{
-						depLines.Add(this.LinkLabel(dep) + "（已加载）");
-					}
-					else
-					{
-						depLines.Add(depId + "（未加载）");
-					}
+					depLines.Add(dep != null ? this.LinkLabel(dep) + "（已加载）" : depId + "（未加载）");
 				}
-				info.InfoLines.Add("依赖: " + string.Join("、", depLines.ToArray()));
+				overviewLines.AddRange(this.WrapText("依赖: " + string.Join("、", depLines.ToArray()), ScaledContentWidth, 0));
 			}
 			if (this.mMod.Interactions != null && this.mMod.Interactions.Count > 0)
 			{
@@ -129,23 +145,19 @@ namespace Lawn
 				{
 					ModInfo target = this.FindLoadedMod(link.ModId);
 					string name = target != null ? this.LinkLabel(target) : link.ModId + "（未加载）";
-					if (!string.IsNullOrEmpty(link.Description))
-					{
-						name += " - " + link.Description;
-					}
+					if (!string.IsNullOrEmpty(link.Description)) name += " - " + link.Description;
 					linkLines.Add(name);
 				}
-				info.InfoLines.AddRange(this.WrapText("联动: " + string.Join("；", linkLines.ToArray()), DesignContentWidth, 2));
+				overviewLines.AddRange(this.WrapText("联动: " + string.Join("；", linkLines.ToArray()), ScaledContentWidth, 0));
 			}
-			if (this.mConfigItems.Count == 0 && this.mFeatureItems.Count == 0)
+			if (this.mConfigItems.Count == 0 && this.mFeatureItems.Count == 0 && this.mPageItems.Count == 0)
 			{
-				info.InfoLines.Add("该 MOD 暂无配置项与功能项。");
+				overviewLines.Add("该 MOD 暂无配置项与功能项。");
 			}
-			// 信息行总量保护（保证底部关闭按钮不溢出）
-			while (info.InfoLines.Count > MaxInfoLines)
-			{
-				info.InfoLines.RemoveAt(info.InfoLines.Count - 1);
-			}
+			if (overviewLines.Count == 0) overviewLines.Add("暂无说明。");
+			PanelPage info = new PanelPage();
+			info.Title = this.mModTitle;
+			info.InfoLines.AddRange(overviewLines);
 			pages.Add(info);
 
 			// ---- 配置段：该 MOD 的配置项（超过 PageSize 项自动拆页）----
@@ -271,7 +283,11 @@ namespace Lawn
 					GameScenes oldScene = this.mApp.mGameScene;
 					if (featureItem.Callback != null)
 					{
-						featureItem.Callback();
+						// 回调期间恢复该功能项所属 MOD 的 Owner 作用域，避免回调内动态注册/归属读取落到 unknown。
+						using (ModContext.Activate(new ModOwner(featureItem.OwnerId, featureItem.OwnerName, null)))
+						{
+							featureItem.Callback();
+						}
 					}
 					// 功能项可能启动关卡/切换场景：此时必须关闭 MOD 详情（及主菜单）模态框，避免遮挡/抢占新场景的选卡界面导致卡槽与卡包不显示。
 					if (!object.ReferenceEquals(oldBoard, this.mApp.mBoard) || !object.ReferenceEquals(oldChooser, this.mApp.mSeedChooserScreen) || oldScene != this.mApp.mGameScene)
@@ -288,6 +304,17 @@ namespace Lawn
 					Console.WriteLine("[ModDetail] feature callback exception isolated: " + ex);
 				}
 				this.MarkDirty();
+			}
+			ModMenuPage page;
+			if (this.mPageButtons.TryGetValue(theId, out page))
+			{
+				if (page.Spec.RequiresCheatMode && !ModMenuRegistry.IsCheatModeEnabled()) { this.SetStatus("需要先在原版选项中勾选作弊模式"); try { this.mApp.PlaySample(Resources.SOUND_BUZZER); } catch { } return; }
+				try
+				{
+					this.mApp.KillModDetailDialog();
+					ModUIApi.RunInOwnerScope(page.OwnerId, delegate { page.Spec.OnOpen(page); });
+				}
+				catch (Exception ex) { Console.WriteLine("[ModDetail] page callback exception isolated: " + ex.Message); }
 			}
 		}
 

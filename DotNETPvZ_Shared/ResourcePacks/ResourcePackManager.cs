@@ -118,12 +118,16 @@ namespace Lawn.ResourcePacks
 
 		private static readonly Dictionary<string, Image> sImages = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, Font> sFonts = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
+		// 稳定包装器：同一逻辑字体热切换/重新启用时复用同一个 Font 对象，只替换其 mModRenderer。
+		// 已创建的 LawnStoneButton/Widget 会缓存 Font 引用；若销毁旧包装器，它们会保留已释放的渲染器，导致文字消失或度量归零崩溃。
+		private static readonly Dictionary<string, Font> sFontWrappers = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, SoundEffect> sSounds = new Dictionary<string, SoundEffect>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, ReanimatorDefinition> sReanims = new Dictionary<string, ReanimatorDefinition>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, Image> sAtlasOriginalFields = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, Image> sAtlasOverriddenFields = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, Font> sFontOriginalFields = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, Font> sFontOverriddenFields = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, IModFontRenderer> sFontBaselineRenderers = new Dictionary<string, IModFontRenderer>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<int, ReanimatorDefinition> sAppliedVanillaReanims = new Dictionary<int, ReanimatorDefinition>();
 		private static readonly Dictionary<string, int> sVanillaReanimNames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, int> sFoleySfxToSoundName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -413,7 +417,9 @@ namespace Lawn.ResourcePacks
 
 		private static void DisposeFontCachesLocked()
 		{
-			foreach (Font f in sFonts.Values) { try { if (f != null && f.mModRenderer != null) f.mModRenderer.Dispose(); } catch { } }
+			// 只清空“当前生效代”的缓存；不立即释放渲染器：控件可能仍持有稳定包装器引用，
+			// 若资源包被禁用且没有新字体替换，旧渲染器必须继续可用直到这些控件销毁/下次热切换。
+			// 同一逻辑字体重新创建渲染器时会在 TryGetFont 中把新渲染器换到稳定包装器上并释放旧渲染器。
 			sFonts.Clear();
 		}
 
@@ -434,9 +440,17 @@ namespace Lawn.ResourcePacks
 			sAtlasOverriddenFields.Clear();
 			foreach (KeyValuePair<string, Font> kv in sFontOverriddenFields)
 			{
-				try { FieldInfo fi = typeof(Resources).GetField(kv.Key, BindingFlags.Public | BindingFlags.Static); if (fi != null && fi.FieldType == typeof(Sexy.Font)) fi.SetValue(null, kv.Value); } catch { }
+				try
+				{
+					// 内置字体始终保留原 Font 实例；禁用/重载时只解绑替换 renderer，所有已缓存该 Font 的控件立刻恢复原版。
+					IModFontRenderer baseline; sFontBaselineRenderers.TryGetValue(kv.Key, out baseline);
+					if (kv.Value != null) { kv.Value.mModRenderer = baseline; kv.Value.mScaleX = 1f; kv.Value.mScaleY = 1f; }
+					FieldInfo fi = typeof(Resources).GetField(kv.Key, BindingFlags.Public | BindingFlags.Static); if (fi != null && fi.FieldType == typeof(Sexy.Font) && kv.Value != null) fi.SetValue(null, kv.Value);
+				}
+				catch { }
 			}
 			sFontOverriddenFields.Clear();
+			sFontBaselineRenderers.Clear();
 		}
 
 		private static void RestoreVanillaReanimsLocked()
@@ -607,7 +621,30 @@ namespace Lawn.ResourcePacks
 					xnbPath = Path.Combine(dir, key.Replace(':', '_').Replace('/', '_') + "." + sGeneration + ".xnb");
 					File.WriteAllBytes(xnbPath, bytes);
 				}
-				font = ModFontRegistry.CreatePackFont(key, kind, bytes, xnbPath, size);
+				Font generated = ModFontRegistry.CreatePackFont(key, kind, bytes, xnbPath, size);
+				if (generated == null) { sFonts[key] = null; return false; }
+				Font stable;
+				if (!sFontWrappers.TryGetValue(key, out stable) || stable == null)
+				{
+					stable = generated;
+					sFontWrappers[key] = stable;
+				}
+				else
+				{
+					IModFontRenderer oldRenderer = stable.mModRenderer;
+					stable.mModRenderer = generated.mModRenderer;
+					generated.mModRenderer = null;
+					// Graphics.SetFont/SetScale 会把当前缩放写进共享 Font 实例；热切换复用稳定包装器时必须回到默认缩放，
+					// 否则从别的界面带回的 0.5/0.67 倍率会永久留在包装器上，表现为启用/关闭资源包或弹窗后字体持续变小。
+					stable.mScaleX = 1f;
+					stable.mScaleY = 1f;
+					stable.mAscent = generated.mAscent;
+					stable.mAscentPadding = generated.mAscentPadding;
+					stable.mLineSpacingOffset = generated.mLineSpacingOffset;
+					stable.characterOffsetMagic = generated.characterOffsetMagic;
+					try { if (oldRenderer != null) oldRenderer.Dispose(); } catch { }
+				}
+				font = stable;
 				sFonts[key] = font; return font != null;
 			}
 		}
@@ -865,16 +902,27 @@ namespace Lawn.ResourcePacks
 					Image replacement; if (!TryGetImage(key, out replacement) || replacement == null) continue;
 					sAtlasOriginalFields[name] = current; sAtlasOverriddenFields[name] = current; fi.SetValue(null, replacement);
 				}
-				// Built-in FONT_* wrappers in Resources.
+				// Built-in FONT_*：不再替换 Resources 字段指针，而是把替换 renderer 绑定到原版 Font 实例本身。
+				// LawnDialog/GameButton/ContinueDialog 等会在启动早期缓存 Font 引用；若只替换静态字段，这些缓存会一直指向未覆盖的原版字体，造成读档确认框等场景字体突然变小/不受资源包控制。
 				foreach (KeyValuePair<string, ResourcePackAsset> kv in sResolved)
 				{
 					string key = kv.Key; if (!key.StartsWith("pvz:font/", StringComparison.Ordinal)) continue;
 					string raw = key.Substring("pvz:font/".Length).ToUpperInvariant();
 					FieldInfo fi = typeof(Resources).GetField(raw, BindingFlags.Public | BindingFlags.Static);
-					if (fi == null || fi.FieldType != typeof(Sexy.Font) || sFontOverriddenFields.ContainsKey(raw)) continue;
-					Font replacement; if (!TryGetFont(key, out replacement) || replacement == null) continue;
-					Font current = fi.GetValue(null) as Font;
-					sFontOriginalFields[raw] = current; sFontOverriddenFields[raw] = current; fi.SetValue(null, replacement);
+					if (fi == null || fi.FieldType != typeof(Sexy.Font)) continue;
+					Font current = fi.GetValue(null) as Font; if (current == null) continue;
+					bool alreadyBound = sFontOverriddenFields.ContainsKey(raw);
+					if (alreadyBound) { Font original; if (sFontOriginalFields.TryGetValue(raw, out original) && original != null) current = original; }
+					Font replacement; if (!TryGetFont(key, out replacement) || replacement == null || replacement.mModRenderer == null) continue;
+					if (!alreadyBound) sFontBaselineRenderers[raw] = current.mModRenderer;
+					replacement.mScaleX = 1f; replacement.mScaleY = 1f;
+					replacement.mAscent = current.mAscent; replacement.mAscentPadding = current.mAscentPadding;
+					replacement.mLineSpacingOffset = current.mLineSpacingOffset; replacement.characterOffsetMagic = current.characterOffsetMagic;
+					// 同一个原 Font 实例原地切换 renderer：已有弹窗/按钮持有的引用与 Resources.FONT_* 字段始终看到同一份最新实现。
+					current.mModRenderer = replacement.mModRenderer;
+					current.mGraphicsScaleX = 1f; current.mGraphicsScaleY = 1f;
+					current.mScaleX = 1f; current.mScaleY = 1f;
+					sFontOriginalFields[raw] = current; sFontOverriddenFields[raw] = current;
 				}
 				// Vanilla reanimations: populate already allocated fixed array lazily when resource definitions were requested.
 				try
@@ -911,6 +959,19 @@ namespace Lawn.ResourcePacks
 		}
 
 		internal static bool TryGetLocalizedFont(string theName, out Font font) { return TryGetFont("pvz:font/" + theName, out font); }
+
+		/// <summary>按原版位图字体度量文字宽度；即使原 Font 已原地绑定替换 renderer，也临时测量其原始底层字形。</summary>
+		internal static int MeasureOriginalBuiltinFontWidth(string theRawFieldName, Font theFallback, string theText)
+		{
+			lock (sLock)
+			{
+				Font original; if (string.IsNullOrEmpty(theRawFieldName) || !sFontOriginalFields.TryGetValue(theRawFieldName.ToUpperInvariant(), out original) || original == null) original = theFallback;
+				if (original == null) return 0;
+				IModFontRenderer savedRenderer = original.mModRenderer; bool savedSuppress = original.mSuppressPackLocalized;
+				try { original.mModRenderer = null; original.mSuppressPackLocalized = true; return original.StringWidth(theText ?? string.Empty); }
+				finally { original.mModRenderer = savedRenderer; original.mSuppressPackLocalized = savedSuppress; }
+			}
+		}
 
 		// ================= self-test helpers =================
 		internal static void ResetForSelfTest(string theRoot)

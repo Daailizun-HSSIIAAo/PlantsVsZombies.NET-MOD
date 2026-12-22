@@ -75,6 +75,9 @@ namespace DotNETPvZ
             // 受伤倍率 Hook、给原版植物追加形态着色，不能反过来污染引擎自身的基线自检。
             bool modPlantStatusSelfTest = Lawn.Modding.ModPlantStatusSelfTest.Run(sb);
             bool modArmorSelfTest = Lawn.Modding.ModArmorSelfTest.Run(sb);
+            bool modMapSelfTest = Lawn.Modding.ModMapSelfTest.Run(sb);
+            bool modSeedPacketStyleSelfTest = Lawn.Modding.ModSeedPacketStyleSelfTest.Run(sb);
+            bool modCustomContentSelfTest = Lawn.Modding.ModCustomContentSelfTest.Run(sb);
             Lawn.Modding.ModLoadResult result = Lawn.Modding.ModLoader.LoadMods(baseDir, null);
             sb.AppendLine(string.Format("MOD 加载: 成功 {0} 个, 失败 {1} 个", result.LoadedCount, result.FailedCount));
             int patchCount = 0;
@@ -120,15 +123,17 @@ namespace DotNETPvZ
             bool modFontSelfTest = Lawn.Modding.ModFontSelfTest.Run(sb);
             bool modSoundLoopSelfTest = Lawn.Modding.ModSoundLoopSelfTest.Run(sb);
             bool resourcePackSelfTest = Lawn.ResourcePacks.ResourcePackSelfTest.Run(sb);
-            bool modNativeDialogSelfTest = Lawn.Modding.ModNativeDialogSelfTest.Run(sb);
-            sb.AppendLine(result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modArtAudioSelfTest && modReanimSelfTest && modAnimTrackSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest && modLevelSpawnSelfTest && modAlmanacVisibilitySelfTest && modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest && modFontSelfTest && modSoundLoopSelfTest && resourcePackSelfTest && modNativeDialogSelfTest ? "结果: PASS" : "结果: FAIL");
+	        bool modNativeDialogSelfTest = Lawn.Modding.ModNativeDialogSelfTest.Run(sb);
+	        bool modWorldExtensionSelfTest = Lawn.Modding.ModWorldExtensionSelfTest.Run(sb);
+	        bool modUISelfTest = Lawn.Modding.ModUISelfTest.Run(sb);
+	        sb.AppendLine(result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modMapSelfTest && modSeedPacketStyleSelfTest && modCustomContentSelfTest && modArtAudioSelfTest && modReanimSelfTest && modAnimTrackSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest && modLevelSpawnSelfTest && modAlmanacVisibilitySelfTest && modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest && modFontSelfTest && modSoundLoopSelfTest && resourcePackSelfTest && modNativeDialogSelfTest && modWorldExtensionSelfTest && modUISelfTest ? "结果: PASS" : "结果: FAIL");
             try
             {
                 File.WriteAllText(Path.Combine(baseDir, "mod_verify_report.txt"), sb.ToString());
             }
             catch { }
             try { Console.Out.Write(sb.ToString()); } catch { }
-            Environment.ExitCode = (result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modArtAudioSelfTest && modReanimSelfTest && modAnimTrackSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest && modLevelSpawnSelfTest && modAlmanacVisibilitySelfTest && modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest && modFontSelfTest && modSoundLoopSelfTest && resourcePackSelfTest && modNativeDialogSelfTest) ? 0 : 2;
+	        Environment.ExitCode = (result.Success && selfTest && eventIsolation && hooksSelfTest && dynamicHooksSelfTest && hotReload && modSaveSelfTest && modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modMapSelfTest && modSeedPacketStyleSelfTest && modCustomContentSelfTest && modArtAudioSelfTest && modReanimSelfTest && modAnimTrackSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest && modLevelSpawnSelfTest && modAlmanacVisibilitySelfTest && modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest && modFontSelfTest && modSoundLoopSelfTest && resourcePackSelfTest && modNativeDialogSelfTest && modWorldExtensionSelfTest && modUISelfTest) ? 0 : 2;
         }
 
         /// <summary>自动全量 Hook 运行时桥自检（仅当 LAWN 已由 tools\ModHooksGen 注入时执行）。</summary>

@@ -446,12 +446,16 @@ namespace Lawn.Modding
 		{
 			for (int i = 0; i < theEntries.Length; i++)
 			{
+				object backup = ShallowStateClone(theArgs);
 				try
 				{
-					theEntries[i].Handler(theArgs);
+					string hookOwner = ResolveOwnerId(theEntries[i].Owner);
+					if (!string.IsNullOrEmpty(hookOwner)) { using (ModContext.Activate(new ModOwner(hookOwner, hookOwner, theEntries[i].Owner))) theEntries[i].Handler(theArgs); }
+					else theEntries[i].Handler(theArgs);
 				}
 				catch (Exception ex)
 				{
+					RestoreStateFields(theArgs, backup);
 					Interlocked.Increment(ref sIsolatedExceptionCount);
 					TryLogIsolated(ex);
 				}
@@ -462,12 +466,16 @@ namespace Lawn.Modding
 		{
 			for (int i = 0; i < theEntries.Length; i++)
 			{
+				object backup = ShallowStateClone(theArgs);
 				try
 				{
-					theEntries[i].Handler(theArgs);
+					string hookOwner = ResolveOwnerId(theEntries[i].Owner);
+					if (!string.IsNullOrEmpty(hookOwner)) { using (ModContext.Activate(new ModOwner(hookOwner, hookOwner, theEntries[i].Owner))) theEntries[i].Handler(theArgs); }
+					else theEntries[i].Handler(theArgs);
 				}
 				catch (Exception ex)
 				{
+					RestoreStateFields(theArgs, backup);
 					Interlocked.Increment(ref sIsolatedExceptionCount);
 					TryLogIsolated(ex);
 				}
@@ -476,17 +484,29 @@ namespace Lawn.Modding
 
 		private static void TryLogIsolated(Exception theException)
 		{
+			if (theException == null) return;
+			ModDiagnostics.Log("ModHooks.Isolated", theException.GetType().Name + ": " + theException.Message);
+		}
+
+		private static string ResolveOwnerId(Assembly theAssembly)
+		{
+			if (theAssembly == null) return null;
+			try { foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates()) if (st != null && st.Assembly == theAssembly && st.Info != null) return st.Info.Id; } catch { }
+			return null;
+		}
+
+		private static readonly MethodInfo sMemberwiseClone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);
+		private static object ShallowStateClone(object state) { try { return state != null && sMemberwiseClone != null ? sMemberwiseClone.Invoke(state, null) : null; } catch { return null; } }
+		private static void RestoreStateFields(object target, object backup)
+		{
+			if (target == null || backup == null || target.GetType() != backup.GetType()) return;
 			try
 			{
-				lock (sLogLock)
-				{
-					File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mods_log.txt"),
-						DateTime.Now + " [ModHooks] isolated handler exception: " + theException + "\r\n");
-				}
+				for (Type t = target.GetType(); t != null && t != typeof(object); t = t.BaseType)
+					foreach (FieldInfo f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+						if (!f.IsInitOnly) f.SetValue(target, f.GetValue(backup));
 			}
-			catch
-			{
-			}
+			catch { }
 		}
 	}
 }

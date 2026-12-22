@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 
@@ -46,8 +46,11 @@ namespace Sexy.TodLib
 		}
 
 		
+		/// <summary>由 ModAnimTrackApi 租用的 MOD 美术图像；轨道实例回池/重置时释放，防止换图后旧纹理常驻。</summary>
+		internal Image mModLeasedImage;
 		private void Reset()
 		{
+			if (this.mModLeasedImage != null) Lawn.Modding.ModAnimTrackApi.ReleaseTrackLease(this);
 			if (this.mBlendTransform != null)
 			{
 				this.mBlendTransform.PrepareForReuse();
@@ -66,6 +69,9 @@ namespace Sexy.TodLib
 			this.mTrackColor = new SexyColor(Color.White);
 			this.mIgnoreColorOverride = false;
 			this.mIgnoreExtraAdditiveColor = false;
+			this.mModHasTransformOverride = false;
+			this.mModOffsetX = 0f; this.mModOffsetY = 0f; this.mModRotationDegrees = 0f;
+			this.mModScaleX = 1f; this.mModScaleY = 1f;
 		}
 
 		
@@ -100,6 +106,14 @@ namespace Sexy.TodLib
 
 		
 		public bool mIgnoreClipRect;
+
+		// MOD 运行时轨道变换调节（不写入重动画定义/存档；对象池复用时自动清除）。
+		public bool mModHasTransformOverride;
+		public float mModOffsetX;
+		public float mModOffsetY;
+		public float mModRotationDegrees;
+		public float mModScaleX = 1f;
+		public float mModScaleY = 1f;
 
 		
 		public bool mTruncateDisappearingFrames;

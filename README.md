@@ -166,7 +166,7 @@ pwsh -NoProfile -File tools\build_android_patched.ps1
 产物：
 
 ```text
-DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
+DotNETPvZ_Android\bin\Release\net10.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
 ```
 
 仅部署 MOD（不重打 APK）：
@@ -200,6 +200,8 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 - [植物多形态切换体系（三种官方方式 + 第三方扩展）](docs/PLANT_FORM_SWITCHING.md)
 - [命名空间化内容与附加形态、存档标号映射](docs/NAMESPACED_CONTENT.md)
 - [MOD 防具 API（头饰与手持）](docs/MOD_ARMOR_API.md)
+- [MOD 自定义地图 / 场景 API（ModMapRegistry）](docs/MOD_MAP_API.md)
+- [MOD 种子包背景样式 API（ModSeedPacketStyleRegistry）](docs/MOD_SEED_PACKET_STYLE_API.md)
 
 ### 最小事件 MOD 示例
 
@@ -246,6 +248,8 @@ public static class MyMod
 | `plant_status_demo` | `Mods/Samples/PlantStatusDemo` | 植物专属减速状态示例：霜铃花周期对同行相邻植物施加 0.5 倍速迟缓与蓝色着色 |
 | `optional_api_demo` | `Mods/Samples/OptionalApiDemo` | 可选依赖示例：`add_all` 存在时调用其共享 API，缺失时安全降级 |
 | `sunflower_boost` | `Mods/Samples/SunflowerBoost` | 向日葵产量翻倍（纯事件驱动） |
+| `custom_map_demo` | `Mods/Samples/CustomMapDemo` | 自定义地图/场景：9×6 泳池与 7×5 窄屋顶，菜单直接进入 |
+| `seed_packet_style_demo` | `Mods/Samples/SeedPacketStyleDemo` | 种子包背景样式：图集晴空普通卡、自绘紫卡与向日葵金色卡面 |
 | `zombie_damage_log` / `prepatch_probe` / `hot_hooks_demo` / `auto_hooks_demo` | `Mods/Samples/...` | Hook 与预补丁示例 |
 | `p0_selftest` | `Mods/Samples/AddAllP0SelfTest` | 73 项 API/热重载/清理自检 |
 

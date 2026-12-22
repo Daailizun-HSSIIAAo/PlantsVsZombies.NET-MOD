@@ -55,6 +55,16 @@ namespace Lawn
 		private int mInfoY;
 		private int mGridY;
 		private int mLineHeight;
+		private int mInfoScrollLine;
+		private int mVisibleInfoLines;
+		private bool mInfoDragging;
+		private float mInfoDragStartY;
+		private int mInfoDragStartLine;
+		private float mInfoIndicatorAlpha;
+		private int mInfoIndicatorHold;
+
+		/// <summary>信息文本区最多同时显示的行数；超出部分由触摸上下滑动查看（int.MaxValue 表示不分页/不滚动）。</summary>
+		protected virtual int MaxVisibleInfoLines { get { return int.MaxValue; } }
 
 		protected ModPanelDialog(LawnApp theApp, int theDialogId, string theDialogTitle)
 			// 标题栏文字由本类 Draw 手动绘制（mCurrentTitle，随分页变化），
@@ -215,6 +225,8 @@ namespace Lawn
 		protected void RebuildPages()
 		{
 			this.mPages.Clear();
+			this.mInfoScrollLine = 0;
+			this.mInfoIndicatorAlpha = 0f; this.mInfoIndicatorHold = 0;
 			this.mPages.AddRange(this.BuildPages());
 			this.mPageCount = Math.Max(1, this.mPages.Count);
 			if (this.mPage < 0)
@@ -426,7 +438,15 @@ namespace Lawn
 				contentBottom = searchY + buttonH;
 			}
 			this.mInfoY = contentBottom + (int)Constants.InvertAndScale(6f);
-			this.mGridY = this.mInfoY + this.mCurrentInfoLines.Count * (this.mLineHeight + (int)Constants.InvertAndScale(2f)) + (int)Constants.InvertAndScale(4f);
+			// 信息区可用高度由底部导航按钮上沿决定，按实际缩放后的行高动态决定可见行数，避免下方大片空白。
+			int navY = this.mHeight - (int)Constants.InvertAndScale(56f);
+			int lineStep = this.mLineHeight + (int)Constants.InvertAndScale(2f);
+			int fitRows = Math.Max(1, (navY - this.mInfoY - (int)Constants.InvertAndScale(6f)) / Math.Max(1, lineStep));
+			int capacity = Math.Min(this.MaxVisibleInfoLines, fitRows);
+			this.mVisibleInfoLines = Math.Min(this.mCurrentInfoLines.Count, Math.Max(0, capacity));
+			if (this.mVisibleInfoLines >= this.mCurrentInfoLines.Count) this.mInfoScrollLine = 0;
+			else this.mInfoScrollLine = Math.Max(0, Math.Min(this.mInfoScrollLine, this.mCurrentInfoLines.Count - this.mVisibleInfoLines));
+			this.mGridY = this.mInfoY + this.mVisibleInfoLines * (this.mLineHeight + (int)Constants.InvertAndScale(2f)) + (int)Constants.InvertAndScale(4f);
 			int colW = fullW;
 			foreach (LawnStoneButton btn in this.mRowButtons)
 			{
@@ -444,7 +464,6 @@ namespace Lawn
 			}
 			// 导航按钮固定在底部（与 LawnDialog 的 yes/no 按钮同位），不随网格高度下移，
 			// 保证任意信息行数下「上一页/关闭/下一页」都留在屏幕内。
-			int navY = this.mHeight - (int)Constants.InvertAndScale(56f);
 			if (this.mPageCount > 1)
 			{
 				int navW = (fullW - colGap * 2) / 3;
@@ -474,15 +493,88 @@ namespace Lawn
 			}
 			int margin = (int)Constants.InvertAndScale(34f);
 			int infoY = this.mInfoY;
-			foreach (string line in this.mCurrentInfoLines)
+			int visibleCount = Math.Max(0, this.mVisibleInfoLines);
+			int lastVisible = Math.Min(this.mCurrentInfoLines.Count, this.mInfoScrollLine + visibleCount);
+			for (int index = this.mInfoScrollLine; index < lastVisible; index++)
 			{
+				string line = this.mCurrentInfoLines[index];
 				if (!string.IsNullOrEmpty(line))
 				{
 					TodCommon.TodDrawString(g, line, margin, infoY, Resources.FONT_DWARVENTODCRAFT15, new SexyColor(185, 190, 210), DrawStringJustification.DS_ALIGN_LEFT);
 				}
 				infoY += this.mLineHeight + (int)Constants.InvertAndScale(2f);
 			}
+			if (this.mCurrentInfoLines.Count > visibleCount && visibleCount > 0 && this.mInfoIndicatorAlpha > 0f)
+			{
+				// 使用原版 ScrollWidget 同一张白色滚动指示图与三段拉伸绘制，仅在触摸拖动后闪现并淡出；不显示任何范围文字。
+				Image indicator = AtlasResources.IMAGE_SCROLL_INDICATOR;
+				int alpha = Math.Max(0, Math.Min(255, (int)(255f * this.mInfoIndicatorAlpha)));
+				if (indicator != null && alpha > 0)
+				{
+					int step = this.mLineHeight + (int)Constants.InvertAndScale(2f);
+					int trackHeight = Math.Max(indicator.mHeight, visibleCount * step - (int)Constants.InvertAndScale(4f));
+					int totalHeight = Math.Max(trackHeight + 1, this.mCurrentInfoLines.Count * step);
+					int thumbHeight = Math.Max(indicator.mHeight, trackHeight * visibleCount / Math.Max(visibleCount + 1, this.mCurrentInfoLines.Count));
+					thumbHeight = Math.Min(trackHeight, thumbHeight);
+					int maxScroll = Math.Max(1, this.mCurrentInfoLines.Count - visibleCount);
+					int thumbY = this.mInfoY + (trackHeight - thumbHeight) * this.mInfoScrollLine / maxScroll;
+					int indicatorX = this.mWidth - margin;
+					Color oldColor = g.mColor;
+					try
+					{
+						g.SetColor(new SexyColor(255, 255, 255, (byte)alpha));
+						ScrollWidget.DrawVerticalStretchableImage(g, indicator, new TRect(indicatorX, thumbY, indicator.mWidth, thumbHeight));
+					}
+					finally { g.SetColor(oldColor); }
+				}
+			}
 			GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kYahei);
+		}
+
+		private void FlashInfoIndicator() { this.mInfoIndicatorAlpha = 1f; this.mInfoIndicatorHold = 55; }
+		public override void Update()
+		{
+			base.Update();
+			if (this.mInfoIndicatorHold > 0) { this.mInfoIndicatorHold--; this.mInfoIndicatorAlpha = 1f; }
+			else if (this.mInfoIndicatorAlpha > 0f) { this.mInfoIndicatorAlpha = Math.Max(0f, this.mInfoIndicatorAlpha - 0.035f); this.MarkDirty(); }
+		}
+
+		private int InfoLineStep { get { return this.mLineHeight + (int)Constants.InvertAndScale(2f); } }
+		private bool InInfoTextArea(float theY)
+		{
+			int visible = Math.Min(this.mCurrentInfoLines.Count, Math.Max(0, this.MaxVisibleInfoLines));
+			return visible > 0 && this.mCurrentInfoLines.Count > visible && theY >= this.mInfoY - 6 && theY <= this.mInfoY + visible * this.InfoLineStep + 6;
+		}
+		/// <summary>触摸滑动浏览长文本：在信息文本区域按下并上下拖动，松手停在当前位置；与选卡列表的触摸滑动手势一致。</summary>
+		public override void TouchBegan(_Touch touch)
+		{
+			if (this.InInfoTextArea(touch.location.Y))
+			{
+				this.mInfoDragging = true; this.mInfoDragStartY = touch.location.Y; this.mInfoDragStartLine = this.mInfoScrollLine; this.mStatus = string.Empty; return;
+			}
+			base.TouchBegan(touch);
+		}
+		public override void TouchMoved(_Touch touch)
+		{
+			if (this.mInfoDragging)
+			{
+				int capacity = Math.Max(0, Math.Min(this.mCurrentInfoLines.Count, this.MaxVisibleInfoLines)); int max = Math.Max(0, this.mCurrentInfoLines.Count - capacity);
+				float draggedUp = this.mInfoDragStartY - touch.location.Y; int deltaLines = (int)Math.Round(draggedUp / Math.Max(1, this.InfoLineStep));
+				int next = Math.Max(0, Math.Min(max, this.mInfoDragStartLine + deltaLines));
+				if (next != this.mInfoScrollLine) { this.mInfoScrollLine = next; this.FlashInfoIndicator(); this.MarkDirty(); }
+				return;
+			}
+			base.TouchMoved(touch);
+		}
+		public override void TouchEnded(_Touch touch)
+		{
+			if (this.mInfoDragging) { this.mInfoDragging = false; return; }
+			base.TouchEnded(touch);
+		}
+		public override void TouchesCanceled()
+		{
+			if (this.mInfoDragging) { this.mInfoDragging = false; return; }
+			base.TouchesCanceled();
 		}
 
 		public override void ButtonPress(int theId)

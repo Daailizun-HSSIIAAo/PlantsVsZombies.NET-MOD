@@ -21,7 +21,11 @@ namespace EliteWaves
 	/// </summary>
 	internal static class EliteWavesSystem1
 	{
-		/// <summary>按 §6.2 选怪：全池均匀抽、按 Base 原型数量上限、普通模式点数不足重抽/无限制超支即止。</summary>
+		/// <summary>
+		/// 按 §6.2 选怪：在“基础原型本波仍有可用数量且注册 ZombieWeight &gt; 0”的候选中按固定权重加权随机；
+		/// 系统1不按精英点数反比加权（那是系统2规则），但仍按 ElitePoints 扣精英预算。
+		/// 普通模式只从剩余预算可负担的合格候选中加权抽取；无限制模式从全部合格候选加权抽取，抽到超预算者即超支并停止。
+		/// </summary>
 		public static EliteWavesWavePlan PlanWave(List<EliteWavesPoolEntry> thePool, int[] thePlan, int theBudget, bool theUnlimited, Func<double> nextUnit)
 		{
 			EliteWavesWavePlan result = new EliteWavesWavePlan();
@@ -42,30 +46,43 @@ namespace EliteWaves
 			int safety = 0;
 			while (safety++ < 1000)
 			{
-				int minEligiblePoints = int.MaxValue;
-				bool anyEligible = false;
+				// 第一遍求当前合格候选的总权重：基础原型有剩余名额、ZombieWeight>0；普通模式还要求本只花费<=剩余预算。
+				double totalWeight = 0.0;
 				for (int i = 0; i < thePool.Count; i++)
 				{
 					EliteWavesPoolEntry e = thePool[i];
+					if (e == null || e.Weight <= 0) continue;
 					int total, selected;
 					countByBase.TryGetValue(e.BaseZombieType, out total);
 					selectedByBase.TryGetValue(e.BaseZombieType, out selected);
-					if (total > 0 && selected < total)
-					{
-						anyEligible = true;
-						if (e.ElitePoints < minEligiblePoints) minEligiblePoints = e.ElitePoints;
-					}
+					if (total <= 0 || selected >= total) continue;
+					if (!theUnlimited && e.ElitePoints > remaining) continue;
+					totalWeight += e.Weight;
 				}
-				if (!anyEligible) break;
-				if (!theUnlimited && minEligiblePoints > remaining) break; // 无论如何抽不完，弃置余额
-				int pick = (int)(nextUnit() * thePool.Count);
-				if (pick < 0) pick = 0;
-				if (pick >= thePool.Count) pick = thePool.Count - 1;
-				EliteWavesPoolEntry chosen = thePool[pick];
+				if (totalWeight <= 0.0) break;
+				double roll = nextUnit() * totalWeight;
+				if (double.IsNaN(roll) || roll < 0.0) roll = 0.0;
+				EliteWavesPoolEntry chosen = null;
+				EliteWavesPoolEntry fallback = null;
+				double cumulative = 0.0;
+				for (int i = 0; i < thePool.Count; i++)
+				{
+					EliteWavesPoolEntry e = thePool[i];
+					if (e == null || e.Weight <= 0) continue;
+					int total, selected;
+					countByBase.TryGetValue(e.BaseZombieType, out total);
+					selectedByBase.TryGetValue(e.BaseZombieType, out selected);
+					if (total <= 0 || selected >= total) continue;
+					if (!theUnlimited && e.ElitePoints > remaining) continue;
+					fallback = e;
+					cumulative += e.Weight;
+					if (roll < cumulative) { chosen = e; break; }
+				}
+				if (chosen == null) chosen = fallback;
+				if (chosen == null) break;
 				int baseCount, already;
 				countByBase.TryGetValue(chosen.BaseZombieType, out baseCount);
 				selectedByBase.TryGetValue(chosen.BaseZombieType, out already);
-				if (baseCount <= 0 || already >= baseCount) continue; // 原型不在本波或数量已满 → 重抽
 				if (chosen.ElitePoints <= remaining)
 				{
 					remaining -= chosen.ElitePoints;
@@ -74,15 +91,12 @@ namespace EliteWaves
 					Enqueue(result, chosen);
 					continue;
 				}
-				if (theUnlimited)
-				{
-					spent += chosen.ElitePoints;
-					selectedByBase[chosen.BaseZombieType] = already + 1;
-					Enqueue(result, chosen);
-					result.Overdraw = true;
-					break;
-				}
-				// 非无限制且点数不足 → 重抽（继续循环）
+				// 仅无限制模式可能选到超预算者：记录超支，不扣 remaining，立即停止。
+				spent += chosen.ElitePoints;
+				selectedByBase[chosen.BaseZombieType] = already + 1;
+				Enqueue(result, chosen);
+				result.Overdraw = true;
+				break;
 			}
 			if (safety >= 1000) result.SafetyAborted = true;
 			result.Spent = spent;

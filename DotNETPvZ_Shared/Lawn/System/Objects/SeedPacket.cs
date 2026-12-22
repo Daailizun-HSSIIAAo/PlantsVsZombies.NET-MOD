@@ -316,7 +316,10 @@ namespace Lawn
 				}
 				else
 				{
-					g.DrawImageCel(AtlasResources.IMAGE_SEEDPACKETS, (int)x, (int)y, (int)seedType);
+					Lawn.Modding.ModSeedPacketContext styleContext = Lawn.Modding.ModSeedPacketStyleRegistry.CreateContext(
+						theSeedType, seedType, theImitaterType, thePercentDark, theGrayness, theDrawBackground, theDrawCostBackground);
+					if (!Lawn.Modding.ModSeedPacketStyleRegistry.DrawBackground(g, x, y, styleContext))
+						g.DrawImageCel(AtlasResources.IMAGE_SEEDPACKETS, (int)x, (int)y, (int)seedType);
 					if (theSeedType == SeedType.SEED_IMITATER)
 					{
 						g.SetColor(new SexyColor(0, 255, 0, 128));
@@ -324,6 +327,11 @@ namespace Lawn
 					}
 				}
 			}
+			// 卡槽实测可见区域 80×50，右下角阳光显示区 35×22，相对卡槽左上角偏移 (45,28)。
+			// 运行时绘制/命中单元为 81×52，按该基准等比换算；弧形底板与阳光文字共用同一矩形，避免两者错位。
+			float costUx = Constants.SMALL_SEEDPACKET_WIDTH / 81f, costUy = Constants.SMALL_SEEDPACKET_HEIGHT / 52f;
+			int costSlotX = (int)Math.Round(x + 45f * costUx), costSlotY = (int)Math.Round(y + 28f * costUy);
+			int costSlotW = Math.Max(1, (int)Math.Round(35f * costUx)), costSlotH = Math.Max(1, (int)Math.Round(22f * costUy));
 			if (theDrawCostBackground)
 			{
 				Image theImage;
@@ -339,19 +347,8 @@ namespace Lawn
 				{
 					theImage = AtlasResources.IMAGE_SEEDPACKETS_PURPLE_TAB;
 				}
-				int x2;
-				int y2;
-				if (GlobalStaticVars.gLawnApp.IsIZombieLevel())
-				{
-					x2 = Constants.SeedPacket_Cost_IZombie.X;
-					y2 = Constants.SeedPacket_Cost_IZombie.Y;
-				}
-				else
-				{
-					x2 = Constants.SeedPacket_Cost.X;
-					y2 = Constants.SeedPacket_Cost.Y;
-				}
-				g.DrawImageF(theImage, x + (float)x2, y + (float)y2);
+				// 原版底板 33×20，按实测阳光区 35×22 放在右下角；拉伸 2px 仅为贴合实测边界。
+				g.DrawImage(theImage, costSlotX, costSlotY, costSlotW, costSlotH);
 			}
 			if (thePercentDark > 0f)
 			{
@@ -379,21 +376,16 @@ namespace Lawn
 					int cost2 = Plant.GetCost(theSeedType, theImitaterType);
 					text = LawnApp.ToString(cost2);
 				}
-				int x3;
-				int y3;
-				if (GlobalStaticVars.gLawnApp.IsIZombieLevel())
-				{
-					x3 = Constants.SeedPacket_CostText_IZombie_Pos.X;
-					y3 = Constants.SeedPacket_CostText_IZombie_Pos.Y;
-				}
-				else
-				{
-					x3 = Constants.SeedPacket_CostText_Pos.X;
-					y3 = Constants.SeedPacket_CostText_Pos.Y;
-				}
 				GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kArial);
-				int num = text.length() * 6 + 4;
-				TodCommon.TodDrawString(g, text, (int)x + x3 + num, (int)y + y3 + 3, Resources.FONT_PICO129, SexyColor.Black, DrawStringJustification.DS_ALIGN_RIGHT);
+				Font costFont = Resources.FONT_PICO129;
+				// 无论原版位图字体还是资源包替换字体，都按实际宽高适配到与弧形底板相同的阳光区，水平、垂直居中。
+				int costPadX = Math.Max(1, costSlotW / 16), costPadY = Math.Max(1, costSlotH / 12);
+				int costInnerW = Math.Max(1, costSlotW - costPadX * 2), costInnerH = Math.Max(1, costSlotH - costPadY * 2);
+				int costMeasuredW = Math.Max(1, costFont.StringWidth(text)), costMeasuredH = Math.Max(1, costFont.GetHeight());
+				float costFit = Math.Min(1f, Math.Min((float)costInnerW / costMeasuredW, (float)costInnerH / costMeasuredH));
+				int costDrawW = (int)Math.Round(costMeasuredW * costFit), costDrawH = (int)Math.Round(costMeasuredH * costFit);
+				int costDrawX = costSlotX + (costSlotW - costDrawW) / 2, costDrawY = costSlotY + (costSlotH - costDrawH) / 2;
+				TodCommon.TodDrawString(g, text, costDrawX, costDrawY, costFont, SexyColor.Black, DrawStringJustification.DS_ALIGN_LEFT, costFit);
 			}
 			g.SetColorizeImages(false);
 		}

@@ -1,0 +1,10 @@
+{
+  "id": "seed_packet_style_demo",
+  "name": "种子包背景样式示例",
+  "version": "1.0.0",
+  "assembly": "SeedPacketStyleDemoMod.dll",
+  "order": 22,
+  "author": "PlantsVsZombies.NET 示例",
+  "dependencies": [],
+  "description": "演示官方内置蓝卡/产阳光金卡/紫卡渐变样式；原示例样式已并入官方，本示例不再额外覆盖。"
+}

@@ -19,6 +19,17 @@ namespace Sexy
 			}
 		}
 
+		/// <summary>true 表示该字体当前由资源包替换渲染器（字段级 TTF/XNB 或本地化字体资源包）提供，度量应按实际字形而非原版固定字宽估算。</summary>
+		internal bool UsesReplacementRenderer
+		{
+			get
+			{
+				if (this.mModRenderer != null) return true;
+				try { return Font.GetPackLocalizedRenderer() != null; }
+				catch { return false; }
+			}
+		}
+
 		public int mHeight
 		{
 			get
@@ -253,7 +264,7 @@ namespace Sexy
 		public int GetLineSpacing()
 		{
 			if (this.mModRenderer != null) return (int)Math.Ceiling((double)this.mModRenderer.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
-			IModFontRenderer packLocalized = Font.GetPackLocalizedRenderer();
+			IModFontRenderer packLocalized = this.mSuppressPackLocalized ? null : Font.GetPackLocalizedRenderer();
 			if (packLocalized != null) return (int)Math.Ceiling((double)packLocalized.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
 			int num = 0;
 			for (int i = 0; i < this.mFonts.Count; i++)
@@ -274,7 +285,7 @@ namespace Sexy
 				if (string.IsNullOrEmpty(theString)) return 0;
 				return (int)Math.Ceiling((double)this.mModRenderer.MeasureString(theString, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale).X);
 			}
-			IModFontRenderer packLocalized = Font.GetPackLocalizedRenderer();
+			IModFontRenderer packLocalized = this.mSuppressPackLocalized ? null : Font.GetPackLocalizedRenderer();
 			if (packLocalized != null)
 			{
 				if (string.IsNullOrEmpty(theString)) return 0;
@@ -387,7 +398,7 @@ namespace Sexy
 				if (string.IsNullOrEmpty(theString)) return (int)Math.Ceiling((double)this.mModRenderer.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
 				return (int)Math.Ceiling((double)this.mModRenderer.MeasureString(theString, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale).Y);
 			}
-			IModFontRenderer packLocalized = Font.GetPackLocalizedRenderer();
+			IModFontRenderer packLocalized = this.mSuppressPackLocalized ? null : Font.GetPackLocalizedRenderer();
 			if (packLocalized != null)
 			{
 				if (string.IsNullOrEmpty(theString)) return (int)Math.Ceiling((double)packLocalized.GetLineHeight(this.mScaleY * FrameworkConstants.Font_Scale));
@@ -445,6 +456,8 @@ namespace Sexy
 			if (this.mModRenderer != null)
 			{
 				if (layer < 0 || layer >= this.mOffsets.Count || !this.enabledLayers[layer]) return;
+				// 资源包 TTF/XNB 字形按固定像素尺寸栅格化；只应用字体自身缩放与统一 Font_Scale，
+				// 不继承 Graphics 的设备变换缩放，避免原生弹窗/切换资源组时随 g.mScale 变小。
 				float sx = this.mScaleX * FrameworkConstants.Font_Scale;
 				float sy = this.mScaleY * FrameworkConstants.Font_Scale;
 				Vector2 offset = this.mOffsets[layer] * sx;
@@ -456,10 +469,10 @@ namespace Sexy
 				return;
 			}
 			Vector2 value = new Vector2((float)theX, (float)theY);
-			Vector2 value2 = value + this.mOffsets[layer] * this.mScaleX * FrameworkConstants.Font_Scale;
+			Vector2 value2 = value + this.mOffsets[layer] * (this.mScaleX * this.mGraphicsScaleX) * FrameworkConstants.Font_Scale;
 			if (!string.IsNullOrEmpty(theString) && this.mCharOffsets.ContainsKey(theString[0]))
 			{
-				value2.X -= this.mCharOffsets[theString[0]].X * this.mScaleX * FrameworkConstants.Font_Scale;
+				value2.X -= this.mCharOffsets[theString[0]].X * (this.mScaleX * this.mGraphicsScaleX) * FrameworkConstants.Font_Scale;
 			}
 			for (int i = 0; i < theString.Length; i++)
 			{
@@ -472,7 +485,7 @@ namespace Sexy
 					this.drawStringBuilder[0] = theString[i];
 					if (this.mCharOffsets.ContainsKey(theString[i]))
 					{
-						Vector2 position = value2 + this.mCharOffsets[theString[i]] * this.mScaleX * FrameworkConstants.Font_Scale;
+						Vector2 position = value2 + this.mCharOffsets[theString[i]] * (this.mScaleX * this.mGraphicsScaleX) * FrameworkConstants.Font_Scale;
 						Graphics.spriteBatch.DrawString(this.mFonts[layer], this.drawStringBuilder, position, theColor, 0f, Vector2.Zero, this.scale, SpriteEffects.None, 1f - (float)layer / (float)this.mFonts.Count);
 						value2.X += (float)(this.StringWidth(this.drawStringBuilder) - this.characterOffsetMagic);
 					}
@@ -607,7 +620,7 @@ namespace Sexy
             {
                 if (this.enabledLayers[i])
                 {
-                    Vector2 vector = value + this.mOffsets[i] * this.mScaleX * FrameworkConstants.Font_Scale;
+                    Vector2 vector = value + this.mOffsets[i] * (this.mScaleX * this.mGraphicsScaleX) * FrameworkConstants.Font_Scale;
                     SpriteFont localizedFont = GlobalStaticVars.mGlobalContent.GetLocalizedFont();
                     SpriteFont fallbackFont = GlobalStaticVars.mGlobalContent.GetLocalizedFallbackFont();
                     float localizedFontScale = GlobalStaticVars.mGlobalContent.GetLocalizedFontScale();
@@ -624,7 +637,7 @@ namespace Sexy
                             char c = theString[j];
                             if (localizedFont.Characters.Contains(c))
                             {
-                                Vector2 position = vector + new Vector2((float)localizedFontSize, (float)localizedFontSize) * this.mScaleX * FrameworkConstants.Font_Scale;
+                                Vector2 position = vector + new Vector2((float)localizedFontSize, (float)localizedFontSize) * (this.mScaleX * this.mGraphicsScaleX) * FrameworkConstants.Font_Scale;
                                 bool flag = false;
                                 char c2 = ' ';
                                 if (this.drawStringBuilder.ToString().length() > 0)
@@ -650,7 +663,7 @@ namespace Sexy
                             }
                             else if (fallbackFont != null && fallbackFont.Characters.Contains(c))
                             {
-                                Vector2 position = vector + new Vector2((float)localizedFontSize, (float)localizedFontSize) * this.mScaleX * FrameworkConstants.Font_Scale;
+                                Vector2 position = vector + new Vector2((float)localizedFontSize, (float)localizedFontSize) * (this.mScaleX * this.mGraphicsScaleX) * FrameworkConstants.Font_Scale;
                                 position.Y += FallbackBaselineOffset * localizedFontScale;
                                 Graphics.spriteBatch.DrawString(fallbackFont, this.drawStringBuilder, position, theColor, 0f, Vector2.Zero, localizedFontScale, SpriteEffects.None, 0f);
                                 vector.X += (float)(localizedFontSize - this.characterOffsetMagic);
@@ -684,6 +697,12 @@ namespace Sexy
 		private int height;
 
 		
+		// mScaleX/Y 是字体自身的持久缩放；Graphics.SetFont/SetScale 只写下面的设备级缩放，绝不回写共享字体实例。
+		internal float mGraphicsScaleX = 1f;
+		internal float mGraphicsScaleY = 1f;
+		/// <summary>仅供资源包临时测量绑定替换 renderer 之前的原版字体度量；此时忽略全局本地化替换 renderer。</summary>
+		internal bool mSuppressPackLocalized;
+
 		public float mScaleX = 1f;
 
 		

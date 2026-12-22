@@ -12,6 +12,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Lawn.Modding
 {
@@ -95,18 +97,22 @@ namespace Lawn.Modding
 		{
 			try
 			{
-				if (this.Kind == ModConfigKind.Toggle)
+				// 回调期间恢复配置所属 MOD 的 Owner 作用域：回调内动态注册美术/粒子/配置等会正确归属，而不会落 unknown 或当前正在加载的其他 MOD。
+				using (ModContext.Activate(new ModOwner(this.OwnerId, this.OwnerName, null)))
 				{
-					if (this.OnToggle != null) this.OnToggle(this.BoolValue);
-				}
-				else if (this.OnChoice != null)
-				{
-					this.OnChoice(this.IntValue);
+					if (this.Kind == ModConfigKind.Toggle)
+					{
+						if (this.OnToggle != null) this.OnToggle(this.BoolValue);
+					}
+					else if (this.OnChoice != null)
+					{
+						this.OnChoice(this.IntValue);
+					}
 				}
 			}
 			catch (Exception ex)
 			{
-				Console.WriteLine("[ModConfig] 配置 " + this.Id + " 回调异常（已隔离）: " + ex.Message);
+				ModDiagnostics.Log("Config.Callback", ex.GetType().Name + ": " + ex.Message);
 			}
 		}
 
@@ -132,37 +138,49 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>注册开关型配置。</summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
 		public static ModConfigItem RegisterToggle(string theId, string theLabel, bool theDefaultValue, Action<bool> theOnChanged = null, bool theRequiresCheatMode = false)
 		{
-			return Register(theId, theLabel, ModConfigKind.Toggle, theDefaultValue, 0, new string[] { "关", "开" }, theOnChanged, null, theRequiresCheatMode);
+			// 必须在直接对外的方法内取调用方；不能在内层私有 Register 中取（那会得到 LAWN 自身）。
+			return Register(theId, theLabel, ModConfigKind.Toggle, theDefaultValue, 0, new string[] { "关", "开" }, theOnChanged, null, theRequiresCheatMode, Assembly.GetCallingAssembly());
 		}
 
 		/// <summary>注册选择型配置；点击在选项间循环切换。</summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
 		public static ModConfigItem RegisterChoice(string theId, string theLabel, string[] theOptions, int theDefaultIndex, Action<int> theOnChanged = null, bool theRequiresCheatMode = false)
 		{
 			if (theOptions == null || theOptions.Length == 0) throw new ArgumentException("选项不能为空");
 			int def = Math.Max(0, Math.Min(theOptions.Length - 1, theDefaultIndex));
-			return Register(theId, theLabel, ModConfigKind.Choice, false, def, theOptions, null, theOnChanged, theRequiresCheatMode);
+			return Register(theId, theLabel, ModConfigKind.Choice, false, def, theOptions, null, theOnChanged, theRequiresCheatMode, Assembly.GetCallingAssembly());
 		}
 
-		private static ModConfigItem Register(string theId, string theLabel, ModConfigKind theKind, bool theDefaultBool, int theDefaultInt, string[] theOptions, Action<bool> theOnToggle, Action<int> theOnChoice, bool theRequiresCheatMode)
+		private static ModConfigItem Register(string theId, string theLabel, ModConfigKind theKind, bool theDefaultBool, int theDefaultInt, string[] theOptions, Action<bool> theOnToggle, Action<int> theOnChoice, bool theRequiresCheatMode, Assembly callerAssembly)
 		{
 			if (string.IsNullOrEmpty(theId)) throw new ArgumentException("配置 Id 不能为空");
 			string ownerId;
 			string ownerName;
-			ModMenuRegistry.ResolveOwner(theOnToggle != null ? (Action)delegate { } : null, out ownerId, out ownerName);
+			// 按真实调用方程序集解析归属；不再传 LAWN 自己的哑委托，也支持 Choice 回调在无环境作用域时注册。
+			ModOwner owner = ModContext.ResolveOwner(callerAssembly);
+			ownerId = owner != null && !string.IsNullOrEmpty(owner.Id) ? owner.Id : "unknown";
+			ownerName = owner != null ? owner.Name : string.Empty;
 			lock (sLock)
 			{
 				ModConfigItem existing = sItems.FirstOrDefault(i => string.Equals(i.Id, theId, StringComparison.OrdinalIgnoreCase));
 				if (existing != null)
 				{
+					if (!string.Equals(existing.OwnerId, ownerId, StringComparison.OrdinalIgnoreCase))
+						throw new InvalidOperationException("配置 Id 已被其他 MOD 使用: " + theId + " (" + existing.OwnerId + ")");
+					// 同 Owner 重新注册视为完整替换定义，同步更新 Kind/默认值/选项并重新读取自身持久化值，避免 Toggle→Choice 半替换错配。
 					existing.Label = theLabel;
-					existing.OwnerId = ownerId;
 					existing.OwnerName = ownerName;
+					existing.Kind = theKind;
 					existing.Options = theOptions;
+					existing.BoolValue = theDefaultBool;
+					existing.IntValue = theDefaultInt;
 					existing.OnToggle = theOnToggle;
 					existing.OnChoice = theOnChoice;
 					existing.RequiresCheatMode = theRequiresCheatMode;
+					LoadPersisted(existing);
 					return existing;
 				}
 				ModConfigItem item = new ModConfigItem();
@@ -264,11 +282,18 @@ namespace Lawn.Modding
 				}
 				string path = OwnerFilePath(theOwnerId);
 				Directory.CreateDirectory(Path.GetDirectoryName(path));
-				File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+				// 同目录临时文件写完再替换，避免断电/进程退出留下半写配置导致下次解析丢值。
+				string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+				try
+				{
+					File.WriteAllText(temp, sb.ToString(), new UTF8Encoding(false));
+					File.Move(temp, path, true);
+				}
+				finally { try { if (File.Exists(temp)) File.Delete(temp); } catch { } }
 			}
 			catch (Exception ex)
 			{
-				Console.WriteLine("[ModConfig] 保存配置失败: " + ex.Message);
+				ModDiagnostics.Log("Config.Save", ex.GetType().Name + ": " + ex.Message);
 			}
 		}
 

@@ -12,13 +12,23 @@ namespace Lawn.Modding
 	{
 		private static int sSpeedMultiplier = 1;
 		/// <summary>为 true 时阻止自动/手动暂停棋盘（后台运行调试用）。</summary>
+		// 保持 public 静态字段 ABI（已编译外部 MOD 直接 ldsfld/stsfld）；其清理由 cheat_debug 自身卸载入口/UpdateFrame 负责。
 		public static bool PreventPause;
+		private static bool sPreventPause;
+		/// <summary>受管设置禁止自动暂停：按调用方 MOD Owner 记录，卸载/热重载时自动恢复，兼容旧字段直接写入。</summary>
+		public static void SetPreventPause(bool theValue)
+		{
+			sPreventPause = theValue;
+			PreventPause = ModOwnedRuntimeSettings.SetPause(theValue, System.Reflection.Assembly.GetCallingAssembly());
+		}
+		internal static void RestoreOwnedPause(bool v) { sPreventPause = v; PreventPause = v; }
 		/// <summary>逻辑帧倍速（1~20）；1 为原速。由 MOD 配置切换。</summary>
 		public static int SpeedMultiplier
 		{
 			get { return sSpeedMultiplier; }
-			set { sSpeedMultiplier = Math.Max(1, Math.Min(20, value)); }
+			set { sSpeedMultiplier = Math.Max(1, Math.Min(20, value)); ModOwnedRuntimeSettings.SetSpeed(sSpeedMultiplier, System.Reflection.Assembly.GetCallingAssembly()); }
 		}
+		internal static void RestoreOwnedSpeed(int v) { sSpeedMultiplier = v; }
 		private static LawnApp App
 		{
 			get { return Sexy.GlobalStaticVars.gLawnApp as LawnApp; }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Sexy;
 using Sexy.TodLib;
 
@@ -33,6 +34,7 @@ namespace Lawn.Modding
 
 		private static readonly object sImageMapLock = new object();
 		private static readonly Dictionary<Image, string> sImageToArtId = new Dictionary<Image, string>();
+		private static readonly Dictionary<Image, int> sImageLeaseCounts = new Dictionary<Image, int>();
 
 		private static void Fail(string method, object entity, string track, string reason)
 		{
@@ -237,6 +239,32 @@ namespace Lawn.Modding
 		}
 
 		// ---- 图像更换 ----
+		internal static void ReleaseTrackLease(ReanimatorTrackInstance instance)
+		{
+			if (instance == null || instance.mModLeasedImage == null) return;
+			Image leased = instance.mModLeasedImage;
+			instance.mModLeasedImage = null;
+			lock (sImageMapLock)
+			{
+				int count;
+				if (sImageLeaseCounts.TryGetValue(leased, out count))
+				{
+					if (count <= 1) { sImageLeaseCounts.Remove(leased); sImageToArtId.Remove(leased); }
+					else sImageLeaseCounts[leased] = count - 1;
+				}
+			}
+			try { ModArtRegistry.ReleaseParticleImage(leased); } catch { }
+		}
+		private static void TrackLease(ReanimatorTrackInstance instance, Image leased, string artId)
+		{
+			if (instance == null || leased == null) return;
+			instance.mModLeasedImage = leased;
+			lock (sImageMapLock)
+			{
+				int count; sImageLeaseCounts.TryGetValue(leased, out count); sImageLeaseCounts[leased] = count + 1;
+				if (!string.IsNullOrEmpty(artId)) sImageToArtId[leased] = artId;
+			}
+		}
 		private static Image ResolveTrackImage(string artId, out string resolvedId, out bool isModArt, out string reason)
 		{
 			resolvedId = null; isModArt = false; reason = null;
@@ -247,7 +275,7 @@ namespace Lawn.Modding
 				ModArtDefinition def;
 				if (ModArtRegistry.TryGetArtById(id, out def) && def != null)
 				{
-					Image img = ModArtRegistry.ResolveImage(def.NamespacedId, 0);
+					Image img = ModArtRegistry.AcquireParticleImage(def.NamespacedId);
 					if (img != null) { resolvedId = def.NamespacedId; isModArt = true; return img; }
 					reason = "MOD美术图像未加载";
 				}
@@ -271,22 +299,19 @@ namespace Lawn.Modding
 				if (!TryFindTrack(ResolveReanimations(entity), trackName, out hit)) { Fail("SetTrackImageOverride", entity, trackName, "轨道不存在/实体无重动画"); return false; }
 				if (string.IsNullOrEmpty(artId))
 				{
-					Image old;
-					if (hit.Instance.mImageOverride != null)
-					{
-						old = hit.Instance.mImageOverride;
-						lock (sImageMapLock) sImageToArtId.Remove(old);
-					}
+					// 反查映射由释放租约统一递减计数，仅在最后一份租约释放后移除，避免清一条轨道影响同图的其他轨道。
 					hit.Instance.mImageOverride = null;
+					ReleaseTrackLease(hit.Instance);
 					return true;
 				}
 				string resolved; bool isModArt; string reason;
 				Image image = ResolveTrackImage(artId, out resolved, out isModArt, out reason);
 				if (image == null) { Fail("SetTrackImageOverride", entity, trackName, reason); return false; }
+				ReleaseTrackLease(hit.Instance);
 				hit.Instance.mImageOverride = image;
 				if (isModArt)
 				{
-					lock (sImageMapLock) sImageToArtId[image] = resolved;
+					TrackLease(hit.Instance, image, resolved);
 				}
 				return true;
 			}
@@ -450,6 +475,200 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>按动画 Id 查询轨道名：支持 MOD 重动画 Id（当前 Owner 的本地 Id 或 owner:local）及原版 ReanimationType 名（如 REANIM_SNOWPEA）。</summary>
+		private static Reanimation ResolvePrimaryReanimation(object entity)
+		{
+			if (entity == null) return null;
+			try
+			{
+				Zombie z = entity as Zombie;
+				if (z != null) return z.mApp != null ? z.mApp.ReanimationTryToGet(z.mBodyReanimID) : null;
+				Plant p = entity as Plant;
+				if (p != null) return p.mApp != null ? p.mApp.ReanimationTryToGet(p.mBodyReanimID) : null;
+				Projectile pr = entity as Projectile;
+				if (pr != null && pr.mAttachmentID != null && EffectSystem.gEffectSystem != null) return GlobalMembersAttachment.FindReanimAttachment(pr.mAttachmentID);
+				return entity as Reanimation;
+			}
+			catch { return null; }
+		}
+
+		/// <summary>列出实体主体重动画（不含附件）的全部轨道名，用于可视化选择身体各部位。</summary>
+		public static string[] GetPrimaryTrackNames(object entity)
+		{
+			List<string> names = new List<string>();
+			try
+			{
+				Reanimation anim = ResolvePrimaryReanimation(entity);
+				if (anim == null || anim.mDefinition == null || anim.mDefinition.mTracks == null) return names.ToArray();
+				int count = Math.Min((int)anim.mDefinition.mTrackCount, anim.mDefinition.mTracks.Length);
+				for (int i = 0; i < count; i++)
+				{
+					ReanimatorTrack t = anim.mDefinition.mTracks[i];
+					if (t != null && !string.IsNullOrEmpty(t.mName)) names.Add(t.mName);
+				}
+			}
+			catch { }
+			return names.ToArray();
+		}
+
+		/// <summary>
+		/// 运行时修改主体重动画单个轨道的局部变换（偏移像素、旋转角度、缩放倍率），只影响该部位；不修改重动画定义/存档，对象池复用时自动清空。
+		/// 供可视化部件调节器调整身体、手臂、腿、防具等非附件部位；附件整体仍用 ModEntityAnimationApi.SetAttachmentTransform。
+		/// </summary>
+		public static bool SetPrimaryTrackTransform(object entity, string trackName, float offsetX, float offsetY, float rotationDegrees = 0f, float scaleX = 1f, float scaleY = 1f)
+		{
+			try
+			{
+				Reanimation anim = ResolvePrimaryReanimation(entity);
+				TrackRef hit;
+				if (anim == null || string.IsNullOrEmpty(trackName)) return false;
+				if (!TryFindTrack(new List<Reanimation> { anim }, trackName, out hit) || hit == null || hit.Instance == null) return false;
+				hit.Instance.mModOffsetX = float.IsNaN(offsetX) || float.IsInfinity(offsetX) ? 0f : offsetX;
+				hit.Instance.mModOffsetY = float.IsNaN(offsetY) || float.IsInfinity(offsetY) ? 0f : offsetY;
+				hit.Instance.mModRotationDegrees = float.IsNaN(rotationDegrees) || float.IsInfinity(rotationDegrees) ? 0f : rotationDegrees;
+				hit.Instance.mModScaleX = float.IsNaN(scaleX) || float.IsInfinity(scaleX) || Math.Abs(scaleX) < 0.0001f ? 1f : scaleX;
+				hit.Instance.mModScaleY = float.IsNaN(scaleY) || float.IsInfinity(scaleY) || Math.Abs(scaleY) < 0.0001f ? 1f : scaleY;
+				hit.Instance.mModHasTransformOverride = true;
+				return true;
+			}
+			catch (Exception ex) { Fail("SetPrimaryTrackTransform", entity, trackName, ex.Message); return false; }
+		}
+
+		private sealed class PartHighlightState
+		{
+			public bool Active;
+			public Reanimation Primary;
+			public int[] Groups;
+			public SexyColor[] Colors;
+			public string AttachmentParentTrack;
+			public bool HasAttachmentSnapshot;
+			public SexyColor AttachmentOldColor;
+		}
+		private static readonly ConditionalWeakTable<Reanimation, PartHighlightState> sPartHighlights = new ConditionalWeakTable<Reanimation, PartHighlightState>();
+		internal static void ForgetParentHighlight(Reanimation parent) { if (parent != null) { try { sPartHighlights.Remove(parent); } catch { } } }
+
+		internal static bool IsPartHighlightActive(object entity)
+		{
+			try
+			{
+				Reanimation primary = ResolvePrimaryReanimation(entity);
+				PartHighlightState st;
+				return primary != null && sPartHighlights.TryGetValue(primary, out st) && st != null && st.Active;
+			}
+			catch { return false; }
+		}
+
+		private static void EndPartHighlightInternal(object entity, Reanimation primary, PartHighlightState st)
+		{
+			if (st == null || !st.Active) return;
+			if (primary != null && primary.mTrackInstances != null && st.Groups != null && st.Colors != null)
+			{
+				int count = Math.Min(st.Groups.Length, Math.Min(primary.mTrackInstances.Length, st.Colors.Length));
+				for (int i = 0; i < count; i++)
+				{
+					ReanimatorTrackInstance ti = primary.mTrackInstances[i];
+					if (ti == null) continue;
+					ti.mRenderGroup = st.Groups[i];
+					ti.mTrackColor = st.Colors[i];
+				}
+			}
+			if (st.HasAttachmentSnapshot && !string.IsNullOrEmpty(st.AttachmentParentTrack))
+			{
+				// 高亮是临时覆盖：结束时移除临时色，绝不能写回持久颜色表，否则父动画后续变色永远被旧色覆盖。
+				try { ModEntityAnimationApi.ClearAttachmentTemporaryColor(entity, st.AttachmentParentTrack); } catch { }
+			}
+			st.Active = false; st.HasAttachmentSnapshot = false; st.AttachmentParentTrack = null;
+		}
+
+		/// <summary>结束部件隔离高亮并恢复全部主体轨道渲染组/轨道色与附件颜色。</summary>
+		public static void EndPartHighlight(object entity)
+		{
+			try
+			{
+				Reanimation primary = ResolvePrimaryReanimation(entity);
+				PartHighlightState st;
+				if (primary != null && sPartHighlights.TryGetValue(primary, out st)) EndPartHighlightInternal(entity, primary, st);
+			}
+			catch { }
+		}
+
+		/// <summary>
+		/// 显眼部件高亮：临时把其它所有主体轨道渲染组设为隐藏，只保留选中部位可见，并用高亮色（如亮品红）着色；
+		/// isAttachmentPart=true 时 partName 为附件挂点轨道名（整体附件如植物头），否则为primary重动画中的单个身体轨道名。
+		/// 标题/状态可反复调用；必须调用 EndPartHighlight 恢复（通常由工具3秒计时器自动恢复）。
+		/// </summary>
+		public static bool BeginPartHighlight(object entity, string partName, bool isAttachmentPart, SexyColor color)
+		{
+			try
+			{
+				Reanimation primary = ResolvePrimaryReanimation(entity);
+				if (primary == null || primary.mDefinition == null || primary.mTrackInstances == null || string.IsNullOrWhiteSpace(partName)) return false;
+				PartHighlightState old;
+				if (sPartHighlights.TryGetValue(primary, out old)) EndPartHighlightInternal(entity, primary, old);
+				int trackCount = primary.mTrackInstances.Length;
+				PartHighlightState st = new PartHighlightState { Active = true, Primary = primary, Groups = new int[trackCount], Colors = new SexyColor[trackCount] };
+				for (int i = 0; i < trackCount; i++)
+				{
+					ReanimatorTrackInstance ti = primary.mTrackInstances[i];
+					if (ti == null) continue;
+					st.Groups[i] = ti.mRenderGroup;
+					st.Colors[i] = ti.mTrackColor;
+				}
+				if (isAttachmentPart)
+				{
+					if (!primary.TrackExists(partName)) return false;
+					int pidx = primary.FindTrackIndex(partName);
+					ReanimatorTrackInstance pti = primary.mTrackInstances[pidx];
+					if (pti == null || pti.mAttachmentID == null) return false;
+					Reanimation child = GlobalMembersAttachment.FindReanimAttachment(pti.mAttachmentID);
+					if (child == null) return false;
+					st.HasAttachmentSnapshot = true;
+					st.AttachmentParentTrack = partName;
+					st.AttachmentOldColor = child.mColorOverride;
+					for (int i = 0; i < trackCount; i++)
+					{
+						ReanimatorTrackInstance ti = primary.mTrackInstances[i];
+						if (ti == null) continue;
+						if (i == pidx) { if (ti.mRenderGroup == TodLibConstants.RENDER_GROUP_HIDDEN) ti.mRenderGroup = 0; }
+						else ti.mRenderGroup = TodLibConstants.RENDER_GROUP_HIDDEN;
+					}
+					ModEntityAnimationApi.SetAttachmentTemporaryColor(entity, partName, color);
+				}
+				else
+				{
+					TrackRef hit;
+					if (!TryFindTrack(new List<Reanimation> { primary }, partName, out hit) || hit == null || hit.Instance == null) return false;
+					int idx = hit.Index;
+					for (int i = 0; i < trackCount; i++)
+					{
+						ReanimatorTrackInstance ti = primary.mTrackInstances[i];
+						if (ti == null) continue;
+						if (i == idx) { ti.mRenderGroup = st.Groups[i] == TodLibConstants.RENDER_GROUP_HIDDEN ? 0 : st.Groups[i]; ti.mTrackColor = ClampColor(color); }
+						else ti.mRenderGroup = TodLibConstants.RENDER_GROUP_HIDDEN;
+					}
+				}
+				sPartHighlights.Remove(primary);
+				sPartHighlights.Add(primary, st);
+				return true;
+			}
+			catch (Exception ex) { Fail("BeginPartHighlight", entity, partName, ex.Message); return false; }
+		}
+
+		/// <summary>清除主体单个轨道的运行时变换调节，恢复原动画姿态。</summary>
+		public static bool ResetPrimaryTrackTransform(object entity, string trackName)
+		{
+			try
+			{
+				Reanimation anim = ResolvePrimaryReanimation(entity);
+				TrackRef hit;
+				if (anim == null || string.IsNullOrEmpty(trackName)) return false;
+				if (!TryFindTrack(new List<Reanimation> { anim }, trackName, out hit) || hit == null || hit.Instance == null) return false;
+				hit.Instance.mModHasTransformOverride = false;
+				hit.Instance.mModOffsetX = 0f; hit.Instance.mModOffsetY = 0f; hit.Instance.mModRotationDegrees = 0f; hit.Instance.mModScaleX = 1f; hit.Instance.mModScaleY = 1f;
+				return true;
+			}
+			catch (Exception ex) { Fail("ResetPrimaryTrackTransform", entity, trackName, ex.Message); return false; }
+		}
+
 		public static string[] GetAnimationTrackNames(string animationId)
 		{
 			List<string> names = new List<string>();
@@ -531,12 +750,15 @@ namespace Lawn.Modding
 					List<TrackRef> hits = FindTracks(anims, string.IsNullOrEmpty(rule.TrackName) ? null : rule.TrackName, string.IsNullOrEmpty(rule.TrackName) ? rule.TrackPrefix : null);
 					if (hits.Count == 0) { Fail("ApplyTrackRule", entity, rule.TrackName ?? rule.TrackPrefix, "轨道不存在"); continue; }
 					Image image = null; bool imageIsModArt = false; string imageArtId = null;
+					bool imageAssignedToTrack = false;
 					if (!string.IsNullOrEmpty(rule.ImageOverrideId))
 					{
 						string reason;
 						image = ResolveTrackImage(rule.ImageOverrideId, out imageArtId, out imageIsModArt, out reason);
 						if (image == null) { Fail("ApplyTrackRule", entity, rule.TrackName ?? rule.TrackPrefix, "ImageOverrideId " + reason + ": " + rule.ImageOverrideId); }
 					}
+					try
+					{
 					for (int h = 0; h < hits.Count; h++)
 					{
 						TrackRef tr = hits[h];
@@ -544,8 +766,16 @@ namespace Lawn.Modding
 						else if (rule.Hide.HasValue) tr.Instance.mRenderGroup = rule.Hide.Value ? TodLibConstants.RENDER_GROUP_HIDDEN : 0;
 						if (image != null)
 						{
-							tr.Instance.mImageOverride = image;
-							if (imageIsModArt) { lock (sImageMapLock) sImageToArtId[image] = imageArtId; }
+							ReleaseTrackLease(tr.Instance);
+							Image assigned = image;
+							if (imageIsModArt)
+							{
+								// 第一条轨道接管 Resolve 已取得的租约；后续规则/轨道复用同一 Image 时逐次加租。
+								if (h > 0 || imageAssignedToTrack) assigned = ModArtRegistry.AcquireParticleImage(imageArtId);
+								if (assigned != null) TrackLease(tr.Instance, assigned, imageArtId);
+							}
+							tr.Instance.mImageOverride = assigned;
+							imageAssignedToTrack = true;
 						}
 						if (rule.PlayLoopType.HasValue)
 						{
@@ -553,6 +783,12 @@ namespace Lawn.Modding
 							catch (Exception ex) { Fail("ApplyTrackRule.Play", entity, tr.Name, ex.Message); }
 						}
 						if (rule.HasTrackColor) tr.Instance.mTrackColor = ClampColor(new SexyColor(rule.TrackColorR, rule.TrackColorG, rule.TrackColorB));
+					}
+					}
+					finally
+					{
+						// 解析时已加租；若循环在第一条轨道接管前异常退出，必须归还这份租约。
+						if (imageIsModArt && image != null && !imageAssignedToTrack) { try { ModArtRegistry.ReleaseParticleImage(image); } catch { } }
 					}
 				}
 			}

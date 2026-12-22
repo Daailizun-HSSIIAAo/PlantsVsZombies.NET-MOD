@@ -42,7 +42,7 @@ $dirs = Get-ChildItem $srcMods -Directory
 if (-not $dirs) {
     throw "MOD 产物目录为空：$srcMods"
 }
-$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','anim_track_demo','plant_zombie_plus')
+$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','anim_track_demo','plant_zombie_plus','custom_world_demo','spell_ui_demo')
 if (-not $IncludeSamples) {
     # 默认只部署官方运行 MOD；清理设备上旧版本遗留的示例/演示 MOD（不影响玩家自行安装的其它 MOD）。
     foreach ($id in $sampleIds) { & $Adb -s $Device shell "rm -rf '$remoteRoot/$id'" | Out-Null }
@@ -59,6 +59,15 @@ foreach ($dir in $dirs) {
         & $Adb -s $Device push $_.FullName "$staged" | Out-Null
         & $Adb -s $Device shell "cp '$staged' '$remote/' && rm -f '$staged'" | Out-Null
         Write-Host "已推送 $($_.Name) -> $remote" -ForegroundColor Green
+    }
+    # 同步 MOD 自有资源子目录（art/fonts、art/images、config 等；不部署源码 bin/obj）
+    Get-ChildItem $dir.FullName -Directory | Where-Object { $_.Name -notin @('bin','obj','src') } | ForEach-Object {
+        $sub = $_.Name
+        $stageRoot = '/data/local/tmp/pvzmods_deploy_sub'
+        & $Adb -s $Device shell "rm -rf '$stageRoot'; mkdir -p '$stageRoot'" | Out-Null
+        & $Adb -s $Device push $_.FullName "$stageRoot/" | Out-Null
+        & $Adb -s $Device shell "rm -rf '$remote/$sub'; cp -R '$stageRoot/$sub' '$remote/$sub'; rm -rf '$stageRoot'" | Out-Null
+        Write-Host "已推送目录 $sub -> $remote/$sub" -ForegroundColor Green
     }
 }
 

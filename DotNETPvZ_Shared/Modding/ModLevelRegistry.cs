@@ -47,6 +47,20 @@ namespace Lawn.Modding
 		public float ElitePointsMultiplier = 1f;
 		/// <summary>选卡界面右侧预告中额外展示的自定义僵尸原型 Id（owner:local）；也可用 RegisterPreviewZombies 动态注册。</summary>
 		public string[] PreviewZombieArchetypeIds;
+		/// <summary>调试/沙盒地图：true 时本关不生成任何自然僵尸波次（用于纯展示、模型/头部调参草坪）。</summary>
+		public bool SuppressZombieWaves;
+		/// <summary>调试沙盒：强制使用白天前院草坪背景与五行普通草地（即使模板模式对应泳池/夜晚/屋顶）。</summary>
+		public bool ForceFrontLawn;
+		/// <summary>调试沙盒：跳过选卡/选植物界面，直接进入关卡。</summary>
+		public bool SkipSeedSelection;
+		/// <summary>
+		/// 空白关卡模板：true 时忽略 TemplateGameMode 的关卡数据，使用专用 GAMEMODE_MOD_BLANK_TEMPLATE：
+		/// 不初始化原版/挑战波次、不使用原版选卡，默认白天五夹普通草地，由 OnReady 与 ModGridApi/ModGridItemApi/ModCoinApi 自行设计场景。
+		/// 入口由开发者自行设计（例如 ModMenuRegistry 注册功能调用 ModLevelRegistry.LaunchCustomLevel）。
+		/// </summary>
+		public bool BlankTemplate;
+		/// <summary>由地图注册表创建的内部关卡，不在选关/关卡列表中展示。</summary>
+		internal bool Hidden;
 	}
 
 	/// <summary>关卡点数倍率注册项：僵尸点数与精英点数分开设置，均支持自定义关卡 Id 与原版关卡键。</summary>
@@ -184,6 +198,7 @@ namespace Lawn.Modding
 					existing.ZombiePointsMultiplier = theDefinition.ZombiePointsMultiplier;
 					existing.ElitePointsMultiplier = theDefinition.ElitePointsMultiplier;
 					existing.PreviewZombieArchetypeIds = NormalizePreviewIds(owner, theDefinition.PreviewZombieArchetypeIds);
+					existing.Hidden = theDefinition.Hidden;
 					SetOwnedPointEntryLocked(owner, existing.Id, existing.ZombiePointsMultiplier, existing.ElitePointsMultiplier, 0);
 					SetOwnedPreviewEntryLocked(owner, existing.Id, existing.PreviewZombieArchetypeIds, 1);
 					return existing;
@@ -195,6 +210,42 @@ namespace Lawn.Modding
 				SetOwnedPointEntryLocked(owner, theDefinition.Id, theDefinition.ZombiePointsMultiplier, theDefinition.ElitePointsMultiplier, 0);
 				SetOwnedPreviewEntryLocked(owner, theDefinition.Id, theDefinition.PreviewZombieArchetypeIds, 1);
 				Console.WriteLine("[mod_level] 注册自定义关卡 " + theDefinition.Id + " (" + theDefinition.Name + ") 类别=" + theDefinition.Category + " 模板模式=" + theDefinition.TemplateGameMode);
+				return theDefinition;
+			}
+		}
+
+		/// <summary>
+		/// 地图注册表专用：新增或更新一个隐藏的内部关卡。已有同 Id 的普通关卡属于 MOD 时绝不覆盖；
+		/// 同一张地图重新注册时复用已有隐藏关卡实例，避免运行中的 Board 与待启动引用失效。
+		/// </summary>
+		internal static ModLevelDefinition RegisterHiddenLevel(ModLevelDefinition theDefinition, string theOwnerId)
+		{
+			if (theDefinition == null || string.IsNullOrEmpty(theDefinition.Id)) throw new ArgumentException("隐藏关卡定义与 Id 不能为空");
+			if (string.IsNullOrEmpty(theOwnerId)) theOwnerId = "unknown";
+			lock (sLock)
+			{
+				ModLevelDefinition existing = sLevels.FirstOrDefault(l => l != null && string.Equals(l.Id, theDefinition.Id, StringComparison.OrdinalIgnoreCase));
+				if (existing != null)
+				{
+					if (!existing.Hidden)
+						throw new InvalidOperationException("地图 Id 冲突: " + theDefinition.Id + " 已是普通关卡，不能被地图注册覆盖");
+					if (!string.Equals(existing.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase))
+						throw new InvalidOperationException("地图 Id 冲突: " + theDefinition.Id + " 已属于 MOD " + existing.OwnerId);
+					existing.OwnerId = theOwnerId;
+					existing.Name = theDefinition.Name;
+					existing.Description = theDefinition.Description;
+					existing.Category = theDefinition.Category;
+					existing.TemplateGameMode = theDefinition.TemplateGameMode;
+					existing.BlankTemplate = theDefinition.BlankTemplate;
+					existing.SuppressZombieWaves = theDefinition.SuppressZombieWaves;
+					existing.SkipSeedSelection = theDefinition.SkipSeedSelection;
+					existing.OnReady = theDefinition.OnReady;
+					existing.Hidden = true;
+					return existing;
+				}
+				theDefinition.OwnerId = theOwnerId;
+				theDefinition.Hidden = true;
+				sLevels.Add(theDefinition);
 				return theDefinition;
 			}
 		}
@@ -352,6 +403,53 @@ namespace Lawn.Modding
 				if (id > 0 && ids.IndexOf(id) < 0) ids.Add(id);
 			}
 			return ids.ToArray();
+		}
+
+		/// <summary>当前自定义关卡是否声明 SuppressZombieWaves（空白草坪调试地图）。</summary>
+		internal static bool IsZombieWaveSpawningSuppressed(Board theBoard)
+		{
+			if (theBoard == null) return false;
+			string id = CurrentLevelId;
+			if (string.IsNullOrWhiteSpace(id)) return false;
+			lock (sLock)
+			{
+				for (int i = 0; i < sLevels.Count; i++)
+				{
+					ModLevelDefinition lv = sLevels[i];
+					if (lv != null && (lv.SuppressZombieWaves || lv.BlankTemplate) && string.Equals(lv.Id, id, StringComparison.OrdinalIgnoreCase)) return true;
+				}
+			}
+			return false;
+		}
+
+		private static bool IsCurrentLevelFlagSet(Func<ModLevelDefinition, bool> theSelector)
+		{
+			string id = CurrentLevelId;
+			if (string.IsNullOrWhiteSpace(id)) return false;
+			lock (sLock)
+			{
+				for (int i = 0; i < sLevels.Count; i++)
+				{
+					ModLevelDefinition lv = sLevels[i];
+					if (lv != null && string.Equals(lv.Id, id, StringComparison.OrdinalIgnoreCase) && theSelector(lv)) return true;
+				}
+			}
+			return false;
+		}
+
+		internal static bool IsCurrentLevelForceFrontLawn()
+		{
+			return IsCurrentLevelFlagSet(lv => lv.ForceFrontLawn || lv.BlankTemplate);
+		}
+
+		internal static bool IsCurrentLevelSkipSeedSelection()
+		{
+			return IsCurrentLevelFlagSet(lv => lv.SkipSeedSelection || lv.BlankTemplate);
+		}
+
+		internal static bool IsCurrentLevelBlankTemplate()
+		{
+			return IsCurrentLevelFlagSet(lv => lv.BlankTemplate);
 		}
 
 		private static void ValidatePointMultiplier(float theValue, string theName)
@@ -536,12 +634,32 @@ namespace Lawn.Modding
 
 		public static IReadOnlyList<ModLevelDefinition> AllLevels
 		{
-			get { lock (sLock) { return sLevels.ToArray(); } }
+			get { lock (sLock) { return sLevels.Where(l => l != null && !l.Hidden).ToArray(); } }
 		}
 
 		public static IReadOnlyList<ModLevelDefinition> GetLevels(ModLevelCategory theCategory)
 		{
-			lock (sLock) { return sLevels.Where(l => l.Category == theCategory).ToArray(); }
+			lock (sLock) { return sLevels.Where(l => l != null && !l.Hidden && l.Category == theCategory).ToArray(); }
+		}
+
+		/// <summary>只移除地图注册表创建的同 Id 隐藏关卡；不会移除 MOD 自己注册的普通关卡。</summary>
+		internal static bool RemoveHiddenLevel(string theId, string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theId)) return false;
+			lock (sLock)
+			{
+				for (int i = sLevels.Count - 1; i >= 0; i--)
+				{
+					ModLevelDefinition lv = sLevels[i];
+					if (lv == null || !lv.Hidden || !string.Equals(lv.Id, theId, StringComparison.OrdinalIgnoreCase)) continue;
+					if (!string.IsNullOrEmpty(theOwnerId) && !string.Equals(lv.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) continue;
+					sLevels.RemoveAt(i);
+					if (ReferenceEquals(sPending, lv)) sPending = null;
+					if (ReferenceEquals(sActiveDef, lv)) sActiveDef = null;
+					return true;
+				}
+			}
+			return false;
 		}
 
 		/// <summary>取自定义关卡显示名（未找到/空 id 返回 null）；用于 HUD 关卡标题等统一显示，不再让 QuickPlay 模板自定义冒险显示空白。</summary>
@@ -675,6 +793,7 @@ namespace Lawn.Modding
 			GameMode launchMode = def.Category == ModLevelCategory.Adventure
 				? (GameMode)((int)GameMode.GAMEMODE_QUICKPLAY_1 + Math.Max(1, Math.Min(50, def.AdventureTemplateLevel)) - 1)
 				: (GameMode)def.TemplateGameMode;
+			if (def.BlankTemplate) launchMode = GameMode.GAMEMODE_MOD_BLANK_TEMPLATE;
 			app.PreNewGame(launchMode, true);
 			return true;
 		}

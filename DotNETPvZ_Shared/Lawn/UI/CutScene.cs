@@ -702,6 +702,9 @@ namespace Lawn
 			int num = 0;
 			int[] array = new int[(int)ZombieType.NUM_ZOMBIE_TYPES];
 			int num2 = 0;
+			// 自定义原型的预告不再依赖额外手动注册：直接统计实际已规划的 mModWaveArchetypes 槽位。
+			System.Collections.Generic.Dictionary<int, int> customPlanCounts = new System.Collections.Generic.Dictionary<int, int>();
+			System.Collections.Generic.List<int> customPlanOrder = new System.Collections.Generic.List<int>();
 			for (int i = 0; i < (int)ZombieType.NUM_ZOMBIE_TYPES; i++)
 			{
 				array[i] = 0;
@@ -715,6 +718,22 @@ namespace Lawn
 					if (zombieType == ZombieType.ZOMBIE_INVALID)
 					{
 						break;
+					}
+					int customPlanId = this.mBoard.mModWaveArchetypes != null && j < this.mBoard.mModWaveArchetypes.GetLength(0) && k < this.mBoard.mModWaveArchetypes.GetLength(1) ? this.mBoard.mModWaveArchetypes[j, k] : 0;
+					if (customPlanId > 0)
+					{
+						// 自定义槽位的 mZombiesInWave 只是宿主占位类型：不能重复计入原版预告，改为按具体原型展示。
+						Lawn.Modding.ModZombieArchetypeDefinition plannedDef = Lawn.Modding.ModContentRegistry.GetZombieArchetype(customPlanId);
+						if (plannedDef != null && plannedDef.IsActive)
+						{
+							int existingCount;
+							customPlanCounts.TryGetValue(customPlanId, out existingCount);
+							if (existingCount == 0) customPlanOrder.Add(customPlanId);
+							customPlanCounts[customPlanId] = existingCount + 1;
+							num2 += Math.Max(1, Lawn.Modding.ModContentRegistry.GetZombiePoints(customPlanId));
+							num++;
+						}
+						continue;
 					}
 					num2 += Zombie.GetZombieDefinition(zombieType).mZombieValue;
 					if (zombieType != ZombieType.ZOMBIE_FLAG && (zombieType != ZombieType.ZOMBIE_YETI || (!this.mApp.IsQuickPlayMode() && this.mApp.IsStormyNightLevel())) && (zombieType != ZombieType.ZOMBIE_BOBSLED || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_BOBSLED_BONANZA))
@@ -784,11 +803,34 @@ namespace Lawn
 					}
 				}
 			}
+			// 自动预告实际波次计划中会出现的自定义普通原型（数量按与其它预告僵尸相同的比例缩放，至少1只）；精英预览继续由允许池钩子决定。
+			if (num > 0)
+			{
+				for (int co = 0; co < customPlanOrder.Count; co++)
+				{
+					int plannedArchetypeId = customPlanOrder[co];
+					int plannedCount = customPlanCounts[plannedArchetypeId];
+					Lawn.Modding.ModZombieArchetypeDefinition plannedDef = Lawn.Modding.ModContentRegistry.GetZombieArchetype(plannedArchetypeId);
+					if (plannedDef == null || !plannedDef.IsActive) continue;
+					int previewCount = TodCommon.ClampInt(plannedCount * num3 / num, 1, plannedCount);
+					int plannedBaseType = Lawn.Modding.ModContentRegistry.GetZombieEffectiveBaseType(plannedArchetypeId);
+					ZombieType visualType = (ZombieType)Math.Max(0, Math.Min((int)ZombieType.NUM_ZOMBIE_TYPES - 1, plannedBaseType));
+					for (int pc = 0; pc < previewCount; pc++)
+					{
+						int cx = 0, cy = 0;
+						this.FindPlaceForStreetZombies(visualType, array2, ref cx, ref cy);
+						array2[cx, cy] = true;
+						int previewEliteId = Lawn.Modding.EliteWavesApi.ResolvePreviewElite(this.mBoard, (int)visualType, cx, cy);
+						this.PlaceAZombieArchetype(previewEliteId > 0 ? previewEliteId : plannedArchetypeId, cx, cy);
+					}
+				}
+			}
 			// 本关额外注册的自定义僵尸原型（普通新僵尸/精英）：同样加入选卡界面右侧预告。
 			int[] customPreviewIds = Lawn.Modding.ModLevelRegistry.GetPreviewZombieArchetypeIdsForBoard(this.mBoard);
 			for (int ci = 0; ci < customPreviewIds.Length; ci++)
 			{
 				int archetypeId = customPreviewIds[ci];
+				if (customPlanCounts.ContainsKey(archetypeId)) continue; // 已由实际波次计划自动展示，旧的手动补充规则不重复放置。
 				Lawn.Modding.ModZombieArchetypeDefinition customDef = Lawn.Modding.ModContentRegistry.GetZombieArchetype(archetypeId);
 				if (customDef == null || !customDef.IsActive) continue;
 				int baseType = Lawn.Modding.ModContentRegistry.GetZombieEffectiveBaseType(archetypeId);

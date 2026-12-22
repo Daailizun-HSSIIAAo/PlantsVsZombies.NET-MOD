@@ -113,6 +113,8 @@ ZombieHandle thrower = AddAll.Content.Zombie("my_mod.thrower")
     .Name("寒霜投手")
     .Base(0)
     .ElitePoints(1)
+    .ZombiePoints(2)           // 僵尸点数（普通出怪预算消耗，独立于精英点数）
+    .ZombieWeight(1600)        // 注册默认权重（基础：波次选怪默认权重；精英：精英池筛选与系统2权重=权重/精英点数）
     .HealthScale(1.15f)
     .Speed(0.9f)
     .BonusHealth(20)
@@ -221,7 +223,11 @@ AddAllContentApi.RegisterAlmanacEntry(new ModAlmanacEntry
 
 `ModPlantDefinition.Animations` 与 `ModZombieArchetypeDefinition.Animations` 接受 `List<ModEntityAnimationBinding>`：可把主体替换为 `ModReanimRegistry` 注册的自定义重动画或原版 `ReanimationType` 名，并把多个自定义/原版重动画挂到主体轨道作为头部、手臂、武器等附件，支持偏移、缩放、旋转、播放轨道、循环方式与速度。AddAll 构建器提供 `.Animation(binding)`、`.BodyAnimation(id, ...)`、`.AttachAnimation(parentTrack, id, dx, dy, playTrack, loopType, animRate, scaleX, scaleY, rotationDegrees)`；运行时可用 `ModEntityAnimationApi.SetBodyAnimation / AttachAnimation / ApplyBindings`。自定义子弹可用 `.Lob(...)`/`.Lobbed()` 启用抛物线抛射、`.Spin(initialDegrees, degreesPerTick)` 设置自旋动画；详见 [ANIM_TRACK_API.md](ANIM_TRACK_API.md)。
 
-自定义子弹图像可用 `ModProjectileDefinition.VisualArtId / VisualFrameCount / VisualFrameTicks`（AddAll `.CustomImage(artId, frameCount, frameTicks)`），填入 `ModArtRegistry.RegisterArt` 注册的自定义图集即可；未指定/解析失败时回退原版 `VisualType` 图像。选卡界面预告额外僵尸用 `ModLevelDefinition.PreviewZombieArchetypeIds` 或 `ModLevelRegistry.RegisterPreviewZombies(...)`；`EliteWavesApi.PreviewEliteResolver` 提供精英预览钩子。
+自定义子弹图像可用 `ModProjectileDefinition.VisualArtId / VisualFrameCount / VisualFrameTicks`（AddAll `.CustomImage(artId, frameCount, frameTicks)`），填入 `ModArtRegistry.RegisterArt` 注册的自定义图集即可；未指定/解析失败时回退原版 `VisualType` 图像。子弹命中僵尸默认只打发射行；可用 `ModProjectileDefinition.IgnoreZombieRow = true`（AddAll `.IgnoreZombieRow(true)`）改为完全按当前弹体与僵尸坐标矩形重叠判定。选卡界面僵尸预告自动从实际波次计划统计会出的普通自定义原型（无需额外注册）；`EliteWavesApi.PreviewEliteResolver` 提供精英预览钩子。旧的手动补充接口 `PreviewZombieArchetypeIds` / `RegisterPreviewZombies` 仍兼容。
+
+**自定义格子属性 / 空白关卡 / 自定义场景物品与金币：** 见 [WORLD_EXTENSION_API.md](WORLD_EXTENSION_API.md)。`ModGridApi` 注册任意命名格子/行属性；`ModLevelDefinition.BlankTemplate=true` 使用 `GAMEMODE_MOD_BLANK_TEMPLATE` 完全零原版关卡/波次/挑战数据；`ModGridItemApi` 与 `ModCoinApi` 提供空白 `ModGridItemBehaviour` / `ModCoinBehaviour` 模板、回调、生命周期与自绘。示例入口见 `Mods/Samples/CustomWorldDemo`。
+
+**通用空类型：** 子弹 `VisualType`、植物 `VisualSeedType`、僵尸 `BaseZombieType` 支持 `ModEmptyType.Value = -1` 空哨兵，跳过任何原版默认外观/自动命中特效，并可用内联 `DrawCallback / InitializeCallback / UpdateCallback / ImpactCallback / PlantHitCallback / DieCallback / TakeDamageCallback` 等完全自定义；详见 [CUSTOM_CONTENT_EMPTY_API.md](CUSTOM_CONTENT_EMPTY_API.md)。
 
 ---
 

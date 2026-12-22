@@ -317,6 +317,8 @@ namespace Lawn.Modding
 					{
 						Instance inst = kv.Value;
 						ModParticleEffectDefinition d = inst.Effect.Def;
+						// 定义被替换/注销后立即停止旧实例继续发射；已经存在的粒子仍按原参数自然衰减收尾后回池。
+						if (d == null || inst.Effect == null || !inst.Effect.Active) { inst.Emitting = false; inst.Continuous = false; }
 						inst.Age += dt;
 						if (inst.Continuous && inst.Emitting)
 						{

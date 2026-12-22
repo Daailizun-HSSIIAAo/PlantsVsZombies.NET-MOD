@@ -59,7 +59,14 @@ namespace Lawn.Modding
 			Delegate[] list = theHandler.GetInvocationList();
 			for (int i = 0; i < list.Length; i++)
 			{
-				try { ((Action<T>)list[i])(theArgs); }
+				try
+				{
+					string owner = null;
+					Type declaring = list[i] != null && list[i].Method != null ? list[i].Method.DeclaringType : null;
+					if (declaring != null) foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates()) if (st != null && st.Assembly == declaring.Assembly && st.Info != null) { owner = st.Info.Id; break; }
+					if (!string.IsNullOrEmpty(owner)) { using (ModContext.Activate(new ModOwner(owner, owner, null))) ((Action<T>)list[i])(theArgs); }
+					else ((Action<T>)list[i])(theArgs);
+				}
 				catch (Exception ex)
 				{
 					ModDiagnostics.Log("Armor", "event handler failed: " + ex.GetType().Name + ": " + ex.Message);

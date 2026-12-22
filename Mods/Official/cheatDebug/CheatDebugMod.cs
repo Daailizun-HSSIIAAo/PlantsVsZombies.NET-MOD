@@ -39,7 +39,7 @@ namespace CheatDebug
 			ModConfigItem background = ModConfigRegistry.RegisterToggle("cheat_debug.background_run", "后台运行(禁止暂停)", false, delegate(bool on)
 			{
 				sBackgroundRun = on;
-				ModDebugApi.PreventPause = on && ModDebugApi.IsCheatModeEnabled();
+				ModDebugApi.SetPreventPause(on && ModDebugApi.IsCheatModeEnabled());
 				Console.WriteLine("[cheat_debug] 后台运行=" + (on ? "开" : "关"));
 			}, true);
 			sBackgroundRun = background.BoolValue;
@@ -56,7 +56,7 @@ namespace CheatDebug
 				Console.WriteLine("[cheat_debug] 关卡加速=" + sSpeedMultiplier + "x");
 			}, true);
 			sSpeedMultiplier = sSpeedValues[Math.Max(0, Math.Min(sSpeedValues.Length - 1, speed.IntValue))];
-			ModDebugApi.PreventPause = sBackgroundRun && ModDebugApi.IsCheatModeEnabled();
+			ModDebugApi.SetPreventPause(sBackgroundRun && ModDebugApi.IsCheatModeEnabled());
 			ModDebugApi.SpeedMultiplier = ModDebugApi.IsCheatModeEnabled() ? sSpeedMultiplier : 1;
 
 			ModMenuRegistry.RegisterItem("cheat_debug.enable_mode", "开启作弊模式(等同原版选项)", delegate
@@ -109,15 +109,28 @@ namespace CheatDebug
 			}
 		}
 
+		/// <summary>禁用/热重载/卸载时自动清理进程级调试策略，不能依赖 UpdateFrame 再复位。</summary>
+		public static void OnModUnloading(ModInfo theInfo)
+		{
+			ModDebugApi.SetPreventPause(false);
+			ModDebugApi.SpeedMultiplier = 1;
+			sBackgroundRun = false;
+			sSpeedMultiplier = 1;
+			sInfiniteCoins = false;
+			sInfiniteSun = false;
+			sAutoCollect = false;
+			sLoaded = false;
+		}
+
 		private static void OnUpdateFrame(object theSender, ModFrameEventArgs theArgs)
 		{
 			if (!ModDebugApi.IsCheatModeEnabled())
 			{
-				ModDebugApi.PreventPause = false;
+				ModDebugApi.SetPreventPause(false);
 				ModDebugApi.SpeedMultiplier = 1;
 				return;
 			}
-			ModDebugApi.PreventPause = sBackgroundRun;
+			ModDebugApi.SetPreventPause(sBackgroundRun);
 			ModDebugApi.SpeedMultiplier = sSpeedMultiplier;
 			if (sInfiniteCoins && ModDebugApi.GetCoins() != 99999) ModDebugApi.SetCoins(99999);
 			if (sInfiniteSun)

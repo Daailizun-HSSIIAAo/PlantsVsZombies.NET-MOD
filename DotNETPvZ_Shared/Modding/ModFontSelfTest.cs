@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Sexy;
+using Sexy.TodLib;
 
 namespace Lawn.Modding
 {
@@ -40,16 +42,27 @@ namespace Lawn.Modding
 						File.Copy(systemFont, Path.Combine(folder, "metric.ttf"), true);
 						ModFontDefinition real = ModFontRegistry.RegisterFontFromTrueType("metric.ttf", "metric", 24f, false);
 						Font f = ModFontRegistry.ResolveFont(real.NamespacedId);
-						bool ok = f != null && f.mModRenderer != null && f.GetHeight() > 0 && f.StringWidth("Hello") > 0 && f.StringWidth("Hello World") > f.StringWidth("Hello");
+						bool ok = f != null && f.mModRenderer != null && f.GetHeight() > 0 && f.StringWidth("Hello") > 0 && f.StringWidth("Hello World") > f.StringWidth("Hello") && f.GetAscent() < 0 && f.GetDescent() > 0;
 						int baseWidth = f != null ? f.StringWidth("Hello") : 0;
 						if (f != null) f.mScaleX = 2f;
 						int doubleWidth = f != null ? f.StringWidth("Hello") : 0;
 						if (f != null) f.mScaleX = 1f;
 						Expect(ok && doubleWidth > baseWidth, "TrueType metrics/scale");
+						f.mGraphicsScaleX = 2f; f.mGraphicsScaleY = 2f;
+						int metricsAfterGraphicsScale = f.StringWidth("Hello");
+						f.mGraphicsScaleX = 1f; f.mGraphicsScaleY = 1f;
+						Expect(metricsAfterGraphicsScale == baseWidth, "Graphics transient scale never leaks into shared Font metrics");
+						if (f != null)
+						{
+							int sampleWidth = Math.Max(24, f.StringWidth("WWWW"));
+							int wrappedHeight = Sexy.TodLib.TodStringFile.TodDrawStringWrappedHeight(null, "WWWW WWWW WWWW", new TRect(0, 0, sampleWidth, 0), f, new SexyColor(0, 0, 0), DrawStringJustification.DS_ALIGN_LEFT);
+							bool multiLine = wrappedHeight >= f.GetLineSpacing() * 2;
+							Expect(multiLine, "resource-pack proportional font wrapped text measures actual width");
+						}
 					}
 					else { passed++; } // environment without a TrueType system font: registration/validation still covered
 					ModFontRegistry.RemoveFontsByOwner(Owner);
-					Expect(ModFontRegistry.GetFontDefinition("dummy_xnb") == null && ModFontRegistry.GetFontDefinition("dummy_ttf") == null && ModFontRegistry.GetFontDefinitions().Length == 0, "font owner cleanup");
+					Expect(ModFontRegistry.GetFontDefinition("dummy_xnb") == null && ModFontRegistry.GetFontDefinition("dummy_ttf") == null && ModFontRegistry.GetFontDefinitions().All(d => !string.Equals(d.OwnerId, Owner, StringComparison.OrdinalIgnoreCase)), "font owner cleanup");
 				}
 			}
 			catch (Exception ex) { failed++; fail = ex.GetType().Name + ": " + ex.Message; }

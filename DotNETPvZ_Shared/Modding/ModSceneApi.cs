@@ -65,6 +65,10 @@ namespace Lawn.Modding
 		}
 		public bool IsElite { get { return this.ArchetypeId > 0; } }
 		public int ElitePoints { get { if (this.ArchetypeId <= 0) return 0; ModZombieArchetypeDefinition d = ModContentRegistry.GetZombieArchetype(this.ArchetypeId); return d != null ? d.ElitePoints : 0; } }
+		/// <summary>该原型的僵尸点数（普通基础原型的出怪预算消耗；精英形态返回0，只使用独立的 ElitePoints）。</summary>
+		public int ZombiePoints { get { return this.ArchetypeId > 0 ? ModContentRegistry.GetZombiePoints(this.ArchetypeId) : 0; } }
+		/// <summary>该原型的注册默认权重（基础原型用于波次选怪，精英原型用于精英池筛选与系统2 权重/精英点数）。</summary>
+		public int ZombieWeight { get { return this.ArchetypeId > 0 ? ModContentRegistry.GetZombieWeight(this.ArchetypeId) : 0; } }
 		public bool IsChilled { get { return this.mZombie != null && this.mZombie.mChilledCounter > 0; } }
 		public float VelocityX { get { return this.mZombie != null ? this.mZombie.mVelX : 0f; } }
 		public int Damage(int theAmount) { return ModZombieDamageApi.Damage(this.mZombie, theAmount); }

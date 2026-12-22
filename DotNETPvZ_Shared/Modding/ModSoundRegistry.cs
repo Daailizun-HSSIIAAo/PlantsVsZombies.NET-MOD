@@ -173,7 +173,11 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				Entry old;
-				if (sEntries.TryGetValue(theDef.NamespacedId, out old)) RetireLocked(old);
+				if (sEntries.TryGetValue(theDef.NamespacedId, out old))
+				{
+					if (object.ReferenceEquals(old.Def, theDef)) { theDef.IsActive = true; return theDef; }
+					RetireLocked(old);
+				}
 				sEntries[theDef.NamespacedId] = entry;
 				int count = 0;
 				foreach (Entry e in sEntries.Values)

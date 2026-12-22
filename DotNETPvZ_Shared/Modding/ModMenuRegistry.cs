@@ -50,7 +50,7 @@ namespace Lawn.Modding
 	}
 
 	/// <summary>MOD 菜单注册表（游戏侧单例；modMenu 负责绘制与交互）。</summary>
-	public static class ModMenuRegistry
+	public static partial class ModMenuRegistry
 	{
 		private static readonly List<ModMenuItem> sItems = new List<ModMenuItem>();
 		private static readonly object sLock = new object();
@@ -136,9 +136,10 @@ namespace Lawn.Modding
 				ModMenuItem existing = sItems.FirstOrDefault(i => i.Id == theId);
 				if (existing != null)
 				{
+					if (!string.Equals(existing.OwnerId, ownerId, StringComparison.OrdinalIgnoreCase))
+						throw new InvalidOperationException("菜单项 Id 已被其他 MOD 使用: " + theId + " (" + existing.OwnerId + ")");
 					existing.Label = theLabel;
 					existing.Callback = theCallback;
-					existing.OwnerId = ownerId;
 					existing.OwnerName = ownerName;
 					existing.Scope = theScope;
 					existing.RequiresCheatMode = theRequiresCheatMode;
@@ -207,7 +208,7 @@ namespace Lawn.Modding
 		public static int RemoveItemsByOwner(string theOwnerId)
 		{
 			if (string.IsNullOrEmpty(theOwnerId)) return 0;
-			lock (sLock) { return sItems.RemoveAll(i => i != null && string.Equals(i.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)); }
+			lock (sLock) { int n = sItems.RemoveAll(i => i != null && string.Equals(i.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)); return n + RemovePagesByOwner(theOwnerId); }
 		}
 
 		/// <summary>热重载清理：移除回调委托属于指定（旧）MOD 程序集的全部菜单项。</summary>

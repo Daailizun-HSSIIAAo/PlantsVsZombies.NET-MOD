@@ -47,6 +47,7 @@ namespace Sexy.TodLib
 
         public void PrepareForReuse()
         {
+            Lawn.Modding.ModEntityAnimationApi.InvalidateParentRuntime(this);
             this.Reset();
             Reanimation.unusedObjects.Push(this);
         }
@@ -563,6 +564,19 @@ namespace Sexy.TodLib
                     aTransformCurrent.PrepareForReuse();
                 }
                 aTransformCurrent = reanimatorTransform;
+            }
+            if (aTransformCurrent != null && reanimatorTrackInstance.mModHasTransformOverride)
+            {
+                // MOD 运行时单轨调节：平移直接叠加到轨道局部坐标；旋转/缩放围绕轨道自身原点。
+                aTransformCurrent.mTransX += reanimatorTrackInstance.mModOffsetX;
+                aTransformCurrent.mTransY += reanimatorTrackInstance.mModOffsetY;
+                if (reanimatorTrackInstance.mModRotationDegrees != 0f)
+                {
+                    aTransformCurrent.mSkewX += reanimatorTrackInstance.mModRotationDegrees;
+                    aTransformCurrent.mSkewY += reanimatorTrackInstance.mModRotationDegrees;
+                }
+                aTransformCurrent.mScaleX *= reanimatorTrackInstance.mModScaleX;
+                aTransformCurrent.mScaleY *= reanimatorTrackInstance.mModScaleY;
             }
         }
 

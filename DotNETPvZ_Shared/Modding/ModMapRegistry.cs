@@ -1,0 +1,499 @@
+// ============================================================================
+// 自定义地图 / 场景注册表
+// * 地图是一个隐藏的自定义关卡（BlankTemplate），OnReady 时替换棋盘的地形与背景；
+// * 用原生地形语义组合同一张地图：GRASS(普通草坪)、DIRT(不可种植)、POOL(水域)、
+//   ROOF(屋顶高台)，可自由指定列数(1~9)与行数(1~6)；
+// * Backdrop 选择场景主题（白天/黑夜/泳池/浓雾/屋顶/屋顶Boss），
+//   BackgroundArtId 可在主题之上覆盖一张 MOD 美术背景。
+// ============================================================================
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Microsoft.Xna.Framework.Graphics;
+using Sexy;
+
+namespace Lawn.Modding
+{
+	/// <summary>地图格子的地形类型，沿用原版种植规则。</summary>
+	public enum ModMapCellType
+	{
+		None = 0,
+		Grass = 1,
+		Dirt = 2,
+		Pool = 3,
+		Roof = 4
+	}
+
+	/// <summary>地图的默认背景与场景主题（决定原生夜景/泳池/屋顶/浓雾等规则）。</summary>
+	public enum ModMapBackdrop
+	{
+		Day = 0,
+		Night = 1,
+		Pool = 2,
+		Fog = 3,
+		Roof = 4,
+		Boss = 5
+	}
+
+	/// <summary>
+	/// 自定义地图定义。注册后 Id 会变成全局唯一的 owner:local；Columns/Rows 与 Cells 会复制，
+	/// 注册后修改原数组不会影响已注册的地图。默认全部格子为 Grass。
+	/// </summary>
+	public sealed class ModMapDefinition
+	{
+		public string OwnerId = string.Empty;
+		/// <summary>注册前可填本地 Id；Register 返回后为 owner:local，可直接传给 Launch/RegisterEntry。</summary>
+		public string Id = string.Empty;
+		public string Name = string.Empty;
+		/// <summary>可玩列数，1~9（默认 9）。</summary>
+		public int Columns = 9;
+		/// <summary>可玩行数，1~6（默认 5）。</summary>
+		public int Rows = 5;
+		public ModMapBackdrop Backdrop = ModMapBackdrop.Day;
+		/// <summary>
+		/// 按「行优先」排列的格子地形：索引 y * Columns + x。长度必须为 Columns * Rows。
+		/// null 表示全部为 Grass；传空数组无效。
+		/// </summary>
+		public ModMapCellType[] Cells;
+		/// <summary>可选美术 Id（本地 Id 自动归属当前 MOD；也可填 owner:artId）。加载失败时回退到 Backdrop 的原生背景。</summary>
+		public string BackgroundArtId = string.Empty;
+		/// <summary>自定义背景图集帧索引，默认 0。</summary>
+		public int BackgroundFrameIndex;
+		/// <summary>地形应用完成后的回调（参数为当前 Board，object）；回调在所属 MOD 的上下文中执行。</summary>
+		public Action<object> OnReady;
+		public bool IsActive { get; internal set; }
+	}
+
+	internal struct ModMapGeometry
+	{
+		public int Columns;
+		public int Rows;
+		public int RowHeight;
+		public bool IsRoof;
+		public bool HasPool;
+		public bool HasRoof;
+	}
+
+	public static class ModMapRegistry
+	{
+		private sealed class Entry
+		{
+			public ModMapDefinition Definition;
+			public string OwnerId;
+			public string DisplayName;
+			public Action<object> OnReady;
+			public ModMapCellType[] Cells;
+			public ModMapBackdrop Backdrop;
+			public string BackgroundArtId;
+			public int BackgroundFrameIndex;
+			public ModMapGeometry Geometry;
+		}
+
+		private sealed class ActiveState
+		{
+			public Entry Entry;
+		}
+
+		private static readonly object sLock = new object();
+		private static readonly Dictionary<string, Entry> sMaps = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+		private static readonly ConditionalWeakTable<Board, ActiveState> sActive = new ConditionalWeakTable<Board, ActiveState>();
+
+		private static string CallerOwner(Assembly theCaller)
+		{
+			string id = ModContext.ResolveOwner(theCaller).Id;
+			return string.IsNullOrEmpty(id) ? "unknown" : id;
+		}
+
+		private static string NormalizeKey(string theId, string theOwnerId)
+		{
+			string id = (theId ?? string.Empty).Trim();
+			if (id.Length == 0) return string.Empty;
+			if (id[0] == ':') return string.Empty;
+			if (id[id.Length - 1] == ':') return string.Empty;
+			return id.IndexOf(':') >= 0 ? id : theOwnerId + ":" + id;
+		}
+
+		private static bool ValidCell(ModMapCellType theCell)
+		{
+			return theCell == ModMapCellType.None || theCell == ModMapCellType.Grass || theCell == ModMapCellType.Dirt
+				|| theCell == ModMapCellType.Pool || theCell == ModMapCellType.Roof;
+		}
+
+		// The native grid constants are assigned when the game initializes its
+		// resources. MOD entry points (and headless --mod-verify) can run before
+		// that, so validation must not depend on them having been initialized.
+		private static int MaxColumns { get { return Constants.GRIDSIZEX > 0 ? Constants.GRIDSIZEX : 9; } }
+		private static int MaxRows { get { return Constants.MAX_GRIDSIZEY > 0 ? Constants.MAX_GRIDSIZEY : 6; } }
+
+		/// <summary>
+		/// 注册或覆盖一张地图。Columns 1~9、Rows 1~6；Cells 为 null（全草地）或恰好 Columns*Rows 个。
+		/// 注册同时创建一个隐藏的空白自定义关卡，供 Launch 启动。成功后返回同一定义，Id 已规范化为 owner:local。
+		/// </summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		public static ModMapDefinition Register(ModMapDefinition theDefinition)
+		{
+			if (theDefinition == null) throw new ArgumentNullException("theDefinition");
+			string owner = CallerOwner(Assembly.GetCallingAssembly());
+			string rawId = (theDefinition.Id ?? string.Empty).Trim();
+			if (rawId.Length == 0) throw new ArgumentException("Map Id is required", "theDefinition");
+			int colon = rawId.IndexOf(':');
+			string localId = rawId;
+			if (colon == 0 || rawId[rawId.Length - 1] == ':') throw new ArgumentException("Map Id must be owner:local or a local name", "theDefinition");
+			if (colon > 0)
+			{
+				string prefix = rawId.Substring(0, colon);
+				localId = rawId.Substring(colon + 1);
+				if (localId.Length == 0 || localId.IndexOf(':') >= 0) throw new ArgumentException("Map Id is malformed", "theDefinition");
+				if (!string.Equals(prefix, owner, StringComparison.OrdinalIgnoreCase))
+					throw new ArgumentException("Map Id belongs to another owner; register under your own local name", "theDefinition");
+			}
+			string normalizedId = owner + ":" + localId;
+			if (theDefinition.Columns < 1 || theDefinition.Columns > MaxColumns)
+				throw new ArgumentException("Map Columns must be in 1.." + MaxColumns, "theDefinition");
+			if (theDefinition.Rows < 1 || theDefinition.Rows > MaxRows)
+				throw new ArgumentException("Map Rows must be in 1.." + MaxRows, "theDefinition");
+			int cellCount = theDefinition.Columns * theDefinition.Rows;
+			ModMapCellType[] cells = new ModMapCellType[cellCount];
+			if (theDefinition.Cells != null)
+			{
+				if (theDefinition.Cells.Length != cellCount)
+					throw new ArgumentException("Map Cells length must be Columns * Rows (" + cellCount + ")", "theDefinition");
+				for (int i = 0; i < cellCount; i++)
+				{
+					if (!ValidCell(theDefinition.Cells[i])) throw new ArgumentException("Invalid map cell type at index " + i, "theDefinition");
+					cells[i] = theDefinition.Cells[i];
+				}
+			}
+			else
+			{
+				for (int i = 0; i < cellCount; i++) cells[i] = ModMapCellType.Grass;
+			}
+			if (!Enum.IsDefined(typeof(ModMapBackdrop), theDefinition.Backdrop))
+				throw new ArgumentException("Invalid map Backdrop", "theDefinition");
+			if (theDefinition.BackgroundFrameIndex < 0)
+				throw new ArgumentException("BackgroundFrameIndex cannot be negative", "theDefinition");
+			string artId = (theDefinition.BackgroundArtId ?? string.Empty).Trim();
+			if (artId.Length > 0)
+			{
+				if (artId[0] == ':' || artId[artId.Length - 1] == ':') throw new ArgumentException("BackgroundArtId must be a local name or owner:artId", "theDefinition");
+				if (artId.IndexOf(':') < 0) artId = owner + ":" + artId;
+			}
+			ModMapBackdrop backdrop = theDefinition.Backdrop;
+			ModMapGeometry geometry = new ModMapGeometry();
+			geometry.Columns = theDefinition.Columns;
+			geometry.Rows = theDefinition.Rows;
+			for (int i = 0; i < cells.Length; i++)
+			{
+				if (cells[i] == ModMapCellType.Pool) geometry.HasPool = true;
+				if (cells[i] == ModMapCellType.Roof) geometry.HasRoof = true;
+			}
+			geometry.IsRoof = geometry.HasRoof || backdrop == ModMapBackdrop.Roof || backdrop == ModMapBackdrop.Boss;
+			geometry.RowHeight = (geometry.IsRoof || backdrop == ModMapBackdrop.Pool || backdrop == ModMapBackdrop.Fog || theDefinition.Rows == 6) ? 85 : 100;
+
+			string displayName = string.IsNullOrEmpty(theDefinition.Name) ? localId : theDefinition.Name;
+			Action<object> onReady = theDefinition.OnReady;
+			Entry entry = new Entry();
+			entry.Definition = theDefinition;
+			entry.OwnerId = owner;
+			entry.DisplayName = displayName;
+			entry.OnReady = onReady;
+			entry.Cells = (ModMapCellType[])cells.Clone();
+			entry.Backdrop = backdrop;
+			entry.BackgroundArtId = artId;
+			entry.BackgroundFrameIndex = theDefinition.BackgroundFrameIndex;
+			entry.Geometry = geometry;
+
+			ModLevelDefinition hidden = new ModLevelDefinition();
+			hidden.Id = normalizedId;
+			hidden.Name = displayName;
+			hidden.Description = "Custom map: " + displayName;
+			hidden.Category = ModLevelCategory.MiniGame;
+			hidden.TemplateGameMode = 0;
+			hidden.BlankTemplate = true;
+			hidden.SuppressZombieWaves = true;
+			hidden.SkipSeedSelection = true;
+			hidden.OnReady = delegate(object theBoard)
+			{
+				Board board = theBoard as Board;
+				if (board == null) return;
+				Entry current;
+				lock (sLock) sMaps.TryGetValue(normalizedId, out current);
+				if (current == null) return;
+				ModOwner mapOwner = new ModOwner(current.OwnerId, current.DisplayName, null);
+				using (ModContext.Activate(mapOwner))
+				{
+					ApplyCore(board, current);
+					if (current.OnReady != null)
+					{
+						try { current.OnReady(board); }
+						catch (Exception ex) { ModDiagnostics.Log("Map", "OnReady callback failed for " + normalizedId + ": " + ex.Message); }
+					}
+				}
+			};
+
+			// 先注册隐藏关卡：同 Id 的普通关卡或别家地图会使这里抛异常，且不会修改调用方的定义。
+			ModLevelRegistry.RegisterHiddenLevel(hidden, owner);
+			theDefinition.OwnerId = owner;
+			theDefinition.Id = normalizedId;
+			// 复制 Cells，调用方之后修改传入数组不会修改已注册的定义。
+			theDefinition.Cells = cells;
+			theDefinition.BackgroundArtId = artId;
+			theDefinition.Name = displayName;
+			List<string> previousKeys = new List<string>();
+			lock (sLock)
+			{
+				foreach (KeyValuePair<string, Entry> kv in sMaps)
+					if (ReferenceEquals(kv.Value.Definition, theDefinition) && !string.Equals(kv.Key, normalizedId, StringComparison.OrdinalIgnoreCase))
+						previousKeys.Add(kv.Key);
+				for (int i = 0; i < previousKeys.Count; i++)
+				{
+					Entry previous = sMaps[previousKeys[i]];
+					sMaps.Remove(previousKeys[i]);
+					previous.Definition.IsActive = false;
+				}
+				Entry old;
+				if (sMaps.TryGetValue(normalizedId, out old) && old != null && !ReferenceEquals(old.Definition, theDefinition))
+					old.Definition.IsActive = false;
+				sMaps[normalizedId] = entry;
+				theDefinition.IsActive = true;
+			}
+			for (int i = 0; i < previousKeys.Count; i++) ModLevelRegistry.RemoveHiddenLevel(previousKeys[i], owner);
+			ModDiagnostics.Log("Map", "registered " + normalizedId + " (" + geometry.Columns + "x" + geometry.Rows + ", " + backdrop + ")");
+			return theDefinition;
+		}
+
+		/// <summary>按 Id（本地 Id 会用调用方 MOD 补全）查询当前已注册地图；不存在返回 null。</summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		public static ModMapDefinition GetMap(string mapId)
+		{
+			ModMapDefinition def;
+			TryGetMapCore(mapId, CallerOwner(Assembly.GetCallingAssembly()), out def);
+			return def;
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		public static bool TryGetMap(string mapId, out ModMapDefinition theDefinition)
+		{
+			return TryGetMapCore(mapId, CallerOwner(Assembly.GetCallingAssembly()), out theDefinition);
+		}
+
+		private static bool TryGetMapCore(string mapId, string theOwner, out ModMapDefinition theDefinition)
+		{
+			theDefinition = null;
+			string key = NormalizeKey(mapId, theOwner);
+			if (key.Length == 0) return false;
+			lock (sLock)
+			{
+				Entry entry;
+				if (!sMaps.TryGetValue(key, out entry)) return false;
+				theDefinition = entry.Definition;
+				return true;
+			}
+		}
+
+		/// <summary>当前所有已注册地图定义的快照（按注册/更新顺序不定）。</summary>
+		public static ModMapDefinition[] GetMaps()
+		{
+			lock (sLock)
+			{
+				List<ModMapDefinition> result = new List<ModMapDefinition>();
+				foreach (Entry entry in sMaps.Values) result.Add(entry.Definition);
+				return result.ToArray();
+			}
+		}
+
+		/// <summary>启动一张已注册地图。返回 false 表示 Id 未注册或当前无运行中的游戏应用（例如无头自检）。</summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		public static bool Launch(string mapId)
+		{
+			ModMapDefinition def;
+			if (!TryGetMapCore(mapId, CallerOwner(Assembly.GetCallingAssembly()), out def)) return false;
+			return ModLevelRegistry.LaunchCustomLevel(def.Id);
+		}
+
+		/// <summary>注销一个已注册地图及其隐藏关卡。返回 false 表示 Id 不存在。</summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		public static bool Unregister(string mapId)
+		{
+			string owner = CallerOwner(Assembly.GetCallingAssembly());
+			string key = NormalizeKey(mapId, owner);
+			Entry entry;
+			lock (sLock)
+			{
+				if (!sMaps.TryGetValue(key, out entry)) return false;
+				if (!string.Equals(entry.Definition.OwnerId, owner, StringComparison.OrdinalIgnoreCase)) return false;
+				sMaps.Remove(key);
+				entry.Definition.IsActive = false;
+			}
+			ModLevelRegistry.RemoveHiddenLevel(key, entry.Definition.OwnerId);
+			return true;
+		}
+
+		/// <summary>卸载一个 MOD 注册的全部地图（热重载/禁用清理）；不会影响该 MOD 的普通关卡。</summary>
+		public static int UnregisterByOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return 0;
+			List<Entry> removed = new List<Entry>();
+			lock (sLock)
+			{
+				List<string> keys = new List<string>();
+				foreach (KeyValuePair<string, Entry> kv in sMaps)
+					if (string.Equals(kv.Value.Definition.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) keys.Add(kv.Key);
+				for (int i = 0; i < keys.Count; i++)
+				{
+					Entry entry = sMaps[keys[i]];
+					sMaps.Remove(keys[i]);
+					entry.Definition.IsActive = false;
+					removed.Add(entry);
+				}
+			}
+			for (int i = 0; i < removed.Count; i++) ModLevelRegistry.RemoveHiddenLevel(removed[i].Definition.Id, theOwnerId);
+			return removed.Count;
+		}
+
+		/// <summary>查询指定 Board 上当前生效的自定义地图定义；未应用地图时返回 false。</summary>
+		public static bool TryGetAppliedMap(object theBoard, out ModMapDefinition theDefinition)
+		{
+			theDefinition = null;
+			Board board = theBoard as Board;
+			if (board == null) return false;
+			ActiveState state;
+			lock (sLock)
+			{
+				if (!sActive.TryGetValue(board, out state) || state == null) return false;
+				theDefinition = state.Entry.Definition;
+				return true;
+			}
+		}
+
+		/// <summary>由 Board.InitLevel 调用，清除上一关残留的地图状态（下一关若仍是地图会在 StartLevel 重新应用）。</summary>
+		internal static void ClearBoardState(Board theBoard)
+		{
+			if (theBoard == null) return;
+			lock (sLock) sActive.Remove(theBoard);
+		}
+
+		internal static bool TryGetGeometry(Board theBoard, out ModMapGeometry theGeometry)
+		{
+			theGeometry = default(ModMapGeometry);
+			if (theBoard == null) return false;
+			lock (sLock)
+			{
+				ActiveState state;
+				if (!sActive.TryGetValue(theBoard, out state) || state == null) return false;
+				theGeometry = state.Entry.Geometry;
+				return true;
+			}
+		}
+
+		internal static bool IsOutsideActiveMap(Board theBoard, int theX, int theY)
+		{
+			ModMapGeometry geo;
+			if (!TryGetGeometry(theBoard, out geo)) return false;
+			return theX < 0 || theY < 0 || theX >= geo.Columns || theY >= geo.Rows;
+		}
+
+		internal static bool IsRoofCell(Board theBoard, int theX, int theY)
+		{
+			ModMapGeometry geo;
+			ActiveState state;
+			lock (sLock)
+			{
+				if (!sActive.TryGetValue(theBoard, out state) || state == null) return false;
+				geo = state.Entry.Geometry;
+				if (theX < 0 || theY < 0 || theX >= geo.Columns || theY >= geo.Rows) return false;
+				return state.Entry.Cells[theY * geo.Columns + theX] == ModMapCellType.Roof;
+			}
+		}
+
+		internal static Image ResolveBackdropArt(Board theBoard)
+		{
+			if (theBoard == null) return null;
+			Entry entry;
+			lock (sLock)
+			{
+				ActiveState state;
+				if (!sActive.TryGetValue(theBoard, out state) || state == null) return null;
+				entry = state.Entry;
+			}
+			if (string.IsNullOrEmpty(entry.BackgroundArtId)) return null;
+			try { return ModArtRegistry.ResolveImage(entry.BackgroundArtId, entry.BackgroundFrameIndex); }
+			catch (Exception ex)
+			{
+				ModDiagnostics.Log("Map", "failed to resolve background art " + entry.BackgroundArtId + ": " + ex.Message);
+				return null;
+			}
+		}
+
+		private static void ApplyCore(Board theBoard, Entry theEntry)
+		{
+			if (theBoard == null || theEntry == null) return;
+			ModMapGeometry geo = theEntry.Geometry;
+			// 先清空整个 9x6 原生网格，避免未使用的格子残留默认草地或上一次地图的内容。
+			for (int x = 0; x < MaxColumns; x++)
+			{
+				for (int y = 0; y < MaxRows; y++)
+					theBoard.mGridSquareType[x, y] = GridSquareType.GRIDSQUARE_NONE;
+			}
+			for (int y = 0; y < MaxRows; y++) theBoard.mPlantRow[y] = PlantRowType.PLANTROW_DIRT;
+			for (int y = 0; y < geo.Rows; y++)
+			{
+				bool anyPlayable = false;
+				bool allPool = true;
+				for (int x = 0; x < geo.Columns; x++)
+				{
+					ModMapCellType cell = theEntry.Cells[y * geo.Columns + x];
+					theBoard.mGridSquareType[x, y] = ToGridSquareType(cell);
+					if (cell != ModMapCellType.None)
+					{
+						anyPlayable = true;
+						if (cell != ModMapCellType.Pool) allPool = false;
+					}
+				}
+				if (!anyPlayable) theBoard.mPlantRow[y] = PlantRowType.PLANTROW_DIRT;
+				else if (allPool) theBoard.mPlantRow[y] = PlantRowType.PLANTROW_POOL;
+				else theBoard.mPlantRow[y] = PlantRowType.PLANTROW_NORMAL;
+			}
+			theBoard.mBackground = ToBackground(theEntry.Backdrop);
+			ActiveState state = new ActiveState();
+			state.Entry = theEntry;
+			lock (sLock)
+			{
+				sActive.Remove(theBoard);
+				sActive.Add(theBoard, state);
+			}
+			// OnReady 晚于 InitLevel，背景主题已在该阶段选过；切换主题后重新载入背景图集资源。
+			if (theBoard.mApp != null)
+			{
+				try { theBoard.LoadBackgroundImages(); }
+				catch (Exception ex) { ModDiagnostics.Log("Map", "LoadBackgroundImages failed for " + theEntry.Definition.Id + ": " + ex.Message); }
+			}
+		}
+
+		private static GridSquareType ToGridSquareType(ModMapCellType theCell)
+		{
+			switch (theCell)
+			{
+				case ModMapCellType.Grass: return GridSquareType.GRIDSQUARE_GRASS;
+				case ModMapCellType.Dirt: return GridSquareType.GRIDSQUARE_DIRT;
+				case ModMapCellType.Pool: return GridSquareType.GRIDSQUARE_POOL;
+				case ModMapCellType.Roof: return GridSquareType.GRIDSQUARE_HIGH_GROUND;
+				default: return GridSquareType.GRIDSQUARE_NONE;
+			}
+		}
+
+		private static BackgroundType ToBackground(ModMapBackdrop theBackdrop)
+		{
+			switch (theBackdrop)
+			{
+				case ModMapBackdrop.Night: return BackgroundType.BACKGROUND_2_NIGHT;
+				case ModMapBackdrop.Pool: return BackgroundType.BACKGROUND_3_POOL;
+				case ModMapBackdrop.Fog: return BackgroundType.BACKGROUND_4_FOG;
+				case ModMapBackdrop.Roof: return BackgroundType.BACKGROUND_5_ROOF;
+				case ModMapBackdrop.Boss: return BackgroundType.BACKGROUND_6_BOSS;
+				default: return BackgroundType.BACKGROUND_1_DAY;
+			}
+		}
+	}
+}

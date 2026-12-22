@@ -41,6 +41,16 @@ namespace modMenu
 			Console.WriteLine("[modMenu] 已加载：请从原版选项菜单中的「MOD 菜单」按钮打开面板");
 		}
 
+		public static void OnModUnloading(ModInfo theInfo)
+		{
+			// 只在桥接槽仍指向本 MOD 回调时清空，避免误清后来接管的其他实现。
+			if (object.Equals(ModMenuRegistry.OpenHandler, (Action)OnOpenMenu)) ModMenuRegistry.OpenHandler = null;
+			if (object.Equals(ModMenuRegistry.CloseHandler, (Action)OnCloseMenu)) ModMenuRegistry.CloseHandler = null;
+			if (object.Equals(ModMenuRegistry.OpenDetailHandler, (Action<string>)OnOpenDetail)) ModMenuRegistry.OpenDetailHandler = null;
+			ModEvents.KeyPressed -= OnKeyPressed;
+			sSubscribed = false;
+		}
+
 		private static void OnKeyPressed(object theSender, ModKeyEventArgs theArgs)
 		{
 			if (theArgs.KeyCode == (int)KeyCode.KEYCODE_F9)

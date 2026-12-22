@@ -48,7 +48,13 @@ namespace Lawn.Modding
 		[ThreadStatic] private static bool tDispatching;
 
 		/// <summary>任意僵尸将受到伤害前触发（在所有 ModHooks Prefix 之后、Behaviour/护甲/本体之前）；可修改 Amount/DamageFlags 或 Cancel。</summary>
-		public static event Action<ModZombieDamageContext> ZombieTakingDamage;
+		private static readonly ModOwnedEvent<Action<ModZombieDamageContext>> sTakingDamage = new ModOwnedEvent<Action<ModZombieDamageContext>>();
+		public static event Action<ModZombieDamageContext> ZombieTakingDamage
+		{
+			add { ModOwner o = ModContext.Current ?? ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()); sTakingDamage.Add(value, o != null ? o.Id : "unknown"); }
+			remove { sTakingDamage.Remove(value); }
+		}
+		public static int RemoveHandlersByOwner(string ownerId) { return sTakingDamage.RemoveByOwner(ownerId); }
 
 		public static int Damage(object theZombie, int theAmount)
 		{
@@ -93,10 +99,9 @@ namespace Lawn.Modding
 			ctx.DamageFlags = theDamageFlags;
 			ctx.HealthBefore = theZombie.mBodyHealth;
 			if (req != null) req.Context = ctx;
-			Action<ModZombieDamageContext> handler = ZombieTakingDamage;
-			if (handler != null)
+			var list = sTakingDamage.SnapshotOwned();
+			if (list.Length > 0)
 			{
-				Delegate[] list = handler.GetInvocationList();
 				bool prevDispatching = tDispatching;
 				tDispatching = true;
 				ctx.IsInEvent = true;
@@ -104,8 +109,8 @@ namespace Lawn.Modding
 				{
 					for (int i = 0; i < list.Length; i++)
 					{
-						try { ((Action<ModZombieDamageContext>)list[i])(ctx); }
-						catch (Exception ex) { Console.WriteLine("[mod_zombie_damage] ZombieTakingDamage 订阅者异常（已隔离）: " + ex.Message); }
+						try { using (ModContext.Activate(new ModOwner(list[i].Value, list[i].Value, null))) list[i].Key(ctx); }
+						catch (Exception ex) { ModDiagnostics.Log("ZombieDamage.Event", ex.GetType().Name + ": " + ex.Message); }
 					}
 				}
 				finally { ctx.IsInEvent = false; tDispatching = prevDispatching; }

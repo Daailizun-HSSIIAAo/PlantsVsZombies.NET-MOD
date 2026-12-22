@@ -160,6 +160,14 @@ ModEntityAnimationApi.PlayAttachmentAnimation(zombie, "anim_head1", "anim_idle",
 
 **读档后附件朝向/镜像稳定性：** 原版附件（植物头挂在 `anim_head1` 等）的偏移/镜像/旋转参数在 `AttachAnimation/ApplyBindings` 时登记；`Zombie.UpdateReanim` 每帧调用 `ModEntityAnimationApi.EnforceAttachmentTransforms` 将声明的变换矩阵写回 `AttachEffect.mOffset`，并立即用父轨道当前矩阵调用 `Attachment.SetMatrix` 合成到子重动画 `mOverlayMatrix`；读档 `ApplyLoadedTrackRules` 重施绑定后也立即执行。读档重建/暂停预览不会继续使用未镜像的旧 overlay，`ScaleX=-1` 的植物头保持朝左。原版植物头僵尸使用独立 `mSpecialHeadReanimID` 且不经过 MOD 重施绑定/替换主体，所以没有此问题。
 
+**运行时实时调参：** `ModEntityAnimationApi.SetAttachmentTransform(entity, parentTrack, offsetX, offsetY, rotationDegrees, scaleX, scaleY)` 支持 float 小数像素偏移，实时修改已挂接附件的偏移/旋转/缩放并立刻写回 offset、合成子重动画 overlay；缩放传负值可镜像。配套 `SetAttachmentColor(entity, parentTrack, color)` 可在若干帧内单独给附件高亮着色（逐帧维护，不会被父体传播色覆盖）。
+
+**任意身体轨道运行时调节：** `ModAnimTrackApi.GetPrimaryTrackNames(entity)` 列主体重动画全部轨道；`SetPrimaryTrackTransform(entity, trackName, offsetX, offsetY, rotationDegrees, scaleX, scaleY)` 只对主体中指定轨道叠加运行时局部变换（`mTransX/Y` 偏移、`mSkewX/Y` 叠加旋转角度、`mScaleX/Y` 乘缩放，围绕轨道自身原点），不修改重动画定义/存档，`ReanimatorTrackInstance.Reset` 对象池复用时自动清除；`ResetPrimaryTrackTransform(entity, trackName)` 清除该轨道调节。它可单独调节躯干、手臂、腿、`anim_screendoor`、`anim_bucket` 等任何轨道，与附件整体调节互补。
+
+**显眼部位高亮：** `ModAnimTrackApi.BeginPartHighlight(entity, partName, isAttachmentPart, SexyColor color)` / `EndPartHighlight(entity)`：快照所有主体轨道渲染组、轨道色与附件颜色，临时隐藏其它全部主体轨道，只保留选中附件挂点或单个身体轨道并以高饱和颜色（官方调节器用亮品红 `255,0,210`）着色约3秒后恢复；原生防具可视化维护在该期间暂停以免干扰隔离。`ModUIApi.SetListItems(handle, items, selectedIndex)` 支持原地更新列表内容并重置滚动，不销毁控件，避免触摸拖动被重建打断。
+
+官方独立工具 MOD **`head_tuner`（动画部件可视化调节器）** 使用以上 API：从 MOD 功能进入 `SuppressZombieWaves=true` 的空白草坪，提供僵尸类型列表、可调部位列表（`[附件]`整体附件 + `[身体]`主体每个轨道，选中黑色高亮约3秒）、精度0.01/0.05/0.1/1.00步进、中文左移/右移/上移/下移面板按钮，并可将参数输出到 `Mods/head_tuner/head_tuner_values.txt`；界面文字统一使用内置思源宋体（Noto Serif SC Regular，SIL OFL 1.1，许可全文 `art/fonts/OFL.txt`）。详见 [Mods/Official/headTuner/README.md](../Mods/Official/headTuner/README.md)。
+
 ## 自定义子弹抛射（抛物线）与旋转动画
 
 `ModProjectileDefinition` 新增原生抛物线弹道字段，不使用脚本逐帧硬改坐标，而是复用引擎的 `MOTION_LOBBED` 物理与碰撞/落地/格子高度处理：
@@ -203,6 +211,8 @@ AddAll.Content.Projectile("my_mod.lob_bomb").Name("抛射炸弹").Damage(60).Fro
 
 **自定义子弹外观（VisualType）：** `ModProjectileDefinition.VisualType` 支持原版对应子弹图像：`0` 豌豆、`1` 冰豌豆、`2` 卷心菜、`3` 西瓜、`5` 冰西瓜、`7` 星星、`8` 仙人掌刺、`9` 篮球、`10` 玉米粒、`12` 黄油；不再只显示豌豆/冰豌豆。`TintR/G/B=255` 时保持原图本色。
 
+**行标记开关（`ModProjectileDefinition.IgnoreZombieRow`，默认 `false`）：** 原版与自定义子弹命中僵尸时沿用发射时写入的 `Projectile.mRow`，只判定 `zombie.mRow == projectile.mRow` 的本行僵尸（Boss 除外），即使弹体当前像素坐标与另一行僵尸矩形重叠也不会命中。将该字段设为 `true` 后，下列僵尸碰撞全部不再读取发射行标记，只看当前弹体矩形 `GetProjectileRect()` 与所有僵尸当前矩形 `GetZombieRect()` 的坐标重叠（仍保留受伤资格、星星/潜水等特殊规则、高地对伤害范围的过滤等非行判定）：直接命中 `FindCollisionTarget()`、僵尸豌豆的心灵控制僵尸目标 `FindCollisionMindControlledTarget()`、溅射 `IsZombieHitBySplash()`（不再限制与弹体行相差 ≤1，也不限制火焰球必须同行）。适合斜向、曲线、传送、换行或逐帧自定义轨迹子弹。AddAll 对应 `.IgnoreZombieRow(true)`；未设置时完全保持原版只打本行行为。该开关控制的是**命中僵尸**；僵尸阵营子弹命中植物仍按植物行逻辑。引擎 `ModProjectileLobSelfTest` 扩为 **13 passed**，包含默认同行限制与开启后跨行坐标命中、溅射、心灵控制目标回归断言。
+
 **自定义子弹图像（`VisualArtId`）：** `ModProjectileDefinition.VisualArtId` 可填本 MOD 注册的美术 Id（`ModArtRegistry.RegisterArt` 的 PNG/JPEG 图集，或原版 `IMAGE_*`/资源包图像）。非空且能解析时优先于 `VisualType`；解析失败自动回退 `VisualType`。`VisualFrameCount` 指定横向帧列数（默认1，最多256），`VisualFrameTicks` 指定每帧持续 tick（默认1），即可播放逐帧动画。AddAll：`.CustomImage("my_mod.shot_art", frameCount: 4, frameTicks: 4)`。
 
 ```csharp
@@ -212,7 +222,7 @@ ModProjectileDefinition shot = new ModProjectileDefinition { Id = "my_mod.custom
 ModContentRegistry.RegisterProjectile(shot);
 ```
 
-**选卡界面右侧僵尸预告（普通新僵尸 + 系统2精英预览）：** `ModLevelDefinition.PreviewZombieArchetypeIds` 或 `ModLevelRegistry.RegisterPreviewZombies(levelKey, ids...)` 可为自定义关卡/原版关卡额外注册预告中出现的自定义僵尸（普通新僵尸或精英原型均可）；`CutScene.PlaceStreetZombies` 会按基础原型在右侧预览街景中实例化它们（应用自定义重动画/头部/防具）。官方 `elite_waves` 注册 `EliteWavesApi.PreviewEliteResolver`：对每个预告僵尸按**系统2**机制用当前配置的 `1/N` 概率判定，命中后从本关允许池中按系统2的 `1/原始精英点数` 权重选一个同基础原型精英，以该精英原型展示（仅预览，不改实际波次计划/不占系统1队列）。未命中保持普通/自定义基础原型。
+**选卡界面右侧僵尸预告（普通新僵尸 + 系统2精英预览）：** 预告自动读取实际波次计划：`CutScene.PlaceStreetZombies` 统计 `Board.mModWaveArchetypes` 中会出的自定义普通原型并按比例在右侧街景实例化（应用自定义重动画/头部/防具），占位宿主槽位不会重复计入原版僵尸；一般无需手动注册。`ModLevelDefinition.PreviewZombieArchetypeIds` / `ModLevelRegistry.RegisterPreviewZombies` 仅保留为旧的手动补充规则（已经由实际计划自动展示的 Id 自动跳过）。官方 `elite_waves` 注册 `EliteWavesApi.PreviewEliteResolver`：对每个预告僵尸按**系统2**机制用当前配置的 `1/N` 概率判定，命中后从本关允许池中按 `ZombieWeight / ElitePoints`（注册固定权重 / 原始精英点数）选一个同基础原型精英，以该精英原型展示（仅预览，不改实际波次计划/不占系统1队列；权重<=0的精英不在池中）。未命中保持普通/自定义基础原型。
 
 ### 任意自定义轨迹（sin / cos / 螺旋 / 追踪等）
 

@@ -259,7 +259,8 @@ namespace Lawn.Modding
 				{
 					entry.Wrapper = new Sexy.Font();
 					entry.Wrapper.mModRenderer = entry.Renderer;
-					entry.Wrapper.mAscent = entry.Renderer.GetAscent(1f);
+					// 原版 Sexy.Font.mAscent 为负的上升高度（见 ResourceManager 读取 <Ascent> 时取负）；按钮/对话框用 GetAscent() 参与居中，必须保持同一符号语义。
+					entry.Wrapper.mAscent = -entry.Renderer.GetAscent(1f);
 				}
 				return entry.Wrapper;
 			}
@@ -285,7 +286,8 @@ namespace Lawn.Modding
 				}
 				Font wrapper = new Sexy.Font();
 				wrapper.mModRenderer = renderer;
-				wrapper.mAscent = renderer.GetAscent(1f);
+				// 与原始 SpriteFont 包装字体一致：mAscent 存负的 ascend，GetAscent() 返回负值供 GameButton/LawnDialog 定位；TTF 内部基线仍用 renderer.mAscent 正值。
+				wrapper.mAscent = -renderer.GetAscent(1f);
 				return wrapper;
 			}
 			catch (Exception ex) { Log("pack font load failed " + theLogicalId + ": " + ex.Message); return null; }
@@ -312,13 +314,17 @@ namespace Lawn.Modding
 
 			public void DrawString(Graphics g, int theX, int theY, string theText, Color theColor, float theScaleX, float theScaleY)
 			{
-				if (this.mDisposed || g == null || this.mSpriteFont == null || string.IsNullOrEmpty(theText)) return;
+				if (this.mDisposed || g == null || this.mSpriteFont == null || string.IsNullOrEmpty(theText) || theColor.A == 0) return;
+				bool clipped = false;
 				try
 				{
 					g.EndDrawImageTransformed();
+					g.HardwareClip();
+					clipped = true;
 					Graphics.spriteBatch.DrawString(this.mSpriteFont, theText, new Vector2(theX, theY), theColor, 0f, Vector2.Zero, new Vector2(theScaleX, theScaleY), SpriteEffects.None, 0f);
 				}
 				catch (Exception ex) { ModDiagnostics.Log("Font", "SpriteFont draw failed: " + ex.Message); }
+				finally { if (clipped) { try { g.EndHardwareClip(); } catch { } } }
 			}
 
 			public float GetLineHeight(float theScaleY) { return this.mSpriteFont != null ? this.mSpriteFont.LineSpacing * theScaleY : 0f; }
@@ -481,10 +487,14 @@ namespace Lawn.Modding
 
 			public void DrawString(Graphics g, int theX, int theY, string theText, Color theColor, float theScaleX, float theScaleY)
 			{
-				if (this.mDisposed || g == null || string.IsNullOrEmpty(theText)) return;
+				if (this.mDisposed || g == null || string.IsNullOrEmpty(theText) || theColor.A == 0) return;
+				bool clipped = false;
 				try
 				{
 					g.EndDrawImageTransformed();
+					// 与原版 Font.DrawString 的本地化绘制路径一致：启用硬件裁剪，避免界面外/被遮挡文本（如主菜单右侧隐藏分类标签）泄漏绘制。
+					g.HardwareClip();
+					clipped = true;
 					float penX = (float)theX;
 					float baseline = (float)theY + this.mAscent * theScaleY;
 					int prev = 0;
@@ -509,6 +519,7 @@ namespace Lawn.Modding
 				{
 					if (!this.mAtlasFullLogged) { this.mAtlasFullLogged = true; ModDiagnostics.Log("Font", "draw failed for " + this.mDef.NamespacedId + ": " + ex.Message); }
 				}
+				finally { if (clipped) { try { g.EndHardwareClip(); } catch { } } }
 			}
 
 			public float GetLineHeight(float theScaleY) { return this.mLineHeight * theScaleY; }

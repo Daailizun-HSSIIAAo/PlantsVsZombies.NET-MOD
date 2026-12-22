@@ -54,6 +54,11 @@ namespace Lawn.Modding
 		public int Damage = 20;
 		/// <summary>true=僵尸阵营子弹（向左飞行并伤害植物）；false=植物阵营子弹。</summary>
 		public bool FromZombie;
+		/// <summary>
+		/// 默认false：子弹命中僵尸时沿用发射时标记的 mRow，只判定本行僵尸（原版行为）。
+		/// true：碰撞僵尸时完全忽略该行标记，改为只用当前弹体矩形与所有僵尸的当前矩形坐标重叠判定直接命中/心灵控制目标/溅射；适合斜射、弯曲、传送或换行弹道。
+		/// </summary>
+		public bool IgnoreZombieRow;
 		/// <summary>植物阵营子弹命中后是否附带冰冻减速。</summary>
 		public bool Chill;
 		/// <summary>着色（255,255,255 为原色）。</summary>
@@ -108,6 +113,13 @@ namespace Lawn.Modding
 		public Action<ModProjectileContext> TrajectoryUpdate;
 		/// <summary>可选的行为对象（模仿 Lawn.Projectile 生命周期方法）；为 null 时使用纯数据驱动。</summary>
 		public ModProjectileBehaviour Behaviour;
+		// ---- 通用空类型（VisualType = ModEmptyType.Value）及完全自定义回调：不填回调时保持既有字段驱动行为 ----
+		public Action<ModProjectileContext> InitializeCallback;
+		public Action<ModProjectileContext> UpdateCallback;
+		public ModProjectileImpactCallback ImpactCallback;
+		public ModProjectilePlantHitCallback PlantHitCallback;
+		public Action<ModProjectileContext> DieCallback;
+		public Action<ModProjectileContext, ModDrawContext> DrawCallback;
 	}
 
 	/// <summary>自定义植物定义。</summary>
@@ -140,6 +152,11 @@ namespace Lawn.Modding
 		public System.Collections.Generic.List<ModTrackRule> TrackRules;
 		/// <summary>定义级自定义实体动画绑定（P2 动画扩展）：可替换主体重动画并挂接多个附件；支持 MOD 注册重动画或原版 ReanimationType。</summary>
 		public System.Collections.Generic.List<ModEntityAnimationBinding> Animations;
+		/// <summary>完全自定义渲染：VisualSeedType=ModEmptyType.Value 时默认植物绘制全部跳过，每帧调用此回调；非空外观时作为额外覆盖层回调。</summary>
+		public Action<ModPlantContext, ModDrawContext> DrawCallback;
+		public Action<ModPlantContext> InitializeCallback;
+		public Action<ModPlantContext> TickCallback;
+		public Action<ModPlantContext> DieCallback;
 	}
 
 	/// <summary>植物形态定义：可独立设计原版风格的各项数值与机制。</summary>
@@ -173,6 +190,10 @@ namespace Lawn.Modding
 		public int TintB = 255;
 		/// <summary>该形态专属行为对象；OnFire 可改子弹/连发，OnTick 可写任意机制（阳光雨/召唤/治疗等）。</summary>
 		public ModPlantBehaviour Behaviour;
+		public Action<ModPlantContext> InitializeCallback;
+		public Action<ModPlantContext> TickCallback;
+		public Action<ModPlantContext> DieCallback;
+		public Action<ModPlantContext, ModDrawContext> DrawCallback;
 	}
 
 	/// <summary>自定义僵尸原型在图鉴中的显示策略。Auto：普通新僵尸默认显示、精英原型默认隐藏。</summary>
@@ -200,6 +221,16 @@ namespace Lawn.Modding
 		public string ParentNamespacedId = string.Empty;
 		/// <summary>精英点数：模仿原版“精英点数/威胁值”的注册元数据，供后续出现机制按点数编排。</summary>
 		public int ElitePoints = 1;
+		/// <summary>
+		/// 僵尸点数（仅普通基础原型的出怪预算消耗）：普通新僵尸应显式填写正整数，例如普通僵尸=1、路障=2、铁桶=4。
+		/// 精英形态不参与僵尸点数（保持 0 或被忽略），其升级消耗只由 ElitePoints 表示，两种点数互不重复计算。
+		/// </summary>
+		public int ZombiePoints = 1;
+		/// <summary>
+		/// 默认权重：普通基础原型用于 ModWaveApi 波次选怪候选项（ModWaveZombieOption.Weight&lt;=0 时取此值），例如普通4000/路障4000/铁桶3000。
+		/// 精英形态用于精英怪池筛选与系统2权重（ZombieWeight / ElitePoints）；&lt;=0 表示该原型不进入对应随机池。
+		/// </summary>
+		public int ZombieWeight = 1000;
 		/// <summary>图鉴显示策略：Auto=精英默认不显示、普通新僵尸默认显示；Show=强制显示（可用自动文案或 ModAlmanacEntry 自写文案）；Hide=强制隐藏。</summary>
 		public ModAlmanacVisibility AlmanacVisibility = ModAlmanacVisibility.Auto;
 		/// <summary>是否出现在选卡界面的僵尸预览中：普通新僵尸默认显示（即使 AlmanacVisibility=Hide 不进图鉴，也可在选卡预览展示）；精英默认仅当在图鉴可见时出现。设为 false 可从预览隐藏。</summary>
@@ -234,6 +265,12 @@ namespace Lawn.Modding
 		public System.Collections.Generic.List<ModTrackRule> TrackRules;
 		/// <summary>定义级自定义实体动画绑定：可替换主体重动画并挂接多个附件；子精英未配置时继承父原型绑定。</summary>
 		public System.Collections.Generic.List<ModEntityAnimationBinding> Animations;
+		/// <summary>完全自定义渲染：BaseZombieType=ModEmptyType.Value 时空模板只生成占位实例并跳过原版绘制/阴影，每帧调用此回调；非空外观时作为额外覆盖层回调。</summary>
+		public Action<ModZombieContext, ModDrawContext> DrawCallback;
+		public Action<ModZombieContext> SpawnCallback;
+		public Action<ModZombieContext> UpdateCallback;
+		public Action<ModZombieContext> DeathCallback;
+		public ModZombieTakeDamageCallback TakeDamageCallback;
 	}
 
 	/// <summary>植物形态切换事件参数。</summary>
@@ -258,6 +295,8 @@ namespace Lawn.Modding
 		private sealed class FormContribution { public string OwnerId; public ModPlantFormDefinition[] Forms; public bool AutoBase; }
 		private static readonly Dictionary<int, List<FormContribution>> sFormContributions = new Dictionary<int, List<FormContribution>>();
 		private static readonly Dictionary<int, ModPlantFormPoolDefinition> sFormPools = new Dictionary<int, ModPlantFormPoolDefinition>();
+		// 每个 Owner 独立保存自己的 FormPool 贡献；sFormPools 仅是按贡献顺序合并出的运行期只读投影，撤销某 Owner 不会破坏其他 Owner。
+		private static readonly Dictionary<int, Dictionary<string, ModPlantFormPoolDefinition>> sFormPoolContributions = new Dictionary<int, Dictionary<string, ModPlantFormPoolDefinition>>();
 
 		private static readonly Dictionary<string, int> sProjectileIds = new Dictionary<string, int>(StringComparer.Ordinal);
 		private static readonly Dictionary<int, ModProjectileDefinition> sProjectiles = new Dictionary<int, ModProjectileDefinition>();
@@ -296,10 +335,14 @@ namespace Lawn.Modding
 
 		private static void RebuildFormsLocked(int theSeedType)
 		{
+			sSelectableCache = null;
+			ModPlantFormDefinition[] oldForms;
+			sForms.TryGetValue(theSeedType, out oldForms);
 			List<FormContribution> contribs;
 			if (!sFormContributions.TryGetValue(theSeedType, out contribs) || contribs == null || contribs.Count == 0)
 			{
 				sForms.Remove(theSeedType);
+				MigrateFormIndicesLocked(theSeedType, oldForms, null);
 				return;
 			}
 			List<ModPlantFormDefinition> merged = new List<ModPlantFormDefinition>();
@@ -309,6 +352,58 @@ namespace Lawn.Modding
 			}
 			if (merged.Count == 0) sForms.Remove(theSeedType);
 			else sForms[theSeedType] = merged.ToArray();
+			ModPlantFormDefinition[] newForms; sForms.TryGetValue(theSeedType, out newForms);
+			MigrateFormIndicesLocked(theSeedType, oldForms, newForms);
+		}
+
+		/// <summary>形态段重排/撤销后按稳定 NamespacedId 迁移存活植物与种子包的形态索引；引用已移除形态的实体回退首形态并刷新生命。</summary>
+		private static void MigrateFormIndicesLocked(int theSeedType, ModPlantFormDefinition[] oldForms, ModPlantFormDefinition[] newForms)
+		{
+			if (oldForms == null || oldForms.Length == 0 || newForms == null || newForms.Length == 0 || object.ReferenceEquals(oldForms, newForms)) return;
+			Func<int, int> mapIndex = delegate(int oldIndex)
+			{
+				if (oldIndex < 0 || oldIndex >= oldForms.Length) return 0;
+				ModPlantFormDefinition old = oldForms[oldIndex];
+				if (old == null) return 0;
+				int found = -1;
+				for (int i = 0; i < newForms.Length; i++)
+				{
+					ModPlantFormDefinition nf = newForms[i]; if (nf == null) continue;
+					if (object.ReferenceEquals(old, nf) || (!string.IsNullOrEmpty(old.NamespacedId) && string.Equals(old.NamespacedId, nf.NamespacedId, StringComparison.OrdinalIgnoreCase))) { found = i; break; }
+				}
+				return found;
+			};
+			try
+			{
+				LawnApp app = Sexy.GlobalStaticVars.gLawnApp as LawnApp;
+				Board board = app != null ? app.mBoard : null;
+				if (board != null)
+				{
+					if (board.mPlants != null) foreach (Plant p in board.mPlants)
+					{
+						if (p == null || (int)p.mSeedType != theSeedType) continue;
+						int mapped = mapIndex(p.mModFormIndex);
+						if (mapped == p.mModFormIndex) continue;
+						p.mModFormIndex = mapped < 0 ? 0 : mapped;
+						if (mapped < 0)
+						{
+							// 被使用形态已撤销：回退首形态基础计数/生命，避免继续引用不存在的旧形态。
+							ModPlantFormDefinition fallback = newForms[0];
+							p.mModFormSwitchCooldown = 0;
+							p.mModFormSunCounter = fallback.SunProduction > 0 ? Math.Max(1, fallback.SunInterval / 2) : 0;
+							p.mModFormAttackCounter = fallback.AttackInterval > 0 ? fallback.AttackInterval / 2 : 0;
+							ApplyFormHealth(p, fallback, 1f);
+						}
+					}
+					if (board.mSeedBank != null && board.mSeedBank.mSeedPackets != null) foreach (SeedPacket packet in board.mSeedBank.mSeedPackets)
+					{
+						if (packet == null || (int)packet.mPacketType != theSeedType || packet.mModEntryFormIndex < 0) continue;
+						int mapped = mapIndex(packet.mModEntryFormIndex);
+						packet.mModEntryFormIndex = mapped < 0 ? 0 : mapped;
+					}
+				}
+			}
+			catch (Exception ex) { LogBehaviourError("MigrateFormIndices", ex); }
 		}
 
 		private static void SetFormContributionLocked(int theSeedType, string theOwner, ModPlantFormDefinition[] theForms, bool theAutoBaseOnly = false)
@@ -425,6 +520,8 @@ namespace Lawn.Modding
 				// 命名空间化附加形态：每个 Owner 贡献自己的形态段；同 Owner 重注册替换自己的段，不同 Owner 追加共存，不再整槽冲突。
 				SetFormContributionLocked(theSeedType, owner, theForms);
 				sDisabledFormSeeds.Remove(theSeedType);
+				// 形态可用性变化会改变选卡可选项；所有形态注册入口统一使派生缓存失效。
+				sSelectableCache = null;
 				ModPlantDefinition plantDef;
 				if (sPlants.TryGetValue(theSeedType, out plantDef))
 				{
@@ -481,38 +578,55 @@ namespace Lawn.Modding
 			}
 			lock (sLock)
 			{
-				ModPlantFormPoolDefinition existing;
-				if (sFormPools.TryGetValue(theSeedType, out existing) && existing != null && !string.Equals(existing.OwnerId, owner, StringComparison.OrdinalIgnoreCase))
-				{
-					// 同一植物的多个 MOD 形态池共存：按各 Owner 注册顺序合并池条目（Loadout 主形态序列拼接、主→次映射并集、点击组拼接），互不覆盖。
-					existing.ContributorOwners.Add(owner);
-					List<int> mergedLoadout = new List<int>(existing.LoadoutForms ?? new int[0]);
-					if (loadout != null) foreach (int v in loadout) if (!mergedLoadout.Contains(v)) mergedLoadout.Add(v);
-					existing.LoadoutForms = mergedLoadout.Count > 0 ? mergedLoadout.ToArray() : null;
-					foreach (KeyValuePair<int, int[]> kv in children)
-					{
-						int[] oldKids;
-						if (existing.SeedBankChildren.TryGetValue(kv.Key, out oldKids) && oldKids != null)
-						{
-							List<int> mergedKids = new List<int>(oldKids);
-							foreach (int v in kv.Value) if (!mergedKids.Contains(v)) mergedKids.Add(v);
-							existing.SeedBankChildren[kv.Key] = mergedKids.ToArray();
-						}
-						else existing.SeedBankChildren[kv.Key] = kv.Value;
-					}
-					List<int[]> mergedGroups = new List<int[]>(existing.ClickGroups ?? new int[0][]);
-					foreach (int[] g in clickGroups) mergedGroups.Add(g);
-					existing.ClickGroups = mergedGroups.ToArray();
-					return;
-				}
+				Dictionary<string, ModPlantFormPoolDefinition> contribs;
+				if (!sFormPoolContributions.TryGetValue(theSeedType, out contribs) || contribs == null) { contribs = new Dictionary<string, ModPlantFormPoolDefinition>(StringComparer.OrdinalIgnoreCase); sFormPoolContributions[theSeedType] = contribs; }
 				ModPlantFormPoolDefinition stored = new ModPlantFormPoolDefinition();
 				stored.OwnerId = owner;
 				stored.ContributorOwners.Add(owner);
 				stored.LoadoutForms = loadout;
 				stored.SeedBankChildren = children;
 				stored.ClickGroups = clickGroups.ToArray();
-				sFormPools[theSeedType] = stored;
+				contribs[owner] = stored;
+				RebuildFormPoolLocked(theSeedType);
 			}
+		}
+
+		/// <summary>按各 Owner 独立贡献重建合并视图；清除/替换一个 Owner 不会丢失或误删其他 Owner 的池配置。</summary>
+		private static void RebuildFormPoolLocked(int theSeedType)
+		{
+			Dictionary<string, ModPlantFormPoolDefinition> contribs;
+			if (!sFormPoolContributions.TryGetValue(theSeedType, out contribs) || contribs == null || contribs.Count == 0)
+			{
+				sFormPools.Remove(theSeedType);
+				return;
+			}
+			ModPlantFormPoolDefinition merged = new ModPlantFormPoolDefinition();
+			List<int> loadout = new List<int>();
+			List<int[]> groups = new List<int[]>();
+			bool anyLoadout = false;
+			foreach (ModPlantFormPoolDefinition c in contribs.Values)
+			{
+				if (c == null) continue;
+				if (string.IsNullOrEmpty(merged.OwnerId)) merged.OwnerId = c.OwnerId;
+				merged.ContributorOwners.Add(c.OwnerId);
+				if (c.LoadoutForms != null && c.LoadoutForms.Length > 0)
+				{
+					anyLoadout = true;
+					foreach (int v in c.LoadoutForms) if (!loadout.Contains(v)) loadout.Add(v);
+				}
+				if (c.SeedBankChildren != null)
+				foreach (KeyValuePair<int, int[]> kv in c.SeedBankChildren)
+				{
+					int[] old; List<int> kids;
+					if (merged.SeedBankChildren.TryGetValue(kv.Key, out old) && old != null) kids = new List<int>(old); else kids = new List<int>();
+					if (kv.Value != null) foreach (int v in kv.Value) if (!kids.Contains(v)) kids.Add(v);
+					merged.SeedBankChildren[kv.Key] = kids.ToArray();
+				}
+				if (c.ClickGroups != null) foreach (int[] g in c.ClickGroups) if (g != null) groups.Add((int[])g.Clone());
+			}
+			merged.LoadoutForms = anyLoadout && loadout.Count > 0 ? loadout.ToArray() : null;
+			merged.ClickGroups = groups.ToArray();
+			sFormPools[theSeedType] = merged;
 		}
 
 		/// <summary>清除调用方 Owner 为指定植物配置的 FormPool；恢复旧版扁平全形态循环。</summary>
@@ -521,8 +635,8 @@ namespace Lawn.Modding
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			lock (sLock)
 			{
-				ModPlantFormPoolDefinition pool;
-				if (sFormPools.TryGetValue(theSeedType, out pool) && pool != null && pool.ContributorOwners.Contains(owner)) sFormPools.Remove(theSeedType);
+				Dictionary<string, ModPlantFormPoolDefinition> contribs;
+				if (sFormPoolContributions.TryGetValue(theSeedType, out contribs) && contribs != null && contribs.Remove(owner)) RebuildFormPoolLocked(theSeedType);
 			}
 		}
 
@@ -706,6 +820,50 @@ namespace Lawn.Modding
 			}
 		}
 
+		/// <summary>
+		/// 解析基础原型的僵尸点数：精英形态（ElitePoints&gt;0 或有父级）返回 0，绝不继承/重复基础僵尸点数。
+		/// 普通基础原型优先自身 ZombiePoints；未指定时回退到原版基础 ZombieType 的 mZombieValue（仍无效则 1）。
+		/// </summary>
+		public static int GetZombiePoints(int theArchetypeId)
+		{
+			lock (sLock)
+			{
+				ModZombieArchetypeDefinition def;
+				if (!sZombies.TryGetValue(theArchetypeId, out def) || def == null) return 1;
+				// 精英形态只消耗 ElitePoints，不携带也不继承 ZombiePoints。
+				if (def.ElitePoints > 0 || !string.IsNullOrEmpty(GetZombieParentKeyLocked(def))) return 0;
+				if (def.ZombiePoints > 0) return def.ZombiePoints;
+				int baseType = def.BaseZombieType;
+				try
+				{
+					if (baseType >= 0 && baseType < (int)ZombieType.NUM_ZOMBIE_TYPES)
+					{
+						int v = Zombie.GetZombieDefinition((ZombieType)baseType).mZombieValue;
+						if (v > 0) return v;
+					}
+				}
+				catch { }
+				return 1;
+			}
+		}
+
+		/// <summary>原型的注册默认权重；不存在返回0。基础原型用于波次选怪默认权重，精英原型用于精英池筛选与系统2（权重/精英点数）。</summary>
+		public static int GetZombieWeight(int theArchetypeId)
+		{
+			lock (sLock)
+			{
+				ModZombieArchetypeDefinition def;
+				return sZombies.TryGetValue(theArchetypeId, out def) && def != null ? def.ZombieWeight : 0;
+			}
+		}
+
+		/// <summary>刷出占位原版类型：Empty 基线（-1）或越界值时使用普通僵尸作为宿主，由 DrawCallback/行为完全接管外观与逻辑。</summary>
+		internal static int GetZombieSpawnBaseType(int theArchetypeId)
+		{
+			int b = GetZombieEffectiveBaseType(theArchetypeId);
+			return (b < 0 || b >= (int)ZombieType.NUM_ZOMBIE_TYPES) ? (int)ZombieType.ZOMBIE_NORMAL : b;
+		}
+
 		private static int GetZombieArchetypeNumericIdLocked(ModZombieArchetypeDefinition theDef)
 		{
 			foreach (KeyValuePair<int, ModZombieArchetypeDefinition> kv in sZombies)
@@ -732,6 +890,18 @@ namespace Lawn.Modding
 				}
 				list.Sort();
 				return list.ToArray();
+			}
+		}
+
+		/// <summary>返回僵尸原型解析后的动画绑定列表（含父级继承；只读快照用于工具/编辑器枚举可调附件部位）。</summary>
+		public static System.Collections.Generic.List<ModEntityAnimationBinding> GetZombieResolvedAnimationBindings(int theArchetypeId)
+		{
+			lock (sLock)
+			{
+				ModZombieArchetypeDefinition def;
+				if (!sZombies.TryGetValue(theArchetypeId, out def) || def == null) return new System.Collections.Generic.List<ModEntityAnimationBinding>();
+				System.Collections.Generic.List<ModEntityAnimationBinding> src = ResolveZombieAnimations(def);
+				return src != null ? new System.Collections.Generic.List<ModEntityAnimationBinding>(src) : new System.Collections.Generic.List<ModEntityAnimationBinding>();
 			}
 		}
 
@@ -783,6 +953,22 @@ namespace Lawn.Modding
 					cur = GetZombieParentLocked(cur);
 				}
 				return null;
+			}
+		}
+
+		/// <summary>返回实际提供动画列表的定义 Owner（跨 Owner 继承时裸本地重动画 Id 必须按父定义 Owner 解释）。</summary>
+		internal static string ResolveZombieAnimationOwner(ModZombieArchetypeDefinition theDef)
+		{
+			lock (sLock)
+			{
+				ModZombieArchetypeDefinition cur = theDef;
+				HashSet<ModZombieArchetypeDefinition> visited = new HashSet<ModZombieArchetypeDefinition>();
+				while (cur != null && visited.Add(cur))
+				{
+					if (cur.Animations != null && cur.Animations.Count > 0) return cur.OwnerId;
+					cur = GetZombieParentLocked(cur);
+				}
+				return theDef != null ? theDef.OwnerId : null;
 			}
 		}
 
@@ -894,7 +1080,6 @@ namespace Lawn.Modding
 			if (paySun && target.SwitchSunCost > 0)
 			{
 				if (!p.mBoard.TakeSunMoney(target.SwitchSunCost)) return false;
-				ModEvents.RaiseSunChanged(p.mBoard.mSunMoney + target.SwitchSunCost, p.mBoard.mSunMoney);
 			}
 			if (oldForm != null && oldForm.Behaviour != null)
 			{
@@ -1000,11 +1185,21 @@ namespace Lawn.Modding
 				int seed;
 				if (!TryResolveNamespacedId(sPlantIds, theId, out seed)) return false;
 				ModPlantDefinition def;
-				if (sPlants.TryGetValue(seed, out def) && def != null) { def.IsActive = false; def.Behaviour = null; }
+				string owner = null;
+				if (sPlants.TryGetValue(seed, out def) && def != null)
+				{
+					owner = def.OwnerId;
+					def.IsActive = false; def.Behaviour = null; def.DrawCallback = null; def.InitializeCallback = null; def.TickCallback = null; def.DieCallback = null;
+					def.TrackRules = null; def.Animations = null;
+				}
 				ModPlantFormDefinition[] forms;
 				if (sForms.TryGetValue(seed, out forms) && forms != null)
 				{
-					for (int i = 0; i < forms.Length; i++) if (forms[i] != null) forms[i].Behaviour = null;
+					for (int i = 0; i < forms.Length; i++)
+					{
+						ModPlantFormDefinition f = forms[i]; if (f == null || !string.Equals(f.OwnerId, owner, StringComparison.OrdinalIgnoreCase)) continue;
+						f.Behaviour = null; f.DrawCallback = null; f.InitializeCallback = null; f.TickCallback = null; f.DieCallback = null;
+					}
 				}
 				sDisabledFormSeeds.Add(seed);
 				sSelectableCache = null;
@@ -1020,7 +1215,12 @@ namespace Lawn.Modding
 				int type;
 				if (!TryResolveNamespacedId(sProjectileIds, theId, out type)) return false;
 				ModProjectileDefinition def;
-				if (sProjectiles.TryGetValue(type, out def) && def != null) { def.IsActive = false; def.Behaviour = null; }
+				if (sProjectiles.TryGetValue(type, out def) && def != null)
+				{
+					def.IsActive = false; def.Behaviour = null; def.Trajectory = null;
+					def.TrajectoryInitialize = null; def.TrajectoryUpdate = null; def.InitializeCallback = null; def.UpdateCallback = null;
+					def.ImpactCallback = null; def.PlantHitCallback = null; def.DieCallback = null; def.DrawCallback = null;
+				}
 				Console.WriteLine("[mod_content] 软停用子弹 " + theId + " -> projectileType=" + type + "（数字 Id 保留）");
 				return true;
 			}
@@ -1033,7 +1233,11 @@ namespace Lawn.Modding
 				int id;
 				if (!TryResolveNamespacedId(sZombieIds, theId, out id)) return false;
 				ModZombieArchetypeDefinition def;
-				if (sZombies.TryGetValue(id, out def) && def != null) { def.IsActive = false; def.Behaviour = null; }
+				if (sZombies.TryGetValue(id, out def) && def != null)
+				{
+					def.IsActive = false; def.Behaviour = null; def.DrawCallback = null; def.SpawnCallback = null;
+					def.UpdateCallback = null; def.DeathCallback = null; def.TakeDamageCallback = null; def.TrackRules = null; def.Animations = null;
+				}
 				Console.WriteLine("[mod_content] 软停用僵尸原型 " + theId + " -> archetypeId=" + id + "（数字 Id 保留）");
 				return true;
 			}
@@ -1070,8 +1274,8 @@ namespace Lawn.Modding
 						{
 							RebuildFormsLocked(seed);
 							if (!sForms.ContainsKey(seed)) { sFormContributions.Remove(seed); sDisabledFormSeeds.Remove(seed); }
-							ModPlantFormPoolDefinition pool;
-							if (sFormPools.TryGetValue(seed, out pool) && pool != null && pool.ContributorOwners.Contains(theOwnerId)) sFormPools.Remove(seed);
+							Dictionary<string, ModPlantFormPoolDefinition> poolContribs;
+							if (sFormPoolContributions.TryGetValue(seed, out poolContribs) && poolContribs != null && poolContribs.Remove(theOwnerId)) RebuildFormPoolLocked(seed);
 							n += removed;
 						}
 					}
@@ -1125,6 +1329,7 @@ namespace Lawn.Modding
 		internal static int GetVisualSeedType(int theSeedType)
 		{
 			ModPlantDefinition def;
+			if (sPlants.TryGetValue(theSeedType, out def) && def != null && def.VisualSeedType == ModEmptyType.Value) return (int)SeedType.SEED_PEASHOOTER;
 			if (sPlants.TryGetValue(theSeedType, out def) && def.VisualSeedType >= 0 && def.VisualSeedType <= 52)
 			{
 				return def.VisualSeedType;
@@ -1149,6 +1354,10 @@ namespace Lawn.Modding
 			form.ProjectileType = theDef.ProjectileType;
 			form.MaxHealth = theDef.MaxHealth;
 			form.Behaviour = theDef.Behaviour;
+			form.InitializeCallback = theDef.InitializeCallback;
+			form.TickCallback = theDef.TickCallback;
+			form.DieCallback = theDef.DieCallback;
+			form.DrawCallback = theDef.DrawCallback;
 			form.Mechanic = theDef.ProducesSun ? "阳光生产" : (theDef.AttackInterval > 0 ? "射手" : "基础");
 			return form;
 		}
@@ -1193,6 +1402,11 @@ namespace Lawn.Modding
 				try { form.Behaviour.OnInitialize(GetPlantContext(thePlant)); }
 				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnInitialize", ex); }
 			}
+			if (form.InitializeCallback != null)
+			{
+				try { form.InitializeCallback(GetPlantContext(thePlant)); }
+				catch (Exception ex) { LogBehaviourError("Plant.InitializeCallback", ex); }
+			}
 			ModPlantDefinition plantDef = GetPlantDefinition((int)thePlant.mSeedType);
 			if (plantDef != null)
 			{
@@ -1211,10 +1425,10 @@ namespace Lawn.Modding
 		/// <summary>植物每 tick 驱动自定义形态行为；返回 true 表示该植物由本系统全权驱动（跳过原版分支）。</summary>
 internal static bool TickPlant(Plant thePlant)
 		{
-			if (thePlant == null || sForms.Count == 0) return false;
-			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return false;
+			if (thePlant == null) return false;
+			if (sForms.Count == 0 || !IsPlantFormsEnabled((int)thePlant.mSeedType)) return TickVanillaPlantOverride(thePlant);
 			ModPlantFormDefinition[] forms;
-			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return false;
+			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return TickVanillaPlantOverride(thePlant);
 			int idx = thePlant.mModFormIndex;
 			if (idx < 0 || idx >= forms.Length) idx = 0;
 			ModPlantFormDefinition form = forms[idx];
@@ -1225,6 +1439,11 @@ internal static bool TickPlant(Plant thePlant)
 			{
 				try { form.Behaviour.OnTick(GetPlantContext(thePlant)); }
 				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnTick", ex); }
+			}
+			if (form.TickCallback != null)
+			{
+				try { form.TickCallback(GetPlantContext(thePlant)); }
+				catch (Exception ex) { LogBehaviourError("Plant.TickCallback", ex); }
 			}
 			return true;
 		}
@@ -1438,7 +1657,6 @@ internal static bool TickPlant(Plant thePlant)
 			if (thePaySun && target.SwitchSunCost > 0)
 			{
 				if (!thePlant.mBoard.TakeSunMoney(target.SwitchSunCost)) return ModPlantFormSwitchOutcome.InsufficientSun;
-				ModEvents.RaiseSunChanged(thePlant.mBoard.mSunMoney + target.SwitchSunCost, thePlant.mBoard.mSunMoney);
 			}
 			if (oldForm != null && oldForm.Behaviour != null)
 			{
@@ -1471,8 +1689,9 @@ internal static bool TickPlant(Plant thePlant)
 
 		private static void ApplyFormHealth(Plant thePlant, ModPlantFormDefinition theForm, float theFactor)
 		{
-			int newMax = theForm.MaxHealth > 0 ? theForm.MaxHealth : thePlant.mPlantMaxHealth;
-			if (newMax <= 0) newMax = 300;
+			if (thePlant.mModFormBaseMaxHealth <= 0) thePlant.mModFormBaseMaxHealth = thePlant.mPlantMaxHealth > 0 ? thePlant.mPlantMaxHealth : 300;
+			int newMax = theForm.MaxHealth > 0 ? theForm.MaxHealth : thePlant.mModFormBaseMaxHealth;
+			if (newMax <= 0) newMax = thePlant.mModFormBaseMaxHealth > 0 ? thePlant.mModFormBaseMaxHealth : 300;
 			int oldMax = Math.Max(1, thePlant.mPlantMaxHealth);
 			int newHealth = (int)((long)Math.Max(1, thePlant.mPlantHealth) * newMax / oldMax);
 			if (newHealth > newMax) newHealth = newMax;
@@ -1538,7 +1757,7 @@ internal static bool TickPlant(Plant thePlant)
 			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
 			if (board == null || def == null || !def.IsActive) return null;
 			int row = Math.Max(0, Math.Min(4, theRow));
-			Zombie zombie = board.AddZombieInRow((ZombieType)GetZombieEffectiveBaseType(theArchetypeId), row, board.mCurrentWave);
+			Zombie zombie = board.AddZombieInRow((ZombieType)GetZombieSpawnBaseType(theArchetypeId), row, board.mCurrentWave);
 			// ZombieAdded 事件（精英系统2 / 系统1动态怪规则 / 其它 MOD 拦截）可能在 AddZombieInRow 内已把该实例转化为精英；
 			// 仅在仍未被转化时套用调用方指定的基础原型，避免把刚抽中的精英覆盖回普通僵尸。
 			if (zombie != null && zombie.mModZombieDefId <= 0)
@@ -1570,7 +1789,7 @@ internal static bool TickPlant(Plant thePlant)
 			System.Collections.Generic.List<ModEntityAnimationBinding> animationBindings = ResolveZombieAnimations(def);
 			if (animationBindings != null && animationBindings.Count > 0)
 			{
-				try { ModEntityAnimationApi.ApplyBindings(zombie, animationBindings, def.OwnerId); }
+				try { ModEntityAnimationApi.ApplyBindings(zombie, animationBindings, ResolveZombieAnimationOwner(def)); }
 				catch (Exception ex) { LogBehaviourError("ZombieAnimations", ex); }
 			}
 			// 声明式防具：刷出时两个槽各装一件；变形时只补空槽，已装配实例及当前 HP 保留。
@@ -1589,10 +1808,21 @@ internal static bool TickPlant(Plant thePlant)
 					zctx.Timer = 0;
 					zctx.Timer2 = 0;
 					zctx.Data = null;
+					zctx.CustomFloat = 0f;
 					effectiveBehaviour.OnSpawn(zctx);
 				}
 				catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnSpawn", ex); }
 			}
+			try
+			{
+				if (def.SpawnCallback != null)
+				{
+					ModZombieContext zctx = GetZombieContext(zombie);
+					if (effectiveBehaviour == null) { zctx.Timer = 0; zctx.Timer2 = 0; zctx.CustomFloat = 0f; zctx.Data = null; }
+					def.SpawnCallback(zctx);
+				}
+			}
+			catch (Exception ex) { LogBehaviourError("Zombie.SpawnCallback", ex); }
 			return true;
 		}
 
@@ -1712,6 +1942,7 @@ internal static bool TickPlant(Plant thePlant)
 		internal static void MaintainNativeArmorVisuals(Zombie theZombie)
 		{
 			if (theZombie == null || theZombie.mApp == null || theZombie.mModZombieDefId <= 0) return;
+			if (ModAnimTrackApi.IsPartHighlightActive(theZombie)) return;
 			ModZombieArchetypeDefinition def;
 			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || !def.IsActive) return;
 			if (def.OriginalShieldType != ShieldType.SHIELDTYPE_DOOR && def.OriginalHelmType != HelmType.HELMTYPE_PAIL) return;
@@ -1821,9 +2052,12 @@ internal static bool TickPlant(Plant thePlant)
 				if (b != null) b.mColorOverride = new SexyColor(255, 255, 255);
 				if (h != null) h.mColorOverride = new SexyColor(255, 255, 255);
 			}
-			// ApplyZombieArchetype 会对旧生命再缩放；先归一化到 100% 由本方法统一结算目标生命，避免重复叠乘。
+			// ApplyZombieArchetype 会对输入生命再缩放并触发 OnSpawn；先反算输入，使 OnSpawn 看到接近最终目标的过渡值。
 			float prevScale = def.HealthScale > 0f ? def.HealthScale : 1f;
-			z.mBodyHealth = Math.Max(1, oldMax);
+			int targetMaxPreview = Math.Max(1, (int)((long)oldMax * (double)prevScale) + Math.Max(0, def.BonusHealth));
+			int targetHealthPreview = preserveHealthPercent ? (int)((long)oldHealth * targetMaxPreview / oldMax) : targetMaxPreview;
+			double seedHealthExact = ((double)targetHealthPreview - Math.Max(0, def.BonusHealth)) / prevScale;
+			z.mBodyHealth = Math.Max(1, (int)Math.Round(seedHealthExact, MidpointRounding.AwayFromZero));
 			ApplyZombieArchetype(z, theArchetypeId);
 			int newMax = Math.Max(1, (int)((long)oldMax * (double)prevScale) + Math.Max(0, def.BonusHealth));
 			z.mBodyMaxHealth = newMax;
@@ -1861,7 +2095,7 @@ internal static bool TickPlant(Plant thePlant)
 			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
 			if (board == null || def == null || !def.IsActive) return null;
 			int row = Math.Max(0, Math.Min(4, theRow));
-			Zombie z = board.AddZombieInRow((ZombieType)GetZombieEffectiveBaseType(theArchetypeId), row, board.mCurrentWave);
+			Zombie z = board.AddZombieInRow((ZombieType)GetZombieSpawnBaseType(theArchetypeId), row, board.mCurrentWave);
 			if (z == null) return null;
 			float x = Math.Max(-100f, Math.Min(1000f, (float)thePixelX));
 			z.mPosX = x;
@@ -1871,17 +2105,37 @@ internal static bool TickPlant(Plant thePlant)
 		}
 
 		/// <summary>僵尸每 tick 驱动（仅已套用原型的僵尸执行）。</summary>
-internal static void TickZombie(Zombie theZombie)
+		internal static void TickZombie(Zombie theZombie)
 		{
-			if (theZombie == null || theZombie.mModZombieDefId <= 0) return;
-			if (theZombie.mDead || theZombie.mBoard == null || !theZombie.IsOnBoard()) return;
+			if (theZombie == null || theZombie.mDead || theZombie.mBoard == null || !theZombie.IsOnBoard()) return;
+			if (theZombie.mModZombieDefId <= 0)
+			{
+				ModZombieBehaviour vanilla = ModVanillaObjectApi.ZombieFor((int)theZombie.mZombieType);
+				if (vanilla != null)
+				{
+					try
+					{
+						ModZombieContext vctx = GetZombieContext(theZombie);
+						if (ModVanillaObjectApi.MarkInitializedOnce(theZombie)) { vctx.Timer = 0; vctx.Timer2 = 0; vctx.Data = null; vanilla.OnSpawn(vctx); }
+						vanilla.OnUpdate(vctx);
+					}
+					catch (Exception ex) { LogBehaviourError("VanillaZombieBehaviour.OnUpdate", ex); }
+				}
+				return;
+			}
 			ModZombieArchetypeDefinition archetype;
 			sZombies.TryGetValue(theZombie.mModZombieDefId, out archetype);
+			if (archetype == null || !archetype.IsActive) return;
 			ModZombieBehaviour effectiveBehaviour = archetype != null ? ResolveZombieBehaviour(archetype) : null;
 			if (effectiveBehaviour != null)
 			{
 				try { effectiveBehaviour.OnUpdate(GetZombieContext(theZombie)); }
 				catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnUpdate", ex); }
+			}
+			if (archetype != null && archetype.UpdateCallback != null)
+			{
+				try { archetype.UpdateCallback(GetZombieContext(theZombie)); }
+				catch (Exception ex) { LogBehaviourError("Zombie.UpdateCallback", ex); }
 			}
 		}
 
@@ -1944,12 +2198,30 @@ internal static void TickZombie(Zombie theZombie)
 			if (n <= 20)
 			{
 				Console.WriteLine("[mod_behaviour] " + theWhere + " 异常（已隔离）: " + theException.Message);
+				ModDiagnostics.Log("Behaviour.Isolated", theWhere + ": " + theException.GetType().Name + ": " + theException.Message);
 			}
 		}
 
 		internal static ModZombieContext GetZombieContext(Zombie theZombie)
 		{
 			return sZombieCtx.GetValue(theZombie, delegate(Zombie z) { return new ModZombieContext(z); });
+		}
+
+		private static bool TickVanillaPlantOverride(Plant thePlant)
+		{
+			if (thePlant == null) return false;
+			ModPlantBehaviour behaviour = ModVanillaObjectApi.PlantFor((int)thePlant.mSeedType);
+			if (behaviour == null) return false;
+			ModPlantContext ctx = GetPlantContext(thePlant);
+			try
+			{
+				if (ModVanillaObjectApi.MarkInitializedOnce(thePlant)) behaviour.OnInitialize(ctx);
+				ctx.UseDefaultUpdate = true;
+				behaviour.OnTick(ctx);
+			}
+			catch (Exception ex) { LogBehaviourError("VanillaPlantBehaviour.OnTick", ex); }
+			// UseDefaultUpdate=false 时与原版形态相同语义：跳过原版 UpdateShooting，由 MOD 完全接管行为。
+			return !ctx.UseDefaultUpdate;
 		}
 
 		internal static ModPlantContext GetPlantContext(Plant thePlant)
@@ -1989,51 +2261,197 @@ internal static void TickZombie(Zombie theZombie)
 			}
 		}
 
+		internal static ModDrawContext CreateDrawContext(Graphics theGraphics, Board theBoard, string theOwnerId, object theEntity)
+		{
+			return new ModDrawContext(theGraphics, theBoard, theOwnerId, theEntity);
+		}
+
+		/// <summary>调用 MOD 子弹自定义渲染回调；失败仅记录诊断不中断绘制。</summary>
+		internal static void DispatchProjectileDraw(Projectile theProjectile, Graphics theGraphics, ModProjectileDefinition theDef)
+		{
+			if (theProjectile == null || theGraphics == null || theDef == null || theDef.DrawCallback == null) return;
+			try { theDef.DrawCallback(GetProjectileContext(theProjectile), new ModDrawContext(theGraphics, theProjectile.mBoard, theDef.OwnerId, theProjectile)); }
+			catch (Exception ex) { LogBehaviourError("Projectile.DrawCallback", ex); }
+		}
+
+		/// <summary>植物自定义渲染：返回 true 表示原型声明了 Empty 基线，调用方应跳过全部原版植物绘制。</summary>
+		internal static bool DispatchPlantDraw(Plant thePlant, Graphics theGraphics)
+		{
+			if (thePlant == null || theGraphics == null) return false;
+			ModPlantDefinition def = GetPlantDefinition((int)thePlant.mSeedType);
+			if (def == null || !def.IsActive) return false;
+			Action<ModPlantContext, ModDrawContext> callback = null;
+			ModPlantFormDefinition[] forms;
+			if (sForms.TryGetValue((int)thePlant.mSeedType, out forms) && forms != null && forms.Length > 0)
+			{
+				int idx = thePlant.mModFormIndex;
+				if (idx < 0 || idx >= forms.Length) idx = 0;
+				ModPlantFormDefinition form = forms[idx];
+				if (form != null) callback = form.DrawCallback;
+			}
+			if (callback == null) callback = def.DrawCallback;
+			bool empty = def.VisualSeedType == ModEmptyType.Value;
+			if (empty && callback != null)
+			{
+				try { callback(GetPlantContext(thePlant), new ModDrawContext(theGraphics, thePlant.mBoard, def.OwnerId, thePlant)); }
+				catch (Exception ex) { LogBehaviourError("Plant.DrawCallback", ex); }
+			}
+			return empty;
+		}
+
+		/// <summary>非空植物外观的额外渲染回调（在默认植物绘制之后调用）。</summary>
+		internal static void DispatchPlantOverlayDraw(Plant thePlant, Graphics theGraphics)
+		{
+			if (thePlant == null || theGraphics == null || thePlant.mDead) return;
+			ModPlantDefinition def = GetPlantDefinition((int)thePlant.mSeedType);
+			if (def == null || !def.IsActive || def.VisualSeedType == ModEmptyType.Value) return;
+			Action<ModPlantContext, ModDrawContext> callback = null;
+			ModPlantFormDefinition[] forms;
+			if (sForms.TryGetValue((int)thePlant.mSeedType, out forms) && forms != null && forms.Length > 0)
+			{
+				int idx = thePlant.mModFormIndex;
+				if (idx < 0 || idx >= forms.Length) idx = 0;
+				ModPlantFormDefinition form = forms[idx];
+				if (form != null) callback = form.DrawCallback;
+			}
+			if (callback == null) callback = def.DrawCallback;
+			if (callback == null) return;
+			try { callback(GetPlantContext(thePlant), new ModDrawContext(theGraphics, thePlant.mBoard, def.OwnerId, thePlant)); }
+			catch (Exception ex) { LogBehaviourError("Plant.DrawCallbackOverlay", ex); }
+		}
+
+		/// <summary>僵尸自定义渲染：返回 true 表示原型使用 Empty 空模板，调用方应跳过原版僵尸绘制（含阴影）。</summary>
+		internal static bool DispatchZombieDraw(Zombie theZombie, Graphics theGraphics, bool theShadowPass)
+		{
+			if (theZombie == null || theGraphics == null || theZombie.mModZombieDefId <= 0) return false;
+			ModZombieArchetypeDefinition def;
+			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || !def.IsActive) return false;
+			bool empty = GetZombieEffectiveBaseType(theZombie.mModZombieDefId) == ModEmptyType.Value;
+			if (!empty && theShadowPass) return false;
+			if (!empty && def.DrawCallback == null) return false;
+			if (empty && !theShadowPass && def.DrawCallback != null)
+			{
+				try { def.DrawCallback(GetZombieContext(theZombie), new ModDrawContext(theGraphics, theZombie.mBoard, def.OwnerId, theZombie)); }
+				catch (Exception ex) { LogBehaviourError("Zombie.DrawCallback", ex); }
+			}
+			return empty;
+		}
+
+		/// <summary>非空僵尸外观的额外渲染回调（在默认僵尸本体/护具绘制之后、清除裁剪矩形之前调用）。</summary>
+		internal static void DispatchZombieOverlayDraw(Zombie theZombie, Graphics theGraphics)
+		{
+			if (theZombie == null || theGraphics == null || theZombie.mModZombieDefId <= 0) return;
+			ModZombieArchetypeDefinition def;
+			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || !def.IsActive || def.DrawCallback == null) return;
+			if (GetZombieEffectiveBaseType(theZombie.mModZombieDefId) == ModEmptyType.Value) return;
+			try { def.DrawCallback(GetZombieContext(theZombie), new ModDrawContext(theGraphics, theZombie.mBoard, def.OwnerId, theZombie)); }
+			catch (Exception ex) { LogBehaviourError("Zombie.DrawCallbackOverlay", ex); }
+		}
+
 		/// <summary>僵尸受伤前分发：行为可改伤害/标志；返回 true 取消整次受伤。</summary>
 		internal static bool DispatchZombieTakeDamage(Zombie theZombie, ref int theDamage, ref uint theDamageFlags)
 		{
-			if (theZombie == null || theZombie.mModZombieDefId <= 0) return false;
+			if (theZombie == null) return false;
+			if (theZombie.mModZombieDefId <= 0)
+			{
+				ModZombieBehaviour vanilla = ModVanillaObjectApi.ZombieFor((int)theZombie.mZombieType);
+				if (vanilla == null) return false;
+				try { return vanilla.OnTakeDamage(GetZombieContext(theZombie), ref theDamage, ref theDamageFlags); }
+				catch (Exception ex) { LogBehaviourError("VanillaZombieBehaviour.OnTakeDamage", ex); return false; }
+			}
 			ModZombieArchetypeDefinition def;
-			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || def.Behaviour == null) return false;
-			try
+			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || !def.IsActive) return false;
+			if (def.TakeDamageCallback != null)
 			{
-				return def.Behaviour.OnTakeDamage(GetZombieContext(theZombie), ref theDamage, ref theDamageFlags);
+				try { if (def.TakeDamageCallback(GetZombieContext(theZombie), ref theDamage, ref theDamageFlags)) return true; }
+				catch (Exception ex) { LogBehaviourError("Zombie.TakeDamageCallback", ex); }
 			}
-			catch (Exception ex)
+			ModZombieBehaviour effectiveDamageBehaviour = ResolveZombieBehaviour(def);
+			if (effectiveDamageBehaviour != null)
 			{
-				LogBehaviourError("ZombieBehaviour.OnTakeDamage", ex);
-				return false;
+				try { return effectiveDamageBehaviour.OnTakeDamage(GetZombieContext(theZombie), ref theDamage, ref theDamageFlags); }
+				catch (Exception ex)
+				{
+					LogBehaviourError("ZombieBehaviour.OnTakeDamage", ex);
+					return false;
+				}
 			}
+			return false;
 		}
 
 		internal static void DispatchZombieDeath(Zombie theZombie)
 		{
-			if (theZombie == null || theZombie.mModZombieDefId <= 0) return;
+			if (theZombie == null) return;
+			if (theZombie.mModZombieDefId <= 0)
+			{
+				ModZombieBehaviour vanilla = ModVanillaObjectApi.ZombieFor((int)theZombie.mZombieType);
+				if (vanilla != null) { try { vanilla.OnDeath(GetZombieContext(theZombie)); } catch (Exception ex) { LogBehaviourError("VanillaZombieBehaviour.OnDeath", ex); } }
+				return;
+			}
 			ModZombieArchetypeDefinition def;
-			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || def.Behaviour == null) return;
-			try { def.Behaviour.OnDeath(GetZombieContext(theZombie)); }
-			catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnDeath", ex); }
+			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || !def.IsActive) return;
+			ModZombieBehaviour effectiveDeathBehaviour = ResolveZombieBehaviour(def);
+			if (effectiveDeathBehaviour != null)
+			{
+				try { effectiveDeathBehaviour.OnDeath(GetZombieContext(theZombie)); }
+				catch (Exception ex) { LogBehaviourError("ZombieBehaviour.OnDeath", ex); }
+			}
+			if (def.DeathCallback != null)
+			{
+				try { def.DeathCallback(GetZombieContext(theZombie)); }
+				catch (Exception ex) { LogBehaviourError("Zombie.DeathCallback", ex); }
+			}
 		}
 
 		internal static void DispatchPlantDie(Plant thePlant)
 		{
-			if (thePlant == null || sForms.Count == 0) return;
-			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return;
+			if (thePlant == null) return;
+			if (sForms.Count == 0 || !IsPlantFormsEnabled((int)thePlant.mSeedType))
+			{
+				ModPlantBehaviour vanilla = ModVanillaObjectApi.PlantFor((int)thePlant.mSeedType);
+				if (vanilla != null) { try { vanilla.OnDie(GetPlantContext(thePlant)); } catch (Exception ex) { LogBehaviourError("VanillaPlantBehaviour.OnDie", ex); } }
+				return;
+			}
 			ModPlantFormDefinition[] forms;
-			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return;
+			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0)
+			{
+				ModPlantBehaviour vanilla = ModVanillaObjectApi.PlantFor((int)thePlant.mSeedType);
+				if (vanilla != null) { try { vanilla.OnDie(GetPlantContext(thePlant)); } catch (Exception ex) { LogBehaviourError("VanillaPlantBehaviour.OnDie", ex); } }
+				return;
+			}
 			int idx = thePlant.mModFormIndex;
 			if (idx < 0 || idx >= forms.Length) idx = 0;
 			ModPlantFormDefinition form = forms[idx];
-			if (form == null || form.Behaviour == null) return;
-			try { form.Behaviour.OnDie(GetPlantContext(thePlant)); }
-			catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnDie", ex); }
+			if (form == null) return;
+			if (form.Behaviour != null)
+			{
+				try { form.Behaviour.OnDie(GetPlantContext(thePlant)); }
+				catch (Exception ex) { LogBehaviourError("PlantBehaviour.OnDie", ex); }
+			}
+			if (form.DieCallback != null)
+			{
+				try { form.DieCallback(GetPlantContext(thePlant)); }
+				catch (Exception ex) { LogBehaviourError("Plant.DieCallback", ex); }
+			}
 		}
 
 		internal static void DispatchProjectileInitialize(Projectile theProjectile)
 		{
 			if (theProjectile == null) return;
 			ModProjectileDefinition def;
-			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null) return;
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || !def.IsActive)
+			{
+				ModProjectileBehaviour vanilla = ModVanillaObjectApi.ProjectileFor((int)theProjectile.mProjectileType);
+				if (vanilla != null)
+				{
+					ModProjectileContext vctx = GetProjectileContext(theProjectile);
+					vctx.mOriginX = theProjectile.mPosX; vctx.mOriginY = theProjectile.mPosY; vctx.mOriginZ = theProjectile.mPosZ;
+					try { vanilla.OnInitialize(vctx); } catch (Exception ex) { LogBehaviourError("VanillaProjectileBehaviour.OnInitialize", ex); }
+				}
+				return;
+			}
+			// 类定义上的 IgnoreZombieRow 只作为新实例的默认值；此后每枚子弹独立保存/修改。
+			theProjectile.mIgnoreZombieRowCollision = def.IgnoreZombieRow;
 			if (def.Lobbed) InitializeProjectileLob(theProjectile, def);
 			if (def.InitialRotationDegrees != 0f || def.SpinDegreesPerTick != 0f)
 			{
@@ -2060,6 +2478,11 @@ internal static void TickZombie(Zombie theZombie)
 			{
 				try { def.Behaviour.OnInitialize(initCtx); }
 				catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnInitialize", ex); }
+			}
+			if (def.InitializeCallback != null)
+			{
+				try { def.InitializeCallback(initCtx); }
+				catch (Exception ex) { LogBehaviourError("Projectile.InitializeCallback", ex); }
 			}
 		}
 
@@ -2149,40 +2572,92 @@ internal static void TickZombie(Zombie theZombie)
 		{
 			if (theProjectile == null) return;
 			ModProjectileDefinition def;
-			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.Behaviour == null) return;
-			try { def.Behaviour.OnUpdate(GetProjectileContext(theProjectile)); }
-			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnUpdate", ex); }
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || !def.IsActive)
+			{
+				ModProjectileBehaviour vanilla = ModVanillaObjectApi.ProjectileFor((int)theProjectile.mProjectileType);
+				if (vanilla != null) { try { vanilla.OnUpdate(GetProjectileContext(theProjectile)); } catch (Exception ex) { LogBehaviourError("VanillaProjectileBehaviour.OnUpdate", ex); } }
+				return;
+			}
+			ModProjectileContext updateCtx = GetProjectileContext(theProjectile);
+			if (def.Behaviour != null)
+			{
+				try { def.Behaviour.OnUpdate(updateCtx); }
+				catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnUpdate", ex); }
+			}
+			if (def.UpdateCallback != null)
+			{
+				try { def.UpdateCallback(updateCtx); }
+				catch (Exception ex) { LogBehaviourError("Projectile.UpdateCallback", ex); }
+			}
 		}
 
 		internal static void DispatchProjectileImpact(Projectile theProjectile, Zombie theTarget, ref int theDamage)
 		{
 			if (theProjectile == null) return;
 			ModProjectileDefinition def;
-			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.Behaviour == null) return;
-			try
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || !def.IsActive)
 			{
-				ModZombieContext targetCtx = theTarget != null ? GetZombieContext(theTarget) : null;
-				def.Behaviour.OnImpact(GetProjectileContext(theProjectile), targetCtx, ref theDamage);
+				ModProjectileBehaviour vanilla = ModVanillaObjectApi.ProjectileFor((int)theProjectile.mProjectileType);
+				if (vanilla != null) { try { vanilla.OnImpact(GetProjectileContext(theProjectile), theTarget != null ? GetZombieContext(theTarget) : null, ref theDamage); } catch (Exception ex) { LogBehaviourError("VanillaProjectileBehaviour.OnImpact", ex); } }
+				return;
 			}
-			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnImpact", ex); }
+			ModZombieContext targetCtx = theTarget != null ? GetZombieContext(theTarget) : null;
+			if (def.Behaviour != null)
+			{
+				try { def.Behaviour.OnImpact(GetProjectileContext(theProjectile), targetCtx, ref theDamage); }
+				catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnImpact", ex); }
+			}
+			if (def.ImpactCallback != null)
+			{
+				try { def.ImpactCallback(GetProjectileContext(theProjectile), targetCtx, ref theDamage); }
+				catch (Exception ex) { LogBehaviourError("Projectile.ImpactCallback", ex); }
+			}
 		}
 
 		internal static void DispatchProjectilePlantHit(Projectile theProjectile, Plant thePlant, ref int theDamage)
 		{
 			if (theProjectile == null || thePlant == null) return;
 			ModProjectileDefinition def;
-			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.Behaviour == null) return;
-			try { def.Behaviour.OnPlantHit(GetProjectileContext(theProjectile), GetPlantContext(thePlant), ref theDamage); }
-			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnPlantHit", ex); }
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || !def.IsActive)
+			{
+				ModProjectileBehaviour vanilla = ModVanillaObjectApi.ProjectileFor((int)theProjectile.mProjectileType);
+				if (vanilla != null) { try { vanilla.OnPlantHit(GetProjectileContext(theProjectile), GetPlantContext(thePlant), ref theDamage); } catch (Exception ex) { LogBehaviourError("VanillaProjectileBehaviour.OnPlantHit", ex); } }
+				return;
+			}
+			ModPlantContext plantCtx = GetPlantContext(thePlant);
+			if (def.Behaviour != null)
+			{
+				try { def.Behaviour.OnPlantHit(GetProjectileContext(theProjectile), plantCtx, ref theDamage); }
+				catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnPlantHit", ex); }
+			}
+			if (def.PlantHitCallback != null)
+			{
+				try { def.PlantHitCallback(GetProjectileContext(theProjectile), plantCtx, ref theDamage); }
+				catch (Exception ex) { LogBehaviourError("Projectile.PlantHitCallback", ex); }
+			}
 		}
 
 		internal static void DispatchProjectileDie(Projectile theProjectile)
 		{
 			if (theProjectile == null) return;
 			ModProjectileDefinition def;
-			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || def.Behaviour == null) return;
-			try { def.Behaviour.OnDie(GetProjectileContext(theProjectile)); }
-			catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnDie", ex); }
+			if (!sProjectiles.TryGetValue((int)theProjectile.mProjectileType, out def) || def == null || !def.IsActive)
+			{
+				ModProjectileBehaviour vanilla = ModVanillaObjectApi.ProjectileFor((int)theProjectile.mProjectileType);
+				if (vanilla != null) { try { vanilla.OnDie(GetProjectileContext(theProjectile)); } catch (Exception ex) { LogBehaviourError("VanillaProjectileBehaviour.OnDie", ex); } }
+				return;
+			}
+			ModProjectileContext dieCtx = GetProjectileContext(theProjectile);
+			if (def.Behaviour != null)
+			{
+				try { def.Behaviour.OnDie(dieCtx); }
+				catch (Exception ex) { LogBehaviourError("ProjectileBehaviour.OnDie", ex); }
+			}
+			if (def.DieCallback != null)
+			{
+				try { def.DieCallback(dieCtx); }
+				catch (Exception ex) { LogBehaviourError("Projectile.DieCallback", ex); }
+			}
 		}
 	}
 }

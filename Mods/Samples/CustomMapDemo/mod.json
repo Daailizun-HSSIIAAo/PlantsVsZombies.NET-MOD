@@ -1,0 +1,10 @@
+{
+  "id": "custom_map_demo",
+  "name": "自定义地图注册表示例",
+  "version": "1.0.0",
+  "assembly": "CustomMapDemoMod.dll",
+  "order": 21,
+  "author": "PlantsVsZombies.NET 示例",
+  "dependencies": [],
+  "description": "用 ModMapRegistry 注册两张可玩地图：9×6 标准泳池与 7×5 屋顶。入口：MOD 功能菜单中的两张“自定义地图”。"
+}

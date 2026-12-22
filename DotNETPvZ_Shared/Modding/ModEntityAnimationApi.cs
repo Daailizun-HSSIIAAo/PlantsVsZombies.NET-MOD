@@ -45,6 +45,17 @@ namespace Lawn.Modding
 		// 保存原版附件（如挂在 anim_head1 的植物头）声明的偏移/镜像/旋转，并在僵尸每帧更新时强制写回附件 offset。
 		// 读档重建或重动画状态恢复可能把 offset 重置为单位矩阵/仅平移，导致植物头失去 ScaleX=-1 镜像而朝右；逐帧写回可保证朝向和位置稳定。
 		private static readonly ConditionalWeakTable<Reanimation, Dictionary<string, AttachmentTransformSpec>> sAttachmentTransforms = new ConditionalWeakTable<Reanimation, Dictionary<string, AttachmentTransformSpec>>();
+		private static readonly ConditionalWeakTable<Reanimation, Dictionary<string, SexyColor>> sAttachmentColors = new ConditionalWeakTable<Reanimation, Dictionary<string, SexyColor>>();
+		private static readonly ConditionalWeakTable<Reanimation, Dictionary<string, SexyColor>> sAttachmentTemporaryColors = new ConditionalWeakTable<Reanimation, Dictionary<string, SexyColor>>();
+		/// <summary>父重动画回池/复用前失效其 MOD 附件变换、持久/临时着色缓存，避免旧状态污染新动画。</summary>
+		internal static void InvalidateParentRuntime(Reanimation parent)
+		{
+			if (parent == null) return;
+			try { sAttachmentTransforms.Remove(parent); } catch { }
+			try { sAttachmentColors.Remove(parent); } catch { }
+			try { sAttachmentTemporaryColors.Remove(parent); } catch { }
+			try { ModAnimTrackApi.ForgetParentHighlight(parent); } catch { }
+		}
 
 		internal static void EnforceAttachmentTransforms(object entity)
 		{
@@ -53,8 +64,10 @@ namespace Lawn.Modding
 				Reanimation parent;
 				if (!TryGetPrimaryAnimation(entity, out parent) || parent == null || parent.mTrackInstances == null) return;
 				Dictionary<string, AttachmentTransformSpec> specs;
-				if (!sAttachmentTransforms.TryGetValue(parent, out specs) || specs == null) return;
-				foreach (KeyValuePair<string, AttachmentTransformSpec> kv in specs)
+				Dictionary<string, SexyColor> colors;
+				sAttachmentTransforms.TryGetValue(parent, out specs);
+				sAttachmentColors.TryGetValue(parent, out colors);
+				if (specs != null) foreach (KeyValuePair<string, AttachmentTransformSpec> kv in specs)
 				{
 					Attachment attachment = null;
 					ReanimatorTrackInstance ti = parent.GetTrackInstanceByName(kv.Key);
@@ -69,6 +82,8 @@ namespace Lawn.Modding
 						// 仅对仍挂在本轨道的原版附件写回变换；自定义附件由 ModReanimRegistry 自己维护矩阵。
 						if (!(effect.mEffectID is Reanimation)) continue;
 						TodCommon.TodScaleRotateTransformMatrix(ref effect.mOffset.mMatrix, spec.OffsetX, spec.OffsetY, spec.RotationRadians, spec.ScaleX, spec.ScaleY);
+						SexyColor wantedColor;
+						if (colors != null && colors.TryGetValue(kv.Key, out wantedColor)) ((Reanimation)effect.mEffectID).mColorOverride = wantedColor;
 					}
 					// 立即把刚写回的 offset 与父轨道当前矩阵合成到子重动画 mOverlayMatrix；
 					// 预览/暂停界面不一定再跑父重动画 Update，若只改 offset 会继续用旧的未镜像矩阵朝右。
@@ -76,6 +91,26 @@ namespace Lawn.Modding
 					SexyTransform2D parentOverlay;
 					parent.GetAttachmentOverlayMatrix(trackIndex, out parentOverlay);
 					attachment.SetMatrix(ref parentOverlay);
+				}
+				// 自定义重动画附件可能没有登记变换（由 ModReanimRegistry 维护矩阵），但仍需支持临时高亮着色。
+				if (colors != null) foreach (KeyValuePair<string, SexyColor> ck in colors)
+				{
+					ReanimatorTrackInstance cti = parent.GetTrackInstanceByName(ck.Key);
+					Attachment cAttachment = cti != null ? cti.mAttachmentID : null;
+					if (cAttachment == null || cAttachment.mEffectArray == null) continue;
+					int cCount = Math.Min(cAttachment.mNumEffects, cAttachment.mEffectArray.Length);
+					for (int ci = 0; ci < cCount; ci++)
+					{
+						AttachEffect ce = cAttachment.mEffectArray[ci];
+						if (ce != null && ce.mEffectType == EffectType.EFFECT_REANIM && ce.mEffectID is Reanimation) ((Reanimation)ce.mEffectID).mColorOverride = ck.Value;
+					}
+				}
+				Dictionary<string, SexyColor> temporary;
+				if (sAttachmentTemporaryColors.TryGetValue(parent, out temporary) && temporary != null) foreach (KeyValuePair<string, SexyColor> tk in temporary)
+				{
+					ReanimatorTrackInstance tti = parent.GetTrackInstanceByName(tk.Key);
+					Reanimation childAnim = tti != null && tti.mAttachmentID != null ? GlobalMembersAttachment.FindReanimAttachment(tti.mAttachmentID) : null;
+					if (childAnim != null) childAnim.mColorOverride = tk.Value;
 				}
 			}
 			catch { }
@@ -199,6 +234,7 @@ namespace Lawn.Modding
 				}
 				anim.ReanimationReplaceDefinition(def, original, token);
 				try { sAttachmentTransforms.Remove(anim); } catch { }
+				try { sAttachmentColors.Remove(anim); } catch { }
 				if (z != null)
 				{
 					// 新轨道实例默认都在渲染组0；不重套 SetupReanimLayers 会把原版 REANIM_ZOMBIE 里默认隐藏的路障/铁桶/黄油/旗手等图层全部露出来。
@@ -409,6 +445,96 @@ namespace Lawn.Modding
 				return true;
 			}
 			catch (Exception ex) { Log("SetAttachmentTrackPrefixRenderGroup", ex.Message); return false; }
+		}
+
+		/// <summary>
+		/// 运行时实时修改挂点附件（如植物头）的偏移/旋转/缩放：立即写回 AttachEffect.mOffset 并刷新子重动画 mOverlayMatrix，同时登记为后续每帧强制维护的变换。
+		/// 可用于可视化调参工具实时拖动头部；之后新刷出的僵尸仍读取定义里的 Animations 数值。
+		/// </summary>
+		public static bool SetAttachmentTransform(object entity, string parentTrack, float offsetX, float offsetY, float rotationDegrees = 0f, float scaleX = 1f, float scaleY = 1f)
+		{
+			try
+			{
+				if (entity == null || string.IsNullOrWhiteSpace(parentTrack)) return false;
+				Reanimation parent;
+				if (!TryGetPrimaryAnimation(entity, out parent) || parent == null) return false;
+				string trackName = parentTrack.Trim();
+				if (!parent.TrackExists(trackName)) return false;
+				ReanimatorTrackInstance ti = parent.GetTrackInstanceByName(trackName);
+				if (ti == null || ti.mAttachmentID == null) return false;
+				Attachment attachment = ti.mAttachmentID;
+				float rot = (Finite(rotationDegrees) ? rotationDegrees : 0f) * (float)Math.PI / 180f;
+				float sx = Finite(scaleX) && Math.Abs(scaleX) > 0.0001f ? scaleX : 1f;
+				float sy = Finite(scaleY) && Math.Abs(scaleY) > 0.0001f ? scaleY : 1f;
+				bool any = false;
+				int count = Math.Min(attachment.mNumEffects, attachment.mEffectArray.Length);
+				for (int i = 0; i < count; i++)
+				{
+					AttachEffect effect = attachment.mEffectArray[i];
+					if (effect == null || effect.mEffectType != EffectType.EFFECT_REANIM) continue;
+					TodCommon.TodScaleRotateTransformMatrix(ref effect.mOffset.mMatrix, offsetX, offsetY, rot, sx, sy);
+					any = true;
+				}
+				if (!any) return false;
+				Dictionary<string, AttachmentTransformSpec> specs = sAttachmentTransforms.GetOrCreateValue(parent);
+				specs[trackName.ToLowerInvariant()] = new AttachmentTransformSpec { OffsetX = offsetX, OffsetY = offsetY, ScaleX = sx, ScaleY = sy, RotationRadians = rot };
+				SexyTransform2D parentOverlay;
+				parent.GetAttachmentOverlayMatrix(parent.FindTrackIndex(trackName), out parentOverlay);
+				attachment.SetMatrix(ref parentOverlay);
+				return true;
+			}
+			catch (Exception ex) { Log("SetAttachmentTransform", ex.Message); return false; }
+		}
+
+		/// <summary>设置挂点附件重动画的整体着色（如选中部位短暂渲染为黑色高亮）；传白色恢复。只影响指定附件子重动画。</summary>
+		public static bool SetAttachmentColor(object entity, string parentTrack, SexyColor color)
+		{
+			try
+			{
+				Reanimation child = GetAttachmentOnTrack(entity, parentTrack);
+				if (child == null || child.mDead) return false;
+				child.mColorOverride = color;
+				Reanimation parent;
+				if (TryGetPrimaryAnimation(entity, out parent) && parent != null)
+				{
+					Dictionary<string, SexyColor> colors = sAttachmentColors.GetOrCreateValue(parent);
+					colors[parentTrack.Trim().ToLowerInvariant()] = color;
+				}
+				return true;
+			}
+			catch (Exception ex) { Log("SetAttachmentColor", ex.Message); return false; }
+		}
+
+		/// <summary>纯临时叠加着色（例如部件高亮）：仅覆盖当前显示，不改写持久附件颜色表；清除后父动画颜色可继续传下来。</summary>
+		internal static bool SetAttachmentTemporaryColor(object entity, string parentTrack, SexyColor color)
+		{
+			try
+			{
+				Reanimation child = GetAttachmentOnTrack(entity, parentTrack);
+				Reanimation parent;
+				if (child == null || child.mDead || !TryGetPrimaryAnimation(entity, out parent) || parent == null) return false;
+				child.mColorOverride = color;
+				sAttachmentTemporaryColors.GetOrCreateValue(parent)[parentTrack.Trim().ToLowerInvariant()] = color;
+				return true;
+			}
+			catch (Exception ex) { Log("SetAttachmentTemporaryColor", ex.Message); return false; }
+		}
+
+		internal static void ClearAttachmentTemporaryColor(object entity, string parentTrack)
+		{
+			if (string.IsNullOrEmpty(parentTrack)) return;
+			Reanimation parent;
+			if (!TryGetPrimaryAnimation(entity, out parent) || parent == null) return;
+			Dictionary<string, SexyColor> temporary;
+			if (sAttachmentTemporaryColors.TryGetValue(parent, out temporary) && temporary != null) temporary.Remove(parentTrack.Trim().ToLowerInvariant());
+			string key = parentTrack.Trim().ToLowerInvariant();
+			Reanimation attached = GetAttachmentOnTrack(entity, parentTrack);
+			if (attached != null)
+			{
+				Dictionary<string, SexyColor> persistent;
+				SexyColor restored;
+				attached.mColorOverride = sAttachmentColors.TryGetValue(parent, out persistent) && persistent != null && persistent.TryGetValue(key, out restored) ? restored : new SexyColor(255, 255, 255);
+			}
 		}
 
 		public static bool TryGetAttachmentWorldPoint(object entity, string parentTrack, float localX, float localY, out float worldX, out float worldY)

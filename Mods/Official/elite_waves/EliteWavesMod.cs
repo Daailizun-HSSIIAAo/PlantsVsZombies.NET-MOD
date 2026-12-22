@@ -280,7 +280,7 @@ namespace EliteWaves
 			EliteWavesLog.Info("[" + theStage + "] 允许池解析: mode=" + ((GameMode)theGameMode) + " level=" + level + " custom=" + (customId ?? "-") + " zombiePointsMult=" + zombiePointsMult + " elitePointsMult=" + elitePointsMult + " effectiveEliteMult=" + effectiveEliteMult + " pointsOwner=" + (pointsOwner ?? "-") + " spawnOverride=" + spawnOverride + " spawnOwner=" + (spawnOverrideOwner ?? "-") + " levelOverride=" + levelOverride + " configMatched=" + configMatched + " codeMatched=" + codeMatched + " ids=" + ids.Count + " resolved=" + sPool.Count + (sb.Length > 0 ? " -> " + sb : ""));
 		}
 
-		/// <summary>选卡界面预告：使用系统2机制（1/N 概率按当前配置，命中后按 1/生效精英点数权重）从本关允许池选一个与基础原型匹配的精英用于展示，不改动实际出怪状态。</summary>
+		/// <summary>选卡界面预告：使用系统2机制（1/N 概率，命中后按 注册权重/生效精英点数）从本关允许池选一个与基础原型匹配的精英用于展示，不改动实际出怪状态。</summary>
 		private static int PreviewResolveElite(object theBoard, int theZombieType, int theGridX, int theGridY)
 		{
 			if (theBoard == null) return 0;
@@ -356,7 +356,8 @@ namespace EliteWaves
 			int budget = (int)Math.Floor(exactBudget + 1e-9);
 			sEliteBudgetCarry = exactBudget - budget;
 			if (sEliteBudgetCarry < 0.0) sEliteBudgetCarry = 0.0;
-			int[] plan = ModWaveApi.GetWaveZombiePlan(sBoard, wave);
+			// 已被自定义波次预算选怪确定为具体 MOD 原型的槽位不参与原版精英再转化，避免浪费系统1精英预算/队列。
+			int[] plan = ModWaveApi.GetWaveVanillaZombiePlan(sBoard, wave);
 			bool unlimited = GetUnlimited();
 			EliteWavesWavePlan result = EliteWavesSystem1.PlanWave(sPool, plan, budget, unlimited, NextUnit);
 			sCurrentPlan = result;
@@ -383,6 +384,8 @@ namespace EliteWaves
 		{
 			if (sBoard == null || e == null || e.Zombie == null || e.Board == null || !object.ReferenceEquals(e.Board, sBoard)) return;
 			if (sEffective == EliteWavesEffective.Disabled) return;
+			// 波次规划阶段已经选定具体 MOD 原型（基础新僵尸或预定精英形态）：不再由精英系统重复转化。
+			if (ModWaveApi.IsPreselectedEliteWaveZombie(e.Zombie)) return;
 			if (sEffective == EliteWavesEffective.System2)
 			{
 				ApplySystem2ToZombie(e, "[系统2 命中]", "[系统2]");

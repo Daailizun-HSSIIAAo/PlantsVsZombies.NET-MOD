@@ -15,6 +15,7 @@ namespace Lawn.Modding
 		private static readonly Dictionary<string, int> sCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 		private static readonly List<string> sPending = new List<string>();
 		private static bool sLoading;
+		internal static string LogDirectoryOverride;
 
 		internal static void BeginLoad()
 		{
@@ -23,7 +24,13 @@ namespace Lawn.Modding
 
 		internal static void EndLoad()
 		{
-			lock (sGate) { sLoading = false; }
+			// 与 Log 的入队/直接落盘判定使用同一把锁：先标记加载结束再原子排空剩余队列，消除 WriteLog 与 EndLoad 之间的丢失窗口。
+			lock (sGate)
+			{
+				sLoading = false;
+				for (int i = 0; i < sPending.Count; i++) { try { File.AppendAllText(LogPath, sPending[i] + "\r\n"); } catch { } }
+				sPending.Clear();
+			}
 		}
 
 		internal static void TakePending(StringBuilder theSink)
@@ -32,6 +39,17 @@ namespace Lawn.Modding
 			{
 				for (int i = 0; i < sPending.Count; i++) theSink.Append(sPending[i]).Append("\r\n");
 				sPending.Clear();
+			}
+		}
+		/// <summary>与 Log 共用写锁：一次持锁完成 pending 排空和整文件重写，后台诊断不会落在 TakePending 与 WriteAllText 之间再被覆盖。</summary>
+		internal static void WriteLoadLog(string thePath, string theHeader)
+		{
+			lock (sGate)
+			{
+				StringBuilder sb = new StringBuilder(theHeader ?? string.Empty);
+				for (int i = 0; i < sPending.Count; i++) sb.Append(sPending[i]).Append("\r\n");
+				sPending.Clear();
+				File.WriteAllText(thePath, sb.ToString());
 			}
 		}
 
@@ -70,7 +88,7 @@ namespace Lawn.Modding
 
 		private static string LogPath
 		{
-			get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ModLoader.LogFileName); }
+			get { return Path.Combine(!string.IsNullOrEmpty(LogDirectoryOverride) ? LogDirectoryOverride : AppDomain.CurrentDomain.BaseDirectory, ModLoader.LogFileName); }
 		}
 	}
 }

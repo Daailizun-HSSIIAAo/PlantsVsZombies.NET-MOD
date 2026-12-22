@@ -26,7 +26,9 @@ namespace Lawn.Modding
 			{
 				if (value < 0) value = 0;
 				sExtraSeedSlots = value;
+				ModOwnedRuntimeSettings.SetExtraSlots(value, System.Reflection.Assembly.GetCallingAssembly());
 			}
 		}
+		internal static void RestoreOwnedExtraSlots(int v) { sExtraSeedSlots = v; }
 	}
 }

@@ -310,6 +310,19 @@ namespace Lawn.Modding
 					}
 				}
 				List<SavedContentId> contentItems = CollectContentManifest();
+				// 内容命名空间表与 Board/Entity/Sys 共用同一真实字节预算；优先保住棋盘状态，超限时从表尾裁剪旧映射。
+				for (int ci = 0; ci < contentItems.Count; ci++)
+				{
+					string cname = contentItems[ci].NamespacedId ?? string.Empty;
+					payloadBytes += 16 + Utf8Bytes(cname);
+				}
+				while (contentItems.Count > 0 && payloadBytes > MaxSectionPayloadBytes)
+				{
+					SavedContentId last = contentItems[contentItems.Count - 1];
+					payloadBytes -= 16 + Utf8Bytes(last.NamespacedId ?? string.Empty);
+					contentItems.RemoveAt(contentItems.Count - 1);
+					Log("保存时裁剪内容映射以维持 MOD 段预算");
+				}
 				List<SavedArmorState> armorItems = new List<SavedArmorState>();
 				if (theBoard.mZombies != null)
 				{
@@ -496,8 +509,9 @@ namespace Lawn.Modding
 						item.EntityId = r.ReadInt32(); item.FieldIndex = r.ReadInt32(); item.Value = r.ReadInt32();
 						result.SysItems.Add(item);
 					}
-					if (version >= 2 && ms.Position < ms.Length)
+					if (version >= 2)
 					{
+						if (ms.Length - ms.Position < 4) throw new InvalidDataException("v2+ MOD 段缺少必备 contentCount 块");
 						int contentCount = r.ReadInt32();
 						ValidateCount(contentCount, "contentCount");
 						for (int i = 0; i < contentCount; i++)
@@ -507,8 +521,9 @@ namespace Lawn.Modding
 							result.ContentItems.Add(item);
 						}
 					}
-					if (version >= 3 && ms.Position < ms.Length)
+					if (version >= 3)
 					{
+						if (ms.Length - ms.Position < 4) throw new InvalidDataException("v3 MOD 段缺少必备 armorCount 块");
 						int armorCount = r.ReadInt32();
 						ValidateCount(armorCount, "armorCount");
 						for (int i = 0; i < armorCount; i++)
@@ -522,6 +537,7 @@ namespace Lawn.Modding
 							result.ArmorItems.Add(item);
 						}
 					}
+					if (ms.Position != ms.Length) throw new InvalidDataException("MOD 数据段存在未消费或越界尾字节: position=" + ms.Position + " length=" + ms.Length);
 				}
 				result.HadSection = true;
 				return result;
@@ -563,10 +579,13 @@ namespace Lawn.Modding
 		internal static void RemapLoadedContent(Board theBoard, ModSaveLoadedData theData)
 		{
 			if (theBoard == null || theData == null || theData.ContentItems.Count == 0) return;
+			string contentConflict = null;
 			try
 			{
 				Dictionary<int, int>[] maps = new Dictionary<int, int>[] { new Dictionary<int, int>(), new Dictionary<int, int>(), new Dictionary<int, int>() };
 				Dictionary<int, Dictionary<int, int>> formMaps = new Dictionary<int, Dictionary<int, int>>();
+				Dictionary<int, Dictionary<int, string>> missingForms = new Dictionary<int, Dictionary<int, string>>();
+				Dictionary<int, string>[] missingByKind = new Dictionary<int, string>[] { new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>() };
 				for (int i = 0; i < theData.ContentItems.Count; i++)
 				{
 					SavedContentId item = theData.ContentItems[i];
@@ -576,7 +595,7 @@ namespace Lawn.Modding
 						int newId = -1;
 						bool ok = item.Kind == 0 ? ModContentRegistry.TryGetPlantSeedTypeById(item.NamespacedId, out newId) : item.Kind == 1 ? ModContentRegistry.TryGetProjectileTypeById(item.NamespacedId, out newId) : ModContentRegistry.TryGetZombieArchetypeId(item.NamespacedId, out newId);
 						if (ok) maps[item.Kind][item.TypeId] = newId;
-						else Log("读档内容映射：当前未加载 " + item.NamespacedId + "（保留旧数字 " + item.TypeId + "）");
+						else { missingByKind[item.Kind][item.TypeId] = item.NamespacedId; Log("读档内容映射：当前未加载 " + item.NamespacedId + "（旧数字 " + item.TypeId + "）"); }
 					}
 					else if (item.Kind == 3)
 					{
@@ -590,7 +609,7 @@ namespace Lawn.Modding
 							if (!formMaps.TryGetValue(item.TypeId, out fm)) { fm = new Dictionary<int, int>(); formMaps[item.TypeId] = fm; }
 							fm[item.SubId] = newFormIndex;
 						}
-						else Log("读档形态映射：当前未找到 " + item.NamespacedId + "（保留旧索引 " + item.SubId + "）");
+						else { Dictionary<int, string> mf; if (!missingForms.TryGetValue(item.TypeId, out mf)) { mf = new Dictionary<int, string>(); missingForms[item.TypeId] = mf; } mf[item.SubId] = item.NamespacedId; Log("读档形态映射：当前未找到 " + item.NamespacedId + "（旧索引 " + item.SubId + "）"); }
 					}
 				}
 				Dictionary<int, int> plantOldSeeds = new Dictionary<int, int>();
@@ -599,9 +618,11 @@ namespace Lawn.Modding
 					if (plant == null) continue;
 					int oldSeed = (int)plant.mSeedType;
 					plantOldSeeds[plant.ModSaveId] = oldSeed;
+					if (!maps[0].ContainsKey(oldSeed) && missingByKind[0].ContainsKey(oldSeed) && IsNumericSlotReused(0, oldSeed, missingByKind[0][oldSeed])) { contentConflict = "读档冲突：缺失植物 " + missingByKind[0][oldSeed] + " 的旧 SeedType=" + oldSeed + " 已被其他内容占用"; break; }
 					int newSeed = MapId(maps[0], oldSeed);
 					plant.mSeedType = (SeedType)newSeed;
 					Dictionary<int, int> fm;
+					if (HasMissingFormCollision(oldSeed, newSeed, plant.mModFormIndex, formMaps, missingForms)) { contentConflict = "读档冲突：缺失形态 " + missingForms[oldSeed][plant.mModFormIndex] + " 的旧索引与当前其他形态内容重叠"; break; }
 					if (formMaps.TryGetValue(oldSeed, out fm))
 					{
 						int mappedForm;
@@ -611,11 +632,13 @@ namespace Lawn.Modding
 				foreach (Projectile projectile in theBoard.mProjectiles)
 				{
 					if (projectile == null) continue;
+					if (contentConflict == null && !maps[1].ContainsKey((int)projectile.mProjectileType) && missingByKind[1].ContainsKey((int)projectile.mProjectileType) && IsNumericSlotReused(1, (int)projectile.mProjectileType, missingByKind[1][(int)projectile.mProjectileType])) { contentConflict = "读档冲突：缺失子弹 " + missingByKind[1][(int)projectile.mProjectileType] + " 的旧 ProjectileType 已被其他内容占用"; break; }
 					projectile.mProjectileType = (ProjectileType)MapId(maps[1], (int)projectile.mProjectileType);
 				}
 				foreach (Zombie zombie in theBoard.mZombies)
 				{
 					if (zombie == null) continue;
+					if (contentConflict == null && !maps[2].ContainsKey(zombie.mModZombieDefId) && missingByKind[2].ContainsKey(zombie.mModZombieDefId) && IsNumericSlotReused(2, zombie.mModZombieDefId, missingByKind[2][zombie.mModZombieDefId])) { contentConflict = "读档冲突：缺失僵尸原型 " + missingByKind[2][zombie.mModZombieDefId] + " 的旧数字 Id 已被其他内容占用"; break; }
 					zombie.mModZombieDefId = MapId(maps[2], zombie.mModZombieDefId);
 					zombie.mModProjectileType = MapId(maps[1], zombie.mModProjectileType);
 				}
@@ -626,6 +649,7 @@ namespace Lawn.Modding
 						SeedPacket packet = theBoard.mSeedBank.mSeedPackets[i];
 						if (packet == null) continue;
 						int oldSeed = (int)packet.mPacketType;
+						if (packet.mModEntryFormIndex >= 0 && HasMissingFormCollision(oldSeed, MapId(maps[0], oldSeed), packet.mModEntryFormIndex, formMaps, missingForms)) { contentConflict = "读档冲突：缺失入口形态 " + missingForms[oldSeed][packet.mModEntryFormIndex] + " 的旧索引与当前其他形态内容重叠"; break; }
 						packet.mPacketType = (SeedType)MapId(maps[0], oldSeed);
 						Dictionary<int, int> fm;
 						if (formMaps.TryGetValue(oldSeed, out fm))
@@ -653,6 +677,27 @@ namespace Lawn.Modding
 				}
 			}
 			catch (Exception ex) { Log("内容命名空间映射异常（已忽略，继续读取）: " + ex.Message); }
+			if (contentConflict != null) throw new InvalidDataException(contentConflict + "；已中止本次读档以避免存档内容被静默解释为其他 MOD 内容。");
+		}
+
+		private static bool IsNumericSlotReused(int kind, int oldId, string missingNamespacedId)
+		{
+			string actual = null;
+			if (kind == 0) { ModPlantDefinition d = ModContentRegistry.GetPlantDefinition(oldId); actual = d != null && d.IsActive ? d.NamespacedId : null; }
+			else if (kind == 1) { ModProjectileDefinition d = ModContentRegistry.GetProjectileDefinition(oldId); actual = d != null && d.IsActive ? d.NamespacedId : null; }
+			else if (kind == 2) { ModZombieArchetypeDefinition d = ModContentRegistry.GetZombieArchetype(oldId); actual = d != null && d.IsActive ? d.NamespacedId : null; }
+			return !string.IsNullOrEmpty(actual) && !string.Equals(actual, missingNamespacedId, StringComparison.OrdinalIgnoreCase);
+		}
+
+		private static bool HasMissingFormCollision(int oldSeed, int newSeed, int oldFormIndex, Dictionary<int, Dictionary<int, int>> formMaps, Dictionary<int, Dictionary<int, string>> missingForms)
+		{
+			if (oldFormIndex < 0 || missingForms == null || formMaps == null) return false;
+			Dictionary<int, string> missing; if (!missingForms.TryGetValue(oldSeed, out missing) || missing == null || !missing.ContainsKey(oldFormIndex)) return false;
+			Dictionary<int, int> mapped; if (formMaps.TryGetValue(oldSeed, out mapped) && mapped != null && mapped.ContainsKey(oldFormIndex)) return false;
+			ModPlantFormDefinition[] current = ModContentRegistry.GetPlantForms(newSeed);
+			if (current == null || oldFormIndex >= current.Length || current[oldFormIndex] == null) return true;
+			string actualId = current[oldFormIndex].NamespacedId;
+			return !string.IsNullOrEmpty(actualId) && !string.Equals(actualId, missing[oldFormIndex], StringComparison.OrdinalIgnoreCase);
 		}
 
 		internal static void ApplyLoaded(Board theBoard, ModSaveLoadedData theData)
@@ -782,7 +827,7 @@ namespace Lawn.Modding
 							System.Collections.Generic.List<ModEntityAnimationBinding> animations = ModContentRegistry.ResolveZombieAnimations(def);
 							if (animations != null && animations.Count > 0)
 							{
-								try { ModEntityAnimationApi.ApplyBindings(z, animations, def.OwnerId); ModEntityAnimationApi.EnforceAttachmentTransforms(z); }
+								try { ModEntityAnimationApi.ApplyBindings(z, animations, ModContentRegistry.ResolveZombieAnimationOwner(def)); ModEntityAnimationApi.EnforceAttachmentTransforms(z); }
 								catch (Exception animEx) { Log("读档重施加自定义动画异常（已忽略）: " + animEx.Message); }
 							}
 							if (def.TrackRules != null && def.TrackRules.Count > 0) ModAnimTrackApi.ApplyTrackRules(z, def.TrackRules);

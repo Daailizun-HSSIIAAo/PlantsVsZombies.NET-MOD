@@ -784,7 +784,15 @@ namespace Lawn.Modding
 			{
 				try
 				{
-					((EventHandler<TEventArgs>)handlers[i]).Invoke(theSender, theArgs);
+					string eventOwner = null;
+					try
+					{
+						Type declaring = handlers[i] != null && handlers[i].Method != null ? handlers[i].Method.DeclaringType : null;
+						if (declaring != null) foreach (ModLoader.LoadedModState st in ModLoader.SnapshotLoadedStates()) if (st != null && st.Assembly == declaring.Assembly && st.Info != null) { eventOwner = st.Info.Id; break; }
+					}
+					catch { }
+					if (!string.IsNullOrEmpty(eventOwner)) { using (ModContext.Activate(new ModOwner(eventOwner, eventOwner, null))) ((EventHandler<TEventArgs>)handlers[i]).Invoke(theSender, theArgs); }
+					else ((EventHandler<TEventArgs>)handlers[i]).Invoke(theSender, theArgs);
 				}
 				catch (Exception ex)
 				{
@@ -799,18 +807,9 @@ namespace Lawn.Modding
 
 		private static void TryLogIsolated(Exception theException)
 		{
-			try
-			{
-				lock (sLogLock)
-				{
-					File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mods_log.txt"),
-						DateTime.Now + " [ModEvents] isolated subscriber exception: " + theException + "\r\n");
-				}
-			}
-			catch
-			{
-				// 日志写不进去不影响功能
-			}
+			// 复用统一诊断的有界/去重/每类别96条上限；高频每帧抛错回调不再无界同步写盘。
+			if (theException == null) return;
+			ModDiagnostics.Log("ModEvents.Isolated", theException.GetType().Name + ": " + theException.Message);
 		}
 	}
 }

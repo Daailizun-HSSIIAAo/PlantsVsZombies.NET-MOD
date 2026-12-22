@@ -75,6 +75,8 @@ int root = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefi
     Id = "nova_zombie",
     BaseZombieType = (int)ZombieType.ZOMBIE_PAIL,
     ElitePoints = 0,
+    ZombiePoints = 4,                  // 僵尸点数（普通出怪预算消耗，独立于精英点数）；普通新僵尸请显式填写
+    ZombieWeight = 1600,               // 注册默认权重：波次选怪候选项未显式填 Weight 时使用；<=0 不入池
     Behaviour = new NovaBrain(),
 });
 
@@ -83,6 +85,8 @@ int elite = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDef
     Id = "nova_elite",
     ParentArchetypeId = "nova_zombie", // 同 Owner 本地名，自动解析为 my_mod:nova_zombie
     ElitePoints = 3,
+    ZombiePoints = 0,                  // 精英形态不携带/不继承僵尸点数（GetZombiePoints 返回0）；升级只消耗独立的 ElitePoints=3
+    ZombieWeight = 1000,               // 精英固定权重：入精英池（<=0剔除）；系统2命中后抽选权重=ZombieWeight/ElitePoints
     HealthScale = 2f,
     Behaviour = null,                  // 未填时沿父链继承 NovaBrain
 });

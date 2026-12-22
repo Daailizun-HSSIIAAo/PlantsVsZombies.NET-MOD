@@ -131,14 +131,20 @@ namespace Lawn.Modding
 		{
 			if (this.mPlant == null || theAmount == 0) return;
 			int max = Math.Max(1, this.mPlant.mPlantMaxHealth);
-			this.mPlant.mPlantHealth = Math.Max(1, Math.Min(max, this.mPlant.mPlantHealth + theAmount));
+			// 用 long 计算增量并只补到当前上限，避免满血 + int.MaxValue 溢出反被钳到 1 血。
+			if (theAmount <= 0) return;
+			long healed = (long)this.mPlant.mPlantHealth + theAmount;
+			this.mPlant.mPlantHealth = (int)Math.Max(1L, Math.Min(max, healed));
 		}
 
 		/// <summary>在本植物位置产出阳光：每 50 产出一枚可收集阳光。</summary>
 		public object ProduceSun(int theSunAmount)
 		{
 			if (this.mPlant == null || this.mPlant.mBoard == null) return null;
-			int coins = Math.Max(1, Math.Abs(theSunAmount) / 50);
+			// ≤0 明确不产阳光；正整数按 50 向下取整，避免 Math.Abs(int.MinValue) 溢出和负需求反而产出。
+			if (theSunAmount <= 0) return null;
+			int coins = theSunAmount / 50;
+			if (coins <= 0) return null;
 			for (int i = 0; i < coins; i++)
 			{
 				this.mPlant.mBoard.AddCoin(this.mPlant.mX - i * 12, this.mPlant.mY + i * 6, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_FROM_PLANT);
@@ -239,6 +245,12 @@ namespace Lawn.Modding
 		public int Row { get { return this.mProjectile != null ? this.mProjectile.mRow : -1; } }
 		public int Type { get { return this.mProjectile != null ? (int)this.mProjectile.mProjectileType : -1; } }
 		public int Age { get { return this.mProjectile != null ? this.mProjectile.mProjectileAge : 0; } }
+		/// <summary>当前旋转角（弧度）；自定义 DrawCallback 可直接传入 ModDrawContext.DrawArt。</summary>
+		public float Rotation { get { return this.mProjectile != null ? this.mProjectile.mRotation : 0f; } set { if (this.mProjectile != null) this.mProjectile.mRotation = value; } }
+		/// <summary>当前每 tick 旋转速度（弧度）。</summary>
+		public float RotationSpeed { get { return this.mProjectile != null ? this.mProjectile.mRotationSpeed : 0f; } set { if (this.mProjectile != null) this.mProjectile.mRotationSpeed = value; } }
+		/// <summary>当前自定义图集帧索引（由 VisualFrameCount/VisualFrameTicks 自动推进或回调修改）。</summary>
+		public int Frame { get { return this.mProjectile != null ? this.mProjectile.mFrame : 0; } set { if (this.mProjectile != null) this.mProjectile.mFrame = value; } }
 		public float X { get { return this.mProjectile != null ? this.mProjectile.mPosX : 0f; } set { if (this.mProjectile != null) this.mProjectile.mPosX = value; } }
 		public float Y { get { return this.mProjectile != null ? this.mProjectile.mPosY : 0f; } set { if (this.mProjectile != null) this.mProjectile.mPosY = value; } }
 		/// <summary>子弹高度偏移（mPosZ；负值向上，绘制/碰撞使用 mPosY + mPosZ）。</summary>
@@ -251,6 +263,8 @@ namespace Lawn.Modding
 		public float VelocityX { get { return this.mProjectile != null ? this.mProjectile.mVelX : 0f; } set { if (this.mProjectile != null) this.mProjectile.mVelX = value; } }
 		public float VelocityY { get { return this.mProjectile != null ? this.mProjectile.mVelY : 0f; } set { if (this.mProjectile != null) this.mProjectile.mVelY = value; } }
 		public bool IsDead { get { return this.mProjectile == null || this.mProjectile.mDead; } }
+		/// <summary>本枚子弹是否忽略发射行做命中判定（对象级参数，可随时读取/修改；原版与自定义子弹均生效）。</summary>
+		public bool IgnoreZombieRow { get { return this.mProjectile != null && this.mProjectile.mIgnoreZombieRowCollision; } set { if (this.mProjectile != null) this.mProjectile.mIgnoreZombieRowCollision = value; } }
 	}
 
 	/// <summary>子弹行为基类：模仿 Lawn.Projectile 生命周期与命中方法。</summary>

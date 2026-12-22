@@ -99,7 +99,8 @@ namespace Lawn
             this.mIsOnBoard = false;
             this.mHighlighted = false;
             this.mInFlowerPot = false;
-            this.mModFormIndex = 0;
+			this.mModFormIndex = 0;
+			this.mModFormBaseMaxHealth = 0;
             this.mModFormSwitchCooldown = 0;
             this.mModFormSunCounter = 0;
             this.mModFormAttackCounter = 0;
@@ -620,6 +621,8 @@ namespace Lawn
         public void Draw(Graphics g)
         {
             g.SetDrawMode(Graphics.DrawMode.DRAWMODE_NORMAL);
+            // 通用空模板/自定义渲染：Empty 基线跳过全部原版植物绘制（阴影/本体/挂件），只执行 MOD DrawCallback。
+            if (Lawn.Modding.ModContentRegistry.DispatchPlantDraw(this, g)) return;
             int theCelRow = 0;
             float num = 0f;
             float num2 = Plant.PlantDrawHeightOffset(this.mBoard, this, this.mSeedType, this.mPlantCol, this.mRow);
@@ -810,10 +813,11 @@ namespace Lawn
 				}
 			}
 			catch { }
-			if (this.mSeedType == SeedType.SEED_MAGNETSHROOM && !this.DrawMagnetItemsOnTop())
+            if (this.mSeedType == SeedType.SEED_MAGNETSHROOM && !this.DrawMagnetItemsOnTop())
             {
                 this.DrawMagnetItems(g);
             }
+            Lawn.Modding.ModContentRegistry.DispatchPlantOverlayDraw(this, g);
         }
 
 
@@ -6065,7 +6069,9 @@ namespace Lawn
         public int mSubclass;
 
         // MOD 多形态运行时状态
-        public int mModFormIndex;
+		public int mModFormIndex;
+		/// <summary>该植物实例进入形态系统前的原始生命上限；形态 MaxHealth&lt;=0 始终回退到这里，不随切换历史漂移。</summary>
+		public int mModFormBaseMaxHealth;
         public int mModFormSwitchCooldown;
         public int mModFormSunCounter;
         public int mModFormAttackCounter;

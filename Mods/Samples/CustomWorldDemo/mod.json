@@ -1,0 +1,10 @@
+{
+  "id": "custom_world_demo",
+  "name": "自定义世界空白模板演示",
+  "version": "1.0.0",
+  "assembly": "CustomWorldDemoMod.dll",
+  "order": 20,
+  "author": "PlantsVsZombies.NET 示例",
+  "dependencies": [],
+  "description": "空白关卡模板 + 自定义格子属性 + 自定义场景物品 + 自定义阳光/金币的完整空白模板。入口：MOD 功能→自定义空白世界演示；进入后无原版波次，可点击菜单返回。"
+}

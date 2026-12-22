@@ -48,7 +48,7 @@ pwsh -NoProfile -File tools\build_mod_samples.ps1
 pwsh -NoProfile -File tools\build_android_patched.ps1 -Device <adb-serial>
 ```
 
-Android APK output: `DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.mod-Signed.apk`.
+Android APK output: `DotNETPvZ_Android\bin\Release\net10.0-android\net.mnjs.pvzcsharp.mod-Signed.apk`.
 
 Deploy only mods to Android:
 

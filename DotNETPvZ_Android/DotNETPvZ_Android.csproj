@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net9.0-android</TargetFramework>
+    <TargetFramework>net10.0-android</TargetFramework>
     <OutputType>Exe</OutputType>
     <SupportedOSPlatformVersion>21</SupportedOSPlatformVersion>
     <Nullable>disable</Nullable>
@@ -21,7 +21,11 @@
     <!-- 游戏代码大量使用反射（内容加载、Json 序列化），不启用托管代码链接裁剪 -->
     <AndroidLinkMode>None</AndroidLinkMode>
     <!-- 与旧 Xamarin 项目一致：禁用 AOT/LLVM，运行时由 Mono JIT 执行，保证反射完整可用 -->
-    <AotAssemblies>false</AotAssemblies>
+    <!-- .NET 10 for Android 已弃用 AotAssemblies；保留 Mono JIT，不启用 AOT。 -->
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <!-- .NET 10 MonoVM 默认启用 LLVM marshal methods 优化；本工程 Activity 继承自 MonoGame 的 Java Activity，
+         静态生成的 n_onCreate 回调在部分设备上缺失。关闭该优化以使用运行时 JNI 动态注册，确保可启动。 -->
+    <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
     <EnableLLVM>false</EnableLLVM>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>

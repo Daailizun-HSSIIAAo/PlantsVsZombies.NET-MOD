@@ -163,7 +163,7 @@ namespace Lawn.Modding
 					copy.Frames.Add(new ModReanimFrame
 					{
 						Duration = frame.Duration, X = frame.X, Y = frame.Y, ScaleX = frame.ScaleX, ScaleY = frame.ScaleY,
-						SkewX = frame.SkewX, SkewY = frame.SkewY, Alpha = frame.Alpha, ImageId = frame.ImageId, Text = frame.Text, FontId = frame.FontId
+						SkewX = frame.SkewX, SkewY = frame.SkewY, Alpha = frame.Alpha, Frame = frame.Frame, ImageId = frame.ImageId, Text = frame.Text, FontId = frame.FontId
 					});
 				}
 				if (track.Frames.Count > maxCount) maxCount = track.Frames.Count;
@@ -223,6 +223,7 @@ namespace Lawn.Modding
 				Entry old;
 				if (sEntries.TryGetValue(theDef.NamespacedId, out old))
 				{
+					if (object.ReferenceEquals(old.Def, theDef)) { theDef.IsActive = true; return theDef; }
 					old.Def.IsActive = false;
 					KillInstancesLocked(old);
 					ReleaseImagesLocked(old);
@@ -1071,6 +1072,8 @@ namespace Lawn.Modding
 			{
 				Instance instance = sInstances[handles[i]];
 				sInstances.Remove(handles[i]);
+				// 自然播完回池的旧实例即使仍保存同一对象引用，Token 已不再匹配；只能清理旧登记，绝不能杀死复用该池对象的新动画。
+				if (!AliveLocked(instance)) continue;
 				try { if (instance.Anim != null) instance.Anim.ReanimationDie(); } catch { }
 			}
 		}

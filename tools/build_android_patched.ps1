@@ -34,8 +34,8 @@ else { pwsh -NoProfile -File (Join-Path $root 'tools\build_mod_samples.ps1') }
 if ($LASTEXITCODE -ne 0) { throw 'MOD 构建失败' }
 
 $androidProj = Join-Path $root 'DotNETPvZ_Android\DotNETPvZ_Android.csproj'
-$binDll = Join-Path $root 'DotNETPvZ_Android\bin\Release\net9.0-android\LAWN.dll'
-$objDll = Join-Path $root 'DotNETPvZ_Android\obj\Release\net9.0-android\LAWN.dll'
+$binDll = Join-Path $root 'DotNETPvZ_Android\bin\Release\net10.0-android\LAWN.dll'
+$objDll = Join-Path $root 'DotNETPvZ_Android\obj\Release\net10.0-android\LAWN.dll'
 $modsDir = Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\Mods'
 
 # 强制基线构建产出未补丁的 LAWN.dll（见头注释：增量构建 + 幂等标记会漏注入新 MOD）
@@ -98,7 +98,7 @@ if ($SkipInstall) {
 }
 
 Write-Host '=== 5/5 安装并推送 MOD ===' -ForegroundColor Cyan
-$apk = Join-Path $root 'DotNETPvZ_Android\bin\Release\net9.0-android\net.mnjs.pvzcsharp.mod-Signed.apk'
+$apk = Join-Path $root 'DotNETPvZ_Android\bin\Release\net10.0-android\net.mnjs.pvzcsharp.mod-Signed.apk'
 & $Adb -s $Device install -r $apk
 if ($LASTEXITCODE -ne 0) { throw 'APK 安装失败' }
 if ($IncludeSamples) { pwsh -NoProfile -File (Join-Path $root 'tools\deploy_mods_android.ps1') -Device $Device -Adb $Adb -IncludeSamples }

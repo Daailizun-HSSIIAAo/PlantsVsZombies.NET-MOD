@@ -84,7 +84,7 @@ namespace Lawn.Modding
 					}
 					FileSystemWatcher watcher = new FileSystemWatcher(modsDirectory);
 					watcher.IncludeSubdirectories = true;
-					watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName | NotifyFilters.CreationTime;
+					watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.CreationTime;
 					watcher.Changed += OnFileChanged;
 					watcher.Created += OnFileChanged;
 					watcher.Deleted += OnFileChanged;
@@ -103,7 +103,21 @@ namespace Lawn.Modding
 
 		private static void OnWatcherError(object sender, ErrorEventArgs e)
 		{
-			AppendLog("[ModHotReload] 文件监听错误（忽略，仍可手动重载）: " + (e != null && e.GetException() != null ? e.GetException().Message : "unknown"));
+			AppendLog("[ModHotReload] 文件监听错误，重建监听器: " + (e != null && e.GetException() != null ? e.GetException().Message : "unknown"));
+			try
+			{
+				string baseDir;
+				lock (sLock)
+				{
+					baseDir = sBaseDirectory;
+					// 仅处理当前 watcher 的错误，旧实例 Dispose 后残留回调不再重复重建。
+					if (sender != null && sWatcher != null && !object.ReferenceEquals(sender, sWatcher)) return;
+					if (sWatcher != null) { try { sWatcher.EnableRaisingEvents = false; sWatcher.Dispose(); } catch { } sWatcher = null; }
+				}
+				// 缓冲溢出等错误后系统不再可靠投递后续事件，立即重建；已有 pending 保留按去抖继续。
+				if (!string.IsNullOrEmpty(baseDir)) StartWatching(baseDir);
+			}
+			catch (Exception ex) { AppendLog("[ModHotReload] 重建监听器失败（可手动重载）: " + ex.Message); }
 		}
 
 		private static void OnFileRenamed(object sender, RenamedEventArgs e)
@@ -120,7 +134,36 @@ namespace Lawn.Modding
 				{
 					return;
 				}
+				// 目录整体复制/移入通常不再逐文件触发内部 .dll 事件；对新出现的 MOD 目录直接解析清单并排队（热安装/目录改名）。
+				if (Directory.Exists(fullPath))
+				{
+					if (!File.Exists(Path.Combine(fullPath, "mod.json"))) return;
+					string dirModId = ResolveModId(fullPath);
+					if (!string.IsNullOrEmpty(dirModId))
+					{
+						ModLoader.LoadedModState dirShared = ModLoader.GetLoadedState(dirModId);
+						if (dirShared == null || dirShared.Info == null || !dirShared.Info.Shared)
+						{
+							lock (sLock) { sPendingChanges[dirModId] = DateTime.UtcNow; }
+						}
+					}
+					return;
+				}
 				string fileName = Path.GetFileName(fullPath);
+				// 已加载 MOD 的整个目录被删除/移走：清除尚未触发的重载排队，避免去抖结束后对不存在目录反复失败。
+				if (e != null && e.ChangeType == WatcherChangeTypes.Deleted && !Directory.Exists(fullPath) && !fileName.Equals("mod.json", StringComparison.OrdinalIgnoreCase) && !fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+				{
+					string removedId = ResolveModId(fullPath);
+					ModLoader.LoadedModState removedState = !string.IsNullOrEmpty(removedId) ? ModLoader.GetLoadedState(removedId) : null;
+					string normalizedRemoved = Path.GetFullPath(fullPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+					string normalizedState = removedState != null && !string.IsNullOrEmpty(removedState.Directory) ? Path.GetFullPath(removedState.Directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : null;
+					if (normalizedState != null && string.Equals(normalizedRemoved, normalizedState, StringComparison.OrdinalIgnoreCase))
+					{
+						lock (sLock) { sPendingChanges.Remove(removedId); }
+						AppendLog("[ModHotReload] MOD 目录已移除，已取消待处理重载（需禁用/卸载该 MOD）: " + removedId);
+					}
+					return;
+				}
 				if (!fileName.Equals("mod.json", StringComparison.OrdinalIgnoreCase) && !fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
 				{
 					return;
@@ -135,6 +178,8 @@ namespace Lawn.Modding
 				{
 					return;
 				}
+				ModLoader.LoadedModState sharedState = ModLoader.GetLoadedState(modId);
+				if (sharedState != null && sharedState.Info != null && sharedState.Info.Shared) return;
 				lock (sLock)
 				{
 					sPendingChanges[modId] = DateTime.UtcNow;
@@ -233,6 +278,7 @@ namespace Lawn.Modding
 			List<ModLoader.LoadedModState> states = ModLoader.SnapshotLoadedStates();
 			for (int i = 0; i < states.Count; i++)
 			{
+				if (states[i] != null && states[i].Info != null && states[i].Info.Shared) continue;
 				try
 				{
 					if (ReloadMod(states[i].Info.Id))
@@ -264,6 +310,18 @@ namespace Lawn.Modding
 				sReloadCount++;
 				ModLoader.LoadedModState old = ModLoader.GetLoadedState(theModId);
 				string modDir = old != null ? old.Directory : FindModDirectory(theModId);
+				if (old != null && old.Info != null && old.Info.Shared)
+				{
+					// shared 常驻 Default ALC 不能换代；但清单明确禁用时允许走只卸载/撤销授权路径，不能把 shared 永久锁死。
+					bool sharedDisabled = false;
+					try { sharedDisabled = !string.IsNullOrEmpty(modDir) && Directory.Exists(modDir) && !ModLoader.ParseManifestForReload(modDir).Enabled; } catch { }
+					if (!sharedDisabled)
+					{
+						AppendLog("[ModHotReload] 拒绝热重载 shared MOD（需完整重启）: " + theModId);
+						Fail(theModId, old.Info, "shared MOD 不支持热重载，请重启游戏");
+						return false;
+					}
+				}
 				if (string.IsNullOrEmpty(modDir) || !Directory.Exists(modDir))
 				{
 					Fail(theModId, old != null ? old.Info : null, "找不到 MOD 目录: " + theModId);
@@ -282,6 +340,44 @@ namespace Lawn.Modding
 				};
 				logLine("[ModHotReload] === 开始热重载 " + theModId + " ===");
 
+				// 新版清单/硬依赖预检在任何旧版拆卸之前完成：坏 JSON 或缺失依赖不能先把仍在工作的旧版拆掉。
+				try
+				{
+					string previewManifest = Path.Combine(modDir, "mod.json");
+					if (File.Exists(previewManifest))
+					{
+						ModInfo preview = ModLoader.ParseManifestForReload(modDir);
+						if (preview != null && preview.Enabled && preview.Dependencies != null)
+						{
+							foreach (string dep in preview.Dependencies)
+							{
+								if (string.IsNullOrEmpty(dep)) continue;
+								if (ModLoader.GetLoadedState(dep) == null)
+								{
+									Fail(theModId, old != null ? old.Info : null, "新版清单缺少或未成功加载硬依赖 MOD: " + dep + "；保留旧版");
+									return false;
+								}
+							}
+						}
+						if (preview != null && preview.Enabled)
+						{
+							// 入口程序集存在性/托管元数据合法性也在拆旧前预检；缺失或半写 DLL 时旧版继续工作，等待下一次文件事件。
+							string entryPath = null;
+							if (!string.IsNullOrEmpty(preview.Assembly) && !Path.IsPathRooted(preview.Assembly)) entryPath = Path.Combine(modDir, preview.Assembly);
+							else if (string.IsNullOrEmpty(preview.Assembly)) entryPath = Array.Find(Directory.GetFiles(modDir, "*.dll"), f => !Path.GetFileName(f).Equals("Lib.Harmony.dll", StringComparison.OrdinalIgnoreCase) && !Path.GetFileName(f).StartsWith("0_", StringComparison.Ordinal));
+							if (string.IsNullOrEmpty(entryPath) || !File.Exists(entryPath)) { Fail(theModId, old != null ? old.Info : null, "新版入口程序集不存在，保留旧版: " + (entryPath ?? "<none>")); return false; }
+							try { System.Reflection.AssemblyName.GetAssemblyName(entryPath); }
+							catch (Exception badImage) { Fail(theModId, old != null ? old.Info : null, "新版入口程序集不是有效托管程序集，保留旧版: " + badImage.Message); return false; }
+						}
+					}
+				}
+				catch (Exception previewError)
+				{
+					// 写入半途的临时清单可能暂时不可解析：拒绝本次换代并保留旧版，下次文件事件再重试。
+					Fail(theModId, old != null ? old.Info : null, "新版清单预检失败，保留旧版: " + previewError.Message);
+					return false;
+				}
+
 				// ---------- 1. 卸载旧版本 ----------
 				if (old != null)
 				{
@@ -292,18 +388,30 @@ namespace Lawn.Modding
 						ModCleanupRegistry.RunOwnerCleanup(old.Info.Id, logLine);
 						ModContentRegistry.UnregisterByOwner(old.Info.Id);
 						ModConfigRegistry.RemoveByOwner(old.Info.Id);
+						ModMapRegistry.UnregisterByOwner(old.Info.Id);
+						ModSeedPacketStyleRegistry.UnregisterByOwner(old.Info.Id);
+						ModWaveApi.ClearWavePlansByOwner(old.Info.Id);
+						ModVanillaObjectApi.UnregisterByOwner(old.Info.Id);
+						ModOwnedRuntimeSettings.UnregisterByOwner(old.Info.Id);
+						ModStatusEvents.RemoveByOwner(old.Info.Id);
+						ModZombieDamageApi.RemoveHandlersByOwner(old.Info.Id);
+						ModPlantDamageApi.RemoveHandlersByOwner(old.Info.Id);
 						ModLevelRegistry.UnregisterByOwner(old.Info.Id);
 						ModStatusRegistry.UnregisterStatusesByOwner(old.Info.Id);
 						ModSpawnApi.RemoveHandlersByOwner(old.Info.Id);
 						ModAlmanacRegistry.UnregisterByOwner(old.Info.Id);
 						EliteWavesApi.RemoveByOwner(old.Info.Id);
 						ModArmorRegistry.RemoveArmorsByOwner(old.Info.Id);
+						ModGridApi.ClearGridAttributesByOwner(old.Info.Id);
+						ModGridItemApi.ClearGridItemsByOwner(old.Info.Id);
+						ModCoinApi.ClearCoinsByOwner(old.Info.Id);
 						ModSavePersistence.PurgeOwner(old.Info.Id);
 						ModServiceRegistry.RemoveByOwner(old.Info.Id);
 					}
 					ModEvents.RemoveHandlersFromAssembly(old.Assembly);
 					ModArmorEvents.RemoveHandlersFromAssembly(old.Assembly);
 					ModMenuRegistry.RemoveItemsByOwner(old.Info.Id);
+					ModMenuRegistry.RemovePagesByOwner(old.Info.Id);
 					ModHooks.RemoveHandlersFromAssembly(old.Assembly);
 					ModDynamicHooks.RemoveHandlersFromAssembly(old.Assembly);
 					ModMenuRegistry.RemoveItemsFromAssembly(old.Assembly);
@@ -340,12 +448,23 @@ namespace Lawn.Modding
 					if (!info.Enabled)
 					{
 						// 清单被改为禁用：只卸载，不重新加载
+						ModLoader.InvalidateSharedProvider(info.Id);
 						RemoveLoadedModInfo(info.Id);
 						logLine("[ModHotReload] MOD 已在清单中禁用，已卸载: " + info.Id);
 						ok = true;
 					}
 					else
 					{
+						// 热安装/热重载与启动路径一致：硬依赖必须当前已成功加载，不能只相信磁盘上存在清单。
+						if (info.Dependencies != null)
+						{
+							foreach (string dep in info.Dependencies)
+							{
+								if (string.IsNullOrEmpty(dep)) continue;
+								if (ModLoader.GetLoadedState(dep) == null)
+									throw new InvalidOperationException("缺少或未成功加载硬依赖 MOD: " + dep);
+							}
+						}
 						ModLoader.LoadOneMod(info, modDir, result, logLine);
 						if (result.FailedCount > 0 || result.Errors.Count > 0)
 						{

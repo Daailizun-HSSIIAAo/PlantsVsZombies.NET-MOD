@@ -158,6 +158,7 @@ namespace Lawn
 		{
 			int num = this.mBoard.PixelToGridXKeepOnBoard(theX, theY);
 			this.mProjectileType = theProjectileType;
+			this.mIgnoreZombieRowCollision = false;
 			this.mPosX = (float)theX;
 			this.mPosY = (float)theY;
 			this.mPosZ = 0f;
@@ -345,6 +346,7 @@ namespace Lawn
 				if (image == null)
 				switch (modProjDraw.VisualType)
 				{
+					case Lawn.Modding.ModEmptyType.Value: image = null; break;
 					case 1: image = AtlasResources.IMAGE_PROJECTILESNOWPEA; break;
 					case 2: image = AtlasResources.IMAGE_REANIM_CABBAGEPULT_CABBAGE; break;
 					case 3: image = AtlasResources.IMAGE_REANIM_MELONPULT_MELON; break;
@@ -464,6 +466,7 @@ namespace Lawn
 				GlobalMembersAttachment.AttachmentDraw(this.mAttachmentID, @new, false, true);
 				@new.PrepareForReuse();
 			}
+			if (modProjDraw != null) Lawn.Modding.ModContentRegistry.DispatchProjectileDraw(this, g, modProjDraw);
 			if (this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL)
 			{
 				g.SetColorizeImages(false);
@@ -569,8 +572,8 @@ namespace Lawn
 			{
 				return;
 			}
-			this.PlayImpactSound(theZombie);
 			Lawn.Modding.ModProjectileDefinition modImpactDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
+			if (modImpactDef == null || modImpactDef.VisualType != Lawn.Modding.ModEmptyType.Value) this.PlayImpactSound(theZombie);
 			if (this.IsSplashDamage(theZombie))
 			{
 				if (this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL && theZombie != null)
@@ -682,7 +685,7 @@ namespace Lawn
 			{
 				Lawn.Modding.ModProjectileDefinition modProjHit = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
 				num3 -= 15f;
-				particleEffect = modProjHit != null && modProjHit.Chill ? ParticleEffect.PARTICLE_SNOWPEA_SPLAT : ParticleEffect.PARTICLE_PEA_SPLAT;
+				if (modProjHit == null || modProjHit.VisualType != Lawn.Modding.ModEmptyType.Value) particleEffect = modProjHit != null && modProjHit.Chill ? ParticleEffect.PARTICLE_SNOWPEA_SPLAT : ParticleEffect.PARTICLE_PEA_SPLAT;
 			}
 			if (particleEffect != ParticleEffect.PARTICLE_NONE)
 			{
@@ -766,15 +769,24 @@ namespace Lawn
 		}
 
 		
+		/// <summary>自定义子弹是否声明忽略发射行标记：true 时所有僵尸命中均只看当前坐标矩形重叠。</summary>
+		private bool IgnoresZombieRowForCollision()
+		{
+			// 行忽略是每一枚子弹对象的参数；自定义定义的同名字段只在初始化时作为该对象的默认值写入。
+			return this.mIgnoreZombieRowCollision;
+		}
+
+		
 		private Zombie FindCollisionMindControlledTarget()
 		{
 			TRect projectileRect = this.GetProjectileRect();
 			Zombie zombie = null;
 			int num = 0;
+			bool ignoreRow = this.IgnoresZombieRowForCollision();
 			for (int i = 0; i < this.mBoard.mZombies.Count; i++)
 			{
 				Zombie zombie2 = this.mBoard.mZombies[i];
-				if (!zombie2.mDead && zombie2.mRow - this.mRow == 0 && zombie2.mMindControlled)
+				if (!zombie2.mDead && (ignoreRow || zombie2.mRow - this.mRow == 0) && zombie2.mMindControlled)
 				{
 					TRect zombieRect = zombie2.GetZombieRect();
 					int rectOverlap = GameConstants.GetRectOverlap(projectileRect, zombieRect);
@@ -891,14 +903,15 @@ namespace Lawn
 			TRect projectileRect = this.GetProjectileRect();
 			Zombie zombie = null;
 			int num = 0;
+			bool ignoreRow = this.IgnoresZombieRowForCollision();
 			int count = this.mBoard.mZombies.Count;
 			for (int i = 0; i < count; i++)
 			{
 				Zombie zombie2 = this.mBoard.mZombies[i];
 				if (!zombie2.mDead && (zombie2.mZombiePhase != ZombiePhase.PHASE_SNORKEL_WALKING_IN_POOL || this.mPosZ > 45f) && (this.mProjectileType != ProjectileType.PROJECTILE_STAR || this.mProjectileAge >= 25 || this.mVelX < 0f || zombie2.mZombieType != ZombieType.ZOMBIE_DIGGER) && zombie2.EffectedByDamage((uint)this.mDamageRangeFlags))
 				{
-					int num2 = zombie2.mRow - this.mRow;
-					if (zombie2.mZombieType == ZombieType.ZOMBIE_BOSS)
+					int num2 = ignoreRow ? 0 : zombie2.mRow - this.mRow;
+					if (!ignoreRow && zombie2.mZombieType == ZombieType.ZOMBIE_BOSS)
 					{
 						num2 = 0;
 					}
@@ -1126,7 +1139,9 @@ namespace Lawn
 			if (chillMult > 1f) chillMult = 1f;
 			ParticleEffect particle = ParticleEffect.PARTICLE_PEA_SPLAT;
 			FoleyType impactSound = FoleyType.FOLEY_SPLAT;
-			switch (theDef.VisualType)
+			bool emptyVisual = theDef.VisualType == Lawn.Modding.ModEmptyType.Value;
+			if (emptyVisual) { particle = ParticleEffect.PARTICLE_NONE; }
+			else switch (theDef.VisualType)
 			{
 				case 1: particle = ParticleEffect.PARTICLE_SNOWPEA_SPLAT; break;
 				case 2: particle = ParticleEffect.PARTICLE_CABBAGE_SPLAT; break;
@@ -1139,7 +1154,7 @@ namespace Lawn
 					if (theDef.SplashRadius > 0f) { particle = ParticleEffect.PARTICLE_MELONSPLASH; impactSound = FoleyType.FOLEY_MELONIMPACT; }
 					break;
 			}
-			if (this.mApp != null)
+			if (this.mApp != null && !emptyVisual)
 			{
 				try
 				{
@@ -1570,7 +1585,7 @@ namespace Lawn
 			{
 				projectileRect.mWidth = 100;
 			}
-			int num = theZombie.mRow - this.mRow;
+			int num = this.IgnoresZombieRowForCollision() ? 0 : theZombie.mRow - this.mRow;
 			TRect zombieRect = theZombie.GetZombieRect();
 			if (theZombie.IsFireResistant() && this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL)
 			{
@@ -1673,6 +1688,8 @@ namespace Lawn
 
 		
 		public ProjectileType mProjectileType;
+		/// <summary>本枚子弹是否忽略发射行做命中判定（原版/自定义子弹一视同仁；可在发射后由行为/API 修改）。</summary>
+		public bool mIgnoreZombieRowCollision;
 
 		
 		public int mProjectileAge;

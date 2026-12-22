@@ -851,6 +851,8 @@ namespace Lawn
 					}
 				}
 			}
+			// MOD 自定义场景/格位物品与自定义金币/阳光：使用当前棋盘 Graphics 坐标，按各自 LayerOrder 绘制。
+			Lawn.Modding.ModWorldRuntime.Draw(g, this);
 		}
 
 		
@@ -949,6 +951,7 @@ namespace Lawn
 			{
 				return false;
 			}
+			if (Lawn.Modding.ModLevelRegistry.IsCurrentLevelForceFrontLawn()) this.mBackground = BackgroundType.BACKGROUND_1_DAY;
 			this.LoadBackgroundImages();
 			this.ResetFPSStats();
 			this.UpdateLayers();
@@ -958,6 +961,9 @@ namespace Lawn
 		
 		public void InitLevel()
 		{
+			Lawn.Modding.ModMapRegistry.ClearBoardState(this);
+			this.mModGridItems.Clear(); this.mModCoins.Clear();
+			Lawn.Modding.ModGridApi.ClearBoardStorage(this);
 			if (this.mModData == null) this.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 			else this.mModData.Clear();
 			this.mMainCounter = 0;
@@ -1181,7 +1187,7 @@ namespace Lawn
 				this.mFogOffset = 1065f - (float)this.LeftFogColumn() * 80f;
 				this.mFogBlownCountDown = 200;
 			}
-			this.mChallenge.InitLevel();
+			if (!Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate()) this.mChallenge.InitLevel();
 			this.SetupRenderItems();
 			Board.needToSortRenderList = true;
 		}
@@ -1227,7 +1233,7 @@ namespace Lawn
 			this.mCoinBankFadeCount = 0;
 			this.mLevelFadeCount = 1000;
 			this.mApp.mLastLevelStats.Reset();
-			this.mChallenge.StartLevel();
+			if (!Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate()) this.mChallenge.StartLevel();
 			Lawn.Modding.ModLevelRegistry.ApplyPendingLevel(this);
 			if (this.mApp.IsSurvivalMode() && this.mChallenge.mSurvivalStage > 0)
 			{
@@ -1697,6 +1703,8 @@ namespace Lawn
 		
 		public void SpawnZombieWave()
 		{
+			// 空白草坪沙盒关卡（SuppressZombieWaves）：不发起任何自然波次，仅保留地图与调试预览实体。
+			if (Lawn.Modding.ModLevelRegistry.IsZombieWaveSpawningSuppressed(this)) { this.mZombieCountDown = 60000; return; }
 			Lawn.Modding.ModEvents.RaiseWaveStarted(this, this.mCurrentWave);
 			// 只有本方法内按 mZombiesInWave 发起的出怪视为“关卡开始已预先确定”；其他时间/来源的动态 ZombieAdded 标记为 false。
 			this.mModSpawningPredeterminedWave = true;
@@ -1733,6 +1741,12 @@ namespace Lawn
 						if (zombieType2 == ZombieType.ZOMBIE_INVALID)
 						{
 							break;
+						}
+						int customArchetypeId = this.mModWaveArchetypes != null && j < this.mModWaveArchetypes.GetLength(1) ? this.mModWaveArchetypes[this.mCurrentWave, j] : 0;
+						if (customArchetypeId > 0)
+						{
+							this.AddZombieFromWaveArchetype(customArchetypeId, this.mCurrentWave);
+							continue;
 						}
 						if (zombieType2 == ZombieType.ZOMBIE_BOBSLED && !this.CanAddBobSled())
 						{
@@ -1830,9 +1844,21 @@ namespace Lawn
 		}
 
 		
+		private bool IsRoofSquareForPlanting(int theGridX, int theGridY)
+		{
+			Lawn.Modding.ModMapGeometry mapGeometry;
+			if (Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out mapGeometry))
+				return Lawn.Modding.ModMapRegistry.IsRoofCell(this, theGridX, theGridY);
+			return this.StageHasRoof();
+		}
+
 		public PlantingReason CanPlantAt(int theGridX, int theGridY, SeedType theType)
 		{
 			if (theGridX < 0 || theGridX >= Constants.GRIDSIZEX || theGridY < 0 || theGridY >= Constants.MAX_GRIDSIZEY)
+			{
+				return PlantingReason.PLANTING_NOT_HERE;
+			}
+			if (Lawn.Modding.ModMapRegistry.IsOutsideActiveMap(this, theGridX, theGridY))
 			{
 				return PlantingReason.PLANTING_NOT_HERE;
 			}
@@ -1940,7 +1966,7 @@ namespace Lawn
 						}
 						else
 						{
-							if ((theType == SeedType.SEED_SPIKEWEED || theType == SeedType.SEED_SPIKEROCK) && (this.mGridSquareType[theGridX, theGridY] == GridSquareType.GRIDSQUARE_POOL || this.StageHasRoof() || plantsOnLawn.mUnderPlant != null))
+							if ((theType == SeedType.SEED_SPIKEWEED || theType == SeedType.SEED_SPIKEROCK) && (this.mGridSquareType[theGridX, theGridY] == GridSquareType.GRIDSQUARE_POOL || this.IsRoofSquareForPlanting(theGridX, theGridY) || plantsOnLawn.mUnderPlant != null))
 							{
 								return PlantingReason.PLANTING_NEEDS_GROUND;
 							}
@@ -1958,7 +1984,7 @@ namespace Lawn
 							}
 							else
 							{
-								if (this.StageHasRoof() && !flag3)
+								if (this.IsRoofSquareForPlanting(theGridX, theGridY) && !flag3)
 								{
 									return PlantingReason.PLANTING_NEEDS_POT;
 								}
@@ -3201,6 +3227,8 @@ namespace Lawn
 
 		public override void Update() 
 		{
+			// MOD PauseGame panel: freeze board/cutscene/challenge/entity simulation while allowing overlay input to continue.
+			if (Lawn.Modding.ModUIFramework.IsPaused) { this.MarkDirty(); return; }
 			base.Update();
 			this.MarkDirty();
 			this.mCutScene.Update(true);
@@ -3277,10 +3305,11 @@ namespace Lawn
 				this.mPoolSparklyParticleID = this.mApp.ParticleGetID(theParticle);
 			}
 			this.UpdateGridItems();
+			Lawn.Modding.ModWorldRuntime.Update(this);
 			this.UpdateFwoosh();
 			this.UpdateGame();
 			this.UpdateFog();
-			this.mChallenge.Update();
+			if (!Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate()) this.mChallenge.Update();
 			this.UpdateLevelEndSequence();
 			this.mPrevMouseX = this.mApp.mWidgetManager.mLastMouseX;
 			this.mPrevMouseY = this.mApp.mWidgetManager.mLastMouseY;
@@ -3377,6 +3406,16 @@ namespace Lawn
 				Debug.ASSERT(false);
 				break;
 			}
+			Image customBackdrop = Lawn.Modding.ModMapRegistry.ResolveBackdropArt(this);
+			int customBackdropWidth = 0;
+			int customBackdropHeight = 0;
+			if (customBackdrop != null)
+			{
+				// 自定义背景沿用主题原生背景的展示矩形；原图加载失败时返回 null，自然回退到原生背景。
+				customBackdropWidth = image != null ? image.mWidth : customBackdrop.mWidth;
+				customBackdropHeight = image != null ? image.mHeight : customBackdrop.mHeight;
+				image = null;
+			}
 			GameMode mGameMode = this.mApp.mGameMode;
 			if (this.mLevel == 1 && this.mApp.IsFirstTimeAdventureMode())
 			{
@@ -3411,6 +3450,10 @@ namespace Lawn
 				{
 					g.DrawImage(image, (int)((float)(-(float)Constants.BOARD_OFFSET) * Constants.S), 0);
 				}
+			}
+			else if (customBackdrop != null)
+			{
+				g.DrawImage(customBackdrop, (int)((float)(-(float)Constants.BOARD_OFFSET) * Constants.S), 0, customBackdropWidth, customBackdropHeight);
 			}
 			if (this.mApp.mGameScene == GameScenes.SCENE_ZOMBIES_WON)
 			{
@@ -3638,12 +3681,14 @@ namespace Lawn
 		
 		public bool ChooseSeedsOnCurrentLevel()
 		{
+			if (Lawn.Modding.ModLevelRegistry.IsCurrentLevelSkipSeedSelection()) return false;
 			return !this.mApp.IsChallengeWithoutSeedBank() && !this.HasConveyorBeltSeedBank() && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_ICE && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN && this.mApp.mGameMode != GameMode.GAMEMODE_TREE_OF_WISDOM && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED_TWIST && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_ZOMBIQUARIUM && !this.mApp.IsIZombieLevel() && !this.mApp.IsSquirrelLevel() && !this.mApp.IsSlotMachineLevel() && ((!this.mApp.IsAdventureMode() && !this.mApp.IsQuickPlayMode()) || !this.mApp.IsFirstTimeAdventureMode() || this.mLevel > 7);
 		}
 
 		
 		public int GetNumSeedsInBank()
 		{
+			if (Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate()) return 0;
 			if (this.mApp.IsScaryPotterLevel())
 			{
 				return 1;
@@ -3720,12 +3765,16 @@ namespace Lawn
 		
 		public bool StageHasPool()
 		{
+			Lawn.Modding.ModMapGeometry mapGeometry;
+			if (Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out mapGeometry)) return mapGeometry.HasPool;
 			return this.mBackground == BackgroundType.BACKGROUND_3_POOL || this.mBackground == BackgroundType.BACKGROUND_4_FOG;
 		}
 
 		
 		public bool StageHas6Rows()
 		{
+			Lawn.Modding.ModMapGeometry mapGeometry;
+			if (Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out mapGeometry)) return mapGeometry.Rows == 6;
 			return this.mBackground == BackgroundType.BACKGROUND_3_POOL || this.mBackground == BackgroundType.BACKGROUND_4_FOG;
 		}
 
@@ -3744,6 +3793,12 @@ namespace Lawn
 		
 		public int PixelToGridX(int theX, int theY)
 		{
+			Lawn.Modding.ModMapGeometry mapGeometry;
+			if (Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out mapGeometry))
+			{
+				if (theX < Constants.LAWN_XMIN || theX >= Constants.LAWN_XMIN + mapGeometry.Columns * 80) return -1;
+				return (theX - Constants.LAWN_XMIN) / 80;
+			}
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN && (this.mBackground == BackgroundType.BACKGROUND_MUSHROOM_GARDEN || this.mBackground == BackgroundType.BACKGROUND_ZOMBIQUARIUM || this.mBackground == BackgroundType.BACKGROUND_GREENHOUSE))
 			{
 				return this.mApp.mZenGarden.PixelToGridX(theX, theY);
@@ -3758,6 +3813,18 @@ namespace Lawn
 		
 		public int PixelToGridY(int theX, int theY)
 		{
+			Lawn.Modding.ModMapGeometry mapGeometry;
+			if (Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out mapGeometry))
+			{
+				int mapGridX = this.PixelToGridX(theX, theY);
+				if (mapGridX == -1 || theY < Constants.LAWN_YMIN) return -1;
+				int mapRoofOffset = 0;
+				if (mapGeometry.IsRoof && mapGridX < 5) mapRoofOffset = (5 - mapGridX) * 20 - 20;
+				int mapRelativeY = theY - Constants.LAWN_YMIN - mapRoofOffset;
+				if (mapRelativeY < 0) return -1;
+				int mapGridY = mapRelativeY / mapGeometry.RowHeight;
+				return mapGridY < mapGeometry.Rows ? mapGridY : -1;
+			}
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN && (this.mBackground == BackgroundType.BACKGROUND_MUSHROOM_GARDEN || this.mBackground == BackgroundType.BACKGROUND_ZOMBIQUARIUM || this.mBackground == BackgroundType.BACKGROUND_GREENHOUSE))
 			{
 				return this.mApp.mZenGarden.PixelToGridY(theX, theY);
@@ -3801,12 +3868,26 @@ namespace Lawn
 		{
 			Debug.ASSERT(theGridX >= 0 && theGridX < Constants.GRIDSIZEX);
 			Debug.ASSERT(theGridY >= 0 && theGridY < Constants.MAX_GRIDSIZEY);
-			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN && (this.mBackground == BackgroundType.BACKGROUND_MUSHROOM_GARDEN || this.mBackground == BackgroundType.BACKGROUND_ZOMBIQUARIUM || this.mBackground == BackgroundType.BACKGROUND_GREENHOUSE))
+			Lawn.Modding.ModMapGeometry mapGeometry;
+			bool useMapGeometry = Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out mapGeometry);
+			if (!useMapGeometry && this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN && (this.mBackground == BackgroundType.BACKGROUND_MUSHROOM_GARDEN || this.mBackground == BackgroundType.BACKGROUND_ZOMBIQUARIUM || this.mBackground == BackgroundType.BACKGROUND_GREENHOUSE))
 			{
 				return this.mApp.mZenGarden.GridToPixelY(theGridX, theGridY);
 			}
 			int num2;
-			if (this.StageHasRoof())
+			if (useMapGeometry)
+			{
+				if (mapGeometry.IsRoof)
+				{
+					int mapRoofSlope = theGridX < 5 ? (5 - theGridX) * 20 : 0;
+					num2 = theGridY * mapGeometry.RowHeight + Constants.LAWN_YMIN + mapRoofSlope - 10;
+				}
+				else
+				{
+					num2 = theGridY * mapGeometry.RowHeight + Constants.LAWN_YMIN;
+				}
+			}
+			else if (this.StageHasRoof())
 			{
 				int num = 0;
 				if (theGridX < 5)
@@ -6126,6 +6207,31 @@ namespace Lawn
 			return newZombie;
 		}
 
+		/// <summary>按波次计划槽位生成指定 MOD 基础/精英原型：在广播 ZombieAdded 之前就套用原型，避免精英系统对已选定的精英再次转化。</summary>
+		internal Zombie AddZombieFromWaveArchetype(int theArchetypeId, int theFromWave)
+		{
+			int baseType = Lawn.Modding.ModContentRegistry.GetZombieSpawnBaseType(theArchetypeId);
+			int row = this.PickRowForNewZombie((ZombieType)baseType);
+			return this.AddZombieInRowFromArchetype(theArchetypeId, row, theFromWave);
+		}
+
+		internal Zombie AddZombieInRowFromArchetype(int theArchetypeId, int theRow, int theFromWave)
+		{
+			if (this.mZombies.Count >= this.mZombies.Capacity - 1) return null;
+			Lawn.Modding.ModZombieArchetypeDefinition def = Lawn.Modding.ModContentRegistry.GetZombieArchetype(theArchetypeId);
+			if (def == null || !def.IsActive) return null;
+			int baseType = Lawn.Modding.ModContentRegistry.GetZombieSpawnBaseType(theArchetypeId);
+			bool theVariant = RandomNumbers.NextNumber(5) == 0;
+			Zombie newZombie = Zombie.GetNewZombie();
+			newZombie.ZombieInitialize(theRow, (ZombieType)baseType, theVariant, null, theFromWave);
+			newZombie.mModFromInitialWavePlan = this.mModSpawningPredeterminedWave;
+			this.AddToZombieList(newZombie);
+			Lawn.Modding.ModContentRegistry.ApplyZombieArchetype(newZombie, theArchetypeId);
+			newZombie.mModFromInitialWavePlan = this.mModSpawningPredeterminedWave;
+			Lawn.Modding.ModEvents.RaiseZombieAdded(this, newZombie);
+			return newZombie;
+		}
+
 		
 		public bool IsPoolSquare(int theGridX, int theGridY)
 		{
@@ -6136,6 +6242,7 @@ namespace Lawn
 		public void PickZombieWaves()
 		{
 			this.ResetWaveZombiePoints();
+			this.mModWaveArchetypes = new int[100, 50];
 			this.ApplyLevelAllowedZombieTypes();
 			this.ApplyLevelPointMultipliers();
 			if ((this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()) && this.mApp.IsWhackAZombieLevel())
@@ -6326,20 +6433,24 @@ namespace Lawn
 				}
 				// 持久化随机挑选开始前的本波点数预算；后续 while 会把它消耗到 <=0。
 				this.StoreWaveZombiePoints(i, zombiePicker.mZombiePoints);
-				while (zombiePicker.mZombiePoints > 0 && zombiePicker.mZombieCount < 50)
+				if (!Lawn.Modding.ModWaveApi.TryPlanConfiguredWave(this, i, zombiePicker))
 				{
-					ZombieType theZombieType = this.PickZombieType(zombiePicker.mZombiePoints, i, zombiePicker);
-					if (theZombieType == ZombieType.ZOMBIE_INVALID) break;
-					this.PutZombieInWave(theZombieType, i, zombiePicker);
+					while (zombiePicker.mZombiePoints > 0 && zombiePicker.mZombieCount < 50)
+					{
+						ZombieType theZombieType = this.PickZombieType(zombiePicker.mZombiePoints, i, zombiePicker);
+						if (theZombieType == ZombieType.ZOMBIE_INVALID) break;
+						this.PutZombieInWave(theZombieType, i, zombiePicker);
+					}
 				}
 				int mZombiePoints = zombiePicker.mZombiePoints;
 				
 			}
 			this.ApplyLevelSpawnTypeOverrides();
+			Lawn.Modding.ModWaveApi.SaveCustomPlanToBoard(this);
 		}
 
 		private bool mModSpawnPlanOverridden;
-		private bool mModZombieAllowedOverridden;
+		internal bool mModZombieAllowedOverridden;
 		private float mModZombiePointsMultiplier = 1f;
 		private float mModElitePointsMultiplier = 1f;
 		private float mModEffectiveElitePointsMultiplier = 1f;
@@ -6951,6 +7062,7 @@ namespace Lawn
 			case GameMode.GAMEMODE_CHALLENGE_ICE:
 			case GameMode.GAMEMODE_CHALLENGE_SHOVEL:
 			case GameMode.GAMEMODE_CHALLENGE_SQUIRREL:
+			case GameMode.GAMEMODE_MOD_BLANK_TEMPLATE:
 				this.mBackground = BackgroundType.BACKGROUND_1_DAY;
 				break;
 			case GameMode.GAMEMODE_SURVIVAL_NORMAL_STAGE_2:
@@ -7191,6 +7303,14 @@ namespace Lawn
 		public void InitZombieWaves()
 		{
 			Debug.ASSERT(true);
+			if (Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate())
+			{
+				// 空白关卡模板：不读取任何原版 InitZombieWavesForLevel / mChallenge.InitZombieWaves 关卡数据，不规划自然波次。
+				this.mNumWaves = 0; this.mCurrentWave = 0; this.mTotalSpawnedWaves = 0;
+				for (int bw = 0; bw < this.mZombiesInWave.GetLength(0); bw++) for (int bs = 0; bs < this.mZombiesInWave.GetLength(1); bs++) this.mZombiesInWave[bw, bs] = ZombieType.ZOMBIE_INVALID;
+				this.mZombieCountDown = 60000; this.mZombieCountDownStart = this.mZombieCountDown; this.mZombieHealthToNextWave = -1; this.mZombieHealthWaveStart = 0;
+				return;
+			}
 			if (this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode())
 			{
 				this.InitZombieWavesForLevel(this.mLevel);
@@ -8656,6 +8776,8 @@ namespace Lawn
 		
 		public bool StageHasRoof()
 		{
+			Lawn.Modding.ModMapGeometry mapGeometry;
+			if (Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out mapGeometry)) return mapGeometry.IsRoof;
 			return this.mBackground == BackgroundType.BACKGROUND_5_ROOF || this.mBackground == BackgroundType.BACKGROUND_6_BOSS;
 		}
 
@@ -10577,6 +10699,7 @@ namespace Lawn
 			}
 			// 在 LoadingComplete 之后还原 MOD 数据/系统内置 mMod* 字段，修复 nextId，并广播读档完成信号。
 			Lawn.Modding.ModSavePersistence.ApplyLoaded(this, modSaveLoaded);
+			Lawn.Modding.ModWaveApi.RestoreCustomPlanFromBoard(this);
 			Lawn.Modding.ModSavePersistence.EnsureEntityNextIdAbove(this);
 			Lawn.Modding.ModEvents.RaiseLevelLoaded(this);
 			this.doAddGraveStones = true;
@@ -10744,6 +10867,8 @@ namespace Lawn
 
 		
 		public ZombieType[,] mZombiesInWave = new ZombieType[100, 50];
+		/// <summary>与 mZombiesInWave 槽位平行的 MOD 原型数字 Id 计划：0=原版槽位，&gt;0=该槽位生成指定自定义基础/精英原型。</summary>
+		internal int[,] mModWaveArchetypes = new int[100, 50];
 
 		
 		public bool[] mZombieAllowed = new bool[100];
@@ -10785,6 +10910,12 @@ namespace Lawn
 		public int mNumWaves;
 		/// <summary>关卡级 MOD 持久化数据存储：owner → key → value（InitLevel 清空）。</summary>
 		public Dictionary<string, Dictionary<string, string>> mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+		/// <summary>MOD 自定义格子属性存储（属性数字 Id → [列,行] 值）与行级属性；由 ModGridApi 管理，新关卡自动清空。</summary>
+		internal Dictionary<int, int[,]> mModGridCellAttributes = new Dictionary<int, int[,]>();
+		internal Dictionary<int, int[]> mModGridRowAttributes = new Dictionary<int, int[]>();
+		/// <summary>MOD 自定义场景物品/格位物品与自定义金币/阳光投影运行时列表；由 ModGridItemApi/ModCoinApi 管理。</summary>
+		internal List<Lawn.Modding.ModGridItem> mModGridItems = new List<Lawn.Modding.ModGridItem>();
+		internal List<Lawn.Modding.ModCoin> mModCoins = new List<Lawn.Modding.ModCoin>();
 		/// <summary>瞬态标记：本帧是否正处于 SpawnZombieWave 按初始 mZombiesInWave 发起出怪；不存档。</summary>
 		internal bool mModSpawningPredeterminedWave;
 		/// <summary>每波规划时实际用于随机出怪的僵尸点数预算（-1=未记录，旧存档按 ComputeWaveZombiePoints 懒重算）。</summary>

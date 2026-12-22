@@ -28,6 +28,7 @@ $mods = @(
     @{ Id = 'optional_api_demo'; Proj = 'Mods\Samples\OptionalApiDemo\OptionalApiDemoMod.csproj'; Dll = 'OptionalApiDemoMod.dll' },
     @{ Id = 'elite_forms';       Proj = 'Mods\Samples\EliteFormsDemo\EliteFormsMod.csproj';     Dll = 'EliteFormsMod.dll' },
     @{ Id = 'elite_waves';       Proj = 'Mods\Official\elite_waves\EliteWavesMod.csproj';       Dll = 'EliteWavesMod.dll' },
+    @{ Id = 'head_tuner';        Proj = 'Mods\Official\headTuner\HeadTunerMod.csproj';        Dll = 'HeadTunerMod.dll' },
     @{ Id = 'cheat_debug';       Proj = 'Mods\Official\cheatDebug\CheatDebugMod.csproj';       Dll = 'CheatDebugMod.dll' },
     @{ Id = 'extra_levels';      Proj = 'Mods\Official\extraLevels\ExtraLevelsMod.csproj';    Dll = 'ExtraLevelsMod.dll' },
     @{ Id = 'p0_selftest';       Proj = 'Mods\Samples\AddAllP0SelfTest\P0SelfTestMod.csproj'; Dll = 'P0SelfTestMod.dll' },
@@ -36,7 +37,11 @@ $mods = @(
     @{ Id = 'art_fx_demo';       Proj = 'Mods\Samples\ArtFxDemo\ArtFxDemo.csproj';           Dll = 'ArtFxDemo.dll' },
     @{ Id = 'armor_demo';        Proj = 'Mods\Samples\ArmorDemo\ArmorDemoMod.csproj';       Dll = 'ArmorDemoMod.dll' },
     @{ Id = 'anim_track_demo';   Proj = 'Mods\Samples\AnimTrackDemo\AnimTrackDemo.csproj';   Dll = 'AnimTrackDemo.dll' },
-    @{ Id = 'plant_zombie_plus'; Proj = 'Mods\Samples\PlantZombiePlus\PlantZombiePlus.csproj'; Dll = 'PlantZombiePlus.dll' }
+    @{ Id = 'plant_zombie_plus'; Proj = 'Mods\Samples\PlantZombiePlus\PlantZombiePlus.csproj'; Dll = 'PlantZombiePlus.dll' },
+    @{ Id = 'custom_world_demo'; Proj = 'Mods\Samples\CustomWorldDemo\CustomWorldDemoMod.csproj'; Dll = 'CustomWorldDemoMod.dll' },
+    @{ Id = 'custom_map_demo'; Proj = 'Mods\Samples\CustomMapDemo\CustomMapDemoMod.csproj'; Dll = 'CustomMapDemoMod.dll' },
+    @{ Id = 'seed_packet_style_demo'; Proj = 'Mods\Samples\SeedPacketStyleDemo\SeedPacketStyleDemoMod.csproj'; Dll = 'SeedPacketStyleDemoMod.dll' },
+    @{ Id = 'spell_ui_demo'; Proj = 'Mods\Samples\SpellUIDemo\SpellUIDemoMod.csproj'; Dll = 'SpellUIDemoMod.dll' }
 )
 
 $targets = @(
@@ -47,7 +52,7 @@ if (-not $targets) {
     $targets = @((Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1'))
 }
 
-$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','art_fx_demo','anim_track_demo','plant_zombie_plus')
+$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','art_fx_demo','anim_track_demo','plant_zombie_plus','custom_world_demo','custom_map_demo','seed_packet_style_demo','spell_ui_demo')
 if (-not $IncludeSamples) {
     foreach ($t in $targets) {
         foreach ($id in $sampleIds) {

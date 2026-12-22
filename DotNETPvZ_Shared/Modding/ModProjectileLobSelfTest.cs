@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.Serialization;
 using System.Text;
 using Lawn;
+using Sexy;
 using Sexy.TodLib;
 
 namespace Lawn.Modding
@@ -33,7 +34,7 @@ namespace Lawn.Modding
 			try
 			{
 				CaptureBehaviour capture = new CaptureBehaviour();
-				int zombieLob, plantLob, captureLob;
+				int zombieLob, plantLob, captureLob, rowLockedShot, freeAimShot;
 				using (ModContext.Activate(new ModOwner(Owner, "ProjectileLobSelfTest", typeof(ModProjectileLobSelfTest).Assembly)))
 				{
 					zombieLob = ModContentRegistry.RegisterProjectile(new ModProjectileDefinition
@@ -54,6 +55,8 @@ namespace Lawn.Modding
 					});
 					int melonFx = ModContentRegistry.RegisterProjectile(new ModProjectileDefinition { Id = "melon_fx", Name = "MelonFx", VisualType = 3, Damage = 80, FromZombie = true, Lobbed = true, SplashRadius = 100f, SplashDamage = 26 });
 					int winterFx = ModContentRegistry.RegisterProjectile(new ModProjectileDefinition { Id = "winter_fx", Name = "WinterFx", VisualType = 5, Damage = 80, FromZombie = true, Lobbed = true, SplashRadius = 100f, SplashDamage = 26, PlantChillTicks = 300, PlantChillSpeedMultiplier = 0.5f });
+					rowLockedShot = ModContentRegistry.RegisterProjectile(new ModProjectileDefinition { Id = "row_locked", Name = "RowLocked", VisualType = 0, Damage = 20, FromZombie = false });
+					freeAimShot = ModContentRegistry.RegisterProjectile(new ModProjectileDefinition { Id = "free_aim", Name = "FreeAim", VisualType = 0, Damage = 20, FromZombie = false, IgnoreZombieRow = true });
 					Func<int, Plant> makeFxPlant = delegate(int x)
 					{
 						Plant p = (Plant)FormatterServices.GetUninitializedObject(typeof(Plant)); p.mDead = false; p.mRow = 1; p.mPlantCol = x / 80; p.mX = x; p.mY = 200; p.mPlantHealth = 300; p.mPlantMaxHealth = 300; p.mSeedType = SeedType.SEED_PEASHOOTER; return p;
@@ -122,6 +125,45 @@ namespace Lawn.Modding
 				ModProjectileDefinition def = ModContentRegistry.GetProjectileDefinition(zombieLob);
 				Expect(def != null && def.Lobbed && def.FromZombie && def.LobFlightTicks == 100f && def.LobRiseSpeed == 8f && def.LobGravity == 0.1f && def.LobLandingHeight == -20f && def.LobTargetOffsetX == -10f && def.SpinDegreesPerTick == -4f && def.InitialRotationDegrees == 30f,
 					"projectile definition exposes lob/rotation fields");
+
+				// 行标记开关：僵尸与弹体坐标重叠但行不同（row0 vs projectile row2）；默认只打本行，IgnoreZombieRow=true 时只看当前坐标矩形重叠。
+				int oldWideBoardWidth = Constants.WIDE_BOARD_WIDTH;
+				if (Constants.WIDE_BOARD_WIDTH < 900) Constants.WIDE_BOARD_WIDTH = 900; // 纯算法自检未走游戏常量初始化；正常运行时为宽屏边界，非0
+				Zombie crossRow = (Zombie)FormatterServices.GetUninitializedObject(typeof(Zombie));
+				crossRow.mRow = 0; crossRow.mX = 310; crossRow.mY = 300; crossRow.mDead = false; crossRow.mWidth = 80; crossRow.mHeight = 100;
+				crossRow.mZombieType = ZombieType.ZOMBIE_NORMAL; crossRow.mZombiePhase = ZombiePhase.PHASE_ZOMBIE_NORMAL; crossRow.mZombieHeight = ZombieHeight.HEIGHT_ZOMBIE_NORMAL;
+				crossRow.mMindControlled = false; crossRow.mInPool = false; crossRow.mIsEating = false; crossRow.mBodyHealth = 270; crossRow.mBodyMaxHealth = 270;
+				crossRow.mZombieRect = new TRect(0, 0, 80, 100);
+				System.Reflection.FieldInfo cachedRectField = typeof(Zombie).GetField("cachedZombieRect", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				// cachedZombieRect 是已叠加 mX/mY 的世界坐标矩形缓存；GetZombieRect 命中缓存时直接返回它。
+				if (cachedRectField != null) cachedRectField.SetValue(crossRow, new TRect(310, 300, 80, 100));
+				crossRow.cachedZombieRectUpToDate = true;
+				board.mZombies.Clear(); board.mZombies.Add(crossRow);
+				Projectile locked = MakeProjectile(rowLockedShot, board, 300f, 300f, 2);
+				Projectile free = MakeProjectile(freeAimShot, board, 300f, 300f, 2);
+				// 类定义的 IgnoreZombieRow 在初始化时写入每枚子弹对象；两个对象此后互不影响。
+				ModContentRegistry.DispatchProjectileInitialize(locked);
+				ModContentRegistry.DispatchProjectileInitialize(free);
+				locked.mDamageRangeFlags = 1; free.mDamageRangeFlags = 1;
+				ModProjectileDefinition lockedDef = ModContentRegistry.GetProjectileDefinition(rowLockedShot), freeDef = ModContentRegistry.GetProjectileDefinition(freeAimShot);
+				Expect(lockedDef != null && freeDef != null && lockedDef.IgnoreZombieRow == false && freeDef.IgnoreZombieRow == true && locked.FindCollisionTarget() == null && object.ReferenceEquals(free.FindCollisionTarget(), crossRow),
+					"IgnoreZombieRow=false keeps same-row-only targeting; true hits overlapping zombie from another row by current coordinates");
+				Projectile originalPea = MakeProjectile((int)ProjectileType.PROJECTILE_PEA, board, 300f, 300f, 2);
+				Projectile originalPea2 = MakeProjectile((int)ProjectileType.PROJECTILE_PEA, board, 300f, 300f, 2);
+				originalPea.mDamageRangeFlags = 1; originalPea2.mDamageRangeFlags = 1;
+				ModVanillaObjectApi.SetIgnoreZombieRow(originalPea, true);
+				Expect(originalPea.FindCollisionTarget() != null && originalPea2.FindCollisionTarget() == null && ModVanillaObjectApi.GetIgnoreZombieRow(originalPea) && !ModVanillaObjectApi.GetIgnoreZombieRow(originalPea2),
+					"native ProjectileType instances carry independent per-object IgnoreZombieRow flags");
+				Expect(!locked.IsZombieHitBySplash(crossRow) && free.IsZombieHitBySplash(crossRow),
+					"IgnoreZombieRow also removes row window from zombie splash collision");
+				System.Reflection.MethodInfo mcMethod = typeof(Projectile).GetMethod("FindCollisionMindControlledTarget", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				crossRow.mMindControlled = true;
+				object lockedMc = mcMethod != null ? mcMethod.Invoke(locked, null) : null;
+				object freeMc = mcMethod != null ? mcMethod.Invoke(free, null) : null;
+				crossRow.mMindControlled = false;
+				Expect(mcMethod != null && lockedMc == null && object.ReferenceEquals(freeMc, crossRow),
+					"IgnoreZombieRow applies to mind-controlled zombie target collision as well");
+				Constants.WIDE_BOARD_WIDTH = oldWideBoardWidth;
 			}
 			catch (Exception ex) { failed++; fails.Add("exception: " + ex.GetType().Name + ": " + ex.Message + " @ " + ex.StackTrace); }
 			finally
