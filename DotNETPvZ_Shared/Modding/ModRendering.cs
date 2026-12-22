@@ -1,6 +1,6 @@
-// Small, self-contained immediate renderer used by the public MOD draw facade.
-// Each operation owns its SpriteBatch.Begin/End pair so a MOD can never leave the
-// vanilla Graphics primitive batch half-open. All state is reset at UIDraw frame end.
+// Frame-buffered MOD renderer. Public MOD draw calls append lightweight commands and
+// are flushed together at the end of the UIDraw pass. SpriteBatch is restarted only
+// when clip/matrix/blend changes; textures are drawn by the same open batch.
 using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
@@ -12,6 +12,8 @@ namespace Lawn.Modding
 {
 	internal static class ModRendering
 	{
+		internal enum CommandKind { Quad, Text }
+
 		private sealed class RenderState
 		{
 			public bool Additive;
@@ -21,46 +23,206 @@ namespace Lawn.Modding
 			public RenderState Clone() { return (RenderState)MemberwiseClone(); }
 		}
 
+		internal struct DrawCommand
+		{
+			public CommandKind Kind;
+			public Texture2D Texture;
+			public Vector2 Position;
+			public Rectangle Source;
+			public bool HasSource;
+			public Color Tint;
+			public float Rotation;
+			public Vector2 Origin;
+			public Vector2 Scale;
+			public SpriteEffects Effects;
+			// Text commands are resolved (localized, aligned, font scaled) at enqueue time.
+			public Font TextFont;
+			public string Text;
+			public int TextX, TextY;
+			public float TextScale;
+			// State snapshot at enqueue time; consecutive identical states share one batch.
+			public bool Additive;
+			public bool HasClip;
+			public Rectangle Clip;
+			public Matrix Matrix;
+		}
+
 		private static readonly RenderState sInitial = new RenderState();
-		private static readonly Stack<RenderState> sStack = new Stack<RenderState>();
+		private static Stack<RenderState> sStack = new Stack<RenderState>();
 		private static RenderState sState = sInitial;
+		private static List<DrawCommand> sCommands = new List<DrawCommand>(256);
+		private static bool sCollecting;
+		private static bool sFlushing;
+		private static int sOperationDepth;
+		private static int sDepth;
+		private sealed class CaptureState { public List<DrawCommand> Commands; public RenderState State; public Stack<RenderState> Stack; public int OperationDepth; }
+		private static CaptureState sCapture;
+		private static bool sCapturing;
+
 		private static SpriteBatch sBatch;
 		private static Texture2D sWhite;
 		private static Texture2D sGlow;
-		private static int sDepth;
-		// 圆角矩形/描边的白色 alpha 遮罩缓存：同一几何形状只生成一次纹理，绘制时用颜色染色并一次提交。
-		// 没有这层缓存时 ModUIPaint 每个圆角面板/按钮都要逐行 FillRect，而每次 FillRect 都是一次独立的 SpriteBatch 批次。
-		private static readonly Dictionary<ShapeMaskKey, Texture2D> sShapeMasks = new Dictionary<ShapeMaskKey, Texture2D>();
-		private static GraphicsDevice sShapeMaskDevice;
-		private const int MaxCachedShapeMasks = 192;
-		private const int MaxShapeMaskDimension = 2048;
-		private const long MaxShapeMaskPixels = 4L * 1024L * 1024L;
+		private static readonly RasterizerState sRasterScissor = new RasterizerState { CullMode = CullMode.None, ScissorTestEnable = true };
 
-		private struct ShapeMaskKey : IEquatable<ShapeMaskKey>
+		private static int sFlushBatchBegins, sFlushCommandCount;
+		internal static int LastFrameBatchCount { get; private set; }
+		internal static int LastFrameCommandCount { get; private set; }
+		internal static int PendingCommandCount { get { return sCommands.Count; } }
+		internal static bool IsCollecting { get { return sCollecting; } }
+		internal static bool IsCapturing { get { return sCapturing; } }
+
+		// ---- bounded, per-entry caches -------------------------------------------------
+		private static readonly List<Texture2D> sRetiredTextures = new List<Texture2D>();
+		private static readonly List<Texture2D> sCacheTextures = new List<Texture2D>();
+		private static long sCacheClock;
+		private const int MaxTexturesPerCache = 96;
+		private const int MaxCornerRadius = 128;
+		private const int MaxCircleRadius = 128;
+		private const int MaxShadowSpread = 64;
+		private const int MaxMeasureEntries = 4096;
+
+		private struct TextureCacheValue { public Texture2D Texture; public long Stamp; }
+
+		private struct CornerMaskKey : IEquatable<CornerMaskKey>
 		{
-			public int Width, Height, Radius, Thickness;
+			public int Radius, Thickness;
 			public bool Outline;
-			public bool Equals(ShapeMaskKey o) { return this.Width == o.Width && this.Height == o.Height && this.Radius == o.Radius && this.Thickness == o.Thickness && this.Outline == o.Outline; }
-			public override bool Equals(object obj) { return obj is ShapeMaskKey && this.Equals((ShapeMaskKey)obj); }
-			public override int GetHashCode()
-			{
-				unchecked
-				{
-					int h = this.Width;
-					h = (h * 397) ^ this.Height;
-					h = (h * 397) ^ this.Radius;
-					h = (h * 397) ^ this.Thickness;
-					h = (h * 397) ^ (this.Outline ? 1 : 0);
-					return h;
-				}
-			}
+			public bool Equals(CornerMaskKey o) { return this.Radius == o.Radius && this.Thickness == o.Thickness && this.Outline == o.Outline; }
+			public override bool Equals(object obj) { return obj is CornerMaskKey && this.Equals((CornerMaskKey)obj); }
+			public override int GetHashCode() { unchecked { int h = this.Radius; h = (h * 397) ^ this.Thickness; h = (h * 397) ^ (this.Outline ? 1 : 0); return h; } }
 		}
+		private static readonly Dictionary<CornerMaskKey, TextureCacheValue> sCornerMasks = new Dictionary<CornerMaskKey, TextureCacheValue>();
+
+		private struct GradientKey : IEquatable<GradientKey>
+		{
+			public Color Top, Bottom;
+			public bool Horizontal;
+			public bool Equals(GradientKey o) { return this.Horizontal == o.Horizontal && this.Top.PackedValue == o.Top.PackedValue && this.Bottom.PackedValue == o.Bottom.PackedValue; }
+			public override bool Equals(object obj) { return obj is GradientKey && this.Equals((GradientKey)obj); }
+			public override int GetHashCode() { unchecked { int h = (int)this.Top.PackedValue; h = (h * 397) ^ (int)this.Bottom.PackedValue; h = (h * 397) ^ (this.Horizontal ? 1 : 0); return h; } }
+		}
+		private static readonly Dictionary<GradientKey, TextureCacheValue> sGradients = new Dictionary<GradientKey, TextureCacheValue>();
+		private static readonly Dictionary<int, TextureCacheValue> sCircleMasks = new Dictionary<int, TextureCacheValue>();
+		private struct ShadowKey : IEquatable<ShadowKey>
+		{
+			public int Spread; public byte Alpha;
+			public bool Equals(ShadowKey o) { return this.Spread == o.Spread && this.Alpha == o.Alpha; }
+			public override bool Equals(object obj) { return obj is ShadowKey && this.Equals((ShadowKey)obj); }
+			public override int GetHashCode() { return (this.Spread * 397) ^ this.Alpha; }
+		}
+		private static readonly Dictionary<ShadowKey, TextureCacheValue> sShadows = new Dictionary<ShadowKey, TextureCacheValue>();
+
+		// ---- particle art leases (held until the frame's command list is flushed) ------
+		private sealed class ParticleDrawInfo
+		{
+			public Texture2D Texture;
+			public Rectangle Source;
+			public bool HasSource;
+			public float SourceWidth, SourceHeight;
+			public Image LeasedImage;
+		}
+		private static readonly Dictionary<ModParticleEffectDefinition, ParticleDrawInfo> sParticleDrawCache = new Dictionary<ModParticleEffectDefinition, ParticleDrawInfo>();
+
+		// Resolved owned-art frames (owner-qualified id + frame -> texture/source rect).
+		private struct ArtKey : IEquatable<ArtKey>
+		{
+			public string Id; public int Frame;
+			public bool Equals(ArtKey o) { return this.Frame == o.Frame && string.Equals(this.Id, o.Id, StringComparison.OrdinalIgnoreCase); }
+			public override bool Equals(object obj) { return obj is ArtKey && this.Equals((ArtKey)obj); }
+			public override int GetHashCode() { unchecked { return ((this.Id != null ? StringComparer.OrdinalIgnoreCase.GetHashCode(this.Id) : 0) * 397) ^ this.Frame; } }
+		}
+		private sealed class ArtDrawInfo { public Texture2D Texture; public Rectangle Source; public int Width, Height; }
+		private static readonly Dictionary<ArtKey, ArtDrawInfo> sArtFrames = new Dictionary<ArtKey, ArtDrawInfo>();
+		private static int sArtCacheVersion = -1;
+		private const int MaxArtFrameEntries = 512;
+
+		// ---- text measurement caches ----------------------------------------------------
+		private struct MeasureKey : IEquatable<MeasureKey>
+		{
+			public string FontKey, Text; public float Scale;
+			public bool Equals(MeasureKey o) { return this.Scale == o.Scale && string.Equals(this.FontKey, o.FontKey, StringComparison.Ordinal) && string.Equals(this.Text, o.Text, StringComparison.Ordinal); }
+			public override bool Equals(object obj) { return obj is MeasureKey && this.Equals((MeasureKey)obj); }
+			public override int GetHashCode() { unchecked { int h = this.FontKey != null ? this.FontKey.GetHashCode() : 0; h = (h * 397) ^ this.Scale.GetHashCode(); h = (h * 397) ^ (this.Text != null ? this.Text.GetHashCode() : 0); return h; } }
+		}
+		private static readonly Dictionary<MeasureKey, int> sMeasureWidths = new Dictionary<MeasureKey, int>(256);
+		private static readonly Dictionary<string, int> sMeasureHeights = new Dictionary<string, int>(16);
+		private static int sMeasureFontVersion = int.MinValue;
+		private static bool sShapeMaskFailedLogged;
 
 		internal static void ResetFrame()
 		{
+			if (sCapture != null) { sCommands = sCapture.Commands; sStack = sCapture.Stack; sOperationDepth = sCapture.OperationDepth; sCapture = null; sCapturing = false; }
 			sStack.Clear();
 			sState = sInitial;
 			sDepth = 0;
+			sOperationDepth = 0;
+			sCommands.Clear();
+			ReleaseParticleLeases();
+			DisposeRetiredTextures();
+		}
+
+		/// <summary>Starts collecting MOD draw commands for one UIDraw pass.</summary>
+		internal static void BeginFrame()
+		{
+			ResetFrame();
+			sCollecting = true;
+			LastFrameBatchCount = 0;
+			LastFrameCommandCount = 0;
+		}
+
+		/// <summary>Submits all queued commands and restores the outer engine state.</summary>
+		internal static void EndFrame()
+		{
+			try
+			{
+				FlushCommands();
+				LastFrameBatchCount = sFlushBatchBegins;
+				LastFrameCommandCount = sFlushCommandCount;
+			}
+			finally
+			{
+				sCollecting = false;
+				sStack.Clear();
+				sState = sInitial;
+				sDepth = 0;
+				sOperationDepth = 0;
+				sCommands.Clear();
+				ReleaseParticleLeases();
+				DisposeRetiredTextures();
+			}
+		}
+
+		internal static void BeginOperation() { sOperationDepth++; }
+		internal static void EndOperation()
+		{
+			if (sOperationDepth > 0) sOperationDepth--;
+			if (sOperationDepth == 0 && !sCollecting) FlushCommands();
+		}
+
+		/// <summary>Redirects subsequent MOD draw calls into a fresh command list (used to render a panel into a cached RenderTarget).</summary>
+		internal static List<DrawCommand> BeginCapture()
+		{
+			if (sCapture != null) return null;
+			sCapture = new CaptureState { Commands = sCommands, State = sState, Stack = sStack, OperationDepth = sOperationDepth };
+			sCommands = new List<DrawCommand>(128);
+			sState = sInitial;
+			sStack = new Stack<RenderState>();
+			sOperationDepth = 0;
+			sCapturing = true;
+			return sCommands;
+		}
+
+		internal static List<DrawCommand> EndCapture()
+		{
+			List<DrawCommand> captured = sCommands;
+			if (sCapture == null) return null;
+			sCommands = sCapture.Commands;
+			sState = sCapture.State;
+			sStack = sCapture.Stack;
+			sOperationDepth = sCapture.OperationDepth;
+			sCapture = null;
+			sCapturing = false;
+			return captured;
 		}
 
 		private static GraphicsDevice Device
@@ -75,14 +237,9 @@ namespace Lawn.Modding
 		private static void EnsureResources(GraphicsDevice d)
 		{
 			if (sBatch == null || sBatch.GraphicsDevice != d) sBatch = new SpriteBatch(d);
-			if (sShapeMaskDevice != d)
-			{
-				foreach (KeyValuePair<ShapeMaskKey, Texture2D> kv in sShapeMasks) { try { if (kv.Value != null && !kv.Value.IsDisposed) kv.Value.Dispose(); } catch { } }
-				sShapeMasks.Clear();
-				sShapeMaskDevice = d;
-			}
 			if (sWhite == null || sWhite.GraphicsDevice != d)
 			{
+				DisposeCachedTextures();
 				sWhite = new Texture2D(d, 1, 1, false, SurfaceFormat.Color);
 				sWhite.SetData(new Color[] { Color.White });
 			}
@@ -103,6 +260,60 @@ namespace Lawn.Modding
 			}
 		}
 
+		private static void DisposeCachedTextures()
+		{
+			for (int i = 0; i < sCacheTextures.Count; i++) { try { if (sCacheTextures[i] != null && !sCacheTextures[i].IsDisposed) sCacheTextures[i].Dispose(); } catch { } }
+			sCacheTextures.Clear();
+			sCornerMasks.Clear(); sGradients.Clear(); sCircleMasks.Clear(); sShadows.Clear();
+			for (int i = 0; i < sRetiredTextures.Count; i++) { try { if (sRetiredTextures[i] != null && !sRetiredTextures[i].IsDisposed) sRetiredTextures[i].Dispose(); } catch { } }
+			sRetiredTextures.Clear();
+		}
+
+		private static void RetireTexture(Texture2D tex)
+		{
+			if (tex == null) return;
+			// Keep evicted textures alive until after the pending command list is submitted.
+			sRetiredTextures.Add(tex);
+		}
+
+		private static void DisposeRetiredTextures()
+		{
+			for (int i = 0; i < sRetiredTextures.Count; i++) { try { if (sRetiredTextures[i] != null && !sRetiredTextures[i].IsDisposed) sRetiredTextures[i].Dispose(); } catch { } }
+			sRetiredTextures.Clear();
+		}
+
+		private static void EvictOldest<TKey>(Dictionary<TKey, TextureCacheValue> cache, int limit)
+		{
+			if (cache.Count < limit) return;
+			TKey oldestKey = default(TKey); Texture2D oldestTex = null; long oldest = long.MaxValue;
+			foreach (KeyValuePair<TKey, TextureCacheValue> kv in cache)
+			{
+				if (kv.Value.Stamp < oldest) { oldest = kv.Value.Stamp; oldestKey = kv.Key; oldestTex = kv.Value.Texture; }
+			}
+			if (oldestTex != null)
+			{
+				cache.Remove(oldestKey);
+				sCacheTextures.Remove(oldestTex);
+				RetireTexture(oldestTex);
+			}
+		}
+
+		private static bool TryGetCached<TKey>(Dictionary<TKey, TextureCacheValue> cache, TKey key, out Texture2D texture)
+		{
+			TextureCacheValue v;
+			if (cache.TryGetValue(key, out v) && v.Texture != null && !v.Texture.IsDisposed)
+			{
+				v.Stamp = ++sCacheClock; cache[key] = v; texture = v.Texture; return true;
+			}
+			texture = null; return false;
+		}
+
+		private static void AddCached<TKey>(Dictionary<TKey, TextureCacheValue> cache, TKey key, Texture2D texture)
+		{
+			cache[key] = new TextureCacheValue { Texture = texture, Stamp = ++sCacheClock };
+			sCacheTextures.Add(texture);
+		}
+
 		private static Matrix ScreenMatrix
 		{
 			get
@@ -113,49 +324,62 @@ namespace Lawn.Modding
 			}
 		}
 
-		private static bool EnterDevice(out SpriteBatch batch, out GraphicsDevice d, out RasterizerState oldRaster, out BlendState oldBlend, out Rectangle oldScissor)
+		private static DrawCommand NewCommand(Color tint)
 		{
-			batch = null; d = Device; oldRaster = null; oldBlend = null; oldScissor = Rectangle.Empty;
-			if (d == null || d.IsDisposed) return false;
-			EnsureResources(d);
-			batch = sBatch;
-			oldRaster = d.RasterizerState;
-			oldBlend = d.BlendState;
-			oldScissor = d.ScissorRectangle;
-			RasterizerState raster = new RasterizerState { CullMode = CullMode.None, ScissorTestEnable = true };
-			Matrix total = sState.Matrix * ScreenMatrix;
-			Viewport vp = d.Viewport;
-			if (sState.HasClip)
-			{
-				Vector2 a = Vector2.Transform(new Vector2(sState.Clip.Left, sState.Clip.Top), total);
-				Vector2 b = Vector2.Transform(new Vector2(sState.Clip.Right, sState.Clip.Top), total);
-				Vector2 c = Vector2.Transform(new Vector2(sState.Clip.Left, sState.Clip.Bottom), total);
-				Vector2 e = Vector2.Transform(new Vector2(sState.Clip.Right, sState.Clip.Bottom), total);
-				int minX = (int)Math.Floor(Math.Min(Math.Min(a.X, b.X), Math.Min(c.X, e.X)));
-				int maxX = (int)Math.Ceiling(Math.Max(Math.Max(a.X, b.X), Math.Max(c.X, e.X)));
-				int minY = (int)Math.Floor(Math.Min(Math.Min(a.Y, b.Y), Math.Min(c.Y, e.Y)));
-				int maxY = (int)Math.Ceiling(Math.Max(Math.Max(a.Y, b.Y), Math.Max(c.Y, e.Y)));
-				minX = Math.Max(vp.X, minX); minY = Math.Max(vp.Y, minY);
-				maxX = Math.Min(vp.X + vp.Width, maxX); maxY = Math.Min(vp.Y + vp.Height, maxY);
-				Rectangle r = new Rectangle(minX, minY, Math.Max(0, maxX - minX), Math.Max(0, maxY - minY));
-				if (r.Width == 0 || r.Height == 0)
-				{
-					r = new Rectangle(vp.X, vp.Y, 0, 0);
-				}
-				d.ScissorRectangle = r;
-			}
-			else
-			{
-				d.ScissorRectangle = new Rectangle(vp.X, vp.Y, vp.Width, vp.Height);
-			}
-			batch.Begin(SpriteSortMode.Deferred, sState.Additive ? BlendState.Additive : BlendState.AlphaBlend,
-				SamplerState.LinearClamp, null, raster, null, total);
-			return true;
+			DrawCommand c = new DrawCommand();
+			c.Tint = tint;
+			c.Additive = sState.Additive;
+			c.HasClip = sState.HasClip;
+			c.Clip = sState.Clip;
+			c.Matrix = sState.Matrix;
+			return c;
 		}
 
-		private static void LeaveDevice(SpriteBatch batch, GraphicsDevice d, RasterizerState oldRaster, BlendState oldBlend, Rectangle oldScissor)
+		private static void EnqueueQuad(Texture2D tex, Vector2 position, Rectangle? src, Color tint, float rotation, Vector2 origin, Vector2 scale, SpriteEffects effects)
 		{
-			try { batch.End(); }
+			if (tex == null || tex.IsDisposed || sDepth > 4) return;
+			DrawCommand c = NewCommand(tint);
+			c.Kind = CommandKind.Quad; c.Texture = tex; c.Position = position; c.HasSource = src.HasValue;
+			if (src.HasValue) c.Source = src.Value;
+			c.Rotation = rotation; c.Origin = origin; c.Scale = scale; c.Effects = effects;
+			sCommands.Add(c);
+		}
+
+		private static void EnqueueText(Font font, string text, int x, int y, Color tint, float scale)
+		{
+			if (font == null || string.IsNullOrEmpty(text) || tint.A == 0) return;
+			DrawCommand c = NewCommand(tint);
+			c.Kind = CommandKind.Text; c.TextFont = font; c.Text = text; c.TextX = x; c.TextY = y; c.TextScale = scale;
+			sCommands.Add(c);
+		}
+
+		private static void FlushCommands()
+		{
+			if (sFlushing) return;
+			if (sCommands.Count == 0) { sFlushBatchBegins = 0; sFlushCommandCount = 0; if (!sCollecting) { ReleaseParticleLeases(); DisposeRetiredTextures(); } return; }
+			sFlushing = true;
+			Graphics g = GlobalStaticVars.g;
+			bool resumeOuter = false;
+			GraphicsDevice d = Device;
+			if (d == null || d.IsDisposed) { sCommands.Clear(); sFlushing = false; if (!sCollecting) { ReleaseParticleLeases(); DisposeRetiredTextures(); } return; }
+			EnsureResources(d);
+			RasterizerState oldRaster = d.RasterizerState;
+			BlendState oldBlend = d.BlendState;
+			Rectangle oldScissor = d.ScissorRectangle;
+			// Graphics keeps its outer SpriteBatch open for the whole DrawGame. Flush it
+			// once, submit every queued MOD batch, then reopen it so later vanilla drawing
+			// (and the final EndFrame) keeps the original layering contract.
+			if (g != null && Graphics.IsSpriteBatchBegan)
+			{
+				try { g.EndFrame(); resumeOuter = true; } catch { resumeOuter = false; }
+			}
+			try
+			{
+				int drawn;
+				sFlushBatchBegins = SubmitCommands(d, sCommands, ScreenMatrix, out drawn);
+				sFlushCommandCount = drawn;
+			}
+			catch (Exception ex) { Log("frame flush failed: " + ex.Message); }
 			finally
 			{
 				try
@@ -165,59 +389,171 @@ namespace Lawn.Modding
 					d.BlendState = oldBlend;
 				}
 				catch { }
+				if (resumeOuter) { try { g.BeginFrame(); } catch { } }
+				sCommands.Clear();
+				sFlushing = false;
+				if (!sCollecting) { ReleaseParticleLeases(); DisposeRetiredTextures(); }
 			}
 		}
 
-		private static void DrawCore(Texture2D tex, Vector2 position, Rectangle? src, Color tint, float rotation, Vector2 origin, Vector2 scale, SpriteEffects effects)
+		private static int SubmitCommands(GraphicsDevice d, List<DrawCommand> commands, Matrix postMatrix, out int drawn)
 		{
-			if (tex == null || tex.IsDisposed || sDepth > 4) return;
-			// Graphics keeps its SpriteBatch open for the whole DrawGame. Flush that
-			// pending batch before using our isolated batch, then reopen it so queued
-			// vanilla drawing stays behind our overlay (never draw underneath it).
-			Graphics g = GlobalStaticVars.g;
-			bool resumeOuter = false;
-			if (g != null && Graphics.IsSpriteBatchBegan)
-			{
-				g.EndFrame();
-				resumeOuter = true;
-			}
+			int batches = 0; drawn = 0;
+			bool batchOpen = false;
 			try
 			{
-				GraphicsDevice d;
-				RasterizerState oldR; BlendState oldB; Rectangle oldS; SpriteBatch batch;
-				if (!EnterDevice(out batch, out d, out oldR, out oldB, out oldS)) return;
-				try { batch.Draw(tex, position, src, tint, rotation, origin, scale, effects, 0f); }
-				finally { LeaveDevice(batch, d, oldR, oldB, oldS); }
-			}
-			finally
-			{
-				if (resumeOuter)
+				int i = 0;
+				while (i < commands.Count)
 				{
-					try { g.BeginFrame(); }
-					catch { }
+					int end = i + 1;
+					while (end < commands.Count && SameGroup(commands[i], commands[end])) end++;
+					if (batchOpen) { sBatch.End(); batchOpen = false; }
+					BeginGroup(d, commands[i], postMatrix);
+					batchOpen = true; batches++;
+					for (int k = i; k < end; k++)
+					{
+						DrawCommand c = commands[k];
+						try
+						{
+							if (c.Kind == CommandKind.Text) c.TextFont.DrawStringToBatch(sBatch, c.TextX, c.TextY, c.Text, c.Tint, c.TextScale);
+							else if (c.HasSource) sBatch.Draw(c.Texture, c.Position, c.Source, c.Tint, c.Rotation, c.Origin, c.Scale, c.Effects, 0f);
+							else sBatch.Draw(c.Texture, c.Position, (Rectangle?)null, c.Tint, c.Rotation, c.Origin, c.Scale, c.Effects, 0f);
+							drawn++;
+						}
+						catch (Exception ex) { Log("primitive draw failed: " + ex.Message); }
+					}
+					i = end;
 				}
 			}
+			catch (Exception ex) { Log("batch submit failed: " + ex.Message); }
+			finally { if (batchOpen) { try { sBatch.End(); } catch { } } }
+			return batches;
+		}
+
+		/// <summary>Renders a captured panel command list into an offscreen RenderTarget without disturbing the outer engine batch.</summary>
+		internal static bool RenderCaptureToTarget(List<DrawCommand> commands, RenderTarget2D target, Matrix postMatrix)
+		{
+			if (commands == null || commands.Count == 0 || target == null || target.IsDisposed || sFlushing) return false;
+			GraphicsDevice d = Device;
+			if (d == null || d.IsDisposed) return false;
+			EnsureResources(d);
+			RasterizerState oldRaster = d.RasterizerState;
+			BlendState oldBlend = d.BlendState;
+			Rectangle oldScissor = d.ScissorRectangle;
+			Viewport oldViewport = d.Viewport;
+			RenderTargetBinding[] oldBindings = d.GetRenderTargets();
+			RenderTarget2D oldTarget = oldBindings != null && oldBindings.Length > 0 ? oldBindings[0].RenderTarget as RenderTarget2D : null;
+			bool ok = false;
+			try
+			{
+				d.SetRenderTarget(target);
+				d.Clear(Color.Transparent);
+				int drawn;
+				SubmitCommands(d, commands, postMatrix, out drawn);
+				ok = drawn > 0;
+			}
+			catch (Exception ex) { Log("panel cache render failed: " + ex.Message); }
+			finally
+			{
+				try
+				{
+					d.SetRenderTarget(oldTarget);
+					d.Viewport = oldViewport;
+					d.ScissorRectangle = oldScissor;
+					d.RasterizerState = oldRaster;
+					d.BlendState = oldBlend;
+				}
+				catch { }
+			}
+			return ok;
+		}
+
+		internal static void AppendCapturedToFrame(List<DrawCommand> commands)
+		{
+			if (commands != null && commands.Count > 0) sCommands.AddRange(commands);
+		}
+
+		internal static void DrawCachedTarget(RenderTarget2D target, float x, float y, float w, float h)
+		{
+			if (target == null || target.IsDisposed || w <= 0f || h <= 0f) return;
+			BeginOperation();
+			try
+			{
+				EnqueueQuad(target, new Vector2(x, y), null, Color.White, 0f, Vector2.Zero,
+					new Vector2(w / target.Width, h / target.Height), SpriteEffects.None);
+			}
+			finally { EndOperation(); }
+		}
+
+		private static bool SameGroup(DrawCommand a, DrawCommand b)
+		{
+			if (a.Additive != b.Additive || a.HasClip != b.HasClip || !a.Matrix.Equals(b.Matrix)) return false;
+			return !a.HasClip || a.Clip.Equals(b.Clip);
+		}
+
+		private static void BeginGroup(GraphicsDevice d, DrawCommand c, Matrix postMatrix)
+		{
+			Matrix total = c.Matrix * postMatrix;
+			Viewport vp = d.Viewport;
+			Rectangle r;
+			if (c.HasClip)
+			{
+				Vector2 a = Vector2.Transform(new Vector2(c.Clip.Left, c.Clip.Top), total);
+				Vector2 b = Vector2.Transform(new Vector2(c.Clip.Right, c.Clip.Top), total);
+				Vector2 cc = Vector2.Transform(new Vector2(c.Clip.Left, c.Clip.Bottom), total);
+				Vector2 e = Vector2.Transform(new Vector2(c.Clip.Right, c.Clip.Bottom), total);
+				int minX = (int)Math.Floor(Math.Min(Math.Min(a.X, b.X), Math.Min(cc.X, e.X)));
+				int maxX = (int)Math.Ceiling(Math.Max(Math.Max(a.X, b.X), Math.Max(cc.X, e.X)));
+				int minY = (int)Math.Floor(Math.Min(Math.Min(a.Y, b.Y), Math.Min(cc.Y, e.Y)));
+				int maxY = (int)Math.Ceiling(Math.Max(Math.Max(a.Y, b.Y), Math.Max(cc.Y, e.Y)));
+				minX = Math.Max(vp.X, minX); minY = Math.Max(vp.Y, minY);
+				maxX = Math.Min(vp.X + vp.Width, maxX); maxY = Math.Min(vp.Y + vp.Height, maxY);
+				r = new Rectangle(minX, minY, Math.Max(0, maxX - minX), Math.Max(0, maxY - minY));
+				if (r.Width == 0 || r.Height == 0) r = new Rectangle(vp.X, vp.Y, 0, 0);
+			}
+			else r = new Rectangle(vp.X, vp.Y, vp.Width, vp.Height);
+			d.ScissorRectangle = r;
+			d.RasterizerState = sRasterScissor;
+			sBatch.Begin(SpriteSortMode.Deferred, c.Additive ? BlendState.Additive : BlendState.AlphaBlend,
+				SamplerState.LinearClamp, null, sRasterScissor, null, total);
+		}
+
+		private static void Log(string msg) { ModDiagnostics.Log("Draw", msg); }
+
+		// ---- primitives ---------------------------------------------------------------
+		private static void FillRectCore(float x, float y, float w, float h, Color tint)
+		{
+			if (w <= 0 || h <= 0 || tint.A == 0) return;
+			EnqueueQuad(sWhite, new Vector2(x, y), null, tint, 0f, Vector2.Zero, new Vector2(w, h), SpriteEffects.None);
 		}
 
 		internal static void FillRect(float x, float y, float w, float h, Color tint)
 		{
-			if (w <= 0 || h <= 0) return;
+			if (w <= 0 || h <= 0 || tint.A == 0 || sDepth > 4) return;
 			GraphicsDevice d = Device;
 			if (d == null || d.IsDisposed) return;
 			EnsureResources(d);
-			sDepth++;
-			try { DrawCore(sWhite, new Vector2(x, y), null, tint, 0f, Vector2.Zero, new Vector2(w, h), SpriteEffects.None); }
-			finally { sDepth--; }
+			BeginOperation();
+			try { FillRectCore(x, y, w, h, tint); }
+			finally { EndOperation(); }
 		}
 
 		internal static void DrawOutlineRect(float x, float y, float w, float h, Color tint, int thickness = 1)
 		{
 			if (thickness < 1) thickness = 1;
-			if (w <= 0 || h <= 0) return;
-			FillRect(x, y, w + thickness, thickness, tint);
-			FillRect(x, y + h, w + thickness, thickness, tint);
-			FillRect(x, y + thickness, thickness, Math.Max(0, h - thickness), tint);
-			FillRect(x + w, y + thickness, thickness, Math.Max(0, h - thickness), tint);
+			if (w <= 0 || h <= 0 || tint.A == 0) return;
+			GraphicsDevice d = Device;
+			if (d == null || d.IsDisposed) return;
+			EnsureResources(d);
+			BeginOperation();
+			try
+			{
+				FillRectCore(x, y, w + thickness, thickness, tint);
+				FillRectCore(x, y + h, w + thickness, thickness, tint);
+				FillRectCore(x, y + thickness, thickness, Math.Max(0, h - thickness), tint);
+				FillRectCore(x + w, y + thickness, thickness, Math.Max(0, h - thickness), tint);
+			}
+			finally { EndOperation(); }
 		}
 
 		internal static void DrawThickLine(float x1, float y1, float x2, float y2, int width, Color tint)
@@ -225,141 +561,382 @@ namespace Lawn.Modding
 			if (width <= 0) return;
 			float dx = x2 - x1, dy = y2 - y1;
 			float length = (float)Math.Sqrt(dx * dx + dy * dy);
-			if (length < 0.001f)
-			{
-				FillRect(x1 - width / 2f, y1 - width / 2f, width, width, tint);
-				return;
-			}
 			GraphicsDevice d = Device;
 			if (d == null || d.IsDisposed) return;
 			EnsureResources(d);
-			sDepth++;
+			BeginOperation();
 			try
 			{
-				DrawCore(sWhite, new Vector2(x1, y1), null, tint, (float)Math.Atan2(dy, dx),
+				if (length < 0.001f) { FillRectCore(x1 - width / 2f, y1 - width / 2f, width, width, tint); return; }
+				EnqueueQuad(sWhite, new Vector2(x1, y1), null, tint, (float)Math.Atan2(dy, dx),
 					new Vector2(0f, 0.5f), new Vector2(length, width), SpriteEffects.None);
 			}
-			finally { sDepth--; }
+			finally { EndOperation(); }
 		}
 
-		/// <summary>缓存或生成圆角矩形（实心）或圆角描边的白色遮罩；返回 null 表示尺寸不适合缓存。</summary>
-		private static Texture2D GetShapeMask(GraphicsDevice d, ShapeMaskKey key)
+		// ---- rounded corner tiles & soft textures -------------------------------------
+		private static Texture2D GetCornerMask(GraphicsDevice d, CornerMaskKey key)
 		{
 			Texture2D cached;
-			if (sShapeMasks.TryGetValue(key, out cached) && cached != null && !cached.IsDisposed) return cached;
-			if (sShapeMasks.Count >= MaxCachedShapeMasks)
-			{
-				// 简单容量保护：形状缓存只用于省去重复逐行绘制，清空后仍可正常工作。
-				foreach (KeyValuePair<ShapeMaskKey, Texture2D> kv in sShapeMasks) { try { if (kv.Value != null && !kv.Value.IsDisposed) kv.Value.Dispose(); } catch { } }
-				sShapeMasks.Clear();
-			}
-			int w = key.Width, h = key.Height, r = Math.Max(0, Math.Min(key.Radius, Math.Min(w, h) / 2));
+			if (TryGetCached(sCornerMasks, key, out cached)) return cached;
+			int r = key.Radius;
+			int w = r, h = r;
 			Color[] pixels = new Color[w * h];
+			const int Samples = 4;
+			float t = key.Thickness;
 			for (int y = 0; y < h; y++)
+			for (int x = 0; x < w; x++)
 			{
-				int dy = y < r ? r - y - 1 : (y >= h - r ? y - (h - r) : 0);
-				int inset = dy > 0 ? r - (int)Math.Sqrt(Math.Max(0, r * r - dy * dy)) : 0;
-				int left = inset, right = w - inset;
-				if (right <= left) continue;
-				int row = y * w;
-				if (!key.Outline)
+				int covered = 0;
+				for (int sy = 0; sy < Samples; sy++)
+				for (int sx = 0; sx < Samples; sx++)
 				{
-					for (int x = left; x < right; x++) pixels[row + x] = Color.White;
-				}
-				else
-				{
-					int t = key.Thickness;
-					if (y < t || y >= h - t)
+					float px = x + (sx + 0.5f) / Samples, py = y + (sy + 0.5f) / Samples;
+					float dx = px - r, dy = py - r;
+					float d2 = dx * dx + dy * dy;
+					bool outer = d2 <= (float)r * r + 0.001f;
+					if (!outer) continue;
+					if (key.Outline)
 					{
-						for (int x = left; x < right; x++) pixels[row + x] = Color.White;
+						float innerRadius = r - t;
+						bool inner = innerRadius > 0f && px >= t && py >= t && d2 <= innerRadius * innerRadius + 0.001f;
+						if (inner) continue;
 					}
-					else
-					{
-						int tw = Math.Min(t, right - left);
-						for (int x = left; x < left + tw; x++) pixels[row + x] = Color.White;
-						if (right - left > t) for (int x = right - t; x < right; x++) pixels[row + x] = Color.White;
-					}
+					covered++;
 				}
+				byte a = (byte)(covered * 255 / (Samples * Samples));
+				pixels[y * w + x] = new Color(a, a, a, a);
 			}
 			Texture2D texture = null;
 			try
 			{
 				texture = new Texture2D(d, w, h, false, SurfaceFormat.Color);
 				texture.SetData(pixels);
-				sShapeMasks[key] = texture;
+				EvictOldest(sCornerMasks, MaxTexturesPerCache);
+				AddCached(sCornerMasks, key, texture);
 				return texture;
 			}
 			catch (Exception ex)
 			{
 				if (texture != null) { try { texture.Dispose(); } catch { } }
-				// 失败时不缓存，交给调用方回退逐行绘制；日志只记录一次避免刷屏。
-				if (!sShapeMaskFailedLogged) { sShapeMaskFailedLogged = true; Log("rounded mask unavailable: " + ex.Message); }
+				if (!sShapeMaskFailedLogged) { sShapeMaskFailedLogged = true; Log("rounded corner mask unavailable: " + ex.Message); }
 				return null;
 			}
 		}
-		private static bool sShapeMaskFailedLogged;
 
-		/// <summary>用一张缓存遮罩纹理一次绘制整个圆角矩形/描边。返回 false 时调用方回退旧的逐行路径。</summary>
+		private static void EnqueueCornerTile(Texture2D corner, float x, float y, int r, SpriteEffects fx, Color tint)
+		{
+			EnqueueQuad(corner, new Vector2(x, y), new Rectangle(0, 0, r, r), tint, 0f, Vector2.Zero, Vector2.One, fx);
+		}
+
+		/// <summary>Draws a rounded rect/outline from a cached radius-sized corner tile and plain edge quads. Returns false only for very large radii or failed texture creation, letting the caller use scanlines.</summary>
 		internal static bool FillRoundedShape(int x, int y, int w, int h, int radius, int thickness, bool outline, Color tint)
 		{
 			if (w <= 0 || h <= 0) return true;
 			if (tint.A == 0) return true;
-			if (w > MaxShapeMaskDimension || h > MaxShapeMaskDimension || (long)w * h > MaxShapeMaskPixels) return false;
+			int r = Math.Max(0, Math.Min(radius, Math.Min(w, h) / 2));
+			if (outline && thickness * 2 >= Math.Min(w, h)) { outline = false; thickness = 0; }
+			if (r == 0)
+			{
+				if (!outline) { FillRect(x, y, w, h, tint); return true; }
+				int rt = Math.Max(1, Math.Min(thickness, Math.Min(w, h) / 2));
+				GraphicsDevice d0 = Device;
+				if (d0 == null || d0.IsDisposed) return true;
+				EnsureResources(d0);
+				BeginOperation();
+				try
+				{
+					FillRectCore(x, y, w, rt, tint); FillRectCore(x, y + h - rt, w, rt, tint);
+					if (h > 2 * rt) { FillRectCore(x, y + rt, rt, h - 2 * rt, tint); FillRectCore(x + w - rt, y + rt, rt, h - 2 * rt, tint); }
+				}
+				finally { EndOperation(); }
+				return true;
+			}
+			if (r > MaxCornerRadius) return false;
 			GraphicsDevice d = Device;
 			if (d == null || d.IsDisposed) return true;
 			EnsureResources(d);
-			ShapeMaskKey key = new ShapeMaskKey { Width = w, Height = h, Radius = Math.Max(0, Math.Min(radius, Math.Min(w, h) / 2)), Thickness = thickness, Outline = outline };
-			Texture2D mask = GetShapeMask(d, key);
-			if (mask == null) return false;
-			sDepth++;
-			try { DrawCore(mask, new Vector2(x, y), null, tint, 0f, Vector2.Zero, Vector2.One, SpriteEffects.None); }
-			finally { sDepth--; }
+			int t = outline ? Math.Max(1, Math.Min(thickness, r)) : 0;
+			CornerMaskKey key = new CornerMaskKey { Radius = r, Thickness = t, Outline = outline };
+			Texture2D corner = GetCornerMask(d, key);
+			if (corner == null) return false;
+			BeginOperation();
+			try
+			{
+				SpriteEffects fxH = SpriteEffects.FlipHorizontally, fxV = SpriteEffects.FlipVertically;
+				if (!outline)
+				{
+					if (h > 2 * r) FillRectCore(x, y + r, w, h - 2 * r, tint);
+					int topW = w - 2 * r;
+					if (topW > 0) { FillRectCore(x + r, y, topW, r, tint); FillRectCore(x + r, y + h - r, topW, r, tint); }
+					EnqueueCornerTile(corner, x, y, r, SpriteEffects.None, tint);
+					EnqueueCornerTile(corner, x + w - r, y, r, fxH, tint);
+					EnqueueCornerTile(corner, x, y + h - r, r, fxV, tint);
+					EnqueueCornerTile(corner, x + w - r, y + h - r, r, fxH | fxV, tint);
+				}
+				else
+				{
+					int barT = Math.Max(1, Math.Min(thickness, Math.Min(w, h) / 2));
+					int topW = w - 2 * r;
+					if (topW > 0) { FillRectCore(x + r, y, topW, barT, tint); FillRectCore(x + r, y + h - barT, topW, barT, tint); }
+					if (h > 2 * r) { FillRectCore(x, y + r, barT, h - 2 * r, tint); FillRectCore(x + w - barT, y + r, barT, h - 2 * r, tint); }
+					EnqueueCornerTile(corner, x, y, r, SpriteEffects.None, tint);
+					EnqueueCornerTile(corner, x + w - r, y, r, fxH, tint);
+					EnqueueCornerTile(corner, x, y + h - r, r, fxV, tint);
+					EnqueueCornerTile(corner, x + w - r, y + h - r, r, fxH | fxV, tint);
+				}
+				return true;
+			}
+			finally { EndOperation(); }
+		}
+
+		internal static bool DrawGradientRect(int x, int y, int w, int h, Color top, Color bottom, bool horizontal)
+		{
+			if (w <= 0 || h <= 0) return true;
+			GraphicsDevice d = Device;
+			if (d == null || d.IsDisposed) return true;
+			EnsureResources(d);
+			GradientKey key = new GradientKey { Top = top, Bottom = bottom, Horizontal = horizontal };
+			Texture2D tex;
+			if (!TryGetCached(sGradients, key, out tex))
+			{
+				const int N = 64;
+				try
+				{
+					Color[] pixels = new Color[N];
+					for (int i = 0; i < N; i++)
+					{
+						float t = (float)i / (N - 1);
+						pixels[i] = Color.Lerp(top, bottom, t);
+					}
+					tex = horizontal ? new Texture2D(d, N, 1, false, SurfaceFormat.Color) : new Texture2D(d, 1, N, false, SurfaceFormat.Color);
+					tex.SetData(pixels);
+					EvictOldest(sGradients, MaxTexturesPerCache);
+					AddCached(sGradients, key, tex);
+				}
+				catch (Exception ex) { Log("gradient texture unavailable: " + ex.Message); return false; }
+			}
+			BeginOperation();
+			try { EnqueueQuad(tex, new Vector2(x, y), null, Color.White, 0f, Vector2.Zero, new Vector2(w, h), SpriteEffects.None); }
+			finally { EndOperation(); }
 			return true;
 		}
 
-		internal static bool DrawArt(string artId, int x, int y, SexyColor tint, float rotation, bool mirrorX, bool mirrorY, int frameIndex, int stretchedWidth = 0, int stretchedHeight = 0, bool stretched = false)
+		private static Texture2D GetShadowTexture(GraphicsDevice d, ShadowKey key)
 		{
+			Texture2D cached;
+			if (TryGetCached(sShadows, key, out cached)) return cached;
+			int s = Math.Max(1, key.Spread);
+			int size = 2 * s + 2;
+			Color[] pixels = new Color[size * size];
+			float centerAlpha = Math.Min(255f, key.Alpha * (s + 1) / 4f);
+			for (int y = 0; y < size; y++)
+			for (int x = 0; x < size; x++)
+			{
+				float px = x + 0.5f, py = y + 0.5f;
+				float dx = Math.Max(0f, Math.Max(s - px, px - (s + 2)));
+				float dy = Math.Max(0f, Math.Max(s - py, py - (s + 2)));
+				float dist = Math.Max(dx, dy);
+				float falloff = Math.Max(0f, 1f - dist / s);
+				byte a = (byte)Math.Max(0, Math.Min(255, centerAlpha * falloff));
+				pixels[y * size + x] = new Color(a, a, a, a);
+			}
+			Texture2D texture = null;
+			try
+			{
+				texture = new Texture2D(d, size, size, false, SurfaceFormat.Color);
+				texture.SetData(pixels);
+				EvictOldest(sShadows, MaxTexturesPerCache);
+				AddCached(sShadows, key, texture);
+				return texture;
+			}
+			catch (Exception ex) { if (texture != null) { try { texture.Dispose(); } catch { } } Log("shadow texture unavailable: " + ex.Message); return null; }
+		}
+
+		internal static bool DrawShadowRect(int x, int y, int w, int h, int spread, byte alpha)
+		{
+			if (w <= 0 || h <= 0 || alpha == 0) return true;
+			if (spread <= 0 || spread > MaxShadowSpread) return false;
+			GraphicsDevice d = Device;
+			if (d == null || d.IsDisposed) return true;
+			EnsureResources(d);
+			Texture2D tex = GetShadowTexture(d, new ShadowKey { Spread = spread, Alpha = alpha });
+			if (tex == null) return false;
+			int ox = x - spread, oy = y - spread + spread / 2, ow = w + spread * 2, oh = h + spread * 2;
+			int[] dxs = { ox, ox + spread, ox + spread + w, ox + ow };
+			int[] dys = { oy, oy + spread, oy + spread + h, oy + oh };
+			int[] sxs = { 0, spread, spread + 2, spread * 2 + 2 };
+			int[] sys = { 0, spread, spread + 2, spread * 2 + 2 };
+			BeginOperation();
+			try
+			{
+				for (int row = 0; row < 3; row++)
+				for (int col = 0; col < 3; col++)
+				{
+					int dw = dxs[col + 1] - dxs[col], dh = dys[row + 1] - dys[row];
+					int sw = sxs[col + 1] - sxs[col], sh = sys[row + 1] - sys[row];
+					if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) continue;
+					EnqueueQuad(tex, new Vector2(dxs[col], dys[row]), new Rectangle(sxs[col], sys[row], sw, sh), Color.White,
+						0f, Vector2.Zero, new Vector2((float)dw / sw, (float)dh / sh), SpriteEffects.None);
+				}
+			}
+			finally { EndOperation(); }
+			return true;
+		}
+
+		private static Texture2D GetCircleTexture(GraphicsDevice d, int radius)
+		{
+			Texture2D cached;
+			if (TryGetCached(sCircleMasks, radius, out cached)) return cached;
+			int size = radius * 2 + 1;
+			Color[] pixels = new Color[size * size];
+			const int Samples = 4;
+			float diskRadius = radius + 0.25f;
+			float center = size * 0.5f;
+			for (int y = 0; y < size; y++)
+			for (int x = 0; x < size; x++)
+			{
+				int covered = 0;
+				for (int sy = 0; sy < Samples; sy++)
+				for (int sx = 0; sx < Samples; sx++)
+				{
+					float px = x + (sx + 0.5f) / Samples - center;
+					float py = y + (sy + 0.5f) / Samples - center;
+					if (px * px + py * py <= diskRadius * diskRadius) covered++;
+				}
+				byte a = (byte)(covered * 255 / (Samples * Samples));
+				pixels[y * size + x] = new Color(a, a, a, a);
+			}
+			Texture2D texture = null;
+			try
+			{
+				texture = new Texture2D(d, size, size, false, SurfaceFormat.Color);
+				texture.SetData(pixels);
+				EvictOldest(sCircleMasks, 48);
+				AddCached(sCircleMasks, radius, texture);
+				return texture;
+			}
+			catch (Exception ex) { if (texture != null) { try { texture.Dispose(); } catch { } } Log("circle texture unavailable: " + ex.Message); return null; }
+		}
+
+		internal static bool FillCircle(int cx, int cy, int radius, Color tint)
+		{
+			if (radius < 0) return true;
+			if (radius == 0) { FillRect(cx, cy, 1, 1, tint); return true; }
+			if (radius > MaxCircleRadius) return false;
+			if (tint.A == 0) return true;
+			GraphicsDevice d = Device;
+			if (d == null || d.IsDisposed) return true;
+			EnsureResources(d);
+			Texture2D tex = GetCircleTexture(d, radius);
+			if (tex == null) return false;
+			BeginOperation();
+			try { EnqueueQuad(tex, new Vector2(cx - radius, cy - radius), null, tint, 0f, Vector2.Zero, Vector2.One, SpriteEffects.None); }
+			finally { EndOperation(); }
+			return true;
+		}
+
+		// ---- art ----------------------------------------------------------------------
+		private static bool TryResolveArtDraw(string artId, int frameIndex, out ArtDrawInfo info)
+		{
+			info = null;
+			if (string.IsNullOrEmpty(artId)) return false;
+			int version = ModArtRegistry.CacheVersion * 397 ^ Lawn.ResourcePacks.ResourcePackManager.Generation;
+			if (sArtCacheVersion != version) { sArtFrames.Clear(); sArtCacheVersion = version; }
+			string raw = artId.Trim();
+			string ownerId = ModContext.CurrentOwnerId ?? "unknown";
+			string qualified = raw.IndexOf(':') >= 0 ? raw : ownerId + ":" + raw;
+			ArtKey key = new ArtKey { Id = qualified, Frame = frameIndex };
+			if (sArtFrames.TryGetValue(key, out info) && info != null && info.Texture != null && !info.Texture.IsDisposed) return true;
+			info = null;
 			Image img;
 			try { img = ModArtRegistry.ResolveImage(artId, frameIndex); }
 			catch (Exception ex) { Log("draw failed for " + artId + ": " + ex.Message); return false; }
 			if (img == null || img.Texture == null) return false;
 			Rectangle src = new Rectangle(img.mS, img.mT, img.mWidth, img.mHeight);
 			if (src.Width <= 0 || src.Height <= 0) src = new Rectangle(0, 0, img.Texture.Width, img.Texture.Height);
-			Texture2D tex = img.Texture;
+			info = new ArtDrawInfo { Texture = img.Texture, Source = src, Width = img.mWidth > 0 ? img.mWidth : src.Width, Height = img.mHeight > 0 ? img.mHeight : src.Height };
+			if (sArtFrames.Count >= MaxArtFrameEntries) sArtFrames.Clear();
+			sArtFrames[key] = info;
+			return true;
+		}
+
+		internal static bool DrawArt(string artId, int x, int y, SexyColor tint, float rotation, bool mirrorX, bool mirrorY, int frameIndex, int stretchedWidth = 0, int stretchedHeight = 0, bool stretched = false)
+		{
+			ArtDrawInfo art;
+			if (!TryResolveArtDraw(artId, frameIndex, out art)) return false;
+			Rectangle src = art.Source;
+			Texture2D tex = art.Texture;
 			Color color = tint.Color;
 			SpriteEffects fx = SpriteEffects.None;
 			if (mirrorX) fx |= SpriteEffects.FlipHorizontally;
 			if (mirrorY) fx |= SpriteEffects.FlipVertically;
-			if (!stretched) stretchedWidth = img.mWidth;
-			if (!stretched) stretchedHeight = img.mHeight;
+			if (!stretched) stretchedWidth = art.Width;
+			if (!stretched) stretchedHeight = art.Height;
 			if (stretchedWidth <= 0 || stretchedHeight <= 0) return false;
 			GraphicsDevice d = Device;
 			if (d == null || d.IsDisposed) return false;
 			EnsureResources(d);
-			sDepth++;
+			BeginOperation();
 			try
 			{
 				if (rotation == 0f && fx == SpriteEffects.None)
 				{
-					DrawCore(tex, new Vector2(x, y), src, color, 0f, Vector2.Zero,
+					EnqueueQuad(tex, new Vector2(x, y), src, color, 0f, Vector2.Zero,
 						new Vector2((float)stretchedWidth / src.Width, (float)stretchedHeight / src.Height), fx);
 				}
 				else
 				{
-					// Rotation/mirroring keeps the frame's natural pixel size. Stretched rotated
-					// drawing is intentionally expressed through DrawImageStretched + transform.
-					DrawCore(tex, new Vector2(x, y), src, color, rotation, Vector2.Zero,
+					EnqueueQuad(tex, new Vector2(x, y), src, color, rotation, Vector2.Zero,
 						stretched ? new Vector2((float)stretchedWidth / src.Width, (float)stretchedHeight / src.Height) : Vector2.One, fx);
 				}
 				return true;
 			}
 			catch (Exception ex) { Log("draw failed for " + artId + ": " + ex.Message); return false; }
-			finally { sDepth--; }
+			finally { EndOperation(); }
 		}
 
-		internal static bool IsArt(string artId)
+		internal static bool IsArt(string artId) { return ModArtRegistry.GetArtById(artId) != null; }
+
+		// ---- particles ----------------------------------------------------------------
+		private static void ReleaseParticleLeases()
 		{
-			return ModArtRegistry.GetArtById(artId) != null;
+			if (sParticleDrawCache.Count == 0) return;
+			foreach (KeyValuePair<ModParticleEffectDefinition, ParticleDrawInfo> kv in sParticleDrawCache)
+			{
+				ParticleDrawInfo info = kv.Value;
+				if (info != null && info.LeasedImage != null) { try { ModArtRegistry.ReleaseParticleImage(info.LeasedImage); } catch { } info.LeasedImage = null; }
+			}
+			sParticleDrawCache.Clear();
+		}
+
+		private static ParticleDrawInfo ResolveParticleDraw(ModParticleEffectDefinition def)
+		{
+			ParticleDrawInfo info;
+			if (sParticleDrawCache.TryGetValue(def, out info)) return info;
+			info = new ParticleDrawInfo();
+			try
+			{
+				if (string.IsNullOrEmpty(def.ImageId))
+				{
+					info.Texture = sGlow; info.HasSource = false; info.SourceWidth = info.SourceHeight = 64f;
+				}
+				else
+				{
+					Image img = ModArtRegistry.ResolveImage(def.ImageId, def.FrameIndex);
+					if (img == null) { img = ModArtRegistry.AcquireParticleImage(def.ImageId); if (img != null) info.LeasedImage = img; }
+					if (img != null && img.Texture != null)
+					{
+						info.Texture = img.Texture;
+						Rectangle src = new Rectangle(img.mS, img.mT, img.mWidth, img.mHeight);
+						if (src.Width <= 0 || src.Height <= 0) src = new Rectangle(0, 0, img.Texture.Width, img.Texture.Height);
+						info.HasSource = true; info.Source = src; info.SourceWidth = src.Width; info.SourceHeight = src.Height;
+					}
+				}
+			}
+			catch (Exception ex) { Log("effect resolve failed: " + ex.Message); }
+			sParticleDrawCache[def] = info;
+			return info;
 		}
 
 		// Draws one already-simulated MOD particle. Tint is premultiplied Color.
@@ -369,55 +946,47 @@ namespace Lawn.Modding
 			GraphicsDevice d = Device;
 			if (d == null || d.IsDisposed) return;
 			EnsureResources(d);
-			RenderState saved = sState;
-			sState = saved.Clone();
+			ParticleDrawInfo info = ResolveParticleDraw(def);
+			if (info == null || info.Texture == null) return;
+			EnsureMutableState();
+			bool previousAdditive = sState.Additive;
 			sState.Additive = def.Additive;
-			sDepth++;
-			Image owned = null;
-			Image vanilla = null;
+			BeginOperation();
 			try
 			{
-				if (string.IsNullOrEmpty(def.ImageId))
+				if (!info.HasSource)
 				{
-					DrawCore(sGlow, new Vector2(cx, cy), null, tint, rotation, new Vector2(32f, 32f), new Vector2(size / 64f), SpriteEffects.None);
-					return;
+					EnqueueQuad(info.Texture, new Vector2(cx, cy), null, tint, rotation, new Vector2(32f, 32f), new Vector2(size / 64f), SpriteEffects.None);
 				}
-				owned = ModArtRegistry.ResolveImage(def.ImageId, def.FrameIndex);
-				Image img = owned;
-				if (img == null)
+				else
 				{
-					vanilla = ModArtRegistry.AcquireParticleImage(def.ImageId);
-					img = vanilla;
+					EnqueueQuad(info.Texture, new Vector2(cx, cy), info.Source, tint, rotation,
+						new Vector2(info.SourceWidth / 2f, info.SourceHeight / 2f),
+						new Vector2(size / info.SourceWidth, size / info.SourceHeight), SpriteEffects.None);
 				}
-				if (img == null || img.Texture == null) return;
-				Rectangle src = new Rectangle(img.mS, img.mT, img.mWidth, img.mHeight);
-				if (src.Width <= 0 || src.Height <= 0) src = new Rectangle(0, 0, img.Texture.Width, img.Texture.Height);
-				DrawCore(img.Texture, new Vector2(cx, cy), src, tint, rotation,
-					new Vector2(src.Width / 2f, src.Height / 2f), new Vector2(size / src.Width, size / src.Height), SpriteEffects.None);
 			}
-			catch (Exception ex) { Log("effect draw failed: " + ex.Message); }
 			finally
 			{
-				if (vanilla != null) ModArtRegistry.ReleaseParticleImage(vanilla);
-				sState = saved;
-				sDepth--;
+				sState.Additive = previousAdditive;
+				EndOperation();
 			}
 		}
 
-		private static void Log(string msg)
+		// ---- state --------------------------------------------------------------------
+		private static void EnsureMutableState()
 		{
-			ModDiagnostics.Log("Draw", msg);
+			if (sState == sInitial) sState = sInitial.Clone();
 		}
 
 		internal static void SetAdditiveBlend(bool enabled)
 		{
-			if (sState == sInitial) sState = sInitial.Clone();
+			EnsureMutableState();
 			sState.Additive = enabled;
 		}
 
 		internal static void SetClipRect(int x, int y, int w, int h)
 		{
-			if (sState == sInitial) sState = sInitial.Clone();
+			EnsureMutableState();
 			// 空裁剪区域是“什么都不画”，不能视为无裁剪而放行全部图元。
 			if (w <= 0 || h <= 0) { sState.HasClip = true; sState.Clip = Rectangle.Empty; return; }
 			sState.HasClip = true;
@@ -426,7 +995,7 @@ namespace Lawn.Modding
 
 		internal static void ClearClipRect()
 		{
-			if (sState == sInitial) sState = sInitial.Clone();
+			EnsureMutableState();
 			sState.HasClip = false;
 			sState.Clip = Rectangle.Empty;
 		}
@@ -439,12 +1008,12 @@ namespace Lawn.Modding
 		internal static void PopTransform()
 		{
 			if (sStack.Count > 0) sState = sStack.Pop();
-			else { sState = sInitial.Clone(); }
+			else sState = sInitial.Clone();
 		}
 
 		internal static void Translate(float dx, float dy)
 		{
-			if (sState == sInitial) sState = sInitial.Clone();
+			EnsureMutableState();
 			// New operations are applied in the caller's order (translate, then scale
 			// about the translated origin), so prepend in MonoGame's row-vector convention.
 			sState.Matrix = Matrix.CreateTranslation(dx, dy, 0f) * sState.Matrix;
@@ -452,13 +1021,13 @@ namespace Lawn.Modding
 
 		internal static void Scale(float sx, float sy)
 		{
-			if (sState == sInitial) sState = sInitial.Clone();
+			EnsureMutableState();
 			sState.Matrix = Matrix.CreateScale(sx, sy, 1f) * sState.Matrix;
 		}
 
 		internal static void Rotate(float radians)
 		{
-			if (sState == sInitial) sState = sInitial.Clone();
+			EnsureMutableState();
 			sState.Matrix = Matrix.CreateRotationZ(radians) * sState.Matrix;
 		}
 
@@ -494,115 +1063,86 @@ namespace Lawn.Modding
 			catch { return null; }
 		}
 
+		private static void EnsureMeasureCaches()
+		{
+			int version = ModFontRegistry.CacheVersion * 397 ^ Lawn.ResourcePacks.ResourcePackManager.Generation;
+			if (sMeasureFontVersion == version && sMeasureWidths != null) return;
+			sMeasureFontVersion = version;
+			sMeasureWidths.Clear();
+			sMeasureHeights.Clear();
+		}
+
+		private static int MeasureFontWidth(Font font, string text, float scale, string fontKey)
+		{
+			if (font == null || string.IsNullOrEmpty(text)) return 0;
+			EnsureMeasureCaches();
+			MeasureKey key = new MeasureKey { FontKey = fontKey ?? "\0default", Text = text, Scale = scale };
+			int cached;
+			if (sMeasureWidths.TryGetValue(key, out cached)) return cached;
+			int value = 0;
+			float oldSx = font.mScaleX, oldSy = font.mScaleY;
+			try
+			{
+				font.mScaleX = scale; font.mScaleY = scale;
+				value = font.StringWidth(text);
+			}
+			catch { value = 0; }
+			finally { font.mScaleX = oldSx; font.mScaleY = oldSy; }
+			if (sMeasureWidths.Count >= MaxMeasureEntries) sMeasureWidths.Clear();
+			sMeasureWidths[key] = value;
+			return value;
+		}
+
 		internal static void DrawText(string text, int x, int y, SexyColor color, DrawStringJustification justification, string fontId, float scale)
 		{
 			Graphics g = GlobalStaticVars.g;
 			if (g == null || text == null) return;
 			Font font = ResolveFont(fontId);
 			if (font == null) { Log("font not registered: " + fontId); return; }
+			EnsureMutableState();
+			BeginOperation();
 			Lawn.Loc_Font previousLocalizeFont = Lawn.Loc_Font.kArial;
 			bool switchedLocalizeFont = false;
-			int oldTransX = g.mTransX, oldTransY = g.mTransY;
-			TRect oldClipRect = g.mClipRect;
-			bool pushedTransform = false;
-			GraphicsDevice device = g.GraphicsDevice;
-			RasterizerState oldRaster = null;
-			BlendState oldBlend = null;
-			Rectangle oldScissor = Rectangle.Empty;
-			try
-			{
-				if (device != null && !device.IsDisposed)
-				{
-					oldRaster = device.RasterizerState;
-					oldBlend = device.BlendState;
-					oldScissor = device.ScissorRectangle;
-				}
-			}
-			catch { }
 			try
 			{
 				if (GlobalStaticVars.mGlobalContent != null)
 				{
 					previousLocalizeFont = GlobalStaticVars.mGlobalContent.GetLocalizeFontId();
-					GlobalStaticVars.mGlobalContent.SetLocalizeFont(Lawn.Loc_Font.kArial);
-					switchedLocalizeFont = true;
-				}
-				// UI-06：文本不再绕过 MOD 裁剪栈与复合变换。把逻辑裁剪框映射到文本后端的原生 scissor 区域，
-				// 并把当前逻辑矩阵压入 Graphics 变换栈；TodCommon 的 g.mTransX/Y 偏移在本次绘制内清零，
-				// 与图元批处理保持完全相同的坐标系。异常/结束后可靠恢复原生状态。
-				int baseX = oldClipRect.mX, baseY = oldClipRect.mY, baseW = oldClipRect.mWidth, baseH = oldClipRect.mHeight;
-				if (baseW <= 0 || baseH <= 0)
-				{
-					baseX = 0; baseY = 0; baseW = Math.Max(1, ModDrawApi.ScreenWidth); baseH = Math.Max(1, ModDrawApi.ScreenHeight);
-				}
-				int clipLeft = baseX, clipTop = baseY, clipRight = baseX + baseW, clipBottom = baseY + baseH;
-				if (sState.HasClip)
-				{
-					Rectangle c = sState.Clip;
-					if (c.Width <= 0 || c.Height <= 0)
+					if (previousLocalizeFont != Lawn.Loc_Font.kArial)
 					{
-						clipLeft = clipTop = clipRight = clipBottom = 0;
-					}
-					else
-					{
-						Vector2 p0 = Vector2.Transform(new Vector2(c.Left, c.Top), sState.Matrix);
-						Vector2 p1 = Vector2.Transform(new Vector2(c.Right, c.Top), sState.Matrix);
-						Vector2 p2 = Vector2.Transform(new Vector2(c.Left, c.Bottom), sState.Matrix);
-						Vector2 p3 = Vector2.Transform(new Vector2(c.Right, c.Bottom), sState.Matrix);
-						int minX = (int)Math.Floor(Math.Min(Math.Min(p0.X, p1.X), Math.Min(p2.X, p3.X)));
-						int maxX = (int)Math.Ceiling(Math.Max(Math.Max(p0.X, p1.X), Math.Max(p2.X, p3.X)));
-						int minY = (int)Math.Floor(Math.Min(Math.Min(p0.Y, p1.Y), Math.Min(p2.Y, p3.Y)));
-						int maxY = (int)Math.Ceiling(Math.Max(Math.Max(p0.Y, p1.Y), Math.Max(p2.Y, p3.Y)));
-						clipLeft = Math.Max(clipLeft, minX); clipTop = Math.Max(clipTop, minY);
-						clipRight = Math.Min(clipRight, maxX); clipBottom = Math.Min(clipBottom, maxY);
+						GlobalStaticVars.mGlobalContent.SetLocalizeFont(Lawn.Loc_Font.kArial);
+						switchedLocalizeFont = true;
 					}
 				}
-				if (clipRight <= clipLeft || clipBottom <= clipTop) g.mClipRect = new TRect(0, 0, 0, 0);
-				else g.mClipRect = new TRect(clipLeft, clipTop, clipRight - clipLeft, clipBottom - clipTop);
-				g.mTransX = 0; g.mTransY = 0;
-				if (!sState.Matrix.Equals(Matrix.Identity))
-				{
-					SexyTransform2D st = new SexyTransform2D(sState.Matrix);
-					// concatenate=false：文本后端与 ModRendering 图元一样只使用 MOD 逻辑矩阵，不叠加引擎内部暂时变换。
-					g.pushTransform(ref st, false);
-					pushedTransform = true;
-				}
-				TodCommon.TodDrawString(g, text, x, y, font, color, justification, scale);
+				string translated = TodStringFile.TodStringTranslate(text);
+				int width = MeasureFontWidth(font, translated, scale, fontId);
+				int drawX = x;
+				if (justification == DrawStringJustification.DS_ALIGN_RIGHT || justification == DrawStringJustification.DS_ALIGN_RIGHT_VERTICAL_MIDDLE) drawX -= width;
+				else if (justification == DrawStringJustification.DS_ALIGN_CENTER || justification == DrawStringJustification.DS_ALIGN_CENTER_VERTICAL_MIDDLE) drawX -= width / 2;
+				EnqueueText(font, translated, drawX, y, color.Color, scale);
 			}
 			catch (Exception ex) { Log("text draw failed: " + ex.Message); }
 			finally
 			{
-				try
-				{
-					if (pushedTransform) g.popTransform();
-					g.mClipRect = oldClipRect;
-					g.mTransX = oldTransX; g.mTransY = oldTransY;
-				}
-				catch { }
-				try
-				{
-					if (device != null && !device.IsDisposed)
-					{
-						device.ScissorRectangle = oldScissor;
-						device.RasterizerState = oldRaster;
-						device.BlendState = oldBlend;
-					}
-				}
-				catch { }
-				// 渲染单个 MOD 文本的临时本地化字体切换不得泄漏为全局永久状态，异常路径也恢复先前 Loc_Font。
 				if (switchedLocalizeFont) { try { GlobalStaticVars.mGlobalContent.SetLocalizeFont(previousLocalizeFont); } catch { } }
+				EndOperation();
 			}
 		}
 
 		internal static void DrawTextOutlined(string text, int x, int y, SexyColor color, DrawStringJustification justification, string fontId)
 		{
 			if (text == null) return;
-			SexyColor outline = new SexyColor(0, 0, 0, 255);
-			DrawText(text, x - 1, y - 1, outline, justification, fontId, 1f);
-			DrawText(text, x + 1, y - 1, outline, justification, fontId, 1f);
-			DrawText(text, x - 1, y + 1, outline, justification, fontId, 1f);
-			DrawText(text, x + 1, y + 1, outline, justification, fontId, 1f);
-			DrawText(text, x, y, color, justification, fontId, 1f);
+			BeginOperation();
+			try
+			{
+				SexyColor outline = new SexyColor(0, 0, 0, 255);
+				DrawText(text, x - 1, y - 1, outline, justification, fontId, 1f);
+				DrawText(text, x + 1, y - 1, outline, justification, fontId, 1f);
+				DrawText(text, x - 1, y + 1, outline, justification, fontId, 1f);
+				DrawText(text, x + 1, y + 1, outline, justification, fontId, 1f);
+				DrawText(text, x, y, color, justification, fontId, 1f);
+			}
+			finally { EndOperation(); }
 		}
 
 		internal static int MeasureTextWidth(string text, string fontId)
@@ -610,14 +1150,21 @@ namespace Lawn.Modding
 			if (text == null) return 0;
 			Font f = ResolveFont(fontId);
 			if (f == null) return 0;
-			try { return f.StringWidth(text); } catch { return 0; }
+			try { return MeasureFontWidth(f, text, 1f, fontId); } catch { return 0; }
 		}
 
 		internal static int MeasureTextHeight(string fontId)
 		{
+			EnsureMeasureCaches();
+			string key = fontId ?? "\0default";
+			int cached;
+			if (sMeasureHeights.TryGetValue(key, out cached)) return cached;
 			Font f = ResolveFont(fontId);
-			if (f == null) return 0;
-			try { return f.GetHeight(); } catch { return 0; }
+			int value = 0;
+			if (f != null) { try { value = f.GetHeight(); } catch { value = 0; } }
+			if (sMeasureHeights.Count >= 256) sMeasureHeights.Clear();
+			sMeasureHeights[key] = value;
+			return value;
 		}
 	}
 }

@@ -98,28 +98,98 @@ namespace Lawn.Modding
 			return false;
 		}
 		private static bool TryArgb(int v, out SexyColor c) { c = new SexyColor((v >> 16) & 255, (v >> 8) & 255, v & 255, (v >> 24) & 255); return true; }
-		/// <summary>按最大宽度逐字符换行并绘制，返回占用高度。图标以内联盒按行对齐绘制。</summary>
-		public static int Draw(string markup, int x, int y, int maxWidth, SexyColor defaultColor, string fontId = null, int lineHeight = 0, DrawStringJustification align = DrawStringJustification.DS_ALIGN_LEFT)
+		private sealed class TextRun { public int X, Y, Width; public string Text; public SexyColor Color; }
+		private sealed class IconRun { public int X, Y, Width, Height; public string ArtId; }
+		private sealed class RichLayout { public readonly List<TextRun> Texts = new List<TextRun>(); public readonly List<IconRun> Icons = new List<IconRun>(); public int Height; }
+		private struct LayoutKey : IEquatable<LayoutKey>
 		{
-			if (string.IsNullOrEmpty(markup)) return 0; List<ModRichTextSpan> spans = Parse(markup, defaultColor); int fontH = Math.Max(12, ModDrawApi.MeasureTextHeight(fontId)); int lh = lineHeight > 0 ? lineHeight : fontH + 2; int curX = 0, curY = 0, maxW = Math.Max(16, maxWidth);
-			Action<int, int, int, string, SexyColor> drawRun = delegate(int rx, int ry, int rw, string txt, SexyColor col) { if (string.IsNullOrEmpty(txt)) return; int dx = align == DrawStringJustification.DS_ALIGN_CENTER ? (maxWidth - rw) / 2 : (align == DrawStringJustification.DS_ALIGN_RIGHT ? maxWidth - rw : 0); ModDrawApi.DrawText(txt, x + rx + dx, y + ry + Math.Max(0, (lh - fontH) / 2), col, DrawStringJustification.DS_ALIGN_LEFT, 1f, fontId); };
-			foreach (ModRichTextSpan sp in spans)
+			public string Markup, FontId; public uint Color; public int MaxWidth, LineHeight, Align, FontVersion;
+			public bool Equals(LayoutKey o) { return this.Color == o.Color && this.MaxWidth == o.MaxWidth && this.LineHeight == o.LineHeight && this.Align == o.Align && this.FontVersion == o.FontVersion && string.Equals(this.Markup, o.Markup, StringComparison.Ordinal) && string.Equals(this.FontId, o.FontId, StringComparison.Ordinal); }
+			public override bool Equals(object obj) { return obj is LayoutKey && this.Equals((LayoutKey)obj); }
+			public override int GetHashCode() { unchecked { int h = this.Markup != null ? this.Markup.GetHashCode() : 0; h = (h * 397) ^ (this.FontId != null ? this.FontId.GetHashCode() : 0); h = (h * 397) ^ (int)this.Color; h = (h * 397) ^ this.MaxWidth; h = (h * 397) ^ this.LineHeight; h = (h * 397) ^ this.Align; h = (h * 397) ^ this.FontVersion; return h; } }
+		}
+		private static readonly Dictionary<LayoutKey, RichLayout> sLayouts = new Dictionary<LayoutKey, RichLayout>();
+		private const int MaxLayouts = 256;
+
+		private static int MeasureWidth(string text, string fontId) { return string.IsNullOrEmpty(text) ? 0 : ModDrawApi.MeasureTextWidth(text, fontId); }
+
+		private static RichLayout BuildLayout(string markup, int maxWidth, SexyColor defaultColor, string fontId, int lineHeight, DrawStringJustification align)
+		{
+			RichLayout layout = new RichLayout();
+			List<ModRichTextSpan> spans = Parse(markup, defaultColor);
+			int fontH = Math.Max(12, ModDrawApi.MeasureTextHeight(fontId));
+			int lh = lineHeight > 0 ? lineHeight : fontH + 2;
+			int curX = 0, curY = 0, maxW = Math.Max(16, maxWidth);
+			int textYOffset = Math.Max(0, (lh - fontH) / 2);
+			Action<int, int, int, string, SexyColor> addRun = delegate(int rx, int ry, int rw, string txt, SexyColor col)
 			{
-				if (sp.IsIcon) { if (curX > 0 && curX + sp.Width > maxWidth) { curX = 0; curY += lh; } int iy = curY + Math.Max(0, (lh - sp.Height) / 2); ModDrawApi.DrawImageStretched(sp.IconArtId, x + curX, y + iy, sp.Width, sp.Height); curX += sp.Width + 2; continue; }
+				if (string.IsNullOrEmpty(txt)) return;
+				int dx = align == DrawStringJustification.DS_ALIGN_CENTER ? (maxWidth - rw) / 2 : (align == DrawStringJustification.DS_ALIGN_RIGHT ? maxWidth - rw : 0);
+				layout.Texts.Add(new TextRun { X = rx + dx, Y = ry + textYOffset, Width = rw, Text = txt, Color = col });
+			};
+			for (int si = 0; si < spans.Count; si++)
+			{
+				ModRichTextSpan sp = spans[si];
+				if (sp.IsIcon)
+				{
+					if (curX > 0 && curX + sp.Width > maxW) { curX = 0; curY += lh; }
+					layout.Icons.Add(new IconRun { X = curX, Y = curY + Math.Max(0, (lh - sp.Height) / 2), Width = sp.Width, Height = sp.Height, ArtId = sp.IconArtId });
+					curX += sp.Width + 2; continue;
+				}
 				string[] hard = (sp.Text ?? string.Empty).Split('\n');
 				for (int h = 0; h < hard.Length; h++)
 				{
 					if (h > 0) { curX = 0; curY += lh; }
-					string line = hard[h]; int segStart = 0; float runW = 0f;
-					for (int c = 0; c < line.Length; c++)
+					string line = hard[h]; int segStart = 0;
+					while (segStart < line.Length)
 					{
-						string test = line.Substring(segStart, c + 1 - segStart); int w = ModDrawApi.MeasureTextWidth(test, fontId);
-						if (curX + w > maxWidth && c > segStart) { drawRun(curX, curY, ModDrawApi.MeasureTextWidth(line.Substring(segStart, c - segStart), fontId), line.Substring(segStart, c - segStart), sp.Color); curX = 0; curY += lh; segStart = c; }
+						int remaining = line.Length - segStart;
+						string rest = line.Substring(segStart);
+						int restW = MeasureWidth(rest, fontId);
+						if (curX + restW <= maxW)
+						{
+							addRun(curX, curY, restW, rest, sp.Color);
+							curX += restW; break;
+						}
+						// Binary-search the longest prefix that fits instead of measuring every
+						// shrinking suffix (the old path did one Substring+Measure per character).
+						int lo = 1, hi = remaining - 1, best = 0;
+						while (lo <= hi)
+						{
+							int mid = lo + (hi - lo) / 2;
+							int w = MeasureWidth(line.Substring(segStart, mid), fontId);
+							if (curX + w <= maxW) { best = mid; lo = mid + 1; }
+							else hi = mid - 1;
+						}
+						if (best == 0) best = 1;
+						string part = line.Substring(segStart, best);
+						int pw = MeasureWidth(part, fontId);
+						addRun(curX, curY, pw, part, sp.Color);
+						segStart += best;
+						curX = 0;
+						if (segStart < line.Length) curY += lh;
 					}
-					string rest = line.Substring(segStart); int rw = ModDrawApi.MeasureTextWidth(rest, fontId); drawRun(curX, curY, rw, rest, sp.Color); curX += rw;
 				}
 			}
-			return curY + lh;
+			layout.Height = curY + lh;
+			return layout;
+		}
+
+		/// <summary>按最大宽度换行并绘制，返回占用高度。解析与换行布局按文本/宽度/字体/颜色缓存，只有输入变化时才重算。</summary>
+		public static int Draw(string markup, int x, int y, int maxWidth, SexyColor defaultColor, string fontId = null, int lineHeight = 0, DrawStringJustification align = DrawStringJustification.DS_ALIGN_LEFT)
+		{
+			if (string.IsNullOrEmpty(markup)) return 0;
+			LayoutKey key = new LayoutKey { Markup = markup, FontId = fontId, Color = defaultColor.Color.PackedValue, MaxWidth = maxWidth, LineHeight = lineHeight, Align = (int)align, FontVersion = ModFontRegistry.CacheVersion * 397 ^ Lawn.ResourcePacks.ResourcePackManager.Generation };
+			RichLayout layout;
+			if (!sLayouts.TryGetValue(key, out layout))
+			{
+				layout = BuildLayout(markup, maxWidth, defaultColor, fontId, lineHeight, align);
+				if (sLayouts.Count >= MaxLayouts) sLayouts.Clear();
+				sLayouts[key] = layout;
+			}
+			for (int i = 0; i < layout.Texts.Count; i++) { TextRun run = layout.Texts[i]; ModDrawApi.DrawText(run.Text, x + run.X, y + run.Y, run.Color, DrawStringJustification.DS_ALIGN_LEFT, 1f, fontId); }
+			for (int i = 0; i < layout.Icons.Count; i++) { IconRun run = layout.Icons[i]; ModDrawApi.DrawImageStretched(run.ArtId, x + run.X, y + run.Y, run.Width, run.Height); }
+			return layout.Height;
 		}
 	}
 

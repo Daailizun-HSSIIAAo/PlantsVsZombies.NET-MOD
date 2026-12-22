@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Sexy;
 using Sexy.TodLib;
 
@@ -43,6 +45,8 @@ namespace Lawn.Modding
 		public int PanelHandle { get; internal set; }
 		public ModUIRect Rect;
 		public int ZOrder;
+		internal ModOwner CachedOwner;
+		internal ModDrawContext CachedDrawContext;
 		internal int LastClickMs, ClickCount;
 		public bool Visible = true, Enabled = true, Selected, Focusable, Draggable, ShowFocusRing = true, ClipToPanel = true;
 		public string Tooltip; public int TooltipDelayMs = 500;
@@ -64,14 +68,14 @@ namespace Lawn.Modding
 		public Func<ModCustomWidget, int, bool> OnKeyDown;
 		/// <summary>当前控件获得焦点时接收 IME/软键盘/宿主提交文本；返回 true 表示已消费。</summary>
 		internal Func<string, bool> OnTextInput;
-		public ModCustomWidget SetRect(int x, int y, int w, int h) { Rect = new ModUIRect(x, y, w, h); return this; }
+		public ModCustomWidget SetRect(int x, int y, int w, int h) { Rect = new ModUIRect(x, y, w, h); ModUIFramework.Touch(); ModUIFramework.InvalidateWidget(this); return this; }
 		public ModCustomWidget SetVisible(bool v) { Visible = v; if (!v) ModUIFramework.ReleaseWidget(this, false); return this; }
 		public ModCustomWidget TooltipText(string text, int delayMs = 500) { Tooltip = text; TooltipDelayMs = Math.Max(0, delayMs); return this; }
-		public ModCustomWidget SetSelected(bool v) { Selected = v; return this; }
-		public ModCustomWidget WithData(object data) { Data = data; return this; }
+		public ModCustomWidget SetSelected(bool v) { Selected = v; ModUIFramework.InvalidateWidget(this); return this; }
+		public ModCustomWidget WithData(object data) { Data = data; ModUIFramework.InvalidateWidget(this); return this; }
 		/// <summary>返回控件当前所属面板（全局控件返回 null）。</summary>
 		public ModPanel Panel { get { return this.PanelHandle > 0 ? ModUIFramework.FindPanel(this.PanelHandle) : null; } }
-		public void Invalidate() { ModUIFramework.Touch(); }
+		public void Invalidate() { ModUIFramework.InvalidateWidget(this); }
 	}
 
 	public sealed class ModPanelSpec
@@ -79,6 +83,8 @@ namespace Lawn.Modding
 		public string Id, Title;
 		public int X, Y, Width = 360, Height = 240;
 		public bool Visible = true, Modal, PauseGame, CloseOnEscape = true, CloseOnBack = true, CloseOnOutsideClick, ClipContent = true, Draggable;
+		/// <summary>将静态面板整帧缓存到离屏 RenderTarget；自绘内容变化时调用 Invalidate() 使缓存失效。</summary>
+		public bool CacheToRenderTarget = true;
 		public int ZOrder;
 		public ModUILayer Layer = ModUILayer.AboveVanillaHUD;
 		public ModUILifecycle Lifecycle = ModUILifecycle.Level;
@@ -99,14 +105,25 @@ namespace Lawn.Modding
 	public sealed class ModPanel
 	{
 		public int Handle { get; internal set; } public string Id; public string Owner; public ModPanelSpec Spec; public ModUIRect Rect; public bool IsOpen { get; internal set; }
+		internal ModOwner CachedOwner;
+		internal ModDrawContext CachedDrawContext;
+		internal int VisibilityEpoch;
+		internal bool VisibilityValue;
+		internal long VisualVersion;
+		internal RenderTarget2D CacheTarget;
+		internal bool CacheValid;
+		internal long CacheGlobalVersion;
+		internal long CachePanelVersion;
+		internal int CacheRectX, CacheRectY, CacheRectWidth, CacheRectHeight;
+		internal int CachePixelWidth, CachePixelHeight;
 		public bool Modal { get { return this.Spec.Modal; } set { this.Spec.Modal = value; } }
 		public bool PauseGame { get { return this.Spec.PauseGame; } set { this.Spec.PauseGame = value; } }
 		public bool Visible { get { return this.Spec.Visible; } set { this.Spec.Visible = value; ModUIFramework.OnVisibilityChanged(this); } }
 		public int ZOrder { get { return this.Spec.ZOrder; } set { this.Spec.ZOrder = value; } }
 		public ModUILayer Layer { get { return this.Spec.Layer; } set { this.Spec.Layer = value; } }
 		public void Close() { ModUIFramework.ClosePanel(this, true); }
-		public void Move(int x, int y) { this.Spec.Anchor = ModUIAnchor.LeftTop; this.Spec.X = x; this.Spec.Y = y; ModUIFramework.Relayout(); }
-		public void Invalidate() { ModUIFramework.Touch(); }
+		public void Move(int x, int y) { this.Spec.Anchor = ModUIAnchor.LeftTop; this.Spec.X = x; this.Spec.Y = y; ModUIFramework.Touch(); ModUIFramework.Relayout(); }
+		public void Invalidate() { ModUIFramework.InvalidatePanel(this); }
 	}
 
 	public sealed class ModUITheme
@@ -139,7 +156,7 @@ namespace Lawn.Modding
 	public sealed class ModSliderSpec { public int X, Y, Width, Height = 28; public float Min, Max = 1f, Value, Step; public Action<float> OnChanged; public string FontId; public string Tooltip; public bool ShowValue = false; }
 	public sealed class ModDropdownSpec { public int X, Y, Width, Height = 34; public string[] Items; public int SelectedIndex = -1; public Action<int> OnSelect; public string FontId; public string Tooltip; public bool Disabled; }
 	public sealed class ModUISelectableSpec { public int X, Y, Width, Height = 30; public string Text, FontId, Tooltip; public bool Selected, Disabled, Radio; public Action<ModSelectableWidget> OnChanged; public Action OnClick; }
-	public sealed class ModSelectableWidget { public ModCustomWidget Widget; public bool Selected { get { return this.Widget.Selected; } set { this.Widget.Selected = value; ModUIFramework.Touch(); } } public string Text { get { return (string)this.Widget.Data; } set { this.Widget.Data = value; } } }
+	public sealed class ModSelectableWidget { public ModCustomWidget Widget; public bool Selected { get { return this.Widget.Selected; } set { this.Widget.Selected = value; ModUIFramework.Touch(); } } public string Text { get { return (string)this.Widget.Data; } set { this.Widget.Data = value; ModUIFramework.Touch(); ModUIFramework.InvalidateWidget(this.Widget); } } }
 	public sealed class ModUIHudLayout { public ModUIRect Screen, SafeArea, SeedBank, TopMenuButton, ShovelSlot; }
 
 	public sealed class ModDragState
@@ -177,6 +194,9 @@ namespace Lawn.Modding
 		}
 		public static void GradientRect(ModUIRect r, SexyColor top, SexyColor bottom, bool horizontal = false)
 		{
+			if (r.Width <= 0 || r.Height <= 0) return;
+			// One cached 64px gradient ramp stretched across the rect: a single quad instead of up to 64 FillRects.
+			if (ModRendering.DrawGradientRect(r.X, r.Y, r.Width, r.Height, top.Color, bottom.Color, horizontal)) return;
 			int bands = Math.Min(64, Math.Max(1, horizontal ? r.Width : r.Height));
 			for (int i = 0; i < bands; i++)
 			{
@@ -186,8 +206,18 @@ namespace Lawn.Modding
 				else { int y0 = r.Y + r.Height * i / bands, y1 = r.Y + r.Height * (i + 1) / bands; ModDrawApi.FillRect(r.X, y0, r.Width, Math.Max(0, y1 - y0), c); }
 			}
 		}
-		public static void Shadow(ModUIRect r, int spread = 8, byte alpha = 90) { for (int i = spread; i >= 1; i--) ModDrawApi.FillRect(r.X - i, r.Y - i + spread / 2, r.Width + i * 2, r.Height + i * 2, new SexyColor(0, 0, 0, (byte)(alpha * (spread - i + 1) / (spread * 2)))); }
-		public static void Circle(int cx, int cy, int radius, SexyColor color) { for (int y = -radius; y <= radius; y++) { int w = (int)Math.Sqrt(Math.Max(0, radius * radius - y * y)); ModDrawApi.FillRect(cx - w, cy + y, w * 2 + 1, 1, color); } }
+		public static void Shadow(ModUIRect r, int spread = 8, byte alpha = 90)
+		{
+			if (r.Width <= 0 || r.Height <= 0 || alpha == 0) return;
+			if (ModRendering.DrawShadowRect(r.X, r.Y, r.Width, r.Height, spread, alpha)) return;
+			for (int i = spread; i >= 1; i--) ModDrawApi.FillRect(r.X - i, r.Y - i + spread / 2, r.Width + i * 2, r.Height + i * 2, new SexyColor(0, 0, 0, (byte)(alpha * (spread - i + 1) / (spread * 2))));
+		}
+		public static void Circle(int cx, int cy, int radius, SexyColor color)
+		{
+			if (radius < 0 || color.mAlpha == 0) return;
+			if (ModRendering.FillCircle(cx, cy, radius, color.Color)) return;
+			for (int y = -radius; y <= radius; y++) { int w = (int)Math.Sqrt(Math.Max(0, radius * radius - y * y)); ModDrawApi.FillRect(cx - w, cy + y, w * 2 + 1, 1, color); }
+		}
 		public static bool PolygonClip(ModUIShapeMask mask) { return ModUIFramework.PushMask(mask); }
 		/// <summary>九宫格绘制：九张独立图片按边缘尺寸拉伸拼接（TL,T,TR,L,C,R,BL,B,BR）。</summary>
 		public static bool NineSlice(ModUIRect r, string[] art, int cornerW, int cornerH)
@@ -196,8 +226,13 @@ namespace Lawn.Modding
 			cornerW = Math.Max(0, Math.Min(cornerW, r.Width / 2)); cornerH = Math.Max(0, Math.Min(cornerH, r.Height / 2));
 			int[] xs = { r.X, r.X + cornerW, r.Right - cornerW, r.Right }, ys = { r.Y, r.Y + cornerH, r.Bottom - cornerH, r.Bottom };
 			bool ok = true;
-			for (int row = 0; row < 3; row++) for (int col = 0; col < 3; col++) { int idx = row * 3 + col; if (string.IsNullOrEmpty(art[idx])) continue; int w = xs[col + 1] - xs[col], h = ys[row + 1] - ys[row]; if (w > 0 && h > 0) ok &= ModDrawApi.DrawImageStretched(art[idx], xs[col], ys[row], w, h); }
-			return ok;
+			ModRendering.BeginOperation();
+			try
+			{
+				for (int row = 0; row < 3; row++) for (int col = 0; col < 3; col++) { int idx = row * 3 + col; if (string.IsNullOrEmpty(art[idx])) continue; int w = xs[col + 1] - xs[col], h = ys[row + 1] - ys[row]; if (w > 0 && h > 0) ok &= ModDrawApi.DrawImageStretched(art[idx], xs[col], ys[row], w, h); }
+				return ok;
+			}
+			finally { ModRendering.EndOperation(); }
 		}
 	}
 
@@ -322,31 +357,62 @@ namespace Lawn.Modding
 
 	internal static class ModUIFramework
 	{
-		private sealed class Root { public int Handle; public string Owner; public ModPanel Panel; public ModCustomWidget Widget; }
+		private sealed class Root { public int Handle; public string Owner; public ModPanel Panel; public ModCustomWidget Widget; public long LayoutSignature; }
 		private static readonly object sLock = new object();
 		private static readonly List<Root> sRoots = new List<Root>();
+		private static readonly List<Root> sPanelScratch = new List<Root>(32);
+		private static readonly List<Root> sWidgetScratch = new List<Root>(64);
+		private static readonly List<Root> sGlobalScratch = new List<Root>(16);
+		private static bool sLayoutDirty = true;
+		private static int sLayoutScreenWidth = -1, sLayoutScreenHeight = -1;
+		private static long sVisualEpoch;
+		private static int sDrawEpoch;
+		private const int PanelCachePadding = 16;
+		private const int MaxPanelCacheDimension = 4096;
+		private const long MaxPanelCachePixels = 8L * 1024L * 1024L;
 		private static readonly Dictionary<string, ModKeyBinding> sBindings = new Dictionary<string, ModKeyBinding>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, ModUITheme> sThemes = new Dictionary<string, ModUITheme>(StringComparer.OrdinalIgnoreCase);
 		private static readonly List<ModUITween> sTweens = new List<ModUITween>();
 		private static ModUITheme sTheme;
 		private static int sNextHandle, sFocus, sHover, sPressed, sCaptureKey, sNextBinding; private static bool sCapture; private static int sX, sY, sDownX, sDownY; private static long sHoverSince, sDownSince; private static bool sLongFired; private static string sLastError;
 		private static int sPressedPanel;
+		// 面板自身（非子控件区域）按下后的拖动状态：记录按下点相对面板左上角的偏移，避免拖动/夹紧后指针漂移。
+		private static bool sPanelDragging;
+		private static int sPanelDragOffsetX, sPanelDragOffsetY;
 		internal static readonly ModDragState Drag = new ModDragState();
-		internal static void AddTween(ModUITween t) { if (t != null) lock (sLock) sTweens.Add(t); }
+		internal static void AddTween(ModUITween t) { if (t != null) { lock (sLock) sTweens.Add(t); InvalidateAllVisuals(); } }
 		internal static ModCustomWidget AddWidgetFromModButton(int panelHandle, ModButtonSpec spec) { return ModUIWidgets.AddButton(panelHandle, spec); }
 		private static ModCustomWidget sTooltipWidget; private static string sTooltipText; private static long sTooltipReady;
 		private static long Now { get { return Environment.TickCount; } }
 		private static string Owner() { ModOwner o = ModContext.ResolveOwner(Assembly.GetCallingAssembly()); string id = o != null ? o.Id : ModContext.CurrentOwnerId; if (string.IsNullOrEmpty(id)) throw new InvalidOperationException("A MOD owner context is required."); return id; }
-		internal static void Touch() { }
+		internal static void Touch() { sLayoutDirty = true; sVisualEpoch++; }
+		internal static void InvalidateAllVisuals() { sVisualEpoch++; }
+		internal static void InvalidatePanel(ModPanel p) { if (p == null) return; p.VisualVersion++; p.CacheValid = false; }
+		internal static void InvalidateWidget(ModCustomWidget w)
+		{
+			if (w == null) return;
+			if (w.PanelHandle > 0) { ModPanel p = FindPanel(w.PanelHandle, false); if (p != null) { InvalidatePanel(p); return; } }
+			sVisualEpoch++;
+		}
+		private static void DisposePanelCache(ModPanel p)
+		{
+			if (p == null) return;
+			p.CacheValid = false;
+			if (p.CacheTarget != null) { try { if (!p.CacheTarget.IsDisposed) p.CacheTarget.Dispose(); } catch { } p.CacheTarget = null; }
+		}
 		internal static ModUITheme CurrentTheme { get { ModUITheme t; lock (sLock) { if (sTheme != null) return sTheme; if (sThemes.TryGetValue("default", out t)) return t; sTheme = new ModUITheme { Id = "default", Name = "Default", OwnerId = "pvz" }; sThemes["default"] = sTheme; return sTheme; } } }
-		internal static void RegisterTheme(ModUITheme theme) { if (theme == null) return; lock (sLock) { string id = string.IsNullOrWhiteSpace(theme.Id) ? "theme" + (sThemes.Count + 1) : theme.Id.Trim(); string ownerId = null; try { ownerId = ModContext.CurrentOwnerId; } catch { } if (string.IsNullOrEmpty(ownerId)) { try { ownerId = Owner(); } catch { ownerId = string.Empty; } } if (string.IsNullOrEmpty(ownerId)) ownerId = "unknown"; if (string.IsNullOrEmpty(theme.OwnerId)) theme.OwnerId = ownerId; if (id.IndexOf(':') < 0) id = ownerId + ":" + id; theme.Id = id; sThemes[id] = theme; } }
-		internal static bool SetTheme(string id) { lock (sLock) { ModUITheme t; if (string.IsNullOrEmpty(id)) { sTheme = null; return true; } if (!sThemes.TryGetValue(id, out t) && !sThemes.TryGetValue("pvz:" + id, out t)) return false; sTheme = t; return true; } }
+		internal static void RegisterTheme(ModUITheme theme) { if (theme == null) return; lock (sLock) { string id = string.IsNullOrWhiteSpace(theme.Id) ? "theme" + (sThemes.Count + 1) : theme.Id.Trim(); string ownerId = null; try { ownerId = ModContext.CurrentOwnerId; } catch { } if (string.IsNullOrEmpty(ownerId)) { try { ownerId = Owner(); } catch { ownerId = string.Empty; } } if (string.IsNullOrEmpty(ownerId)) ownerId = "unknown"; if (string.IsNullOrEmpty(theme.OwnerId)) theme.OwnerId = ownerId; if (id.IndexOf(':') < 0) id = ownerId + ":" + id; theme.Id = id; sThemes[id] = theme; } Touch(); }
+		internal static bool SetTheme(string id) { lock (sLock) { ModUITheme t; if (string.IsNullOrEmpty(id)) { sTheme = null; Touch(); return true; } if (!sThemes.TryGetValue(id, out t) && !sThemes.TryGetValue("pvz:" + id, out t)) return false; sTheme = t; Touch(); return true; } }
 		private static ModOwner CallerOwnerMod() { return ModContext.ResolveOwner(Assembly.GetCallingAssembly()); }
 		internal static ModPanel AddPanel(ModPanelSpec spec)
 		{
 			if (spec == null) throw new ArgumentNullException("spec"); if (spec.Width <= 0 || spec.Height <= 0) throw new ArgumentException("Panel dimensions must be positive.");
 			ModOwner mo = CallerOwnerMod(); string owner = mo != null ? mo.Id : (ModContext.CurrentOwnerId ?? string.Empty); if (owner.Length == 0) throw new InvalidOperationException("A MOD owner context is required.");
-			ModPanel p = new ModPanel { Id = spec.Id ?? string.Empty, Owner = owner, Spec = spec, IsOpen = true }; lock (sLock) { p.Handle = ++sNextHandle; sRoots.Add(new Root { Handle = p.Handle, Owner = owner, Panel = p }); } Relayout(); if (spec.Visible && spec.OnShow != null) InvokePanelLifecycle(spec.OnShow, p, "panel OnShow");
+			ModPanel p = new ModPanel { Id = spec.Id ?? string.Empty, Owner = owner, Spec = spec, IsOpen = true };
+			p.CachedOwner = new ModOwner(owner, owner, null);
+			p.CachedDrawContext = new ModDrawContext(null, null, owner, p);
+			lock (sLock) { p.Handle = ++sNextHandle; sRoots.Add(new Root { Handle = p.Handle, Owner = owner, Panel = p }); }
+			Touch(); Relayout(); if (spec.Visible && spec.OnShow != null) InvokePanelLifecycle(spec.OnShow, p, "panel OnShow");
 			if (!sHasLifecycleHooks)
 			{
 				// 框架内部生命周期桥属于引擎而非首个打开面板的 MOD；显式引擎 Owner，避免该 MOD 卸载时误清理全局桥。
@@ -360,18 +426,20 @@ namespace Lawn.Modding
 		private static bool sHasLifecycleHooks;
 		private static void OnLevelEvent(object sender, ModBoardEventArgs e) { NotifyLevelEvent(); }
 		internal static void NotifyLevelEvent() { List<ModPanel> close = new List<ModPanel>(); lock (sLock) { for (int i = 0; i < sRoots.Count; i++) { Root r = sRoots[i]; if (r.Panel != null && r.Panel.IsOpen && r.Panel.Spec.Lifecycle == ModUILifecycle.Level) close.Add(r.Panel); } } for (int i = 0; i < close.Count; i++) ClosePanel(close[i], true); }
-		private static void InvokePanelLifecycle(Action<ModPanel> callback, ModPanel p, string where) { if (callback == null || p == null) return; try { using (ModContext.Activate(new ModOwner(p.Owner, p.Owner, null))) callback(p); } catch (Exception ex) { Log(where, ex); } }
-		internal static void OnVisibilityChanged(ModPanel p) { if (p == null) return; if (!p.Spec.Visible) { ReleasePanelWidgets(p, false); InvokePanelLifecycle(p.Spec.OnHide, p, "panel OnHide"); } else { lock (sLock) for (int i = 0; i < sRoots.Count; i++) { Root r = sRoots[i]; if (r.Widget != null && r.Widget.PanelHandle == p.Handle && !r.Widget.IsDead) r.Widget.Visible = true; } InvokePanelLifecycle(p.Spec.OnShow, p, "panel OnShow"); } Relayout(); }
+		private static void InvokePanelLifecycle(Action<ModPanel> callback, ModPanel p, string where) { if (callback == null || p == null) return; try { using (ModContext.Activate(p.CachedOwner ?? new ModOwner(p.Owner, p.Owner, null))) callback(p); } catch (Exception ex) { Log(where, ex); } }
+		internal static void OnVisibilityChanged(ModPanel p) { if (p == null) return; if (!p.Spec.Visible) { ReleasePanelWidgets(p, false); InvokePanelLifecycle(p.Spec.OnHide, p, "panel OnHide"); } else { lock (sLock) for (int i = 0; i < sRoots.Count; i++) { Root r = sRoots[i]; if (r.Widget != null && r.Widget.PanelHandle == p.Handle && !r.Widget.IsDead) r.Widget.Visible = true; } InvokePanelLifecycle(p.Spec.OnShow, p, "panel OnShow"); } Touch(); Relayout(); }
 		internal static bool RemovePanel(int handle) { ModPanel p = FindPanel(handle, false); if (p == null) return false; ClosePanel(p, true); return true; }
 		internal static void ClosePanel(ModPanel p, bool notify)
 		{
-			if (p == null || !p.IsOpen) return; p.IsOpen = false; p.Spec.Visible = false; ReleasePanelWidgets(p, true);
+			if (p != null && sPressedPanel == p.Handle) { sPressedPanel = 0; sPanelDragging = false; }
+			if (p == null || !p.IsOpen) return; p.IsOpen = false; p.Spec.Visible = false; ReleasePanelWidgets(p, true); DisposePanelCache(p);
 			for (int i = sRoots.Count - 1; i >= 0; i--) if (sRoots[i].Panel == p) sRoots.RemoveAt(i);
 			if (notify) InvokePanelLifecycle(p.Spec.OnClose, p, "panel OnClose");
-			Relayout();
+			Touch(); Relayout();
 		}
 		private static void ReleasePanelWidgets(ModPanel p, bool remove)
 		{
+			if (p != null && sPressedPanel == p.Handle) { sPressedPanel = 0; sPanelDragging = false; }
 			lock (sLock) { for (int i = sRoots.Count - 1; i >= 0; i--) { Root r = sRoots[i]; if (r.Widget == null || r.Widget.PanelHandle != p.Handle) continue; if (sFocus == r.Widget.Handle) { r.Widget.IsFocused = false; sFocus = 0; } if (sHover == r.Widget.Handle) { r.Widget.IsHovered = false; sHover = 0; sHoverSince = 0; sTooltipWidget = null; } if (sPressed == r.Widget.Handle) { r.Widget.IsPressed = false; r.Widget.IsDragging = false; sPressed = 0; sCapture = false; EndDrag(); } r.Widget.Visible = false; if (remove) { r.Widget.IsDead = true; sRoots.RemoveAt(i); } } } if (sCapture) CancelCapture();
 		}
 		internal static ModPanel FindPanel(int handle, bool visibleOnly = true)
@@ -381,7 +449,7 @@ namespace Lawn.Modding
 		internal static bool IsPanelVisible(ModPanel p)
 		{
 			if (p == null || !p.IsOpen || !p.Spec.Visible) return false; ModPanelSpec s = p.Spec;
-			if (s.When != null) { try { bool visible; using (ModContext.Activate(new ModOwner(p.Owner, p.Owner, null))) visible = s.When(); if (!visible) return false; } catch (Exception ex) { Log("panel When", ex); return false; } }
+			if (s.When != null) { try { bool visible; using (ModContext.Activate(p.CachedOwner ?? new ModOwner(p.Owner, p.Owner, null))) visible = s.When(); if (!visible) return false; } catch (Exception ex) { Log("panel When", ex); return false; } }
 			if (s.VisibleIn == ModUIVisibility.Always) return true;
 			try
 			{
@@ -395,11 +463,11 @@ namespace Lawn.Modding
 		internal static ModPanel[] GetPanels() { lock (sLock) { List<ModPanel> l = new List<ModPanel>(); foreach (Root r in sRoots.ToArray()) if (r.Panel != null && r.Panel.IsOpen) l.Add(r.Panel); return l.ToArray(); } }
 		internal static ModCustomWidget AddWidget(ModCustomWidget w, int panelHandle, string tooltip)
 		{
-			if (w == null) throw new ArgumentNullException("w"); string owner; lock (sLock) { ModPanel p = panelHandle == 0 ? null : FindPanel(panelHandle); if (panelHandle != 0 && p == null) throw new ArgumentException("Parent panel is not alive: " + panelHandle); owner = p != null ? p.Owner : Owner(); w.Handle = ++sNextHandle; w.Owner = owner; w.PanelHandle = panelHandle; if (tooltip != null) w.Tooltip = tooltip; if (p != null) { w.Rect = new ModUIRect(w.Rect.X + p.Rect.X, w.Rect.Y + p.Rect.Y, w.Rect.Width, w.Rect.Height); } sRoots.Add(new Root { Handle = w.Handle, Owner = owner, Panel = p, Widget = w }); } return w;
+			if (w == null) throw new ArgumentNullException("w"); string owner; lock (sLock) { ModPanel p = panelHandle == 0 ? null : FindPanel(panelHandle); if (panelHandle != 0 && p == null) throw new ArgumentException("Parent panel is not alive: " + panelHandle); owner = p != null ? p.Owner : Owner(); w.Handle = ++sNextHandle; w.Owner = owner; w.PanelHandle = panelHandle; if (tooltip != null) w.Tooltip = tooltip; if (p != null) { w.Rect = new ModUIRect(w.Rect.X + p.Rect.X, w.Rect.Y + p.Rect.Y, w.Rect.Width, w.Rect.Height); } w.CachedOwner = p != null && p.CachedOwner != null ? p.CachedOwner : new ModOwner(owner, owner, null); w.CachedDrawContext = new ModDrawContext(null, null, owner, w); sRoots.Add(new Root { Handle = w.Handle, Owner = owner, Panel = p, Widget = w }); } Touch(); return w;
 		}
 		internal static ModCustomWidget FindWidget(int handle) { if (handle <= 0) return null; lock (sLock) { foreach (Root r in sRoots.ToArray()) if (r.Widget != null && r.Widget.Handle == handle && r.Widget.Visible) return r.Widget; } return null; }
 		internal static bool RemoveWidget(int handle) { ModCustomWidget w = null; lock (sLock) { foreach (Root r in sRoots.ToArray()) if (r.Widget != null && r.Widget.Handle == handle) { w = r.Widget; break; } } if (w == null) return false; ReleaseWidget(w, true); return true; }
-		internal static void ReleaseWidget(ModCustomWidget w, bool remove) { if (w == null) return; lock (sLock) { if (sFocus == w.Handle) { sFocus = 0; try { ModTextInputApi.Stop(); } catch { } } if (sHover == w.Handle) { sHover = 0; sHoverSince = 0; } if (sPressed == w.Handle) { sPressed = 0; sCapture = false; } if (Drag.Source == w) EndDrag(); w.Visible = false; if (remove) for (int i = sRoots.Count - 1; i >= 0; i--) if (sRoots[i].Widget == w) sRoots.RemoveAt(i); } }
+		internal static void ReleaseWidget(ModCustomWidget w, bool remove) { if (w == null) return; lock (sLock) { if (sFocus == w.Handle) { sFocus = 0; try { ModTextInputApi.Stop(); } catch { } } if (sHover == w.Handle) { sHover = 0; sHoverSince = 0; } if (sPressed == w.Handle) { sPressed = 0; sCapture = false; } if (Drag.Source == w) EndDrag(); w.Visible = false; if (remove) for (int i = sRoots.Count - 1; i >= 0; i--) if (sRoots[i].Widget == w) sRoots.RemoveAt(i); } Touch(); InvalidateWidget(w); }
 		internal static int RetainedFocusedHandle { get { return sFocus; } }
 		internal static void ClearFocus()
 		{
@@ -411,6 +479,7 @@ namespace Lawn.Modding
 		internal static bool HandleTextInput(string theText)
 		{
 			if (string.IsNullOrEmpty(theText)) return false;
+			InvalidateAllVisuals();
 			ModCustomWidget w = null; lock (sLock) { if (sFocus > 0) w = FindWidgetRaw(sFocus); }
 			if (w == null || w.IsDead || !w.Visible || !w.Enabled || w.OnTextInput == null) return false;
 			try
@@ -453,14 +522,45 @@ namespace Lawn.Modding
 			if (ownedFocus) sFocus = 0;
 			return n;
 		}
+		private static long LayoutSignature(ModPanelSpec sp)
+		{
+			unchecked
+			{
+				long h = (int)sp.Anchor;
+				h = h * 397 ^ sp.X; h = h * 397 ^ sp.Y; h = h * 397 ^ sp.Width; h = h * 397 ^ sp.Height;
+				h = h * 397 ^ sp.MarginLeft; h = h * 397 ^ sp.MarginTop; h = h * 397 ^ sp.MarginRight; h = h * 397 ^ sp.MarginBottom;
+				return h;
+			}
+		}
+
+		private static void EnsureLayout()
+		{
+			int w = ModDrawApi.ScreenWidth, h = ModDrawApi.ScreenHeight;
+			bool need = sLayoutDirty || w != sLayoutScreenWidth || h != sLayoutScreenHeight;
+			if (!need)
+			{
+				lock (sLock)
+				{
+					for (int i = 0; i < sRoots.Count; i++)
+					{
+						Root r = sRoots[i];
+						if (r.Panel != null && r.Panel.IsOpen && r.LayoutSignature != LayoutSignature(r.Panel.Spec)) { need = true; break; }
+					}
+				}
+			}
+			if (need) Relayout();
+		}
+
 		internal static void Relayout()
 		{
+			int screenW = ModDrawApi.ScreenWidth, screenH = ModDrawApi.ScreenHeight;
 			lock (sLock)
 			{
-				ModUIRect screen = new ModUIRect(0, 0, ModDrawApi.ScreenWidth, ModDrawApi.ScreenHeight);
+				ModUIRect screen = new ModUIRect(0, 0, screenW, screenH);
 				for (int i = 0; i < sRoots.Count; i++)
 				{
 					Root r = sRoots[i]; if (r.Panel == null || !r.Panel.IsOpen) continue; ModPanelSpec sp = r.Panel.Spec; ModUIRect old = r.Panel.Rect;
+					r.LayoutSignature = LayoutSignature(sp);
 					ModUIRect nr = sp.Anchor == ModUIAnchor.LeftTop ? new ModUIRect(sp.X + sp.MarginLeft, sp.Y + sp.MarginTop, sp.Width, sp.Height) : ResolveAnchor(screen, sp.Anchor, sp.Width, sp.Height, sp.X + sp.MarginLeft, sp.Y + sp.MarginTop, sp.MarginRight, sp.MarginBottom);
 					r.Panel.Rect = nr; if (old.Width > 0 && old.Height > 0 && (old.X != nr.X || old.Y != nr.Y))
 					{
@@ -469,6 +569,9 @@ namespace Lawn.Modding
 						for (int j = 0; j < sRoots.Count; j++) { Root cr = sRoots[j]; if (cr.Widget != null && cr.Widget.PanelHandle == r.Panel.Handle && Drag.Source == cr.Widget) { Drag.StartX += dx; Drag.StartY += dy; } }
 					}
 				}
+				sLayoutDirty = false;
+				sLayoutScreenWidth = screenW; sLayoutScreenHeight = screenH;
+				sVisualEpoch++;
 			}
 			RecomputePaused();
 		}
@@ -512,11 +615,35 @@ namespace Lawn.Modding
 		internal static bool HandlePointerDown(float fx, float fy, ModUIPointerButton button, bool isTouch)
 		{
 			int x = (int)Math.Round(fx), y = (int)Math.Round(fy); sX = x; sY = y;
+			InvalidateAllVisuals();
 			// CloseOnOutsideClick：点击落在启用该策略的可见面板之外时先关闭它并消费本次按下。
 			ModPanel outside = null; int outsideScore = int.MinValue;
 			lock (sLock) { foreach (Root rr in sRoots.ToArray()) if (rr.Panel != null && IsPanelVisible(rr.Panel) && rr.Panel.Spec.CloseOnOutsideClick && !rr.Panel.Rect.Contains(x, y)) { int sc = (int)rr.Panel.Spec.Layer * 100000 + rr.Panel.Spec.ZOrder; if (sc >= outsideScore) { outsideScore = sc; outside = rr.Panel; } } }
 			if (outside != null) { ClosePanel(outside, true); return true; }
-			Hit hit = HitTest(x, y); if (hit == null || hit.Widget == null) { if (hit == null) return TopModal() != null; ModPanel hitPanel = hit.Root != null ? hit.Root.Panel : null; sPressedPanel = hitPanel != null ? hitPanel.Handle : 0; if (hitPanel != null && hitPanel.Spec != null && hitPanel.Spec.OnPointerDown != null) { try { using (ModContext.Activate(new ModOwner(hitPanel.Owner, hitPanel.Owner, null))) hitPanel.Spec.OnPointerDown(hitPanel, new ModUIPointerEvent { X = x, Y = y, Button = button, IsTouch = isTouch }); } catch (Exception ex) { Log("panel pointer", ex); } } return true; }
+			Hit hit = HitTest(x, y);
+			if (hit == null || hit.Widget == null)
+			{
+				if (hit == null) return TopModal() != null;
+				ModPanel hitPanel = hit.Root != null ? hit.Root.Panel : null;
+				sPressedPanel = hitPanel != null ? hitPanel.Handle : 0;
+				sPanelDragging = false;
+				if (hitPanel != null && hitPanel.Spec != null)
+				{
+					// 只有空白面板本体（标题栏、边框、控件间隙）进入拖动；按钮/列表等子控件仍优先接收指针。
+					if (button == ModUIPointerButton.Left && hitPanel.Spec.Draggable)
+					{
+						sPanelDragging = true;
+						sPanelDragOffsetX = x - hitPanel.Rect.X;
+						sPanelDragOffsetY = y - hitPanel.Rect.Y;
+					}
+					if (hitPanel.Spec.OnPointerDown != null)
+					{
+						try { using (ModContext.Activate(new ModOwner(hitPanel.Owner, hitPanel.Owner, null))) hitPanel.Spec.OnPointerDown(hitPanel, new ModUIPointerEvent { X = x, Y = y, Button = button, IsTouch = isTouch }); } catch (Exception ex) { Log("panel pointer", ex); }
+					}
+					if (!hitPanel.IsOpen || FindPanel(hitPanel.Handle, false) == null) { sPressedPanel = 0; sPanelDragging = false; }
+				}
+				return true;
+			}
 			sPressedPanel = 0;
 			ModCustomWidget w = hit.Widget; ModUIPanelEnsureLayout(hit.Panel); if (!w.Enabled) return true; sCapture = true; sCaptureKey = w.Handle; sPressed = w.Handle; w.IsPressed = true; sDownX = x; sDownY = y; sDownSince = Now; sLongFired = false;
 			if (sFocus > 0 && sFocus != w.Handle) { ModCustomWidget old = FindWidgetRaw(sFocus); if (old != null) { old.IsFocused = false; Invoke(old.OnBlur, old, new ModUIPointerEvent { mWidget = old }); } }
@@ -536,6 +663,7 @@ namespace Lawn.Modding
 			int x = (int)Math.Round(fx), y = (int)Math.Round(fy); int dx = x - sX, dy = y - sY; sX = x; sY = y;
 			if (sCapture)
 			{
+				InvalidateAllVisuals();
 				ModCustomWidget w = sPressed <= 0 ? null : FindWidgetRaw(sPressed);
 				if (w == null) { CancelCapture(); return true; }
 				ModUIPointerEvent e = new ModUIPointerEvent { X = x, Y = y, DeltaX = dx, DeltaY = dy, Button = ModUIPointerButton.Left, mWidget = w };
@@ -546,13 +674,25 @@ namespace Lawn.Modding
 			}
 			if (sPressedPanel > 0)
 			{
+				InvalidateAllVisuals();
 				ModPanel pressedPanel = FindPanel(sPressedPanel, false);
+				if (pressedPanel == null) { sPressedPanel = 0; sPanelDragging = false; return true; }
+				if (sPanelDragging && pressedPanel.Spec.Draggable)
+				{
+					int nx = x - sPanelDragOffsetX, ny = y - sPanelDragOffsetY;
+					int sw = ModDrawApi.ScreenWidth, sh = ModDrawApi.ScreenHeight;
+					nx = Math.Max(0, nx); ny = Math.Max(0, ny);
+					if (sw > 0) nx = Math.Min(Math.Max(0, sw - pressedPanel.Rect.Width), nx);
+					if (sh > 0) ny = Math.Min(Math.Max(0, sh - pressedPanel.Rect.Height), ny);
+					if (nx != pressedPanel.Rect.X || ny != pressedPanel.Rect.Y) pressedPanel.Move(nx - pressedPanel.Spec.MarginLeft, ny - pressedPanel.Spec.MarginTop);
+				}
 				if (pressedPanel != null && pressedPanel.Spec.OnPointerMove != null) { try { using (ModContext.Activate(new ModOwner(pressedPanel.Owner, pressedPanel.Owner, null))) pressedPanel.Spec.OnPointerMove(pressedPanel, new ModUIPointerEvent { X = x, Y = y, DeltaX = dx, DeltaY = dy }); } catch (Exception ex) { Log("panel pointer move", ex); } }
 				return true;
 			}
 			Hit hit = HitTest(x, y); ModCustomWidget next = hit != null && hit.Widget != null ? hit.Widget : null; if (next != null && !next.Enabled && next.OnHoverEnter == null) { }
 			if ((next != null ? next.Handle : 0) != sHover)
 			{
+				InvalidateAllVisuals();
 				ModUIPointerEvent ev = new ModUIPointerEvent { X = x, Y = y, Button = ModUIPointerButton.Left, mWidget = next };
 				if (sHover > 0) { ModCustomWidget old = FindWidgetRaw(sHover); if (old != null) { old.IsHovered = false; Invoke(old.OnHoverLeave, old, ev); } }
 				// OnHoverLeave 可能关闭面板/移除原命中的 next；回调后按存活句柄重新确认，不能给已死控件写入悬停状态。
@@ -565,11 +705,12 @@ namespace Lawn.Modding
 		internal static bool HandlePointerUp(float fx, float fy, ModUIPointerButton button)
 		{
 			int x = (int)Math.Round(fx), y = (int)Math.Round(fy); sX = x; sY = y;
+			InvalidateAllVisuals();
 			if (!sCapture)
 			{
 				if (sPressedPanel > 0)
 				{
-					ModPanel pressedPanel = FindPanel(sPressedPanel, false); sPressedPanel = 0;
+					ModPanel pressedPanel = FindPanel(sPressedPanel, false); sPressedPanel = 0; sPanelDragging = false;
 					if (pressedPanel != null && pressedPanel.Spec.OnPointerUp != null) { try { using (ModContext.Activate(new ModOwner(pressedPanel.Owner, pressedPanel.Owner, null))) pressedPanel.Spec.OnPointerUp(pressedPanel, new ModUIPointerEvent { X = x, Y = y, Button = button }); } catch (Exception ex) { Log("panel pointer up", ex); } return true; }
 				}
 				Hit h = HitTest(x, y); return h != null;
@@ -583,6 +724,7 @@ namespace Lawn.Modding
 		internal static bool HandlePointerUp(float fx, float fy) { return HandlePointerUp(fx, fy, ModUIPointerButton.Left); }
 		internal static bool HandleWheel(int delta)
 		{
+			InvalidateAllVisuals();
 			ModCustomWidget w = sHover > 0 ? FindWidgetRaw(sHover) : null; if (w == null) return false; ModUIPointerEvent e = new ModUIPointerEvent { X = sX, Y = sY, DeltaY = delta, mWidget = w }; Invoke(w.OnWheel, w, e); return e.Handled;
 		}
 		private static void CancelCapture() { ModCustomWidget w = sPressed > 0 ? FindWidgetRaw(sPressed) : null; sCapture = false; sPressed = 0; sCaptureKey = 0; if (w == null) { EndDrag(); return; } w.IsPressed = false; w.IsDragging = false; ModUIPointerEvent e = new ModUIPointerEvent { X = sX, Y = sY, mWidget = w }; Invoke(w.OnPointerCancel, w, e); if (Drag.Source == w) { Invoke(w.OnDragEnd, w, e); EndDrag(); } }
@@ -590,6 +732,7 @@ namespace Lawn.Modding
 		private static ModCustomWidget FindWidgetRaw(int handle) { lock (sLock) { foreach (Root r in sRoots.ToArray()) if (r.Widget != null && r.Widget.Handle == handle) return r.Widget; } return null; }
 		internal static bool HandleKey(int keyCode)
 		{
+			InvalidateAllVisuals();
 			// Global MOD key bindings, highest priority first, only when no pointer drag is active.
 			ModKeyBinding[] bs; lock (sLock) { List<ModKeyBinding> l = new List<ModKeyBinding>(sBindings.Values); l.Sort(delegate(ModKeyBinding a, ModKeyBinding b) { return b.Spec.Priority.CompareTo(a.Spec.Priority); }); bs = l.ToArray(); }
 			foreach (ModKeyBinding b in bs) if (b.Spec.Enabled && b.Spec.KeyCode == keyCode) { bool when = true; try { using (ModContext.Activate(new ModOwner(b.Owner, b.Owner, null))) when = b.Spec.When == null || b.Spec.When(); } catch (Exception ex) { Log("binding When", ex); when = false; } if (when && b.Spec.Callback != null) { try { bool handled; using (ModContext.Activate(new ModOwner(b.Owner, b.Owner, null))) handled = b.Spec.Callback(b, keyCode); if (handled) return true; } catch (Exception ex) { Log("binding callback", ex); return true; } } }
@@ -635,54 +778,170 @@ namespace Lawn.Modding
 		{
 			ModUITween[] tweens; lock (sLock) { tweens = sTweens.ToArray(); }
 			long now = Now;
+			bool visualChanged = false;
 			foreach (ModUITween t in tweens)
 			{
 				if (t == null || t.IsDone || t.Cancelled) continue;
 				float p = t.DurationMs <= 0 ? 1f : Math.Max(0f, Math.Min(1f, (now - t.StartMs) / (float)t.DurationMs));
-					try { using (ModContext.Activate(new ModOwner(t.Owner, t.Owner, null))) t.OnValue(t.ValueAt(now)); } catch (Exception ex) { Log("tween value", ex); t.Cancel(); continue; }
+					try { using (ModContext.Activate(new ModOwner(t.Owner, t.Owner, null))) t.OnValue(t.ValueAt(now)); visualChanged = true; } catch (Exception ex) { Log("tween value", ex); t.Cancel(); continue; }
 					if (p >= 1f && !t.Cancelled) { t.IsDone = true; if (t.OnComplete != null) { try { using (ModContext.Activate(new ModOwner(t.Owner, t.Owner, null))) t.OnComplete(); } catch (Exception ex) { Log("tween complete", ex); } } }
 			}
+			if (visualChanged) InvalidateAllVisuals();
 			lock (sLock) sTweens.RemoveAll(delegate(ModUITween t) { return t == null || t.IsDone; });
 			if (sPressed > 0 && !sLongFired && Drag.Source == null) { ModCustomWidget w = FindWidgetRaw(sPressed); if (w != null && Now - sDownSince >= 650) { sLongFired = true; Invoke(w.OnLongPress, w, new ModUIPointerEvent { X = sX, Y = sY, mWidget = w }); } }
 		}
 		internal static void DrawAll(object graphics)
 		{
-			Graphics g = graphics as Graphics; if (g == null) return; ModUITheme th = CurrentTheme; Relayout();
+			Graphics g = graphics as Graphics; if (g == null) return; ModUITheme th = CurrentTheme; EnsureLayout();
+			sDrawEpoch++; if (sDrawEpoch == 0) sDrawEpoch = 1;
 			// Theme default dialog widgets (old facade) are drawn before panels by ModUIApi.DrawAll.
-			List<Root> panels = new List<Root>(); lock (sLock) { foreach (Root r in sRoots.ToArray()) if (r.Panel != null && r.Panel.IsOpen) panels.Add(r); }
-			panels.Sort(delegate(Root a, Root b) { int c = ((int)a.Panel.Spec.Layer).CompareTo((int)b.Panel.Spec.Layer); if (c != 0) return c; c = a.Panel.Spec.ZOrder.CompareTo(b.Panel.Spec.ZOrder); return c != 0 ? c : a.Panel.Handle.CompareTo(b.Panel.Handle); });
-			bool hasModal = false; foreach (Root pr in panels) if (IsPanelVisible(pr.Panel) && pr.Panel.Spec.Modal) hasModal = true; if (hasModal) ModDrawApi.FillRect(0, 0, Math.Max(0, ModDrawApi.ScreenWidth), Math.Max(0, ModDrawApi.ScreenHeight), th.Backdrop);
-			foreach (Root pr in panels)
+			sPanelScratch.Clear(); lock (sLock) { for (int i = 0; i < sRoots.Count; i++) { Root r = sRoots[i]; if (r.Panel != null && r.Panel.IsOpen) sPanelScratch.Add(r); } }
+			sPanelScratch.Sort(delegate(Root a, Root b) { int c = ((int)a.Panel.Spec.Layer).CompareTo((int)b.Panel.Spec.Layer); if (c != 0) return c; c = a.Panel.Spec.ZOrder.CompareTo(b.Panel.Spec.ZOrder); return c != 0 ? c : a.Panel.Handle.CompareTo(b.Panel.Handle); });
+			bool hasModal = false; for (int i = 0; i < sPanelScratch.Count; i++) { ModPanel mp = sPanelScratch[i].Panel; if (IsPanelVisibleForDraw(mp) && mp.Spec.Modal) hasModal = true; }
+			if (hasModal) ModDrawApi.FillRect(0, 0, Math.Max(0, ModDrawApi.ScreenWidth), Math.Max(0, ModDrawApi.ScreenHeight), th.Backdrop);
+			for (int pi = 0; pi < sPanelScratch.Count; pi++)
 			{
-				ModPanel p = pr.Panel; if (!IsPanelVisible(p)) continue; ModDrawContext dc = new ModDrawContext(g, null, p.Owner, p);
+				ModPanel p = sPanelScratch[pi].Panel; if (!p.IsOpen || !p.Spec.Visible || !IsPanelVisibleForDraw(p)) continue;
+				ModDrawContext dc = p.CachedDrawContext ?? new ModDrawContext(g, null, p.Owner, p);
+				dc.mGraphics = g; dc.mBoard = null; dc.mOwnerId = p.Owner; dc.Entity = p;
+				ModUIRect cacheRect; int pixelW, pixelH; float scaleX, scaleY;
+				bool cacheable = CanCachePanel(p, g, out cacheRect, out pixelW, out pixelH, out scaleX, out scaleY);
+				if (cacheable && IsPanelCacheValid(p, cacheRect, pixelW, pixelH))
+				{
+					PanelCacheHits++;
+					ModRendering.DrawCachedTarget(p.CacheTarget, cacheRect.X, cacheRect.Y, cacheRect.Width, cacheRect.Height);
+					continue;
+				}
+				IDisposable scope = null;
 				try
 				{
-					if (p.Spec.BackgroundArtId == "themed") { } bool art = false; if (!string.IsNullOrEmpty(p.Spec.BackgroundArtId)) art = ModDrawApi.DrawImageStretched(p.Spec.BackgroundArtId, p.Rect.X, p.Rect.Y, p.Rect.Width, p.Rect.Height);
-					if (!art && th.NineSliceArt != null) art = ModUIPaint.NineSlice(p.Rect, th.NineSliceArt, 12, 12);
-					if (!art) { ModUIPaint.Shadow(p.Rect, 5, 65); SexyColor bg = p.Spec.BackgroundColor ?? th.PanelBackground; ModUIPaint.RoundedRect(p.Rect, th.CornerRadius + 2, bg); ModUIPaint.RoundedOutline(p.Rect, th.CornerRadius + 2, p.Spec.BorderColor ?? th.Border, 2); }
-					if (!string.IsNullOrEmpty(p.Spec.Title)) ModDrawApi.DrawText(p.Spec.Title, p.Rect.X + p.Rect.Width / 2, p.Rect.Y + 12, p.Spec.TitleColor ?? th.PanelTitle, DrawStringJustification.DS_ALIGN_CENTER, 1f, p.Spec.FontId ?? th.FontId);
-				if (p.Spec.OnDraw != null) { using (ModContext.Activate(new ModOwner(p.Owner, p.Owner, null))) p.Spec.OnDraw(p, dc); }
-					bool clipped = false; if (p.Spec.ClipContent) { ModDrawApi.SetClipRect(p.Rect.X + 1, p.Rect.Y + 1, Math.Max(0, p.Rect.Width - 2), Math.Max(0, p.Rect.Height - 2)); clipped = true; }
-					List<Root> ws = new List<Root>(); lock (sLock) { foreach (Root r in sRoots.ToArray()) if (r.Widget != null && r.Widget.Visible && r.Widget.PanelHandle == p.Handle) ws.Add(r); }
-					ws.Sort(delegate(Root a, Root b) { int c = a.Widget.ZOrder.CompareTo(b.Widget.ZOrder); return c != 0 ? c : a.Widget.Handle.CompareTo(b.Widget.Handle); });
-					foreach (Root wr in ws) DrawWidget(wr.Widget, g, th);
-					if (clipped) { try { ModDrawApi.ClearClipRect(); } catch { } }
+					if (ModContext.Current == null || !ReferenceEquals(ModContext.Current, p.CachedOwner)) scope = ModContext.Activate(p.CachedOwner ?? new ModOwner(p.Owner, p.Owner, null));
+					if (cacheable && ModRendering.IsCollecting)
+					{
+						List<ModRendering.DrawCommand> captured = null;
+						ModRendering.BeginCapture();
+						try { DrawPanelContent(p, g, th, dc); }
+						finally { captured = ModRendering.EndCapture(); }
+						RenderTarget2D target = EnsurePanelTarget(p, g, pixelW, pixelH);
+						bool rendered = false;
+						if (target != null && captured != null && captured.Count > 0)
+						{
+							Matrix post = Matrix.CreateTranslation(-cacheRect.X, -cacheRect.Y, 0f) * Matrix.CreateScale(scaleX, scaleY, 1f);
+							rendered = ModRendering.RenderCaptureToTarget(captured, target, post);
+						}
+						if (rendered)
+						{
+							p.CacheValid = true;
+							p.CacheGlobalVersion = sVisualEpoch;
+							p.CachePanelVersion = p.VisualVersion;
+							p.CacheRectX = cacheRect.X; p.CacheRectY = cacheRect.Y; p.CacheRectWidth = cacheRect.Width; p.CacheRectHeight = cacheRect.Height;
+							p.CachePixelWidth = pixelW; p.CachePixelHeight = pixelH;
+							PanelCacheRenders++;
+							ModRendering.DrawCachedTarget(target, cacheRect.X, cacheRect.Y, cacheRect.Width, cacheRect.Height);
+						}
+						else
+						{
+							if (target == null || captured == null || captured.Count == 0) ModRendering.AppendCapturedToFrame(captured);
+							else { ModRendering.AppendCapturedToFrame(captured); p.CacheValid = false; }
+						}
+					}
+					else DrawPanelContent(p, g, th, dc);
 				}
 				catch (Exception ex) { Log("panel draw", ex); }
+				finally { if (scope != null) { try { scope.Dispose(); } catch { } } }
 			}
 			// Global custom widgets (PanelHandle 0) render above non-dialog panels, below tooltip/drag ghost.
-			List<Root> globals = new List<Root>(); lock (sLock) { foreach (Root r in sRoots.ToArray()) if (r.Widget != null && r.Widget.PanelHandle == 0 && r.Widget.Visible) globals.Add(r); }
-			globals.Sort(delegate(Root a, Root b) { int c = a.Widget.ZOrder.CompareTo(b.Widget.ZOrder); return c != 0 ? c : a.Widget.Handle.CompareTo(b.Widget.Handle); }); foreach (Root wr in globals) DrawWidget(wr.Widget, g, th);
+			sGlobalScratch.Clear(); lock (sLock) { for (int i = 0; i < sRoots.Count; i++) { Root r = sRoots[i]; if (r.Widget != null && r.Widget.PanelHandle == 0 && r.Widget.Visible) sGlobalScratch.Add(r); } }
+			sGlobalScratch.Sort(delegate(Root a, Root b) { int c = a.Widget.ZOrder.CompareTo(b.Widget.ZOrder); return c != 0 ? c : a.Widget.Handle.CompareTo(b.Widget.Handle); });
+			for (int i = 0; i < sGlobalScratch.Count; i++) DrawWidget(sGlobalScratch[i].Widget, g, th);
 			DrawTransient(g, th);
+		}
+		internal static int PanelCacheHits, PanelCacheRenders;
+		private static void DrawPanelContent(ModPanel p, Graphics g, ModUITheme th, ModDrawContext dc)
+		{
+			if (p.Spec.BackgroundArtId == "themed") { } bool art = false; if (!string.IsNullOrEmpty(p.Spec.BackgroundArtId)) art = ModDrawApi.DrawImageStretched(p.Spec.BackgroundArtId, p.Rect.X, p.Rect.Y, p.Rect.Width, p.Rect.Height);
+			if (!art && th.NineSliceArt != null) art = ModUIPaint.NineSlice(p.Rect, th.NineSliceArt, 12, 12);
+			if (!art) { ModUIPaint.Shadow(p.Rect, 5, 65); SexyColor bg = p.Spec.BackgroundColor ?? th.PanelBackground; ModUIPaint.RoundedRect(p.Rect, th.CornerRadius + 2, bg); ModUIPaint.RoundedOutline(p.Rect, th.CornerRadius + 2, p.Spec.BorderColor ?? th.Border, 2); }
+			if (!string.IsNullOrEmpty(p.Spec.Title)) ModDrawApi.DrawText(p.Spec.Title, p.Rect.X + p.Rect.Width / 2, p.Rect.Y + 12, p.Spec.TitleColor ?? th.PanelTitle, DrawStringJustification.DS_ALIGN_CENTER, 1f, p.Spec.FontId ?? th.FontId);
+			if (p.Spec.OnDraw != null) p.Spec.OnDraw(p, dc);
+			bool clipped = false;
+			try
+			{
+				if (p.Spec.ClipContent) { ModDrawApi.SetClipRect(p.Rect.X + 1, p.Rect.Y + 1, Math.Max(0, p.Rect.Width - 2), Math.Max(0, p.Rect.Height - 2)); clipped = true; }
+				sWidgetScratch.Clear(); lock (sLock) { for (int i = 0; i < sRoots.Count; i++) { Root r = sRoots[i]; if (r.Widget != null && r.Widget.Visible && r.Widget.PanelHandle == p.Handle) sWidgetScratch.Add(r); } }
+				sWidgetScratch.Sort(delegate(Root a, Root b) { int c = a.Widget.ZOrder.CompareTo(b.Widget.ZOrder); return c != 0 ? c : a.Widget.Handle.CompareTo(b.Widget.Handle); });
+				for (int wi = 0; wi < sWidgetScratch.Count; wi++) DrawWidget(sWidgetScratch[wi].Widget, g, th);
+			}
+			finally { if (clipped) { try { ModDrawApi.ClearClipRect(); } catch { } } }
+		}
+		private static bool CanCachePanel(ModPanel p, Graphics g, out ModUIRect cacheRect, out int pixelW, out int pixelH, out float scaleX, out float scaleY)
+		{
+			cacheRect = default(ModUIRect); pixelW = pixelH = 0; scaleX = scaleY = 1f;
+			if (p == null || g == null || !p.Spec.CacheToRenderTarget || !p.Spec.ClipContent || !ModRendering.IsCollecting && !ModRendering.IsCapturing) return false;
+			if (p.Rect.Width <= 0 || p.Rect.Height <= 0) return false;
+			ScreenScales scales = GlobalStaticVars.gSexyAppBase != null ? GlobalStaticVars.gSexyAppBase.mScreenScales : null;
+			if (scales != null) { scaleX = scales.mScaleX > 0.01f ? scales.mScaleX : 1f; scaleY = scales.mScaleY > 0.01f ? scales.mScaleY : 1f; }
+			cacheRect = new ModUIRect(p.Rect.X - PanelCachePadding, p.Rect.Y - PanelCachePadding, p.Rect.Width + PanelCachePadding * 2, p.Rect.Height + PanelCachePadding * 2);
+			long pw = (long)Math.Ceiling(cacheRect.Width * scaleX), ph = (long)Math.Ceiling(cacheRect.Height * scaleY);
+			if (pw <= 0 || ph <= 0 || pw > MaxPanelCacheDimension || ph > MaxPanelCacheDimension || pw * ph > MaxPanelCachePixels) return false;
+			pixelW = (int)pw; pixelH = (int)ph;
+			return true;
+		}
+		private static bool IsPanelCacheValid(ModPanel p, ModUIRect r, int pixelW, int pixelH)
+		{
+			return p.CacheValid && p.CacheTarget != null && !p.CacheTarget.IsDisposed && p.CacheTarget.Width == pixelW && p.CacheTarget.Height == pixelH
+				&& p.CacheGlobalVersion == sVisualEpoch && p.CachePanelVersion == p.VisualVersion
+				&& p.CacheRectX == r.X && p.CacheRectY == r.Y && p.CacheRectWidth == r.Width && p.CacheRectHeight == r.Height;
+		}
+		private static RenderTarget2D EnsurePanelTarget(ModPanel p, Graphics g, int pixelW, int pixelH)
+		{
+			GraphicsDevice d = g != null ? g.GraphicsDevice : null;
+			if (d == null || d.IsDisposed) { DisposePanelCache(p); return null; }
+			if (p.CacheTarget != null && !p.CacheTarget.IsDisposed && p.CacheTarget.Width == pixelW && p.CacheTarget.Height == pixelH && p.CacheTarget.GraphicsDevice == d) return p.CacheTarget;
+			DisposePanelCache(p);
+			try
+			{
+				p.CacheTarget = new RenderTarget2D(d, pixelW, pixelH, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
+				return p.CacheTarget;
+			}
+			catch (Exception ex) { Log("panel cache target", ex); p.CacheTarget = null; return null; }
+		}
+		private static bool IsPanelVisibleForDraw(ModPanel p)
+		{
+			if (p == null) return false;
+			if (p.VisibilityEpoch == sDrawEpoch) return p.VisibilityValue;
+			bool v = IsPanelVisible(p);
+			p.VisibilityEpoch = sDrawEpoch; p.VisibilityValue = v;
+			return v;
 		}
 		private static void DrawWidget(ModCustomWidget w, Graphics g, ModUITheme th)
 		{
 			if (!w.Visible || w.IsDead) return; w.State = !w.Enabled ? ModUIState.Disabled : (w.IsPressed ? ModUIState.Pressed : (w.Selected ? ModUIState.Selected : (w.IsHovered || w.IsFocused ? ModUIState.Hovered : ModUIState.Normal)));
+			IDisposable scope = null;
 			ModDrawApi.PushTransform();
-			try { if (w.OnDraw != null) { using (ModContext.Activate(new ModOwner(w.Owner, w.Owner, null))) w.OnDraw(w, new ModDrawContext(g, null, w.Owner, w)); } } catch (Exception ex) { Log("widget draw", ex); } finally { ModDrawApi.PopTransform(); }
+			try
+			{
+				if (w.OnDraw != null)
+				{
+					if (ModContext.Current == null || !ReferenceEquals(ModContext.Current, w.CachedOwner)) scope = ModContext.Activate(w.CachedOwner ?? new ModOwner(w.Owner, w.Owner, null));
+					ModDrawContext dc = w.CachedDrawContext ?? new ModDrawContext(g, null, w.Owner, w);
+					dc.mGraphics = g; dc.mBoard = null; dc.mOwnerId = w.Owner; dc.Entity = w;
+					w.OnDraw(w, dc);
+				}
+			}
+			catch (Exception ex) { Log("widget draw", ex); }
+			finally
+			{
+				if (scope != null) { try { scope.Dispose(); } catch { } }
+				ModDrawApi.PopTransform();
+			}
 			if (w.IsFocused && w.ShowFocusRing)
 			{
-				ModUIRect r = new ModUIRect(w.Rect.X - 2, w.Rect.Y - 2, w.Rect.Width + 4, w.Rect.Height + 4); for (int i = 0; i < 8; i++) { int len = 7; int x = r.X + (r.Width - len) * i / 7, y = r.Y + (r.Height - len) * i / 7; ModDrawApi.FillRect(x, r.Y, len, 2, th.BorderHover); ModDrawApi.FillRect(x, r.Bottom - 2, len, 2, th.BorderHover); ModDrawApi.FillRect(r.X, y, 2, len, th.BorderHover); ModDrawApi.FillRect(r.Right - 2, y, 2, len, th.BorderHover); }
+				ModUIRect r = new ModUIRect(w.Rect.X - 2, w.Rect.Y - 2, w.Rect.Width + 4, w.Rect.Height + 4);
+				ModDrawApi.FillRect(r.X, r.Y, r.Width, 2, th.BorderHover);
+				ModDrawApi.FillRect(r.X, r.Bottom - 2, r.Width, 2, th.BorderHover);
+				ModDrawApi.FillRect(r.X, r.Y + 2, 2, Math.Max(0, r.Height - 4), th.BorderHover);
+				ModDrawApi.FillRect(r.Right - 2, r.Y + 2, 2, Math.Max(0, r.Height - 4), th.BorderHover);
 			}
 			if (Drag.Active && Drag.Source != null && Drag.Source != w && Drag.Source.Rect.Intersect(w.Rect).Width > 0) ModUIPaint.RoundedOutline(new ModUIRect(w.Rect.X - 1, w.Rect.Y - 1, w.Rect.Width + 2, w.Rect.Height + 2), th.CornerRadius + 1, th.Accent, 2);
 		}
@@ -690,7 +949,7 @@ namespace Lawn.Modding
 		{
 			if (Drag.Active && Drag.Source != null)
 			{
-				ModCustomWidget s = Drag.Source; int gw = Math.Max(20, s.Rect.Width / 2), gh = Math.Max(20, s.Rect.Height / 2); ModDrawContext dc = new ModDrawContext(g, null, s.Owner, s); ModUIPaint.RoundedRect(new ModUIRect(Drag.X - gw / 2 + 8, Drag.Y - gh / 2 + 10, gw, gh), th.CornerRadius, new SexyColor(30, 36, 42, 160)); if (s.OnDraw != null) { ModUIRect saved = s.Rect; try { s.Rect = new ModUIRect(Drag.X - gw / 2, Drag.Y - gh / 2, gw, gh); s.OnDraw(s, dc); } catch { } finally { s.Rect = saved; } } ModUIPaint.RoundedOutline(s.Rect, 1, th.BorderHover);
+				ModCustomWidget s = Drag.Source; int gw = Math.Max(20, s.Rect.Width / 2), gh = Math.Max(20, s.Rect.Height / 2); ModDrawContext dc = s.CachedDrawContext ?? new ModDrawContext(g, null, s.Owner, s); dc.mGraphics = g; dc.mBoard = null; dc.mOwnerId = s.Owner; dc.Entity = s; ModUIPaint.RoundedRect(new ModUIRect(Drag.X - gw / 2 + 8, Drag.Y - gh / 2 + 10, gw, gh), th.CornerRadius, new SexyColor(30, 36, 42, 160)); if (s.OnDraw != null) { ModUIRect saved = s.Rect; try { s.Rect = new ModUIRect(Drag.X - gw / 2, Drag.Y - gh / 2, gw, gh); s.OnDraw(s, dc); } catch { } finally { s.Rect = saved; } } ModUIPaint.RoundedOutline(s.Rect, 1, th.BorderHover);
 			}
 			ModCustomWidget tw = sHover > 0 ? FindWidgetRaw(sHover) : null; if (tw != null && !string.IsNullOrEmpty(tw.Tooltip) && sTooltipWidget == tw && sTooltipText == tw.Tooltip && Now >= sTooltipReady)
 			{
@@ -702,10 +961,12 @@ namespace Lawn.Modding
 		{
 			lock (sLock)
 			{
-				foreach (Root r in sRoots.ToArray()) if (r.Widget != null) r.Widget.IsDead = true; sRoots.Clear(); sBindings.Clear(); foreach (ModUITween t in sTweens) t.Cancel(); sTweens.Clear(); sFocus = sHover = sPressed = sCaptureKey = 0; sCapture = false; EndDrag(); IsPaused = false;
+				foreach (Root r in sRoots.ToArray()) { if (r.Widget != null) r.Widget.IsDead = true; if (r.Panel != null) DisposePanelCache(r.Panel); } sRoots.Clear(); sBindings.Clear(); foreach (ModUITween t in sTweens) t.Cancel(); sTweens.Clear(); sFocus = sHover = sPressed = sCaptureKey = 0; sCapture = false; sPressedPanel = 0; sPanelDragging = false; EndDrag(); IsPaused = false;
 				List<string> stale = new List<string>(); foreach (KeyValuePair<string, ModUITheme> kv in sThemes) if (string.Equals(kv.Value.OwnerId, "ui_selftest", StringComparison.OrdinalIgnoreCase)) stale.Add(kv.Key);
 				foreach (string k in stale) { if (sTheme == sThemes[k]) sTheme = null; sThemes.Remove(k); }
 			}
+			sLayoutDirty = true;
+			PanelCacheHits = 0; PanelCacheRenders = 0;
 		}
 		private static void Invoke(Action<ModCustomWidget, ModUIPointerEvent> callback, ModCustomWidget w, ModUIPointerEvent e)
 		{
@@ -713,7 +974,7 @@ namespace Lawn.Modding
 			try
 			{
 				// 控件创建/挂到面板时记录了真实 Owner；所有指针、点击、悬停、拖拽回调期间恢复该作用域。
-				using (ModContext.Activate(new ModOwner(w != null ? w.Owner : null, w != null ? w.Owner : null, null))) callback(w, e);
+				using (ModContext.Activate(w != null && w.CachedOwner != null ? w.CachedOwner : new ModOwner(w != null ? w.Owner : null, w != null ? w.Owner : null, null))) callback(w, e);
 			}
 			catch (Exception ex) { Log("widget callback", ex); }
 		}

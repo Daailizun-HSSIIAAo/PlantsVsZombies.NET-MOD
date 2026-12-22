@@ -37,6 +37,8 @@ namespace Lawn.Modding
 
 		private static readonly object sLock = new object();
 		private static readonly Dictionary<string, Entry> sEntries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+		private static int sCacheVersion;
+		internal static int CacheVersion { get { lock (sLock) return sCacheVersion; } }
 		// 正在被租用的 Image 反向索引；即使所属定义已退役/替换，也必须能通过旧引用递减到 0 并释放纹理。
 		private static readonly Dictionary<Image, Entry> sLeasedImages = new Dictionary<Image, Entry>();
 
@@ -113,6 +115,7 @@ namespace Lawn.Modding
 					RetireLocked(old);
 				}
 				sEntries[theDef.NamespacedId] = entry;
+				sCacheVersion++;
 				int artCount = 0;
 				foreach (Entry item in sEntries.Values)
 					if (string.Equals(item.Def.OwnerId, owner, StringComparison.OrdinalIgnoreCase)) artCount++;
@@ -149,6 +152,7 @@ namespace Lawn.Modding
 				Entry old;
 				if (!sEntries.TryGetValue(key, out old)) return false;
 				sEntries.Remove(key);
+				sCacheVersion++;
 				RetireLocked(old);
 				return true;
 			}
@@ -185,6 +189,7 @@ namespace Lawn.Modding
 				{
 					Entry e = sEntries[keys[i]];
 					sEntries.Remove(keys[i]);
+					sCacheVersion++;
 					RetireLocked(e);
 				}
 			}

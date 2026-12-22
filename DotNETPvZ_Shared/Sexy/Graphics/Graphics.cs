@@ -230,23 +230,37 @@ namespace Sexy
 		
 		public void BeginFrame()
 		{
-			this.BeginFrame(SpriteSortMode.Deferred);
+			this.SettleDeferredHardwareClip();
+			this.BeginFrameCore(SpriteSortMode.Deferred);
 		}
 
 		
 		public void BeginFrame(SpriteSortMode sortmode)
 		{
-			this.BeginFrame(Graphics.hardwareClippingEnabled ? Graphics.hardwareClipState : null, sortmode);
+			this.SettleDeferredHardwareClip();
+			this.BeginFrameCore(sortmode);
 		}
 
 		
 		public void BeginFrame(RasterizerState rasterState)
 		{
-			this.BeginFrame(rasterState, SpriteSortMode.Deferred);
+			this.SettleDeferredHardwareClip();
+			this.BeginFrameCore(rasterState, SpriteSortMode.Deferred);
+		}
+
+		private void BeginFrameCore(SpriteSortMode sortmode)
+		{
+			this.BeginFrameCore(Graphics.hardwareClippingEnabled ? Graphics.hardwareClipState : null, sortmode);
 		}
 
 		
 		public void BeginFrame(RasterizerState rasterState, SpriteSortMode sortmode)
+		{
+			this.SettleDeferredHardwareClip();
+			this.BeginFrameCore(rasterState, sortmode);
+		}
+
+		private void BeginFrameCore(RasterizerState rasterState, SpriteSortMode sortmode)
 		{
 			if (this.NeedToSetWorldRotation)
 			{
@@ -271,6 +285,20 @@ namespace Sexy
 
 		
 		public void EndFrame()
+		{
+			this.EndFrameCore();
+			if (Graphics.hardwareClipDeferredRestore)
+			{
+				// The clipped batch has been ended explicitly, so the deferred
+				// restore no longer has an open batch to reuse.
+				Graphics.hardwareClipDeferredRestore = false;
+				Graphics.hardwareClippingEnabled = false;
+				Graphics.hardwareClippedRectangle = TRect.Empty;
+				Graphics.hardwareClipRects.Clear();
+			}
+		}
+
+		private void EndFrameCore()
 		{
 			this.EndDrawImageTransformed();
 			Graphics.spriteBatch.End();
@@ -327,6 +355,7 @@ namespace Sexy
 		
 		public void SetRenderTarget(RenderTarget2D renderTarget)
 		{
+			this.SettleDeferredHardwareClip();
 			bool spritebatchBegan = Graphics.spritebatchBegan;
 			if (Graphics.spritebatchBegan)
 			{
@@ -558,6 +587,7 @@ namespace Sexy
 		}
 		public void DrawStringLayer(string theString, int theX, int theY, int theLayer)
 		{
+			this.SettleDeferredHardwareClip();
 			this.EndDrawImageTransformed();
 			if (this.mFont != null)
 			{
@@ -605,7 +635,8 @@ namespace Sexy
 		
 		public void BeginPolyFill()
 		{
-			this.EndFrame();
+			this.SettleDeferredHardwareClip();
+			if (Graphics.spritebatchBegan) this.EndFrameCore();
 			Matrix? transform = default(Matrix?);
 			if (Graphics.gTransformStack.Count > 0)
 			{
@@ -672,9 +703,10 @@ namespace Sexy
 		
 		public void BeginPrimitiveBatch(Image texture)
 		{
+			this.SettleDeferredHardwareClip();
 			if (!Graphics.primitiveBatch.HasBegun)
 			{
-				this.EndFrame();
+				if (Graphics.spritebatchBegan) this.EndFrameCore();
 				Matrix? transform;
 				Graphics.GetTransform(out transform);
 				Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, texture, Graphics.NormalSamplerState);
@@ -712,19 +744,20 @@ namespace Sexy
 				Graphics.primitiveBatch.End();
 				if (startSpritebatch)
 				{
-					this.BeginFrame();
+					this.BeginFrameCore(SpriteSortMode.Deferred);
 					return;
 				}
 			}
 			else if (!Graphics.spritebatchBegan && startSpritebatch)
 			{
-				this.BeginFrame();
+				this.BeginFrameCore(SpriteSortMode.Deferred);
 			}
 		}
 
 		
 		public void DrawImageWithBasicEffect(Image theImage, VertexPositionTexture[] verts, short[] indices, Matrix world, Matrix view, Matrix projection)
 		{
+			this.SettleDeferredHardwareClip();
 			if (Graphics.primitiveBatch.HasBegun)
 			{
 				Graphics.primitiveBatch.End();
@@ -955,6 +988,7 @@ namespace Sexy
 		
 		public void DrawTriangle(TriVertex p1, TriVertex p2, TriVertex p3, Color theColor, Graphics.DrawMode theDrawMode)
 		{
+			this.SettleDeferredHardwareClip();
 			this.EndDrawImageTransformed();
 			bool spritebatchBegan = Graphics.spritebatchBegan;
 			if (Graphics.spritebatchBegan)
@@ -981,6 +1015,7 @@ namespace Sexy
 		
 		public void DrawTriangle(TriVertex p1, Color c1, TriVertex p2, Color c2, TriVertex p3, Color c3, Graphics.DrawMode theDrawMode)
 		{
+			this.SettleDeferredHardwareClip();
 			this.EndDrawImageTransformed();
 			bool spritebatchBegan = Graphics.spritebatchBegan;
 			if (Graphics.spritebatchBegan)
@@ -1451,6 +1486,7 @@ namespace Sexy
 		
 		public void DrawTrianglesTex(SamplerState st, TriVertex[,] theVertices, int theNumTriangles, Color? theColor, Graphics.DrawMode theDrawMode, Image theTexture, float tx, float ty, bool blend)
 		{
+			this.SettleDeferredHardwareClip();
 			bool spritebatchBegan = Graphics.spritebatchBegan;
 			if (Graphics.spritebatchBegan)
 			{
@@ -1489,6 +1525,7 @@ namespace Sexy
 		
 		public void BeginDrawTrianglesTexBatch(SamplerState st, Graphics.DrawMode theDrawMode, Image theTexture)
 		{
+			this.SettleDeferredHardwareClip();
 			if (Graphics.spritebatchBegan)
 			{
 				this.EndFrame();
@@ -1613,7 +1650,6 @@ namespace Sexy
 		
 		public void HardwareClip(SpriteSortMode spriteSortMode)
 		{
-			this.EndFrame();
 			TRect aRect = this.mClipRect;
 			ScreenScales scales = GlobalStaticVars.gSexyAppBase != null ? GlobalStaticVars.gSexyAppBase.mScreenScales : null;
 			if (scales != null)
@@ -1621,19 +1657,74 @@ namespace Sexy
 				scales.Scale(ref aRect);
 			}
 			aRect = aRect.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
+			Graphics.hardwareClipRects.Push(aRect);
+			// Repeated/nested clips with the same rect reuse the already-open clipped batch.
+			if (Graphics.hardwareClippingEnabled && Graphics.hardwareClippedRectangle == aRect && Graphics.spritebatchBegan)
+			{
+				Graphics.hardwareClipDeferredRestore = false;
+				return;
+			}
+			this.EndFrameCore();
 			this.GraphicsDevice.ScissorRectangle = aRect;
 			Graphics.hardwareClippingEnabled = true;
 			Graphics.hardwareClippedRectangle = aRect;
-			this.BeginFrame(Graphics.hardwareClipState, spriteSortMode);
+			Graphics.hardwareClipDeferredRestore = false;
+			this.BeginFrameCore(Graphics.hardwareClipState, spriteSortMode);
 		}
 
 		
 		public void EndHardwareClip()
 		{
+			if (Graphics.hardwareClipRects.Count == 0)
+			{
+				this.SettleDeferredHardwareClip();
+				return;
+			}
+			Graphics.hardwareClipRects.Pop();
+			if (Graphics.hardwareClipRects.Count > 0)
+			{
+				TRect parent = Graphics.hardwareClipRects.Peek();
+				if (Graphics.hardwareClippingEnabled && Graphics.hardwareClippedRectangle == parent && Graphics.spritebatchBegan)
+				{
+					Graphics.hardwareClipDeferredRestore = false;
+					return;
+				}
+				this.EndFrameCore();
+				this.GraphicsDevice.ScissorRectangle = parent;
+				Graphics.hardwareClippingEnabled = true;
+				Graphics.hardwareClippedRectangle = parent;
+				Graphics.hardwareClipDeferredRestore = false;
+				this.BeginFrameCore(Graphics.hardwareClipState, SpriteSortMode.Deferred);
+				return;
+			}
+			if (!Graphics.spritebatchBegan)
+			{
+				// A PrimitiveBatch block (or an already-ended frame) followed the clip;
+				// there is no clipped SpriteBatch to keep open, so restore immediately.
+				Graphics.hardwareClipDeferredRestore = false;
+				Graphics.hardwareClippingEnabled = false;
+				Graphics.hardwareClippedRectangle = TRect.Empty;
+				if (Graphics.primitiveBatch.HasBegun) Graphics.primitiveBatch.End();
+				this.BeginFrameCore(SpriteSortMode.Deferred);
+				return;
+			}
+			// Keep the current clipped SpriteBatch open until the next draw needs an
+			// unclipped batch (or another HardwareClip with the same rect). This lets
+			// consecutive text runs share one batch instead of EndFrame/BeginFrame per call.
+			Graphics.hardwareClipDeferredRestore = true;
+		}
+
+		/// <summary>Restores an unclipped batch after a deferred EndHardwareClip. Called before any non-text draw and by BeginFrame.</summary>
+		internal void SettleDeferredHardwareClip()
+		{
+			if (!Graphics.hardwareClipDeferredRestore) return;
+			Graphics.hardwareClipDeferredRestore = false;
+			bool hadBatch = Graphics.spritebatchBegan;
+			if (hadBatch) this.EndFrameCore();
 			Graphics.hardwareClippingEnabled = false;
 			Graphics.hardwareClippedRectangle = TRect.Empty;
-			this.EndFrame();
-			this.BeginFrame();
+			Graphics.hardwareClipRects.Clear();
+			if (hadBatch) this.BeginFrameCore(SpriteSortMode.Deferred);
 		}
 
 		
@@ -1663,8 +1754,13 @@ namespace Sexy
 		
 		public void ClearHardwareClipRect()
 		{
-			Graphics.spriteBatch.End();
-			this.BeginFrame();
+			this.SettleDeferredHardwareClip();
+			Graphics.hardwareClipRects.Clear();
+			Graphics.hardwareClipDeferredRestore = false;
+			Graphics.hardwareClippingEnabled = false;
+			Graphics.hardwareClippedRectangle = TRect.Empty;
+			if (Graphics.spritebatchBegan) this.EndFrameCore();
+			this.BeginFrameCore(SpriteSortMode.Deferred);
 		}
 
 		
@@ -1691,6 +1787,10 @@ namespace Sexy
 
 		
 		private static TRect hardwareClippedRectangle;
+
+		private static bool hardwareClipDeferredRestore;
+
+		private static readonly Stack<TRect> hardwareClipRects = new Stack<TRect>(8);
 
 		
 		private static Stack<Graphics> unusedObjects = new Stack<Graphics>(20);

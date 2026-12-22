@@ -48,6 +48,8 @@ namespace Lawn.Modding
 
 		private static readonly object sLock = new object();
 		private static readonly Dictionary<string, Entry> sEntries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+		private static int sCacheVersion;
+		internal static int CacheVersion { get { return sCacheVersion; } }
 		private static string Owner { get { string o = ModContext.CurrentOwnerId; return string.IsNullOrEmpty(o) ? "unknown" : o; } }
 
 		private static void Log(string msg) { ModDiagnostics.Log("Font", msg); }
@@ -118,6 +120,7 @@ namespace Lawn.Modding
 				if (sEntries.TryGetValue(def.NamespacedId, out old)) { RemoveEntryLocked(old); }
 				Entry entry = new Entry { Def = def, FullPath = full };
 				sEntries[def.NamespacedId] = entry;
+				sCacheVersion++;
 			}
 			Log("registered font " + def.NamespacedId + " kind=" + theKind + " file=" + normalized + (theKind == ModFontKind.TrueType ? " size=" + theSizePx : string.Empty));
 			return def;
@@ -189,6 +192,7 @@ namespace Lawn.Modding
 		private static void RemoveEntryLocked(Entry theEntry)
 		{
 			if (theEntry == null) return;
+			sCacheVersion++;
 			if (theEntry.Def != null) theEntry.Def.IsActive = false;
 			IModFontRenderer r = theEntry.Renderer;
 			theEntry.Renderer = null; theEntry.Wrapper = null;
@@ -288,6 +292,7 @@ namespace Lawn.Modding
 				wrapper.mModRenderer = renderer;
 				// 与原始 SpriteFont 包装字体一致：mAscent 存负的 ascend，GetAscent() 返回负值供 GameButton/LawnDialog 定位；TTF 内部基线仍用 renderer.mAscent 正值。
 				wrapper.mAscent = -renderer.GetAscent(1f);
+				sCacheVersion++;
 				return wrapper;
 			}
 			catch (Exception ex) { Log("pack font load failed " + theLogicalId + ": " + ex.Message); return null; }
@@ -321,10 +326,16 @@ namespace Lawn.Modding
 					g.EndDrawImageTransformed();
 					g.HardwareClip();
 					clipped = true;
-					Graphics.spriteBatch.DrawString(this.mSpriteFont, theText, new Vector2(theX, theY), theColor, 0f, Vector2.Zero, new Vector2(theScaleX, theScaleY), SpriteEffects.None, 0f);
+					this.DrawString(Graphics.spriteBatch, theX, theY, theText, theColor, theScaleX, theScaleY);
 				}
 				catch (Exception ex) { ModDiagnostics.Log("Font", "SpriteFont draw failed: " + ex.Message); }
 				finally { if (clipped) { try { g.EndHardwareClip(); } catch { } } }
+			}
+
+			public void DrawString(SpriteBatch batch, int theX, int theY, string theText, Color theColor, float theScaleX, float theScaleY)
+			{
+				if (this.mDisposed || batch == null || this.mSpriteFont == null || string.IsNullOrEmpty(theText) || theColor.A == 0) return;
+				batch.DrawString(this.mSpriteFont, theText, new Vector2(theX, theY), theColor, 0f, Vector2.Zero, new Vector2(theScaleX, theScaleY), SpriteEffects.None, 0f);
 			}
 
 			public float GetLineHeight(float theScaleY) { return this.mSpriteFont != null ? this.mSpriteFont.LineSpacing * theScaleY : 0f; }
@@ -352,6 +363,9 @@ namespace Lawn.Modding
 				internal Page Page;
 				internal Rectangle Src;
 			}
+			private sealed class LayoutGlyph { internal Glyph Glyph; internal float X; internal int Line; }
+			private sealed class TextLayout { internal LayoutGlyph[] Glyphs; internal float MaxWidth; internal int Lines; }
+			private const int MaxLayoutEntries = 512;
 
 			private readonly ModFontDefinition mDef;
 			private readonly StbTrueTypeSharp.StbTrueType.stbtt_fontinfo mFont;
@@ -359,6 +373,7 @@ namespace Lawn.Modding
 			private readonly float mAscent;
 			private readonly float mLineHeight;
 			private readonly Dictionary<int, Glyph> mGlyphs = new Dictionary<int, Glyph>();
+			private readonly Dictionary<string, TextLayout> mLayouts = new Dictionary<string, TextLayout>(StringComparer.Ordinal);
 			private readonly List<Page> mPages = new List<Page>();
 			private bool mDisposed;
 			private bool mAtlasFullLogged;
@@ -402,6 +417,36 @@ namespace Lawn.Modding
 				}
 				this.EnsureMetrics(glyph);
 				return glyph;
+			}
+
+			private TextLayout GetLayout(string theText)
+			{
+				TextLayout cached;
+				if (this.mLayouts.TryGetValue(theText, out cached)) return cached;
+				List<LayoutGlyph> glyphs = new List<LayoutGlyph>(theText.Length);
+				float penX = 0f, maxX = 0f;
+				int line = 0, prev = 0;
+				for (int i = 0; i < theText.Length; i++)
+				{
+					char c = theText[i];
+					if (c == '\r') continue;
+					if (c == '\n')
+					{
+						if (penX > maxX) maxX = penX;
+						penX = 0f; line++; prev = 0; continue;
+					}
+					Glyph glyph = this.GetGlyph(c);
+					float kern = this.Kerning(prev, c);
+					if (kern != 0f) penX += kern;
+					glyphs.Add(new LayoutGlyph { Glyph = glyph, X = penX, Line = line });
+					penX += glyph.Advance;
+					prev = c;
+				}
+				if (penX > maxX) maxX = penX;
+				TextLayout layout = new TextLayout { Glyphs = glyphs.ToArray(), MaxWidth = maxX, Lines = line + 1 };
+				if (this.mLayouts.Count >= MaxLayoutEntries) this.mLayouts.Clear();
+				this.mLayouts[theText] = layout;
+				return layout;
 			}
 
 			private unsafe bool TryRasterize(Glyph theGlyph)
@@ -468,21 +513,8 @@ namespace Lawn.Modding
 			public Vector2 MeasureString(string theText, float theScaleX, float theScaleY)
 			{
 				if (this.mDisposed || string.IsNullOrEmpty(theText)) return Vector2.Zero;
-				float maxX = 0f, penX = 0f;
-				int lines = 1, prev = 0;
-				for (int i = 0; i < theText.Length; i++)
-				{
-					char c = theText[i];
-					if (c == '\r') continue;
-					if (c == '\n') { if (penX > maxX) maxX = penX; penX = 0f; lines++; prev = 0; continue; }
-					Glyph g = this.GetGlyph(c);
-					float kern = this.Kerning(prev, c);
-					if (kern != 0f) penX += kern * theScaleX;
-					penX += g.Advance * theScaleX;
-					prev = c;
-				}
-				if (penX > maxX) maxX = penX;
-				return new Vector2(maxX, this.mLineHeight * theScaleY * lines);
+				TextLayout layout = this.GetLayout(theText);
+				return new Vector2(layout.MaxWidth * theScaleX, this.mLineHeight * theScaleY * layout.Lines);
 			}
 
 			public void DrawString(Graphics g, int theX, int theY, string theText, Color theColor, float theScaleX, float theScaleY)
@@ -495,31 +527,38 @@ namespace Lawn.Modding
 					// 与原版 Font.DrawString 的本地化绘制路径一致：启用硬件裁剪，避免界面外/被遮挡文本（如主菜单右侧隐藏分类标签）泄漏绘制。
 					g.HardwareClip();
 					clipped = true;
-					float penX = (float)theX;
-					float baseline = (float)theY + this.mAscent * theScaleY;
-					int prev = 0;
-					for (int i = 0; i < theText.Length; i++)
-					{
-						char c = theText[i];
-						if (c == '\r') continue;
-						if (c == '\n') { penX = (float)theX; baseline += this.mLineHeight * theScaleY; prev = 0; continue; }
-						Glyph glyph = this.GetGlyph(c);
-						float kern = this.Kerning(prev, c);
-						if (kern != 0f) penX += kern * theScaleX;
-						if (this.TryRasterize(glyph) && glyph.Page != null && glyph.Page.Texture != null)
-						{
-							Vector2 pos = new Vector2(penX + glyph.XOff * theScaleX, baseline + glyph.YOff * theScaleY);
-							Graphics.spriteBatch.Draw(glyph.Page.Texture, pos, glyph.Src, theColor, 0f, Vector2.Zero, new Vector2(theScaleX, theScaleY), SpriteEffects.None, 0f);
-						}
-						penX += glyph.Advance * theScaleX;
-						prev = c;
-					}
+					this.DrawString(Graphics.spriteBatch, theX, theY, theText, theColor, theScaleX, theScaleY);
 				}
 				catch (Exception ex)
 				{
 					if (!this.mAtlasFullLogged) { this.mAtlasFullLogged = true; ModDiagnostics.Log("Font", "draw failed for " + this.mDef.NamespacedId + ": " + ex.Message); }
 				}
 				finally { if (clipped) { try { g.EndHardwareClip(); } catch { } } }
+			}
+
+			public void DrawString(SpriteBatch batch, int theX, int theY, string theText, Color theColor, float theScaleX, float theScaleY)
+			{
+				if (this.mDisposed || batch == null || string.IsNullOrEmpty(theText) || theColor.A == 0) return;
+				try
+				{
+					TextLayout layout = this.GetLayout(theText);
+					float baseline = (float)theY + this.mAscent * theScaleY;
+					LayoutGlyph[] glyphs = layout.Glyphs;
+					for (int i = 0; i < glyphs.Length; i++)
+					{
+						LayoutGlyph entry = glyphs[i];
+						Glyph glyph = entry.Glyph;
+						if (this.TryRasterize(glyph) && glyph.Page != null && glyph.Page.Texture != null)
+						{
+							Vector2 pos = new Vector2(theX + entry.X * theScaleX + glyph.XOff * theScaleX, baseline + entry.Line * this.mLineHeight * theScaleY + glyph.YOff * theScaleY);
+							batch.Draw(glyph.Page.Texture, pos, glyph.Src, theColor, 0f, Vector2.Zero, new Vector2(theScaleX, theScaleY), SpriteEffects.None, 0f);
+						}
+					}
+				}
+				catch (Exception ex)
+				{
+					if (!this.mAtlasFullLogged) { this.mAtlasFullLogged = true; ModDiagnostics.Log("Font", "draw failed for " + this.mDef.NamespacedId + ": " + ex.Message); }
+				}
 			}
 
 			public float GetLineHeight(float theScaleY) { return this.mLineHeight * theScaleY; }
@@ -530,7 +569,7 @@ namespace Lawn.Modding
 				if (this.mDisposed) return;
 				this.mDisposed = true;
 				for (int i = 0; i < this.mPages.Count; i++) { try { this.mPages[i].Texture.Dispose(); } catch { } }
-				this.mPages.Clear(); this.mGlyphs.Clear();
+				this.mPages.Clear(); this.mGlyphs.Clear(); this.mLayouts.Clear();
 				try { this.mFont.Dispose(); } catch { }
 			}
 		}

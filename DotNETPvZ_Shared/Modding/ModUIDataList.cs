@@ -47,6 +47,41 @@ namespace Lawn.Modding
 		public List<ModDataListRow> FilteredRows { get; private set; }
 		internal bool EditingFilter;
 		private static readonly string[] Empty = new string[0];
+		private struct ClipKey : IEquatable<ClipKey>
+		{
+			public string Text, Font; public int MaxWidth;
+			public bool Equals(ClipKey o) { return this.MaxWidth == o.MaxWidth && string.Equals(this.Text, o.Text, StringComparison.Ordinal) && string.Equals(this.Font, o.Font, StringComparison.Ordinal); }
+			public override bool Equals(object obj) { return obj is ClipKey && this.Equals((ClipKey)obj); }
+			public override int GetHashCode() { unchecked { int h = this.Text != null ? this.Text.GetHashCode() : 0; h = (h * 397) ^ (this.Font != null ? this.Font.GetHashCode() : 0); h = (h * 397) ^ this.MaxWidth; return h; } }
+		}
+		private readonly Dictionary<ClipKey, string> mClipCache = new Dictionary<ClipKey, string>();
+		private const int MaxClipEntries = 2048;
+		private static int WidthOf(string text, string font) { return ModDrawApi.MeasureTextWidth(text, font); }
+		/// <summary>按列宽截断文本；结果按 (原文, 字体, 列宽) 缓存，未命中时用二分查找而不是逐字符缩短重测。</summary>
+		internal string ClippedText(string text, int columnWidth, string font)
+		{
+			if (string.IsNullOrEmpty(text)) return string.Empty;
+			int limit = columnWidth - 10;
+			ClipKey key = new ClipKey { Text = text, Font = font ?? string.Empty, MaxWidth = columnWidth };
+			string cached;
+			if (this.mClipCache.TryGetValue(key, out cached)) return cached;
+			string result;
+			if (text.Length <= 1 || WidthOf(text, font) <= limit) result = text;
+			else
+			{
+				int lo = 1, hi = text.Length - 1, best = 1;
+				while (lo <= hi)
+				{
+					int mid = lo + (hi - lo) / 2;
+					if (WidthOf(text.Substring(0, mid), font) <= limit) { best = mid; lo = mid + 1; }
+					else hi = mid - 1;
+				}
+				result = text.Substring(0, best);
+			}
+			if (this.mClipCache.Count >= MaxClipEntries) this.mClipCache.Clear();
+			this.mClipCache[key] = result;
+			return result;
+		}
 		internal ModDataList(ModDataListSpec spec) { this.Spec = spec; this.Filter = string.Empty; this.FilteredRows = new List<ModDataListRow>(); this.Refilter(false); }
 		public void Refresh() { this.Refilter(false); }
 		public void SetRows(IEnumerable<ModDataListRow> rows) { this.Spec.Rows = rows != null ? new List<ModDataListRow>(rows) : new List<ModDataListRow>(); this.Refilter(false); }
@@ -63,7 +98,7 @@ namespace Lawn.Modding
 		{
 			string needle = (this.Filter ?? string.Empty).Trim(); List<ModDataListRow> list = new List<ModDataListRow>();
 			foreach (ModDataListRow r in this.Spec.Rows) { if (r == null) continue; if (needle.Length == 0) { list.Add(r); continue; } for (int c = 0; c < (r.Cells != null ? r.Cells.Length : 0); c++) if (this.Cell(r, c).IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0) { list.Add(r); break; } }
-			this.FilteredRows = list; this.ApplySort(); this.PageIndex = Math.Max(0, Math.Min(this.PageIndex, this.PageCount - 1)); if (notify && this.Spec.OnFilterChanged != null) this.Spec.OnFilterChanged(this.Filter);
+			this.FilteredRows = list; this.ApplySort(); this.PageIndex = Math.Max(0, Math.Min(this.PageIndex, this.PageCount - 1)); this.mClipCache.Clear(); if (notify && this.Spec.OnFilterChanged != null) this.Spec.OnFilterChanged(this.Filter);
 		}
 		private void ApplySort()
 		{
@@ -138,13 +173,15 @@ namespace Lawn.Modding
 				{
 					ModDrawApi.SetClipRect(rows.X + 1, rows.Y + 1, Math.Max(0, rows.Width - 2), Math.Max(0, rows.Height - 2)); try
 					{
+						float total = 0; for (int ci = 0; ci < spec.Columns.Length; ci++) total += Math.Max(0.01f, spec.Columns[ci].Weight); if (total <= 0) total = 1;
 						for (int k = 0; k < spec.PageSize && start + k < list.FilteredRows.Count; k++)
 						{
-							ModDataListRow row = list.FilteredRows[start + k]; int ry = rows.Y + k * spec.RowHeight; ModUIRect rr = new ModUIRect(rows.X, ry, rows.Width, spec.RowHeight); SexyColor fill = row.Selected ? th.SurfaceSelected : (row.Disabled ? th.SurfaceDisabled : (spec.Striped && (k & 1) == 1 ? th.Surface : new SexyColor(0, 0, 0, 0))); if (fill.mAlpha > 0) ModDrawApi.FillRect(rr.X, rr.Y + 1, rr.Width, rr.Height - 2, fill);
-							float total = 0; foreach (ModDataColumn cc in spec.Columns) total += Math.Max(0.01f, cc.Weight); if (total <= 0) total = 1; float cx = rr.X;
+							int ry = rows.Y + k * spec.RowHeight; if (ry >= rows.Bottom) break; if (ry + spec.RowHeight <= rows.Y) continue;
+							ModDataListRow row = list.FilteredRows[start + k]; ModUIRect rr = new ModUIRect(rows.X, ry, rows.Width, spec.RowHeight); SexyColor fill = row.Selected ? th.SurfaceSelected : (row.Disabled ? th.SurfaceDisabled : (spec.Striped && (k & 1) == 1 ? th.Surface : new SexyColor(0, 0, 0, 0))); if (fill.mAlpha > 0) ModDrawApi.FillRect(rr.X, rr.Y + 1, rr.Width, rr.Height - 2, fill);
+							float cx = rr.X;
 							for (int col = 0; col < spec.Columns.Length; col++)
 							{
-								float cwid = rr.Width * Math.Max(0.01f, spec.Columns[col].Weight) / total; int cw = (int)Math.Ceiling(cwid) - 1; string txt = list.Cell(row, col); while (txt.Length > 1 && ModDrawApi.MeasureTextWidth(txt, spec.Columns[col].FontId ?? font) > cw - 10) txt = txt.Substring(0, txt.Length - 1); ModDrawApi.DrawText(txt, (int)cx + 5, ry + Math.Max(0, (spec.RowHeight - fh) / 2), row.Disabled ? th.TextDisabled : th.Text, DrawStringJustification.DS_ALIGN_LEFT, 1f, spec.Columns[col].FontId ?? font); if (col > 0) ModDrawApi.FillRect((int)cx, ry + 4, 1, spec.RowHeight - 8, th.SurfaceHover); cx += cwid;
+								float cwid = rr.Width * Math.Max(0.01f, spec.Columns[col].Weight) / total; int cw = (int)Math.Ceiling(cwid) - 1; string colFont = spec.Columns[col].FontId ?? font; string txt = list.ClippedText(list.Cell(row, col), cw, colFont); ModDrawApi.DrawText(txt, (int)cx + 5, ry + Math.Max(0, (spec.RowHeight - fh) / 2), row.Disabled ? th.TextDisabled : th.Text, DrawStringJustification.DS_ALIGN_LEFT, 1f, colFont); if (col > 0) ModDrawApi.FillRect((int)cx, ry + 4, 1, spec.RowHeight - 8, th.SurfaceHover); cx += cwid;
 							}
 						}
 					} finally { ModDrawApi.ClearClipRect(); }

@@ -96,7 +96,7 @@ namespace HeadTuner
 			});
 			ModLevelRegistry.Register(new ModLevelDefinition
 			{
-				Id = SandboxLevelId, Name = "头部调节草坪", Category = ModLevelCategory.MiniGame,
+				Id = SandboxLevelId, Name = "调节草坪", Category = ModLevelCategory.MiniGame,
 				TemplateGameMode = (int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS,
 				Description = "官方动画部件可视化调节沙盒：白天前院草坪，无任何自然出怪，跳过选卡。",
 				SuppressZombieWaves = true, ForceFrontLawn = true, SkipSeedSelection = true
@@ -337,6 +337,9 @@ namespace HeadTuner
 				Id = "head_tuner.panel", Title = "", X = sPanelX, Y = sPanelY, Width = PanelW, Height = PanelH,
 				Layer = ModUILayer.AboveDialogs, Lifecycle = ModUILifecycle.Level, ClipContent = true,
 				CloseOnEscape = false, CloseOnBack = false, CloseOnOutsideClick = false,
+				Draggable = true, // 按住标题栏/面板空白边框即可自由拖动；按钮、列表仍各自响应点击与滑动。
+				// 面板位置/文字每帧随指针与状态变化，直接写入本帧命令批次即可，不走离屏 RenderTarget 缓存，避免拖动时缓存切换污染主画面。
+				CacheToRenderTarget = false,
 				BackgroundColor = new Sexy.SexyColor(18, 26, 36, 236), BorderColor = new Sexy.SexyColor(120, 190, 235, 255),
 				FontId = sFontId, OnDraw = delegate(ModPanel panel, ModDrawContext draw) { DrawTunerChrome(panel); }
 			});
@@ -446,6 +449,8 @@ namespace HeadTuner
 
 		private static void MovePanel(int theDeltaX, int theDeltaY)
 		{
+			// 拖动由 ModUI 直接更新面板位置；按钮微调前先从面板真实位置同步，避免拖动后点方向键跳回旧坐标。
+			if (sPanel != null) { sPanelX = sPanel.Rect.X; sPanelY = sPanel.Rect.Y; }
 			int sw = ModDrawApi.ScreenWidth, sh = ModDrawApi.ScreenHeight;
 			if (sw <= 0) sw = 800;
 			if (sh <= 0) sh = 600;
@@ -609,7 +614,7 @@ namespace HeadTuner
 				sHighlightRemaining--;
 				if (sHighlightRemaining <= 0) RestoreHighlight();
 			}
-			if (sStatusRemaining > 0) sStatusRemaining--;
+			if (sStatusRemaining > 0) { sStatusRemaining--; if (sPanel != null) sPanel.Invalidate(); }
 		}
 
 		// 新 ModUI 面板的内容层：背景/边框由 ModUI 绘制，本回调只画标题、参数行、状态与列表列标题。

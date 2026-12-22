@@ -546,6 +546,118 @@ namespace Sexy
 				g.EndHardwareClip();
 		}
 
+		/// <summary>
+		/// Draws into an already-open SpriteBatch (the batch already carries the MOD scissor/matrix).
+		/// The caller's font scale fields are restored after the call.
+		/// </summary>
+		internal void DrawStringToBatch(SpriteBatch batch, int theX, int theY, string theString, Color theColor, float theScale)
+		{
+			if (batch == null || string.IsNullOrEmpty(theString) || theColor.A == 0) return;
+			float oldSx = this.mScaleX, oldSy = this.mScaleY;
+			float oldGx = this.mGraphicsScaleX, oldGy = this.mGraphicsScaleY;
+			this.mGraphicsScaleX = 1f;
+			this.mGraphicsScaleY = 1f;
+			this.mScaleX = theScale;
+			this.mScaleY = theScale;
+			try
+			{
+				if (this.mModRenderer != null)
+				{
+					this.mModRenderer.DrawString(batch, theX, theY, theString, theColor, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale);
+					return;
+				}
+				IModFontRenderer packLocalized = this.mSuppressPackLocalized ? null : Font.GetPackLocalizedRenderer();
+				if (packLocalized != null)
+				{
+					packLocalized.DrawString(batch, theX, theY, theString, theColor, this.mScaleX * FrameworkConstants.Font_Scale, this.mScaleY * FrameworkConstants.Font_Scale);
+					return;
+				}
+				SpriteFont font = GlobalStaticVars.mGlobalContent.GetLocalizedFont();
+				SpriteFont fallbackFont = GlobalStaticVars.mGlobalContent.GetLocalizedFallbackFont();
+				bool useFallback = false;
+				if (fallbackFont != null)
+				{
+					for (int i = 0; i < theString.Length; i++)
+					{
+						if (!font.Characters.Contains(theString[i]) && fallbackFont.Characters.Contains(theString[i]))
+						{
+							useFallback = true;
+							break;
+						}
+					}
+				}
+				if (useFallback)
+				{
+					this.DrawStringWithFallbackToBatch(batch, font, fallbackFont, theX, theY, theString, theColor);
+					return;
+				}
+				bool hasMissing = false;
+				for (int i = 0; i < theString.Length; i++)
+				{
+					if (!font.Characters.Contains(theString[i])) { hasMissing = true; break; }
+				}
+				if (!hasMissing)
+				{
+					batch.DrawString(font, theString, new Vector2((float)theX, (float)theY), theColor, 0f, Vector2.Zero,
+						GlobalStaticVars.mGlobalContent.GetLocalizedFontScale(), SpriteEffects.None, 0f);
+				}
+				else
+				{
+					StringBuilder theSB = new StringBuilder(theString);
+					for (int i = 0; i < theString.Length; i++)
+					{
+						if (!font.Characters.Contains(theString[i])) theSB[i] = '口';
+					}
+					batch.DrawString(font, theSB, new Vector2((float)theX, (float)theY), theColor, 0f, Vector2.Zero,
+						GlobalStaticVars.mGlobalContent.GetLocalizedFontScale(), SpriteEffects.None, 0f);
+				}
+			}
+			finally
+			{
+				this.mGraphicsScaleX = oldGx;
+				this.mGraphicsScaleY = oldGy;
+				this.mScaleX = oldSx;
+				this.mScaleY = oldSy;
+			}
+		}
+
+		private void DrawStringWithFallbackToBatch(SpriteBatch batch, SpriteFont theFont, SpriteFont theFallbackFont, int theX, int theY, string theString, Color theColor)
+		{
+			float scale = GlobalStaticVars.mGlobalContent.GetLocalizedFontScale();
+			float penX = theX;
+			float penY = theY;
+			int i = 0;
+			while (i < theString.Length)
+			{
+				char c = theString[i];
+				if (theFont.Characters.Contains(c))
+				{
+					int runStart = i;
+					while (i < theString.Length && theFont.Characters.Contains(theString[i])) i++;
+					string run = theString.Substring(runStart, i - runStart);
+					batch.DrawString(theFont, run, new Vector2(penX, penY), theColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+					penX += theFont.MeasureString(run).X * scale;
+				}
+				else if (theFallbackFont.Characters.Contains(c))
+				{
+					string glyph = c.ToString();
+					batch.DrawString(theFallbackFont, glyph, new Vector2(penX, penY + FallbackBaselineOffset * scale), theColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+					penX += theFallbackFont.MeasureString(glyph).X * scale;
+					i++;
+				}
+				else
+				{
+					string placeholder = theFont.Characters.Contains('口') ? "口" : string.Empty;
+					if (placeholder.Length > 0)
+					{
+						batch.DrawString(theFont, placeholder, new Vector2(penX, penY), theColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+						penX += theFont.MeasureString(placeholder).X * scale;
+					}
+					i++;
+				}
+			}
+		}
+
 		// 扩展字库与原版 Yahei 字库由同一字体、同一像素大小生成，但行高/裁剪顶部略有差异；
 		// 回退字符稍微上移以与主字库基线对齐。
 		private const float FallbackBaselineOffset = -4f;

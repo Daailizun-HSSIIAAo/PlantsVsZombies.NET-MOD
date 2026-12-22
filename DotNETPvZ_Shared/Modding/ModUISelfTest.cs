@@ -58,6 +58,22 @@ namespace Lawn.Modding
 					ModCustomWidget progress = ModUIWidgets.AddProgress(tools.Handle, new ModProgressSpec { X = 8, Y = 110, Width = 140, Value = 0.5f });
 					ModCustomWidget img = ModUIWidgets.AddImageBox(tools.Handle, 170, 10, 32, 32, "missing_art");
 					Expect(progress.Handle > 0 && img.Handle > 0 && ModUIApi.IsWidgetAlive(dd.Handle), "progress and image custom widgets registered");
+					// 可拖动面板：只有空白面板本体（标题栏/边框/控件间隙）拖动，子控件仍独立响应；移动时子控件跟随、释放后停止。
+					int dragChildDown = 0, dragChildClick = 0;
+					ModPanel dragPanel = ModUIApi.AddPanel(new ModPanelSpec { Id = "draggable_panel", X = 300, Y = 30, Width = 120, Height = 80, Draggable = true, Lifecycle = ModUILifecycle.Persistent });
+					ModCustomWidget dragChild = ModUIApi.AddCustomWidget(dragPanel.Handle, new ModCustomWidget { Id = "drag_child", Rect = new ModUIRect(20, 20, 40, 20), OnPointerDown = delegate { dragChildDown++; }, OnClick = delegate { dragChildClick++; } });
+					bool dragDown = ModUIApi.HandlePointerDown(310f, 40f);
+					dragDown &= ModUIApi.HandlePointerMove(340f, 70f);
+					bool dragMoved = dragPanel.Rect.X == 330 && dragPanel.Rect.Y == 60 && dragChild.Rect.X == 350 && dragChild.Rect.Y == 80;
+					dragDown &= ModUIApi.HandlePointerMove(330f, 50f);
+					dragDown &= ModUIApi.HandlePointerUp(330f, 50f);
+					bool dragReleased = dragPanel.Rect.X == 320 && dragPanel.Rect.Y == 40 && dragChild.Rect.X == 340 && dragChild.Rect.Y == 60 && dragChildDown == 0;
+					ModUIApi.HandlePointerMove(400f, 100f);
+					bool dragStopped = dragPanel.Rect.X == 320 && dragPanel.Rect.Y == 40;
+					bool childDown = ModUIApi.HandlePointerDown(345f, 65f) && dragChildDown == 1 && dragPanel.Rect.X == 320 && dragPanel.Rect.Y == 40;
+					bool childUp = ModUIApi.HandlePointerUp(345f, 65f) && dragChildClick == 1;
+					Expect(dragDown && dragMoved && dragReleased && dragStopped, "Draggable panel drags by chrome, moves children with it, clamps and stops on release [x=" + dragPanel.Rect.X + " y=" + dragPanel.Rect.Y + " child=" + dragChild.Rect.X + "," + dragChild.Rect.Y + "]");
+					Expect(childDown && childUp, "draggable panel keeps child widgets interactive without starting a panel drag");
 					int scrollLog = 0; ModScrollSpec scrollSpec = new ModScrollSpec { X = 170, Y = 90, Width = 70, Height = 50, ContentHeight = 220, Step = 20, OnScroll = delegate { scrollLog++; } };
 					ModCustomWidget scroll = ModUIWidgets.AddScrollArea(tools.Handle, scrollSpec);
 					ModUIFramework.HandlePointerDown(scroll.Rect.X + 10, scroll.Rect.Y + 30); ModUIFramework.HandlePointerMove(scroll.Rect.X + 10, scroll.Rect.Y + 10); ModUIFramework.HandlePointerUp(scroll.Rect.X + 10, scroll.Rect.Y + 10);
@@ -142,7 +158,7 @@ namespace Lawn.Modding
 			}
 			catch (Exception ex) { failed++; fails.Add("exception: " + ex.GetType().Name + ": " + ex.Message); }
 			finally { ModUIApi.ClearWidgetsByOwner(Owner); ModUIFramework.ResetForTest(); }
-			theReport.AppendLine("扩展 UI 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fails.Count > 0 ? " [failed: " + string.Join(", ", fails.ToArray()) + "]" : "（主题/面板锚点/暂停/模态拦截/自绘控件指针捕获/拖拽/双击右键/焦点Tab-Esc/键位绑定优先级/Toggle-Slider-Dropdown/生命周期与Owner清理/HUD矩形）"));
+			theReport.AppendLine("扩展 UI 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fails.Count > 0 ? " [failed: " + string.Join(", ", fails.ToArray()) + "]" : "（主题/面板锚点与拖动/暂停/模态拦截/自绘控件指针捕获/拖拽/双击右键/焦点Tab-Esc/键位绑定优先级/Toggle-Slider-Dropdown/生命周期与Owner清理/HUD矩形）"));
 			return failed == 0;
 		}
 	}

@@ -19,15 +19,18 @@
 // 或既有的公开访问接口读取字段），事件参数里的 int 字段（类型枚举、行列等）
 // 在派发时已拷贝快照，订阅者可以在回调里安全保存。
 //
-// 事件目录（v2）：
+// 事件目录（完整事件与参数以本文件公开声明为准）：
 //   —— 应用/输入/UI ——
 //   UpdateFrame      每逻辑帧一次（逻辑帧计数）
-//   KeyPressed       按键按下（KeyCode 的 int 值，键派发前通知，仅观察不消费）
+//   KeyPressed       按键按下（KeyCode 的 int 值；订阅者置 Handled=true 可消费该按键）
 //   SunChanged       阳光数量变化（AddSunMoney / 消耗阳光时触发）
 //   UIDraw           每绘制帧一次（在 Widget 绘制之后、EndFrame 之前，可画覆盖层）
 //   ModsLoaded       全部 MOD 加载完成后一次（携带已加载 MOD 清单）
+//   ModUnloading     热重载/卸载时旧版本即将卸载（旧程序集仍可执行清理）
+//   ModReloaded      热重载完成（成功或失败）
 //   —— 关卡/波次 ——
 //   LevelStarted     关卡开始（Board.StartLevel 入口）
+//   LevelLoaded      读档完成
 //   WaveStarted      一波僵尸开始生成（Board.SpawnZombieWave 入口）
 //   LevelWon         关卡胜利（结算奖励时）
 //   LevelLost        关卡失败（僵尸进屋 / ZombiesWon）
@@ -36,6 +39,8 @@
 //   PlantDied        植物死亡（Plant.Die 标记 mDead 后）
 //   PlantRemoved     植物从棋盘移除（ProcessDeleteQueue，对象回收前）
 //   PlantUpdated     植物每 tick 更新后（Board.UpdateGameObjects，仅未死亡植物）
+//   PlantFormChanged 植物形态切换后
+//   PlantProducedSun 植物产出阳光后（可改写数量）
 //   —— 僵尸 ——
 //   ZombieAdded      僵尸生成加入棋盘（Board.AddZombieInRow 末尾）
 //   ZombieDamaged    僵尸受到伤害调用（Zombie.TakeDamage 结束时，携带请求伤害与标志）
@@ -186,7 +191,7 @@ namespace Lawn.Modding
 			remove { sUpdateFrame.Remove(value); }
 		}
 
-		/// <summary>按键按下（键派发给 Widget 之前通知；仅观察，不消费按键）。</summary>
+		/// <summary>按键按下（键派发给 Widget 之前通知；订阅者置 Handled=true 可消费该按键）。</summary>
 		private static readonly ModOwnedEvent<EventHandler<ModKeyEventArgs>> sKeyPressed = new ModOwnedEvent<EventHandler<ModKeyEventArgs>>();
 		public static event EventHandler<ModKeyEventArgs> KeyPressed
 		{
@@ -443,7 +448,7 @@ namespace Lawn.Modding
 			SafeInvoke(handler, new ModFrameEventArgs { FrameCount = theFrameCount });
 		}
 
-		/// <summary>派发按键事件；返回是否有订阅者消费了该按键（仅观察，不消费）。</summary>
+		/// <summary>派发按键事件；返回 true 表示已被 MOD UI 或订阅者消费（订阅者置 Handled=true 后游戏不再派发给 Widget）。</summary>
 		public static bool RaiseKeyPressed(int theKeyCode)
 		{
 			if (ModUIApi.HandleKey(theKeyCode)) return true;
@@ -477,8 +482,9 @@ namespace Lawn.Modding
 				ModAudioApi.Tick(audioDt);
 			}
 			catch { }
-			// Facade state (clip / additive / transform stack) is strictly per-frame.
-			ModRendering.ResetFrame();
+			// Commands are collected for the whole UI draw pass and submitted in grouped
+			// SpriteBatch runs. Facade state (clip / additive / transform) is per-frame.
+			ModRendering.BeginFrame();
 			try
 			{
 				float dt = theGameTime != null ? (float)theGameTime.ElapsedGameTime.TotalSeconds : 0f;
@@ -493,11 +499,11 @@ namespace Lawn.Modding
 			}
 			finally
 			{
-				// Also covers a callback throwing out of SafeInvoke: no leak into vanilla drawing.
-				ModRendering.ResetFrame();
+				// Also covers a callback throwing out of SafeInvoke: queued commands are
+				// flushed and native state is restored before vanilla drawing continues.
+				ModRendering.EndFrame();
 			}
 		}
-
 		public static void RaiseModsLoaded(IReadOnlyList<ModInfo> theMods)
 		{
 			KeyValuePair<Delegate, string>[] handler = sModsLoaded.SnapshotOwnedDelegates();

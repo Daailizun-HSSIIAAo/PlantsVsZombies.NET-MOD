@@ -110,7 +110,27 @@ namespace Lawn.Modding
 				ModUIPaint.RoundedRect(c.Rect, th.CornerRadius, th.PanelBackground); ModUIPaint.RoundedOutline(c.Rect, th.CornerRadius, c.IsFocused ? th.BorderHover : th.Border); int top = c.Rect.Y; string font = spec.FontId ?? th.FontId; int fh = Math.Max(12, ModDrawApi.MeasureTextHeight(font));
 				if (!string.IsNullOrEmpty(spec.Title)) { ModDrawApi.DrawText(spec.Title, c.Rect.X + 8, top + 4, th.PanelTitle, DrawStringJustification.DS_ALIGN_LEFT, 1f, font); top += 24; }
 				if (spec.Items.Count == 0) { ModDrawApi.DrawText(spec.EmptyText ?? string.Empty, c.Rect.X + c.Rect.Width / 2, top + 20, th.TextMuted, DrawStringJustification.DS_ALIGN_CENTER, 1f, font); return; }
-				int rowH = Math.Max(1, spec.RowHeight), sbW = spec.ShowScrollbar && spec.Items.Count > list.VisibleRows ? 8 : 0; int viewBottom = c.Rect.Bottom - 3; int i = list.ScrollOffset; for (; i < spec.Items.Count; i++) { int ry = top + (i - list.ScrollOffset) * rowH; if (ry >= viewBottom) break; ModIconListItem it = spec.Items[i]; ModUIRect rr = new ModUIRect(c.Rect.X + 3, ry + 1, c.Rect.Width - 6 - sbW, rowH - 2); ModDrawApi.SetClipRect(c.Rect.X + 2, ry + 1, c.Rect.Width - 4 - sbW, Math.Min(rowH - 2, viewBottom - ry - 1)); try { if (i == spec.SelectedIndex) ModUIPaint.RoundedRect(rr, th.CornerRadius, th.SurfaceSelected); else if (c.IsHovered && rr.Contains(c.Rect.X + 3, ry + 1)) { } if (!string.IsNullOrEmpty(it.IconArtId)) ModDrawApi.DrawImageStretched(it.IconArtId, rr.X + 6, rr.Y + Math.Max(1, (rr.Height - Math.Min(28, rr.Height - 6)) / 2), Math.Min(28, rr.Height - 6), Math.Min(28, rr.Height - 6)); int tx = rr.X + (string.IsNullOrEmpty(it.IconArtId) ? 8 : 40); bool sub = !string.IsNullOrEmpty(it.Subtitle); ModDrawApi.DrawText(it.Title ?? string.Empty, tx, rr.Y + (sub ? 3 : Math.Max(0, (rr.Height - fh) / 2)), it.Disabled ? th.TextDisabled : th.Text, DrawStringJustification.DS_ALIGN_LEFT, 1f, font); if (sub) ModDrawApi.DrawText(it.Subtitle, tx, rr.Y + rr.Height - fh - 3, th.TextMuted, DrawStringJustification.DS_ALIGN_LEFT, 1f, font); if (!string.IsNullOrEmpty(it.RightText)) ModDrawApi.DrawText(it.RightText, rr.Right - 6, rr.Y + Math.Max(0, (rr.Height - fh) / 2), th.Accent, DrawStringJustification.DS_ALIGN_RIGHT, 1f, font); } finally { ModDrawApi.ClearClipRect(); } }
+				int rowH = Math.Max(1, spec.RowHeight), sbW = spec.ShowScrollbar && spec.Items.Count > list.VisibleRows ? 8 : 0; int viewBottom = c.Rect.Bottom - 3;
+				if (top < viewBottom && list.ScrollOffset < spec.Items.Count)
+				{
+					// One clip for the whole viewport; only rows intersecting it are submitted.
+					ModDrawApi.SetClipRect(c.Rect.X + 2, top, Math.Max(0, c.Rect.Width - 4 - sbW), viewBottom - top);
+					try
+					{
+						for (int i = list.ScrollOffset; i < spec.Items.Count; i++)
+						{
+							int ry = top + (i - list.ScrollOffset) * rowH; if (ry >= viewBottom) break;
+							ModIconListItem it = spec.Items[i]; ModUIRect rr = new ModUIRect(c.Rect.X + 3, ry + 1, c.Rect.Width - 6 - sbW, rowH - 2);
+							if (i == spec.SelectedIndex) ModUIPaint.RoundedRect(rr, th.CornerRadius, th.SurfaceSelected);
+							if (!string.IsNullOrEmpty(it.IconArtId)) ModDrawApi.DrawImageStretched(it.IconArtId, rr.X + 6, rr.Y + Math.Max(1, (rr.Height - Math.Min(28, rr.Height - 6)) / 2), Math.Min(28, rr.Height - 6), Math.Min(28, rr.Height - 6));
+							int tx = rr.X + (string.IsNullOrEmpty(it.IconArtId) ? 8 : 40); bool sub = !string.IsNullOrEmpty(it.Subtitle);
+							ModDrawApi.DrawText(it.Title ?? string.Empty, tx, rr.Y + (sub ? 3 : Math.Max(0, (rr.Height - fh) / 2)), it.Disabled ? th.TextDisabled : th.Text, DrawStringJustification.DS_ALIGN_LEFT, 1f, font);
+							if (sub) ModDrawApi.DrawText(it.Subtitle, tx, rr.Y + rr.Height - fh - 3, th.TextMuted, DrawStringJustification.DS_ALIGN_LEFT, 1f, font);
+							if (!string.IsNullOrEmpty(it.RightText)) ModDrawApi.DrawText(it.RightText, rr.Right - 6, rr.Y + Math.Max(0, (rr.Height - fh) / 2), th.Accent, DrawStringJustification.DS_ALIGN_RIGHT, 1f, font);
+						}
+					}
+					finally { ModDrawApi.ClearClipRect(); }
+				}
 				if (sbW > 0) { int trackTop = top + 2, trackH = Math.Max(8, viewBottom - trackTop - 2), max = Math.Max(1, spec.Items.Count - list.VisibleRows), thumbH = Math.Max(14, trackH * list.VisibleRows / spec.Items.Count), thumbY = trackTop + (trackH - thumbH) * list.ScrollOffset / max; ModUIPaint.RoundedRect(new ModUIRect(c.Rect.Right - sbW - 3, trackTop, sbW - 2, trackH), 2, th.SurfacePressed); ModUIPaint.RoundedRect(new ModUIRect(c.Rect.Right - sbW - 3, thumbY, sbW - 2, thumbH), 2, th.Border); }
 			}; ModUIFramework.AddWidget(w, panelHandle, spec.Tooltip); return list;
 		}
