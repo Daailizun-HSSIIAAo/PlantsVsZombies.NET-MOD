@@ -1,6 +1,6 @@
 # PvZ.NET MOD 系统（P0）
 
-> **最新架构（覆盖下文旧路径/旧职责说明）**：独立 `elite_forms_api` 已并入官方 `add_all`（`shared: true`，纯开发者 API/薄门面/委托适配器，不含任何具体内容）；原先写在 `add_all` 里的具体植物/子弹/僵尸/统计/卡槽配置已全部抽到示例 MOD `add_all_demo`（`Mods\Samples\AddAllDemo`，依赖 `add_all`），`elite_forms` 示例也改为依赖 `add_all`。详见文末「最新开发者 API 与系统扩展」。
+> **当前架构**：原独立 `elite_forms_api` 已并入官方 `add_all`（`shared: true`，纯开发者 API/薄门面/委托适配器，不含任何具体内容）；原先写在 `add_all` 里的具体植物/子弹/僵尸/统计/卡槽配置已全部抽到示例 MOD `add_all_demo`（`Mods\Samples\AddAllDemo`，依赖 `add_all`），`elite_forms` 示例也改为依赖 `add_all`。下文末尾保留各阶段扩展记录，实际字段与 API 以当前源码和 `docs/` 为准。
 
 ## 结构
 
@@ -9,17 +9,35 @@ Mods\
 ├── README.md                  本文件
 ├── Official\                  官方外置 MOD 源码
 │   ├── modMenu\               MOD 菜单面板（F9；纯事件驱动，不打补丁）
-│   ├── addAll\               官方 MOD「新增全集」（新增植物/子弹/僵尸原型 + 布局扩展；见下）
-│   └── eliteForms\           官方 MOD「精英与多形态」（精英怪注册 + 四形态植物；见下）
-└── Samples\                   示例 MOD 源码（开发用）
-    ├── SunflowerBoost\        向日葵产量翻倍（postfix 注入 Lawn.Plant.UpdateProductionPlant）
-    ├── ZombieDamageLog\       僵尸伤害日志（prefix 注入 Lawn.Zombie.TakeDamage）
-    ├── PrepatchProbe\         Android 构建期预补丁探针（postfix 注入 ModLoader.LoadMods）
-    └── HotHooksDemo\          方案 A 示例：仅用运行时 ModHooks 委托（无 Harmony、无专属预补丁，可热重载）
+│   ├── addAll\                官方开发者 API（add_all，shared 纯契约/构建器/薄门面）
+│   ├── addAllKit\             编译期工具包（行为配方/数据包/日志/配置/存储，随消费者部署）
+│   ├── cheatDebug\            作弊调试（需作弊模式）
+│   ├── elite_waves\           精英出怪编排（系统1 预算配平 / 系统2 概率）
+│   ├── extraLevels\           自定义关卡、原版入口扩展与自定义入口
+│   └── headTuner\             动画部件可视化调节器（可拖动面板）
+└── Samples\                   示例与自检 MOD 源码（开发用，默认不部署）
+    ├── AddAllDemo\            内容示例：植物/子弹/僵尸/多形态（依赖 add_all）
+    ├── AddAllP0SelfTest\      API 契约自检（p0_selftest）
+    ├── AnimTrackDemo\         动画轨道控制示例
+    ├── ArmorDemo\             MOD 防具示例
+    ├── ArtFxDemo\             美术/粒子/音频/重动画示例
+    ├── ContentPackDemo\       JSON 内容包示例（v1）
+    ├── CustomMapDemo\         自定义地图/场景示例
+    ├── CustomWorldDemo\       自定义世界扩展示例
+    ├── EliteFormsDemo\        精英与多形态示例（依赖 add_all）
+    ├── PlantStatusDemo\       植物状态效果示例
+    ├── PlantZombiePlus\       植物僵尸精英与自定义头部动画示例
+    ├── SeedPacketStyleDemo\   种子包背景样式示例
+    ├── SpellUIDemo\           保留式 ModPanel UI 示例
+    ├── SunflowerBoost\        向日葵产量翻倍（纯事件驱动示例）
+    ├── ZombieDamageLog\       僵尸伤害日志（补丁示例）
+    ├── PrepatchProbe\         Android 构建期预补丁探针
+    ├── HotHooksDemo\          运行时 ModHooks 委托示例
+    └── AutoHooksDemo\         自动全量 Hook 桥示例
 ```
 
 运行时 MOD 目录在**游戏执行目录**下：`<LAWN.exe 所在目录>\Mods\<modId>\`。
-用 `tools\build_mod_samples.ps1` 构建示例与官方 MOD（modmenu 最先构建，保证注册 API 先于其它 MOD 可用）并自动部署到该位置。
+用 `tools\build_mod_samples.ps1` 构建官方 MOD 与示例（modmenu 最先构建，保证注册 API 先于其它 MOD 可用）并部署到该位置；默认仅部署 6 个官方运行 MOD，加 `-IncludeSamples` 才构建部署示例。
 
 Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/<modId>/`（MOD 版包名 `net.mnjs.pvzcsharp.mod`）
 （不可用时回落应用内部目录）。用 `tools\deploy_mods_android.ps1` 构建产物一键推送到设备并重启应用。
@@ -65,6 +83,7 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 | `ModUnloading` | `Mod`(旧 ModInfo) | 热重载：旧版本即将卸载（旧程序集仍可执行清理入口） |
 | `ModReloaded` | `Mod`、`Success`、`Error` | 热重载完成（成功或失败） |
 | `LevelStarted` | `Board`、`Level` | `Board.StartLevel` 入口 |
+| `LevelLoaded` | `Board`、`Level` | 读档完成 |
 | `WaveStarted` | `Board`、`Level`(=当前波次) | `Board.SpawnZombieWave` 入口 |
 | `LevelWon` | `Board`、`Level` | 关卡胜利结算（冒险/挑战奖励路径） |
 | `LevelLost` | `Board`、`Level` | 关卡失败（僵尸进屋，`ZombiesWon`） |
@@ -72,6 +91,8 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 | `PlantDied` | 同上 | `Plant.Die` 标记 `mDead` 后 |
 | `PlantRemoved` | 同上 | `ProcessDeleteQueue` 移除并回收植物对象前 |
 | `PlantUpdated` | 同上（位置/状态为更新后实时值） | `Board.UpdateGameObjects` 中每株存活植物 `Update()` 之后 |
+| `PlantFormChanged` | `Plant`、旧/新形态序号、名称、机制说明 | 植物形态切换后 |
+| `PlantProducedSun` | 植物事件参数 + `BonusSunDrops` | 植物产出阳光后（可控制额外掉落阳光数） |
 | `ZombieAdded` | `Board`、`Zombie`、`ZombieType`、`Row` | `Board.AddZombieInRow` 末尾 |
 | `ZombieDamaged` | 同上 + `Damage`、`DamageFlags` | `Zombie.TakeDamage` 结束（请求伤害值） |
 | `ZombieDied` | `Board`、`Zombie`、`ZombieType`、`Row` | `Zombie.DieNoLoot` 标记 `mDead` 后 |
@@ -87,7 +108,7 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 实体类型（`Lawn.Board`/`Plant`/`Zombie`/`Projectile`/`Coin`）在游戏程序集内是 `internal`，
 因此事件参数里的实体引用以 `object` 暴露（与 `ModDrawEventArgs.Graphics` 同一约定）；枚举与坐标
 在派发时已快照为 `int`/`uint`，回调里可直接安全使用。需要读写实体字段时请用反射
-（参考 `Mods\Official\addAll\AddAllMod.cs`）。所有事件共用同一 `SafeInvoke`：逐个订阅者
+（参考 `ModSceneApi` / `ModVanillaObjectApi`，或 `Mods\Official\addAll\` 与示例 MOD）。所有事件共用同一 `SafeInvoke`：逐个订阅者
 独立 try/catch，异常只计入 `ModEvents.IsolatedExceptionCount` 并写入 `mods_log.txt`，
 后续订阅者与游戏主循环不受影响；无订阅者时仅一次判空。`ModEvents.HasSubscribers` 可廉价判断。
 
@@ -172,7 +193,7 @@ sExtraSeedSlots = slots.IntValue;
 
 - 点击 Toggle/Choice 按钮即切换并立即触发回调；值持久化到 `Mods\<modId>\mod_config.ini`，下次启动或热重载后自动沿用；
 - 当前已接入的配置：
-  - `add_all`：`自动生成孢子僵尸`（开/关，实时控制新僵尸原型的定时生成）；`额外卡槽数(下关生效)`（0~6，写入 `ModLayoutConfig.ExtraSeedSlots`，新棋盘生效）；
+  - `add_all_demo`：`自动生成孢子僵尸`（开/关，实时控制新僵尸原型的定时生成）；`额外卡槽数`（任意非负整数，写入 `ModLayoutConfig.ExtraSeedSlots`，新棋盘生效；配置键沿用 `add_all.*` 兼容旧配置）；
   - `elite_forms`：`原版豌豆多形态`（开/关，实时切换原版豌豆射手是否启用三形态，关闭后回到原版豌豆逻辑）；`形态着色高亮`（开/关，关闭后形态显示原版白色）；
 - 配置只影响对应 MOD 的专属功能，不修改原版设置项。
 
@@ -317,14 +338,12 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
   Postfix 观察 `Plant.UpdateProductionPlant` 每 tick 调用；PC `--mod-verify` 在检测到注入标记时执行
   「自动全量 Hook(动态桥) 自检」验证注入 IL 真实生效（Prefix 取消返回 default、Postfix 改写返回值、Dispose 后恢复）。
 
-## 官方 MOD「新增全集」（add_all）
+## 示例内容 MOD「新增全集」（add_all_demo）
 
-源码 `Mods\Official\addAll`，产物部署到 `Mods\add_all`，纯事件驱动 + 公共 API，不打补丁，
-PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
+源码 `Mods\Samples\AddAllDemo`（id `add_all_demo`，依赖纯 API `add_all`），产物部署到 `Mods\add_all_demo`；以下演示内容均通过公开 API 注册，`add_all` 本身不包含具体内容。
 
 **已实现**
-- **卡槽数扩充**：`OnModLoaded` 中设置 `Lawn.Modding.ModLayoutConfig.ExtraSeedSlots = N`
-  （默认 +3，可在 `Mods\add_all\config.json` 写 `{ "extraSeedSlots": 3 }`，范围 0~6）。
+- **卡槽数扩充**：`OnModLoaded` 中设置 `Lawn.Modding.ModLayoutConfig.ExtraSeedSlots = N`（任意非负整数，无固定上限；示例默认 +3，可在配置中写 `{ "extraSeedSlots": 3 }` 或通过菜单选择 0~30 以上）。
   游戏侧真实扩容：`SeedBank.EnsureCapacity` 把固定 9 格数组扩到 `9+N`、棋盘初始化全部槽位、
   `GetNumSeedsInBank` 正常模式下追加 N、`GetSeedPacketPositionY` 对 >9 槽按屏幕高度自适应行距、
   选卡上限与卡槽绘制循环自动跟随 `mNumPackets`。热重载时 `OnModUnloading` 恢复为 0。
@@ -369,9 +388,9 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 > `Plant.GetDamageRangeFlags`；自定义植物阵营子弹默认 1）。此前该值为 0，`FindCollisionTarget` 中
 > `Zombie.EffectedByDamage(flags)` 全部拒绝，表现为“子弹穿过僵尸不掉血”；现已修复。
 
-## 官方 MOD「精英与多形态」（elite_forms）
+## 示例 MOD「精英与多形态」（elite_forms）
 
-源码 `Mods\Samples\EliteFormsDemo`，产物部署到 `Mods\elite_forms`，纯公共 API，无 Harmony/预补丁。
+源码 `Mods\Samples\EliteFormsDemo`（id `elite_forms`，依赖 `add_all`），纯公共 API，无 Harmony/预补丁。
 
 **精英怪注册（含精英点数）**
 - 通过 `RegisterZombieArchetype` 注册，`ElitePoints` 作为原版式「精英点数/威胁值」注册元数据，供后续出现机制按点数编排；
@@ -512,7 +531,7 @@ PC 直接可用、Android 经 `deploy_mods_android.ps1` 热推送生效。
 - `add_all`（`shared=true`，v2.1.0）仍是纯 API；新增：`AddAll.Content / AddAll.Levels / AddAll.Scene` 统一入口、`PlantHandle/ProjectileHandle/ZombieHandle` 类型化句柄、`PlantBuilder/ProjectileBuilder/ZombieBuilder/FormBuilder` 流式构建器（支持字符串 Id 互引）、引擎公开 Id 解析/查询/状态/摘要、完整委托适配器（含 ref 回调）、`AddAllApi.Version/Capabilities/EnsureApi` 与 `[assembly: AddAllRequiresApi(2,1)]` 加载前预检。
 - `Mods\Official\addAllKit`（`AddAllKit.dll`，独立非 shared 工具包，随使用它的内容 MOD 部署并热重载）：`AddAllKit.Log / Config / Storage / Lifecycle / Verify / Behaviors`。行为配方含 `PeriodicFire/SunProducer/Summoner/DamageCap/Deathrattle/PeriodicProjectile/Compose`；Storage 按 owner（可选按玩家）JSON 原子存储；Config 薄封装复用 `ModConfigRegistry`；Logger 自带轮转/异常隔离；Lifecycle 接入引擎 `ModCleanupRegistry`；Verify 校验自有内容定义/引用与 API 能力。
 - 所有权/生命周期：`ModContext` 在 OnModLoaded/OnModUnloading 压入作用域；门面/工具包保持真实调用方归属；内容注册记录 `OwnerId`，跨 owner 同 Id 直接拒绝；热重载按 owner 清空行为/委托与配置/菜单/关卡注册并软停用内容，数字 Id 保留供同 Id 重载复用；配置持久化文件保留。
-- 示例：`add_all_demo` 已迁移到构建器/配方/Kit（日志 `AddAllKit.Verify: PASS`）；`elite_forms` 依赖 add_all 并使用 API；`extra_levels` 迁移至 `AddAll.Levels` 并声明依赖 add_all；`Mods\Samples\AddAllP0SelfTest`（`p0_selftest`，order 30）每次加载/热重载执行 39~40 项 P0 契约断言且不留下常驻内容。
+- 示例：`add_all_demo` 已迁移到构建器/配方/Kit（日志 `AddAllKit.Verify: PASS`）；`elite_forms` 依赖 add_all 并使用 API；`extra_levels` 迁移至 `AddAll.Levels` 并声明依赖 add_all；`Mods\Samples\AddAllP0SelfTest`（`p0_selftest`，order 30）每次加载/热重载执行 108 项 P0/P1/P2 契约断言且不留下常驻内容。
 - 脚手架：`pwsh -File tools\New-Mod.ps1 -Id my_mod -Name "我的模组" -WithKit` 生成可编译最小工程（csproj / mod.json / 带版本声明与 Lifecycle 骨架的入口 + 工具包引用/部署）。
 - 构建脚本 `tools\build_mod_samples.ps1` 会把消费者输出目录里的额外库（如 `AddAllKit.dll`）随 MOD 目录一起部署。
 

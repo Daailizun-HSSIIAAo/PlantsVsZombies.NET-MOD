@@ -50,6 +50,8 @@ ModPanel panel = ModUIApi.AddPanel(new ModPanelSpec
 - `Layer`: `AboveGame(0)` / `AboveVanillaHUD(100)` / `AboveDialogs(200)`，同级按 `ZOrder`、创建次序绘制和命中。当前宿主的 `RaiseUIDraw` 在所有原版 Widget 之后绘制覆盖层，所以所有新层都物理位于原版 UI 之上；层内顺序和输入优先级严格按以上规则。
 - `Modal=true`：最高层模态面板打开时，面板外触摸/鼠标、滚轮、键盘均被消费，不可穿透到棋盘/卡槽/铲子/原版按钮；同层或更高层（`AboveDialogs`）面板仍可命中。无模态面板时，面板外事件不消费并继续传给原版。
 - `PauseGame=true`：`Board.Update` 顶部检查 UI 暂停标志，冻结棋盘、实体、割草机、挑战与过场更新；UI 指针/键盘和绘制继续运行，关闭最后一个暂停面板即恢复。可在面板按钮回调中 `ModUIApi.HandleKey(27)` 或 `panel.Close()` 关闭。
+- `Draggable=true`：按住面板空白本体（标题栏、边框、控件间隙）可拖动整个面板并夹紧在屏幕内，子控件仍独立响应指针；移动时子控件同步位移。
+- `CacheToRenderTarget=true`（默认）：静态面板整帧缓存到离屏 RenderTarget；自绘内容或外部数据变化时调用 `panel.Invalidate()`（子控件变化也可调用 `widget.Invalidate()`）使缓存失效。每帧都变化的动态面板可设为 `false`，直接写入当帧绘制命令批次。
 - 指针右击走自定义框架路径；Esc/安卓返回键（27）：先结束拖拽/清焦点，再关闭最上层 `Modal && CloseOnEscape` 面板。
 - `Panel.Visible=false` 隐藏并释放其子控件命中；重新显示恢复。`Close()`/`RemovePanel` 关闭并移除所有子控件。`IsPanelAlive`、`GetPanels`、`IsWidgetAlive`、`RemoveWidgetByHandle`、`IsGamePausedByUI` 供状态查询。
 
@@ -118,7 +120,14 @@ ModUIPaint.NineSlice(rect, nineArtIds, 12, 12);                  // TL,T,TR,L,C,
 ModUIPaint.PolygonClip(new ModUIShapeMask { Mode = 0, Rect = rect }); // 推入裁剪；配合 draw.DrawArt
 ```
 
-裁剪/变换沿现有 `ModDrawApi` 并在每帧 `ResetFrame` 清理。九宫格采用九张独立切图，因为公开绘制桥只接受整张图拉伸；`PolygonClip` 当前实现矩形/椭圆包围盒裁剪，圆角/圆形由辅助绘制近似。
+裁剪/变换沿现有 `ModDrawApi`，每帧 `UIDraw` 开始时自动清空（无需手动复位）。九宫格采用九张独立切图，因为公开绘制桥只接受整张图拉伸；圆角/圆形由辅助绘制生成缓存遮罩，`ModUIPolygon` 另提供任意多边形的扫描线包含测试与裁剪。
+
+### 渲染批次、文本缓存与面板缓存
+
+- `UIDraw` 期间全部 MOD 绘制调用先追加轻量命令，`EndFrame` 时统一提交；按裁剪矩形/变换矩阵/混合状态分组，连续相同状态（含文本）复用同一 `SpriteBatch` 批次，仅在状态切换时拆分，回调抛异常也会冲刷命令并恢复原生图形设备状态。
+- 文本测量与布局（含富文本自动换行）使用有界缓存；字体注册变化或资源包切换时自动失效。
+- 圆角矩形/描边使用缓存的角部 alpha 遮罩加中段四边形一次提交；渐变、圆形与阴影使用缓存纹理，超限半径或纹理创建失败时退回扫描线路径。
+- 面板级 `CacheToRenderTarget` 缓存与 `ModUISelfTest` 的拖动断言配合，使静态界面帧只重绘一次；动态内容记得调用 `Invalidate()`。
 
 ## 键位绑定
 
@@ -159,7 +168,8 @@ var fold = ModUIWidgets.AddCollapsible(panel.Handle, new ModCollapsibleSpec {
 
 `ModTextInputSpec` 新字段：
 
-- `Multiline`：Enter 插入换行，绘制时自动只显示最后若干完整行（纵向滚动尚未提供）；普通单行输入 Enter 仍提交。
+- `Multiline`：Enter 插入换行；输入框按字体行高只绘制 `ViewLine` 起始的可见行，随光标/选区自动滚动（`GetInputViewLine` 查询），普通单行输入 Enter 仍提交。
+- 焦点文本输入同时接收宿主 IME/软键盘提交（`ModTextInputApi.HandleCommittedText`），`ModUIApi.InsertInputText` 在光标处插入并替换选区，遵守 `MaxLength`/`ReadOnly`。
 - `MaxLength`：限制追加字符数，剪贴板/IME 通过 `ModUIApi.InsertInputText(text)` 同样受限。
 - `Password`：显示为等长 `*`，实际值仍为原文；`ReadOnly`：可聚焦但不修改。
 - `OnChanged(text)`：每次插入/退格后回调，异常隔离；`BackgroundColor/PlaceholderColor/TextColor/BorderColor/FocusBorderColor` 样式。
@@ -209,9 +219,9 @@ ModDataList list = ModUIWidgets.AddDataList(panel.Handle, ls);
 list.SetFilter("苹果"); list.NextPage(); list.PrevPage(); list.SortBy(0); list.SetRows(newRows); list.Refresh();
 ```
 
-- 多列独立权重/标题/字体、表头点击排序升降序、忽略大小写包含筛选（用户点击筛选栏用键盘输入或代码 `SetFilter`）
-- 分页上一页/下一页、滚轮翻页、键盘左右/PageUp/PageDown、键盘输入筛选/退格、Esc 停止编辑
-- 行选中/多选开关、禁用行、条纹背景、启用/选中颜色、表头与单元格分隔线、过宽文字自动截断
+- 多列独立权重/标题/字体、表头点击排序升降序、忽略大小写包含筛选（用户点击筛选栏用键盘/IME 输入或代码 `SetFilter`）
+- 分页上一页/下一页、滚轮翻页、键盘左右/PageUp/PageDown、键盘输入筛选/退格、Esc 停止编辑；筛选栏聚焦时支持 IME/软键盘提交文本
+- 行选中/多选开关、禁用行、条纹背景、启用/选中颜色、表头与单元格分隔线、过宽文字按列宽二分查找截断并缓存结果
 - 分页底栏 `当前页/总页数 共N项`、空状态 `EmptyText`、事件 `OnSelect/OnActivate/OnPageChanged/OnFilterChanged`
 - 自动裁剪到列表视口；控制器暴露 `PageIndex/PageCount/FilteredRows/Filter/SortColumn/SortDescending`，提供 `SetRows(rows/string[])`、`Refresh`、`NextPage/PrevPage/SortBy`。
 
@@ -277,6 +287,6 @@ float a = tl.Evaluate("alpha", 90); tl.Sample(90, (track, value) => { });
 
 官方 `Mods/Official/headTuner` 动画部件调节器已迁移到本框架：使用保留式 `ModPanel`（背景、边框、层级、指针命中均由框架负责）、`ModUIWidgets.AddButton` 和 `ModIconList` 图标列表；旧版 `ModUIApi.AddList / AddButton / SetListItems` 与 `ModEvents.UIDraw` 手工面板已移除。移动面板调用 `ModPanel.Move`，列表选择、精度按钮与实时参数绘制仍保持原有功能。
 
-新增 `ModUISelfTest.Run` 已接入 `LAWN.exe --mod-verify`，覆盖：主题注册切换、面板位置/暂停状态、模态外部拦截、子控件随面板偏移、指针按下/移动捕获、拖拽状态与源 Payload、抬起结束不误触点击、单击/双击、右键、Tab 焦点、控件按键消费、两次 Esc（先失焦再关卡）、Checkbox、Slider、Dropdown、Progress/ImageBox/ScrollArea/Collapsible 注册与交互、Level 生命周期关闭与 Persistent 保留、键位优先级/消费/注销、Disabled 不触发、owner 批量清理释放拖拽、菜单子页注册/When/owner 回调、锚点计算和 HUD 查询、旧文本输入增强与旧对话框自定义样式；**30 passed, 0 failed**。
+新增 `ModUISelfTest.Run` 已接入 `LAWN.exe --mod-verify`，覆盖：主题注册切换、面板位置/暂停状态、模态外部拦截、子控件随面板偏移、面板拖动与子控件交互、指针按下/移动捕获、拖拽状态与源 Payload、抬起结束不误触点击、单击/双击、右键、Tab 焦点、控件按键消费、两次 Esc（先失焦再关卡）、Checkbox、Slider、Dropdown、Progress/ImageBox/ScrollArea/Collapsible 注册与交互、Level 生命周期关闭与 Persistent 保留、键位优先级/消费/注销、Disabled 不触发、owner 批量清理释放拖拽、菜单子页注册/When/owner 回调、锚点计算和 HUD 查询、旧文本输入增强/IME/选区/多行滚动与旧对话框自定义样式；当前 **41 passed, 0 failed**。
 
-所有列出的 UI 方向现已提供公开 API。仍可继续增强的非阻塞项：原生滚动长文本目前采用简化固定行高/按宽度逐字符换行；多边形裁剪为精确像素扫描线（非抗锯齿、回调按扫描线多次执行）；富文本暂不支持粗体/斜体/超链接点击；系统剪贴板仅在 Windows 桌面接入，其它平台使用进程内缓冲。
+所有列出的 UI 方向现已提供公开 API。仍可继续增强的非阻塞项：原生滚动长文本目前采用简化固定行高/按宽度逐字符换行（布局结果有界缓存）；多边形裁剪为精确像素扫描线（非抗锯齿、回调按扫描线多次执行）；富文本暂不支持粗体/斜体/超链接点击；系统剪贴板仅在 Windows 桌面接入，其它平台使用进程内缓冲。

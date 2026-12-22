@@ -2,7 +2,7 @@
 // PvZ.NET 布局扩展配置（游戏侧公开 API）
 //
 // 供外部 MOD（例如官方「新增全集」）声明式调整少量不影响核心逻辑的布局参数：
-//   ExtraSeedSlots —— 卡槽栏额外槽位数（在存档/模式原有槽位数之上追加，0~6）。
+//   ExtraSeedSlots —— 卡槽栏额外槽位数（在存档/模式原有槽位数之上追加，任意非负整数）。
 //   游戏侧在创建棋盘/种子栏时读取并实际扩容 SeedBank 卡槽数组、布局与选卡上限，
 //   无需 Harmony 补丁；三端同一实现。
 // ============================================================================
@@ -18,7 +18,7 @@ namespace Lawn.Modding
 
 		private static int sExtraSeedSlots;
 
-		/// <summary>额外卡槽数（0~6，越界自动钳制）。</summary>
+		/// <summary>额外卡槽数（任意非负整数，负数按 0 处理；无固定上限）。</summary>
 		public static int ExtraSeedSlots
 		{
 			get { return sExtraSeedSlots; }

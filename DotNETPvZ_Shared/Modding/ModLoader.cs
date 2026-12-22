@@ -91,7 +91,7 @@ namespace Lawn.Modding
 
 	public static class ModLoader
 	{
-		/// <summary>每个已加载 MOD 对应一个 Harmony 实例（便于将来按 MOD 卸载补丁）。</summary>
+		/// <summary>每个已加载 MOD 对应一个 Harmony 实例，用于热重载/卸载时按 MOD 撤销补丁。</summary>
 		private static readonly Dictionary<string, Harmony> sLoadedHarmonies = new Dictionary<string, Harmony>();
 
 		/// <summary>已加载 MOD 的运行时状态（热重载用）：上下文、程序集、Harmony 实例。</summary>

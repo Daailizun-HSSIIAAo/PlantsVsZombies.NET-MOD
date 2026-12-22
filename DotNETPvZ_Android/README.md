@@ -33,7 +33,7 @@ dotnet build DotNETPvZ_Android\DotNETPvZ_Android.csproj -c Release
 DotNETPvZ_Android\bin\Release\net10.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
 ```
 
-- 应用名称：`植物大战僵尸MOD版`；应用标识：`net.mnjs.pvzcsharp.mod`；版本 1.0.0（versionCode 10000）；minSdk 21 / targetSdk 35。
+- 应用名称：`植物大战僵尸MOD版`；应用标识：`net.mnjs.pvzcsharp.mod`；版本 1.0.0（versionCode 10000）；minSdk 21 / targetSdk 36。
 - MOD 版使用独立包名，可与原版 `net.mnjs.pvzcsharp` 共存；其外部 MOD 目录为 `/sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/`。
 - 包含 arm64-v8a 与 x86_64 两套原生库；托管程序集以 `libassemblies.<abi>.blob.so`
   形式打包（.NET for Android 非 AOT 标准布局，运行时由 Mono JIT 执行）。
@@ -53,10 +53,10 @@ adb install -r DotNETPvZ_Android\bin\Release\net10.0-android\net.mnjs.pvzcsharp.
 
 | 项 | 说明 |
 | --- | --- |
-| **MOD 系统** | Android 端暂不启用：`Modding/ModLoader.cs` 在 `ANDROID` 符号下为空实现桩，游戏可正常游玩但不加载 `Mods\`。PC 端 P0 MOD 系统不受影响。 |
-| **输入法（IME）** | 官方 `MonoGame.IMEHelper.Android` 包只支持旧 monoandroid 运行时，与 net10.0-android 不兼容。工程内 `AndroidImeShim.cs` 提供了同命名空间的空实现保证编译与游玩；代价是游戏内文本编辑（作弊码输入框等）不会弹出系统键盘。 |
+| **MOD 系统** | 已启用：`Activity1.OnCreate` 先调用 `ModLoader.ConfigureAndroidModLoading(...)` 再调用 `ModLoader.LoadMods(...)`，从外部应用目录 `Mods/` 加载外置 MOD。事件型 MOD 直接可用；补丁型 MOD 走构建期 Cecil 预补丁（见 `tools\build_android_patched.ps1` 与根目录 README）。 |
+| **输入法（IME）** | 已启用：`IMEHelper/` 内为适配 `net10.0-android` 的 vendored 源码（官方 NuGet 包仅支持旧 monoandroid9.0），点击输入框时弹出系统虚拟键盘并把提交文本回传游戏；MOD 文本控件同样接收 IME/软键盘提交。 |
 | **存档路径** | 共享代码使用 `AppDomain.CurrentDomain.BaseDirectory`，Android 上对应用私有目录，读写权限正常。 |
-| **真机验证** | 当前环境无可用设备/完整模拟器镜像，适配以"构建产物完整、清单与打包校验通过"为准；首次真机运行如有问题请反馈日志（`adb logcat`）。 |
+| **真机验证** | 已在 MuMu 模拟器与 Android 16 实体手机验证完整管线构建、安装启动、MOD 加载、系统输入法弹出与主要 UI 修复；自行构建时如遇问题请附 `adb logcat`（`PVZ-MOD` / `PVZ-IME` / `DOTNET` 标签）。 |
 
 ## 迁移记录（旧 Xamarin → SDK 风格）
 

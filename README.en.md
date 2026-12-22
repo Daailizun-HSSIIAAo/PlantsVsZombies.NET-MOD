@@ -15,9 +15,9 @@ A C# / MonoGame remake of *Plants vs. Zombies* for Windows PC and Android. Built
 - **Runtime hooks**: fixed `ModHooks` plus generated `ModDynamicHooks` catalog for Android builds.
 - **`add_all` public API v2.2.0** and **`add_all_kit`** tooling: handles, builds, behavior recipes, logging, config, storage, validation and JSON content packs.
 - **Content extensions**: custom plants/projectiles/zombie archetypes/elite points, plant forms, status effects, splash/pierce/lifetime projectiles, zombie transformation, custom almanac entries and custom level entries.
-- **Data-driven content packs** (`schemaVersion: 1`) with validation, dry-run and rollback on failure.
-
-Audio facade and custom art-asset registration are intentionally not implemented yet; they are left for collaborators.
+- **Data-driven content packs** (`schemaVersion` 1/2; v2 adds `art`/`particles`/`sounds` on top of v1) with validation, dry-run and rollback on failure.
+- **Audio, custom art, particles, reanimation and expanded UI APIs** are implemented via `ModAudioApi`, `ModArtRegistry`, `ModParticleApi`, `ModReanimRegistry` and the retained `ModPanel` UI framework (see [docs/ART_FX_AUDIO_API.md](docs/ART_FX_AUDIO_API.md), [docs/UI_API.md](docs/UI_API.md), [docs/FONT_XNB_API.md](docs/FONT_XNB_API.md)).
+- **Display settings & scaling**: `DisplayManager` / `DisplaySettings` with Fit / Stretch / Crop / Integer scale modes, in-game display settings dialog and public `ModDisplayApi`.
 
 ## MOD Edition identity
 
@@ -32,7 +32,7 @@ The new package ID can coexist with the original `net.mnjs.pvzcsharp` app and ke
 
 ## Build
 
-Requirements: Windows, .NET SDK 9, PowerShell 7; for Android also `dotnet workload install android` and Android SDK. Prepare `DotNETPvZ_Android/Assets/` from `Assets.zip` first.
+Requirements: Windows, .NET SDK 10 (the Android project targets `net10.0-android`, and the `ModPrepatch` / `ModHooksGen` tools target `net9.0`), PowerShell 7; for Android also `dotnet workload install android` and Android SDK. Prepare `DotNETPvZ_Android/Assets/` from `Assets.zip` first.
 
 ```powershell
 # PC
@@ -70,16 +70,23 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "My Mod" -Depends add_a
 - [Mod custom save data API guide (Chinese)](docs/MOD_SAVE_API.md)
 - [Optional dependencies & optional API calls (Chinese)](docs/OPTIONAL_DEPENDENCIES.md)
 - [Engine service contracts (Chinese)](docs/SERVICE_CONTRACTS.md)
+- [Art / FX / audio / reanimation API (Chinese)](docs/ART_FX_AUDIO_API.md)
+- [Extended UI API (Chinese)](docs/UI_API.md)
+- [Fonts & native XNB reanimation API (Chinese)](docs/FONT_XNB_API.md)
+- [Plant status API (Chinese)](docs/PLANT_STATUS_API.md)
+- [Animation track API (Chinese)](docs/ANIM_TRACK_API.md)
+- [Level spawn API (Chinese)](docs/LEVEL_SPAWN_API.md)
+- [Resource pack API (Chinese)](docs/RESOURCE_PACK_API.md)
 - [Plant multi-form switching (Chinese)](docs/PLANT_FORM_SWITCHING.md)
 
-Official mods live under `Mods/Official` (`modMenu`, `addAll`, `addAllKit`, `extraLevels`, `elite_waves`, `cheatDebug`). Samples under `Mods/Samples` include `AddAllDemo`, `EliteFormsDemo`, `ContentPackDemo`, `OptionalApiDemo`, `SunflowerBoost`, hook examples and the 73-check `AddAllP0SelfTest`.
+Official mods live under `Mods/Official` (`modMenu`, `addAll`, `addAllKit`, `extraLevels`, `elite_waves`, `headTuner`, `cheatDebug`). Samples under `Mods/Samples` include `AddAllDemo`, `EliteFormsDemo`, `ContentPackDemo`, `ArtFxDemo`, `AnimTrackDemo`, `ArmorDemo`, `PlantZombiePlus`, `OptionalApiDemo`, `SpellUIDemo`, `SunflowerBoost`, hook examples and the 108-check `AddAllP0SelfTest`.
 
 ## Repository layout
 
 ```text
 DotNETPvZ_DX_PC/       WindowsDX desktop project
 DotNETPvZ_GL_PC/       DesktopGL desktop project
-DotNETPvZ_Android/     .NET 9 Android project
+DotNETPvZ_Android/     .NET 10 Android project
 DotNETPvZ_Shared/      Shared Lawn game logic / Sexy / Sexy.TodLib / Modding
 Mods/                  Official mods, samples, docs
 tools/                 Build, prepatch, hook generator, deploy and scaffolding scripts
@@ -99,9 +106,9 @@ LICENSE                MIT License
 
 ## Verification
 
-- PC `LAWN.exe --mod-verify`: **PASS**, 5 official runtime mods loaded by default, hot reload **5/5**. Sample sources under `Mods/Samples` remain on GitHub and are deployed only for development with `-IncludeSamples`.
-- `p0_selftest`: **PASS (73 checks)**.
-- Android MOD 1.0.0 tested on MuMu emulator and Android 16 physical phone: full prepatched pipeline; default runtime deployment loads the 5 official runtime mods.
+- PC `LAWN.exe --mod-verify`: **PASS**, 6 official runtime mods loaded by default (`modmenu`, `add_all`, `elite_waves`, `head_tuner`, `cheat_debug`, `extra_levels`), hot reload **5/5** (shared `add_all` is not hot-reloadable by design). Sample sources under `Mods/Samples` remain on GitHub and are deployed only for development with `-IncludeSamples`.
+- `p0_selftest`: **PASS (108 checks)**.
+- Android MOD 1.0.0 tested on MuMu emulator and Android 16 physical phone: full prepatched pipeline; default runtime deployment loads the 6 official runtime mods.
 
 ## Contributing
 

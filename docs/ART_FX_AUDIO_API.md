@@ -508,7 +508,7 @@ ModUIApi.SetWidgetVisible(input, false);
 - `RemoveWidget(handle)`、`SetWidgetVisible(handle, visible)`、`ClearWidgetsByOwner(ownerId)` 用于移除与批量清理；不存在/已移除的句柄返回 `false`。
 - 控件句柄是正整数；请保存 `Add*` 的返回值用于后续移除或显隐。
 
-叠加模态对话框由 `ModDialogApi` 提供，同一时间只显示一个。`OpenDialog(ModDialogSpec)` 返回正整数句柄，打开新对话框会先清除旧的叠加对话框；`ModDialogSpec` 支持 `Title`、`Width`（默认 480）、`Height`（默认 320，最小 80×70）、`Centered`（默认 `true`）、可选 `ButtonLabels`、`OnButton(int)` 与 `OnDraw(ModDialogContext)`；`CloseDialog(handle)`、`CloseAllByOwner(ownerId)` 可关闭。打开期间触摸与键盘全部由它消费：`Escape` 关闭；按钮点击后先关闭再回调 `OnButton(index)`。`OnDraw` 中的坐标是已经叠加对话框位置（`X + 16, Y + 50`）后的全局坐标，可直接调用 `ModDrawApi` 绘制自定义内容。内置按钮/文本输入使用引擎字体，当前文本输入聚焦时支持 ASCII 可打印字符、退格、Enter、Escape，中文输入法候选提交需由 MOD 通过普通控件或后续版本扩展。
+叠加模态对话框由 `ModDialogApi` 提供，同一时间只显示一个。`OpenDialog(ModDialogSpec)` 返回正整数句柄，打开新对话框会先清除旧的叠加对话框；`ModDialogSpec` 支持 `Title`、`Width`（默认 480）、`Height`（默认 320，最小 80×70）、`Centered`（默认 `true`）、可选 `ButtonLabels`、`OnButton(int)` 与 `OnDraw(ModDialogContext)`；`CloseDialog(handle)`、`CloseAllByOwner(ownerId)` 可关闭。打开期间触摸与键盘全部由它消费：`Escape` 关闭；按钮点击后先关闭再回调 `OnButton(index)`。`OnDraw` 中的坐标是已经叠加对话框位置（`X + 16, Y + 50`）后的全局坐标，可直接调用 `ModDrawApi` 绘制自定义内容。内置按钮与文本输入使用引擎字体；文本输入聚焦时同时支持键盘（ASCII 可打印字符、退格、Delete、方向键、Home/End、Enter、Escape）与宿主 IME/软键盘提交文本（`ModTextInputApi.HandleCommittedText`），并支持选区、Ctrl+A/C/X/V 剪贴板、多行内部滚动与只读/密码/最大长度约束；需要完整自绘交互时可直接使用 `ModPanel` 与 `ModUIWidgets.AddTextInput`。
 
 ### 原生对话框（ModNativeDialogApi）
 

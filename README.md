@@ -61,9 +61,9 @@
   - 子弹数据扩展：溅射、穿透、寿命、命中附加状态；
   - 僵尸变形 `TransformZombie`（保留生命百分比、重算上限、重新触发原型 OnSpawn）；
   - 图鉴：自定义植物/僵尸自动进入原版图鉴画廊，支持自定义标题/描述条目；
-  - 数据驱动内容包（schemaVersion=1、白名单配方、完整校验、dry-run、失败回滚）。
+  - 数据驱动内容包（`schemaVersion` 1/2：v2 在 v1 基础上增加 `art/particles/sounds`，白名单配方、完整校验、dry-run、失败回滚）。
 
-> **说明：** 音频门面与自定义美术资源注册暂未实现，预留给合作者；当前不新增 `ModAudioApi` 或纹理/reanim 加载 API。
+> **资源与界面门面：** 音频门面、自定义美术/粒子/音效注册、MOD 重动画（原生管线与 `art/reanim/*.json` 配方）以及扩展 UI 框架均已实现；字段、语义与示例见 [docs/ART_FX_AUDIO_API.md](docs/ART_FX_AUDIO_API.md)、[docs/UI_API.md](docs/UI_API.md)、[docs/FONT_XNB_API.md](docs/FONT_XNB_API.md)。
 
 ### 3. 关卡扩展与自定义入口
 
@@ -85,6 +85,12 @@
 | PC 版本 | `1.0.0` |
 
 独立包名可与原版 `net.mnjs.pvzcsharp` 共存，不会覆盖原版存档与外部目录。
+
+### 5. 显示适配与显示设置 API
+
+- `DisplayManager` / `DisplaySettings` / `DisplaySelfTest` 统一管理 `display_settings.json` 的分辨率、全屏、无边框与缩放策略；PC 全屏采用无边框窗口全屏（桌面分辨率）以避免鼠标坐标错位，Android 固定全屏。
+- 支持 `Fit` / `Stretch`（默认）/ `Crop` / `Integer` 四种缩放模式，全部绘制、输入逆映射与裁剪统一读取 `ScreenScales`。
+- 原版选项菜单新增原生「显示设置」对话框；MOD 可通过 `ModDisplayApi` 读写当前设置、枚举分辨率/缩放模式、订阅 `Changed` 事件并持久化。
 
 ---
 
@@ -118,7 +124,7 @@
 ### 环境要求
 
 - Windows 10/11
-- .NET SDK 9（Android 还需 `dotnet workload install android`）
+- .NET SDK 10（Android 工程目标 `net10.0-android`，另需 `dotnet workload install android`；构建工具 `ModPrepatch` / `ModHooksGen` 目标 `net9.0`）
 - Android SDK
 - PowerShell 7（`pwsh`）
 - Android 工程需要先准备 `DotNETPvZ_Android/Assets/`：从仓库根目录复制/解压 `Assets.zip` 的资产内容到该目录
@@ -141,7 +147,7 @@ dotnet build DotNETPvZ_GL_PC\DotNETPvZ_GL_PC.csproj -c Release
 pwsh -NoProfile -File tools\build_mod_samples.ps1
 ```
 
-脚本默认只构建并部署官方运行 MOD（`modmenu`、`add_all`、`elite_waves`、`extra_levels`、`cheat_debug`）到 PC/GL 输出目录；`Mods\Samples` 下的演示/示例源码仅保留在 GitHub 供参考，不进入游戏部署。开发自检时可加 `-IncludeSamples` 一并构建部署示例。脚本同时复制消费者需要的额外 DLL（如 `AddAllKit.dll`）与 JSON 数据包。
+脚本默认只构建并部署官方运行 MOD（`modmenu`、`add_all`、`elite_waves`、`head_tuner`、`cheat_debug`、`extra_levels`）到 PC/GL 输出目录；`Mods\Samples` 下的演示/示例源码仅保留在 GitHub 供参考，不进入游戏部署。开发自检时可加 `-IncludeSamples` 一并构建部署示例。脚本同时复制消费者需要的额外 DLL（如 `AddAllKit.dll`）与 JSON 数据包。
 
 MOD 自检：
 
@@ -193,6 +199,13 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 
 - [MOD 系统文档](Mods/README.md)
 - [AddAll API 介绍](docs/ADD_ALL_API.md)
+- [美术/特效/音频/重动画 API](docs/ART_FX_AUDIO_API.md)
+- [扩展 UI API](docs/UI_API.md)
+- [字体与原生 XNB 重动画 API](docs/FONT_XNB_API.md)
+- [植物状态效果 API](docs/PLANT_STATUS_API.md)
+- [动画轨道控制 API](docs/ANIM_TRACK_API.md)
+- [关卡出怪/精英类型修改 API](docs/LEVEL_SPAWN_API.md)
+- [资源包系统 API](docs/RESOURCE_PACK_API.md)
 - [精英出怪编排（elite_waves）介绍](docs/ELITE_WAVES.md)
 - [MOD 自定义数据存档 API（ModSaveApi）](docs/MOD_SAVE_API.md)
 - [可选依赖与可选 API 调用（optionalDependencies）](docs/OPTIONAL_DEPENDENCIES.md)
@@ -241,17 +254,23 @@ public static class MyMod
 | `add_all_kit` | `Mods/Official/addAllKit` | 编译期工具包/行为配方/数据包加载器 |
 | `extra_levels` | `Mods/Official/extraLevels` | 自定义关卡、原版入口扩展与自定义入口示例 |
 | `elite_waves` | `Mods/Official/elite_waves` | 精英怪出怪编排：系统1 按波次预算配平 / 系统2 随机概率，`config.json` 按关卡配置允许池 |
+| `head_tuner` | `Mods/Official/headTuner` | 动画部件可视化调节器：面板可拖动、按僵尸类型筛选部位并实时调偏移/旋转/缩放 |
 | `cheat_debug` | `Mods/Official/cheatDebug` | 作弊调试：一键通关/解锁/金币/清怪等 |
 | `add_all_demo` | `Mods/Samples/AddAllDemo` | 新增植物/子弹/僵尸/多形态完整示例 |
 | `elite_forms` | `Mods/Samples/EliteFormsDemo` | 精英怪与多形态示例 |
 | `content_pack_demo` | `Mods/Samples/ContentPackDemo` | 纯 JSON 数据包示例 |
+| `art_fx_demo` | `Mods/Samples/ArtFxDemo` | 美术/粒子特效/音效/重动画示例 |
+| `anim_track_demo` | `Mods/Samples/AnimTrackDemo` | 动画轨道控制示例 |
+| `armor_demo` | `Mods/Samples/ArmorDemo` | MOD 头饰/手持防具示例 |
+| `plant_zombie_plus` | `Mods/Samples/PlantZombiePlus` | 植物僵尸精英与自定义头部动画示例 |
 | `plant_status_demo` | `Mods/Samples/PlantStatusDemo` | 植物专属减速状态示例：霜铃花周期对同行相邻植物施加 0.5 倍速迟缓与蓝色着色 |
 | `optional_api_demo` | `Mods/Samples/OptionalApiDemo` | 可选依赖示例：`add_all` 存在时调用其共享 API，缺失时安全降级 |
 | `sunflower_boost` | `Mods/Samples/SunflowerBoost` | 向日葵产量翻倍（纯事件驱动） |
 | `custom_map_demo` | `Mods/Samples/CustomMapDemo` | 自定义地图/场景：9×6 泳池与 7×5 窄屋顶，菜单直接进入 |
+| `spell_ui_demo` | `Mods/Samples/SpellUIDemo` | 保留式 `ModPanel` 新 UI 框架示例 |
 | `seed_packet_style_demo` | `Mods/Samples/SeedPacketStyleDemo` | 种子包背景样式：图集晴空普通卡、自绘紫卡与向日葵金色卡面 |
 | `zombie_damage_log` / `prepatch_probe` / `hot_hooks_demo` / `auto_hooks_demo` | `Mods/Samples/...` | Hook 与预补丁示例 |
-| `p0_selftest` | `Mods/Samples/AddAllP0SelfTest` | 73 项 API/热重载/清理自检 |
+| `p0_selftest` | `Mods/Samples/AddAllP0SelfTest` | 108 项 API/热重载/清理自检 |
 
 ---
 
@@ -261,7 +280,7 @@ public static class MyMod
 PlantsVsZombies.NET/
 ├── DotNETPvZ_DX_PC/          WindowsDX 桌面工程
 ├── DotNETPvZ_GL_PC/          DesktopGL 桌面工程
-├── DotNETPvZ_Android/        Android（.NET 9）工程
+├── DotNETPvZ_Android/        Android（.NET 10）工程
 ├── DotNETPvZ_Shared/         三端共享游戏逻辑与原版 UI
 │   ├── Lawn/                 游戏机制、UI、对象
 │   ├── Sexy/                 资源、输入、图形与 Widget 基础设施
@@ -306,12 +325,14 @@ PlantsVsZombies.NET/
 
 ## 验证与自检
 
-- `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；默认仅加载 **5 个官方运行 MOD**（`modmenu`、`add_all`、`elite_waves`、`extra_levels`、`cheat_debug`）。开发自检可用 `-IncludeSamples` 额外部署示例。
-- `p0_selftest`：**73 项**断言，覆盖内容注册/句柄/构建器/生命周期/热重载清理、数据包校验、状态/子弹字段、图鉴条目、自定义入口等。
+- `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；默认仅加载 **6 个官方运行 MOD**（`modmenu`、`add_all`、`elite_waves`、`head_tuner`、`cheat_debug`、`extra_levels`）。开发自检可用 `-IncludeSamples` 额外部署示例。
+- `p0_selftest`：**108 项**断言，覆盖内容注册/句柄/构建器/生命周期/热重载清理、数据包校验、状态/子弹字段、图鉴条目、自定义入口等。
 - `--mod-verify` 内置「MOD 自定义存档自检」：**21 项**断言，覆盖存档段往返、全部实体类型、8 个 mMod* 字段还原、开放读取/写入隔离、64KB/256KB/1MB 上限、坏段降级、nextId 修复、卸载清理与 `LevelLoaded` 事件。
 - `--mod-verify` 内置「引擎服务契约自检」：覆盖 Typed 服务接口、委托操作、版本/优先级择优、Owner 覆盖与卸载清理。
 - `--mod-verify` 内置「关卡名/僵尸着色自检」：4 项，覆盖自定义关卡 HUD 名称查询、自定义冒险主界面 `6-1…6-10 → 7-1…` 逢十进一编号、僵尸原型着色的应用/清除与读档重套。
-- `--mod-verify` 内置「植物状态效果 API 自检」：**35 项**断言，覆盖僵尸/植物双实体目标过滤、植物 DoT 与治疗封顶、作用速率 0/0.5/2、最强减伤与 DoT 穿透、事件隔离、着色幂等还原、死亡兜底、owner 清理与视图透传；既有僵尸减速/DoT/冰冻/着色路径同步回归。
+- `--mod-verify` 内置「植物状态效果 API 自检」：**37 项**断言，覆盖僵尸/植物双实体目标过滤、植物 DoT 与治疗封顶、作用速率 0/0.5/2、最强减伤与 DoT 穿透、事件隔离、着色幂等还原、死亡兜底、owner 清理与视图透传；既有僵尸减速/DoT/冰冻/着色路径同步回归。
+- `--mod-verify` 内置「显示设置/自由缩放自检」：85 项断言，覆盖 Fit/Stretch/Crop/Integer 缩放与逆映射、裁剪矩阵、JSON 容错、分辨率筛选与事件隔离。
+- `--mod-verify` 内置「扩展 UI 自检」：41 项断言，覆盖主题、面板锚点/拖动/缓存、模态拦截、自绘控件指针与键盘、拖拽、数据列表分页/筛选/排序、文本选区/剪贴板/IME、富文本、关键帧、多边形裁剪、生命周期与 owner 清理。
 - `--mod-verify` 内置「动画轨道控制 API 自检」：**30 项**断言，覆盖轨道/渲染组查询、单轨与前缀显隐、ShowOnlyTrack、图像覆写缺失降级、颜色与播放控制、定义级 `ModTrackRule`、僵尸/植物施加、读档重施加、附件挂接/脱离与卸载保持；用法见 [docs/ANIM_TRACK_API.md](docs/ANIM_TRACK_API.md)。
 - `anim_track_demo` 示例见 `Mods/Samples/AnimTrackDemo`（仅 GitHub 源码，默认不部署）。
 - **`plant_zombie_plus`（植物僵尸加强）示例**见 [Mods/Samples/PlantZombiePlus/README.md](Mods/Samples/PlantZombiePlus/README.md)：纯公开 API 为全部植物僵尸新增铁门(1点)/铁桶(2点)/铁门铁桶(4点)精英，新增六种可发射子弹的植物僵尸（原版僵尸身体 + 对应原版植物头部重动画附件）；图鉴精英默认隐藏、新僵尸默认显示，示例新增僵尸显式隐藏。

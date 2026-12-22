@@ -207,11 +207,11 @@ AddAll.Content.Projectile("my_mod.lob_bomb").Name("抛射炸弹").Damage(60).Fro
     .Register();
 ```
 
-自定义原生自检 **7 passed**：僵尸阵营自动瞄准左侧最近植物、偏移/初速度/重力、前 10 tick 上升抛物线且 posZ 变负、初始旋转与角速度、无目标兜底距离、植物阵营自动瞄准右侧最近存活僵尸、Lob 初始化早于 `Behaviour.OnInitialize`、定义字段。
+自定义原生自检 **14 passed**（「自定义子弹抛射行为自检」）：僵尸阵营自动瞄准左侧最近植物、偏移/初速度/重力、前 10 tick 上升抛物线且 posZ 变负、初始旋转与角速度、无目标兜底距离、植物阵营自动瞄准右侧最近存活僵尸、Lob 初始化早于 `Behaviour.OnInitialize`、定义字段。
 
 **自定义子弹外观（VisualType）：** `ModProjectileDefinition.VisualType` 支持原版对应子弹图像：`0` 豌豆、`1` 冰豌豆、`2` 卷心菜、`3` 西瓜、`5` 冰西瓜、`7` 星星、`8` 仙人掌刺、`9` 篮球、`10` 玉米粒、`12` 黄油；不再只显示豌豆/冰豌豆。`TintR/G/B=255` 时保持原图本色。
 
-**行标记开关（`ModProjectileDefinition.IgnoreZombieRow`，默认 `false`）：** 原版与自定义子弹命中僵尸时沿用发射时写入的 `Projectile.mRow`，只判定 `zombie.mRow == projectile.mRow` 的本行僵尸（Boss 除外），即使弹体当前像素坐标与另一行僵尸矩形重叠也不会命中。将该字段设为 `true` 后，下列僵尸碰撞全部不再读取发射行标记，只看当前弹体矩形 `GetProjectileRect()` 与所有僵尸当前矩形 `GetZombieRect()` 的坐标重叠（仍保留受伤资格、星星/潜水等特殊规则、高地对伤害范围的过滤等非行判定）：直接命中 `FindCollisionTarget()`、僵尸豌豆的心灵控制僵尸目标 `FindCollisionMindControlledTarget()`、溅射 `IsZombieHitBySplash()`（不再限制与弹体行相差 ≤1，也不限制火焰球必须同行）。适合斜向、曲线、传送、换行或逐帧自定义轨迹子弹。AddAll 对应 `.IgnoreZombieRow(true)`；未设置时完全保持原版只打本行行为。该开关控制的是**命中僵尸**；僵尸阵营子弹命中植物仍按植物行逻辑。引擎 `ModProjectileLobSelfTest` 扩为 **13 passed**，包含默认同行限制与开启后跨行坐标命中、溅射、心灵控制目标回归断言。
+**行标记开关（`ModProjectileDefinition.IgnoreZombieRow`，默认 `false`）：** 原版与自定义子弹命中僵尸时沿用发射时写入的 `Projectile.mRow`，只判定 `zombie.mRow == projectile.mRow` 的本行僵尸（Boss 除外），即使弹体当前像素坐标与另一行僵尸矩形重叠也不会命中。将该字段设为 `true` 后，下列僵尸碰撞全部不再读取发射行标记，只看当前弹体矩形 `GetProjectileRect()` 与所有僵尸当前矩形 `GetZombieRect()` 的坐标重叠（仍保留受伤资格、星星/潜水等特殊规则、高地对伤害范围的过滤等非行判定）：直接命中 `FindCollisionTarget()`、僵尸豌豆的心灵控制僵尸目标 `FindCollisionMindControlledTarget()`、溅射 `IsZombieHitBySplash()`（不再限制与弹体行相差 ≤1，也不限制火焰球必须同行）。适合斜向、曲线、传送、换行或逐帧自定义轨迹子弹。AddAll 对应 `.IgnoreZombieRow(true)`；未设置时完全保持原版只打本行行为。该开关控制的是**命中僵尸**；僵尸阵营子弹命中植物仍按植物行逻辑。引擎 `ModProjectileLobSelfTest` 扩为 **14 passed**，包含默认同行限制与开启后跨行坐标命中、溅射、心灵控制目标回归断言。
 
 **自定义子弹图像（`VisualArtId`）：** `ModProjectileDefinition.VisualArtId` 可填本 MOD 注册的美术 Id（`ModArtRegistry.RegisterArt` 的 PNG/JPEG 图集，或原版 `IMAGE_*`/资源包图像）。非空且能解析时优先于 `VisualType`；解析失败自动回退 `VisualType`。`VisualFrameCount` 指定横向帧列数（默认1，最多256），`VisualFrameTicks` 指定每帧持续 tick（默认1），即可播放逐帧动画。AddAll：`.CustomImage("my_mod.shot_art", frameCount: 4, frameTicks: 4)`。
 
@@ -313,7 +313,7 @@ def.TrackRules = new List<ModTrackRule>
 
 **投手抛物线命中矮植株：** 僵尸阵营 `FromZombie=true && Lobbed=true` 的抛物线子弹在下降阶段允许命中矮植株/贴地植物（小喷菇、海蘑菇、阳光菇、土豆雷、地刺、地刺王、睡莲、墓碑吞噬者、花盆等）；僵尸平直飞行的普通/自定义子弹仍按原版规则从它们上方飞过。
 
-**投手命中伤害与溅射状态：** 自定义抛物线子弹落地时以 `ModProjectileDefinition.Damage` 为主目标伤害（至少1），并走 `DispatchProjectilePlantHit` 与僵尸子弹命中统计；`SplashRadius/SplashDamage` 以直接命中植物为中心对称生效：同排左右两侧及上下相邻一行、水平距离在半径内的存活植物都会立即受到溅射伤害，并立即施加配置的 `PlantChillTicks`（冰冻状态）或 `PlantButterTicks`（黄油定身）状态；不再只影响某一侧或延迟到后续 tick。引擎自检 `ModProjectileLobSelfTest` 扩为 **10 passed**，含西瓜/冰西瓜对主目标左右两侧邻格同时造成26溅射伤害、冰西瓜同时对三株植物立即施加 `pvz:core.plant_chill` 的回归断言。
+**投手命中伤害与溅射状态：** 自定义抛物线子弹落地时以 `ModProjectileDefinition.Damage` 为主目标伤害（至少1），并走 `DispatchProjectilePlantHit` 与僵尸子弹命中统计；`SplashRadius/SplashDamage` 以直接命中植物为中心对称生效：同排左右两侧及上下相邻一行、水平距离在半径内的存活植物都会立即受到溅射伤害，并立即施加配置的 `PlantChillTicks`（冰冻状态）或 `PlantButterTicks`（黄油定身）状态；不再只影响某一侧或延迟到后续 tick。引擎自检 `ModProjectileLobSelfTest` 扩为 **14 passed**，含西瓜/冰西瓜对主目标左右两侧邻格同时造成26溅射伤害、冰西瓜同时对三株植物立即施加 `pvz:core.plant_chill` 的回归断言。
 
 **统一植物伤害与致命一击：** 僵尸子弹（平直/抛物线/溅射）、僵尸啃咬（`Zombie.EatPlant` 的两次 `TICKS_BETWEEN_EATS`）、植物状态 DoT 全部走 `ModPlantDamageApi.Apply`。植物生命扣到 **0** 也视为死亡：`Plant.Update` 改为 `mPlantHealth <= 0` 时调用 `Die()`，植物状态抑制/无更新次数时 `BeforePlantUpdate` 对 `<=0` 强制给1次更新兜底，修复子弹恰好把植物血量扣到0时卡住不死的问题；僵尸啃咬在同一统一入口后按其原逻辑立即判定击杀。
 
@@ -321,4 +321,4 @@ def.TrackRules = new List<ModTrackRule>
 
 **玉米投手原版挂件双层轨道：** `REANIM_KERNELPULT` 同时含 `Cornpult_kernal` 与 `Cornpult_butter` 轨道；Attach 后须默认隐藏 `Cornpult_butter`（示例通过 `TrackRules` 的 `TrackPrefix="Cornpult_butter", Hide=true`）。`ModEntityAnimationApi.SetAttachmentTrackPrefixRenderGroup(entity,parentTrack,prefix,renderGroup)` 可只切换挂件层：本次攻击投玉米粒时显示 `Cornpult_kernal` 隐藏 `Cornpult_butter`，抽中黄油时反过来显示黄油层，投出后恢复玉米粒层。示例玉米投手僵尸每次攻击 1/4 概率改用黄油子弹（`VisualType=12, Damage=40, PlantButterTicks=400, Lobbed=true`），否则仍为玉米粒子弹（`VisualType=10, Damage=20`）。
 
-「自定义子弹抛射行为自检」：**7 passed**（范围见上节）。原版式抛物线物理与落地/碰撞/格子高度使用引擎 `UpdateLobMotion()` 真实路径；自动瞄准与旋转仅为初始化覆盖，无窗口环境未对真实关卡渲染逐帧目测。
+「自定义子弹抛射行为自检」：**14 passed**（范围见上节）。原版式抛物线物理与落地/碰撞/格子高度使用引擎 `UpdateLobMotion()` 真实路径；自动瞄准与旋转仅为初始化覆盖，无窗口环境未对真实关卡渲染逐帧目测。

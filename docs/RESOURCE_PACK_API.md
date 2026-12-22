@@ -106,4 +106,4 @@ ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winnerPackId, 
 
 ## 自检
 
-`LAWN.exe --mod-verify` 新增「资源包系统自检」**18 passed**：目录与 zip 发现、大小写不敏感逻辑 Id、优先级热切换/持久化、冲突候选链、路径逃逸拒绝、MOD 重动画替换、MOD 字体 TTF 替换+字号、原版重动画类型映射、内置/Yahei 字体映射、Foley 选中采样 `SOUND_*` 精确映射/`FOLEY_*` 别名兜底/重排后优先级热跟随、资源包原始 `.reanim` 与 `.reanim.compiled` 复合后缀解析；测试结束恢复原环境根目录。另有「原生 reanim / reanim.compiled 格式自检」**19 passed**（含真实原版数据的重复轨道名/超过100轨道回归）。
+`LAWN.exe --mod-verify` 新增「资源包系统自检」**19 passed**：目录与 zip 发现、大小写不敏感逻辑 Id、优先级热切换/持久化、冲突候选链、路径逃逸拒绝、MOD 重动画替换、MOD 字体 TTF 替换+字号、原版重动画类型映射、内置/Yahei 字体映射、Foley 选中采样 `SOUND_*` 精确映射/`FOLEY_*` 别名兜底/重排后优先级热跟随、资源包原始 `.reanim` 与 `.reanim.compiled` 复合后缀解析；测试结束恢复原环境根目录。另有「原生 reanim / reanim.compiled 格式自检」**19 passed**（含真实原版数据的重复轨道名/超过100轨道回归）。
