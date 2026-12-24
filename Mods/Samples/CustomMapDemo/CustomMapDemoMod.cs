@@ -2,6 +2,7 @@
 // 自定义地图注册表示例（只使用公开 API）
 //   · lantern_pool：9 列 × 6 行，草坪/泳池/草坪各两行，使用原生泳池主题背景。
 //   · roof_garden：7 列 × 5 行，全屋顶格，使用原生屋顶主题背景（仅前 7 列可操作）。
+//   · slope_garden：9 列 × 5 行草地，显式提供每列垂直偏移形成左低右高的缓坡。
 // 地图自动附带一个隐藏的空白关卡；玩家从 MOD 菜单进入，不需要再手写关卡。
 // ============================================================================
 using Lawn;
@@ -13,9 +14,11 @@ namespace CustomMapDemo
 	{
 		private const string PoolMapId = "lantern_pool";
 		private const string RoofMapId = "roof_garden";
+		private const string SlopeMapId = "slope_garden";
 		private static bool sLoaded;
 		private static string sRegisteredPoolId;
 		private static string sRegisteredRoofId;
+		private static string sRegisteredSlopeId;
 
 		public static void OnModLoaded(ModInfo theInfo)
 		{
@@ -47,8 +50,22 @@ namespace CustomMapDemo
 			});
 			sRegisteredRoofId = roof.Id;
 
+			// 显式坡度：每列偏移（设计像素，正数向下），左侧列下沉形成缓坡；植物/僵尸/命中会自动跟随。
+			ModMapDefinition slope = ModMapRegistry.Register(new ModMapDefinition
+			{
+				Id = SlopeMapId,
+				Name = "自定义地图·缓坡草坪（9×5）",
+				Backdrop = ModMapBackdrop.Day,
+				Columns = 9,
+				Rows = 5,
+				Slope = ModMapSlope.FromColumns(9, 5, new int[] { 40, 30, 20, 10, 0, 0, 0, 0, 0 }),
+				OnReady = delegate(object board) { }
+			});
+			sRegisteredSlopeId = slope.Id;
+
 			ModMenuRegistry.RegisterItem("custom_map_demo.pool", "自定义地图·标准泳池（9×6）", delegate { ModMapRegistry.Launch(PoolMapId); }, ModMenuScope.Menu);
 			ModMenuRegistry.RegisterItem("custom_map_demo.roof", "自定义地图·窄屋顶（7×5）", delegate { ModMapRegistry.Launch(RoofMapId); }, ModMenuScope.Menu);
+			ModMenuRegistry.RegisterItem("custom_map_demo.slope", "自定义地图·缓坡草坪（9×5）", delegate { ModMapRegistry.Launch(SlopeMapId); }, ModMenuScope.Menu);
 		}
 
 		public static void OnModUnloading(ModInfo theInfo)
@@ -57,6 +74,7 @@ namespace CustomMapDemo
 			sLoaded = false;
 			sRegisteredPoolId = null;
 			sRegisteredRoofId = null;
+			sRegisteredSlopeId = null;
 		}
 
 		private static ModMapCellType[] BuildPoolCells(int columns, int rows)

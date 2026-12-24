@@ -1870,6 +1870,8 @@ namespace Lawn
             }
             // MOD 事件总线：每逻辑帧一次（加载屏期间不触发）
             Lawn.Modding.ModEvents.RaiseUpdateFrame(this.mUpdateCount);
+            // 种子包动画快照头像：在逻辑帧（绘制批次之外）分批把植物动画渲染成卡面贴图
+            try { Lawn.Modding.ModSeedPacketStyleRegistry.ProcessPendingSnapshots(); } catch { }
             if (Lawn.Modding.ModMenuRegistry.ConsumeOpenRequest())
             {
                 this.DoModMenu();

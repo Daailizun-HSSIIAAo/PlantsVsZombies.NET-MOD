@@ -50,6 +50,9 @@ namespace Lawn.Modding
 
 	public static class ModPlantDamageApi
 	{
+		[ThreadStatic] private static bool tDispatching;
+		/// <summary>当前线程是否正在派发 PlantTakingDamage（期间框架可延迟结算嵌套伤害，避免重入放大）。</summary>
+		public static bool IsInEvent { get { return tDispatching; } }
 		/// <summary>任意植物将受到伤害前触发；可修改 ctx.Amount / ctx.Cancel()。逐订阅者异常隔离。</summary>
 		private static readonly ModOwnedEvent<Action<ModPlantDamageContext>> sTakingDamage = new ModOwnedEvent<Action<ModPlantDamageContext>>();
 		public static event Action<ModPlantDamageContext> PlantTakingDamage
@@ -90,11 +93,13 @@ namespace Lawn.Modding
 			var list = sTakingDamage.SnapshotOwned();
 			if (list.Length > 0)
 			{
+				bool prevDispatching = tDispatching; tDispatching = true;
 				for (int i = 0; i < list.Length; i++)
 				{
 					try { using (ModContext.Activate(new ModOwner(list[i].Value, list[i].Value, null))) list[i].Key(ctx); }
 					catch (Exception ex) { ModDiagnostics.Log("PlantDamage.Event", ex.GetType().Name + ": " + ex.Message); }
 				}
+				tDispatching = prevDispatching;
 			}
 			if (ctx.Cancelled || ctx.Amount <= 0) return 0;
 			// 植物状态减伤：在事件派发之后应用（订阅者仍可 Cancel/改 Amount）；DoT/StatusEffect 穿透减伤，多状态取最强不乘算。

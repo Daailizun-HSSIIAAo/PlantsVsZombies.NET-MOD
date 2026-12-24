@@ -763,9 +763,21 @@ namespace Lawn
 				this.mPosY += num;
 				this.mPosZ -= num;
 			}
+			// 直射子弹（植物/僵尸/自定义）沿下坡自动下降：地形下降（地面 Y 增大）时跟随地面，保持离地高度；
+			// 上坡时不抬升，继续水平飞行并由坡度碰撞判定（沿用屋顶设定）在碰到坡度时消失。
+			float straightSlopeDelta = ModProjectileSlopeRules.ComputeFollowDelta(this.mMotionType, num);
+			if (straightSlopeDelta != 0f)
+			{
+				this.mPosY += straightSlopeDelta;
+			}
 			this.mShadowY += num;
 			this.mX = (int)this.mPosX;
 			this.mY = (int)(this.mPosY + this.mPosZ);
+			if (ModProjectileSlopeRules.ShouldHitSlope(this.mMotionType, this.mProjectileType, this.mShadowY - this.mPosY, Lawn.Modding.ModMapSlopeApi.HasSlope(this.mBoard), num))
+			{
+				this.DoImpact(null);
+				return;
+			}
 		}
 
 		
@@ -1732,5 +1744,54 @@ namespace Lawn
 
 		
 		private static Stack<Projectile> unusedObjects = new Stack<Projectile>(200);
+	}
+
+	/// <summary>
+	/// 直射子弹与地图坡度的交互规则（纯函数，便于自检）：
+	/// * 下坡：子弹跟随地面下降，避免悬浮甚至高过碰撞判定线；
+	/// * 上坡：不抬升，沿用原版屋顶的离地高度阈值，在碰坡时消失。
+	/// </summary>
+	internal static class ModProjectileSlopeRules
+	{
+		/// <summary>沿用原版屋顶/直射子弹撞坡的相对高度阈值（影子线 - 子弹 Y）。</summary>
+		internal const float StraightSlopeHitRelativeHeight = 28f;
+
+		/// <summary>水平直射运动：普通直射、反向直射（僵尸豌豆/双发后向）与短程直射孢子。</summary>
+		internal static bool IsStraightSlopeFollower(ProjectileMotion theMotion)
+		{
+			return theMotion == ProjectileMotion.MOTION_STRAIGHT
+				|| theMotion == ProjectileMotion.MOTION_BACKWARDS
+				|| theMotion == ProjectileMotion.MOTION_PUFF;
+		}
+
+		/// <summary>直射子弹随坡度下降的垂直位移：地面下降（groundDelta &gt; 0，Y 向下增大）才跟随；上坡返回 0。</summary>
+		internal static float ComputeFollowDelta(ProjectileMotion theMotion, float theGroundDelta)
+		{
+			return IsStraightSlopeFollower(theMotion) && theGroundDelta > 0f ? theGroundDelta : 0f;
+		}
+
+		/// <summary>原版 CheckForHighGround 已按各自阈值处理的子弹类型（不重复走通用坡度撞坡阈值）。</summary>
+		internal static bool HasLegacyHighGroundThreshold(ProjectileType theType)
+		{
+			return theType == ProjectileType.PROJECTILE_PEA
+				|| theType == ProjectileType.PROJECTILE_SNOWPEA
+				|| theType == ProjectileType.PROJECTILE_FIREBALL
+				|| theType == ProjectileType.PROJECTILE_SPIKE
+				|| theType == ProjectileType.PROJECTILE_COBBIG
+				|| theType == ProjectileType.PROJECTILE_PUFF
+				|| theType == ProjectileType.PROJECTILE_STAR;
+		}
+
+		/// <summary>
+		/// 通用直射子弹撞坡判定（覆盖僵尸豌豆、心灵控制豌豆与自定义直射子弹）：
+		/// 仅在存在坡度且本次前进方向地面抬升（groundDelta &lt; 0）且离地高度低于屋顶阈值时触发。
+		/// </summary>
+		internal static bool ShouldHitSlope(ProjectileMotion theMotion, ProjectileType theType, float theRelativeHeight, bool theHasSlope, float theGroundDelta)
+		{
+			if (!theHasSlope || theGroundDelta >= 0f) return false;
+			if (!IsStraightSlopeFollower(theMotion)) return false;
+			if (HasLegacyHighGroundThreshold(theType)) return false;
+			return theRelativeHeight < StraightSlopeHitRelativeHeight;
+		}
 	}
 }

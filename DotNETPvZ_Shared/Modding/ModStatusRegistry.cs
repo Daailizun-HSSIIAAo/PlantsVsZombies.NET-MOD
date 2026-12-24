@@ -3,7 +3,7 @@
 // 数据定义 + 运行实例 + 统一 tick 管线。支持持续时间、Refresh/Extend/Stack、
 // 速度倍率（僵尸=移动速度，植物=作用速率/抑制/加速）、周期伤害、治疗、
 // 减伤、原版冰冻兼容、临时着色。状态由 MOD 注册具体内容，不内置具体毒/火/治疗。
-// 状态为对局内临时效果，不写入原版存档。
+// 状态随 MOD 存档段持久化（PersistAcrossSave，默认 true，含引擎内置黄油/冰冻）；不写入原版 Board 存档格式。
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -57,12 +57,54 @@ namespace Lawn.Modding
 		public int HealPerTick;
 		/// <summary>植物专属：减伤比例 0..1（非 StatusEffect 伤害按最强值减免；DoT 穿透减伤）。</summary>
 		public float DamageReduction;
+		/// <summary>
+		/// 是否随棋盘存档保存/还原（默认 true：MOD 自定义状态自动进入存档，符合 2026-12-23 存档需求）。
+		/// 引擎内置黄油/冰冻同样默认持久化：局中退出续玩时实体按存档还原，状态剩余时间随之还原（2026-12-24 起）。
+		/// 只想作为纯对局内临时效果的状态（MOD 自定义）可显式设为 false。
+		/// 持久化只保存状态 Id/剩余 tick/层数/周期计数，不保存 Definition 引用或任意委托。
+		/// </summary>
+		public bool PersistAcrossSave = true;
+		/// <summary>可选公式化数值：非空时代替固定 DamagePerTick（返回值向下取整 * 层数，在周期结算时求值；可使用 stacks/remainingTicks/durationTicks/target.* 等变量）。</summary>
+		public Func<ModStatusContext, float> DamagePerTickResolver;
+		public Func<ModStatusContext, float> HealPerTickResolver;
+		/// <summary>可选公式化作用速率倍率；非空时取代 SpeedMultiplier，每 tick 动态求值。</summary>
+		public Func<ModStatusContext, float> SpeedMultiplierResolver;
+		/// <summary>施加成功钩子（JSON on_apply effectGraph 由此触发）。</summary>
+		public Action<ModStatusContext> OnApplyHook;
+		/// <summary>自然到期钩子（JSON on_expire effectGraph 由此触发）。</summary>
+		public Action<ModStatusContext> OnExpireHook;
+		/// <summary>被驱散/手动移除钩子（JSON on_remove effectGraph 可选）。</summary>
+		public Action<ModStatusContext> OnRemoveHook;
 	}
 
 	public sealed class ModStatusInstance
 	{
 		public string StatusId;
 		public ModStatusDefinition Definition;
+		public int RemainingTicks;
+		public int Stacks;
+		public int NextTickIn;
+	}
+
+	/// <summary>状态公式与生命周期钩子上下文：状态定义/实例、实体、棋盘、层数与剩余时长。</summary>
+	public sealed class ModStatusContext
+	{
+		public ModStatusDefinition Definition;
+		public ModStatusInstance Instance;
+		public object Entity;
+		public object Board;
+		public bool IsPlant;
+		public string StatusId { get { return this.Definition != null ? this.Definition.Id : (this.Instance != null ? this.Instance.StatusId : string.Empty); } }
+		public int Stacks { get { return this.Instance != null ? this.Instance.Stacks : 0; } }
+		public int RemainingTicks { get { return this.Instance != null ? this.Instance.RemainingTicks : 0; } }
+		public int DurationTicks { get { return this.Definition != null ? this.Definition.DurationTicks : 0; } }
+	}
+
+	/// <summary>存档中的单条活跃状态（按实体 ModSaveId + 命名空间状态 Id 定位；只保存声明为持久化的状态）。</summary>
+	internal sealed class ModStatusSavedState
+	{
+		public int EntityId;
+		public string StatusId = string.Empty;
 		public int RemainingTicks;
 		public int Stacks;
 		public int NextTickIn;
@@ -111,6 +153,55 @@ namespace Lawn.Modding
 				TintR = 140, TintG = 205, TintB = 255
 			};
 		}
+		private static ModStatusContext MakeContext(ModStatusDefinition def, ModStatusInstance inst, object theEntity)
+		{
+			object board = null;
+			try { Zombie z = theEntity as Zombie; if (z != null) board = z.mBoard; else { Plant p = theEntity as Plant; if (p != null) board = p.mBoard; } } catch { }
+			return new ModStatusContext { Definition = def, Instance = inst, Entity = theEntity, Board = board, IsPlant = theEntity is Plant };
+		}
+		private static void InvokeStatusHook(Action<ModStatusContext> hook, ModStatusDefinition def, ModStatusInstance inst, object entity, string hookName)
+		{
+			if (hook == null) return;
+			try { hook(MakeContext(def, inst, entity)); }
+			catch (Exception ex) { Console.WriteLine("[mod_status] " + hookName + " 钩子异常(" + (def != null ? def.Id : "?") + "): " + ex.Message); }
+		}
+		private static float ResolveStatusDamage(ModStatusDefinition def, ModStatusInstance inst, object entity)
+		{
+			if (def == null || inst == null) return 0f;
+			try { return def.DamagePerTickResolver != null ? Math.Max(0f, def.DamagePerTickResolver(MakeContext(def, inst, entity))) : Math.Max(0, def.DamagePerTick); }
+			catch (Exception ex) { Console.WriteLine("[mod_status] DamagePerTickResolver 异常(" + def.Id + "): " + ex.Message); return 0f; }
+		}
+		private static float ResolveStatusHeal(ModStatusDefinition def, ModStatusInstance inst, object entity)
+		{
+			if (def == null || inst == null) return 0f;
+			try { return def.HealPerTickResolver != null ? Math.Max(0f, def.HealPerTickResolver(MakeContext(def, inst, entity))) : Math.Max(0, def.HealPerTick); }
+			catch (Exception ex) { Console.WriteLine("[mod_status] HealPerTickResolver 异常(" + def.Id + "): " + ex.Message); return 0f; }
+		}
+		private static float ResolveStatusSpeed(ModStatusDefinition def, ModStatusInstance inst, object entity)
+		{
+			if (def == null || inst == null) return 1f;
+			try { float v = def.SpeedMultiplierResolver != null ? def.SpeedMultiplierResolver(MakeContext(def, inst, entity)) : def.SpeedMultiplier; return float.IsNaN(v) || float.IsInfinity(v) ? 0f : Math.Max(0f, v); }
+			catch (Exception ex) { Console.WriteLine("[mod_status] SpeedMultiplierResolver 异常(" + def.Id + "): " + ex.Message); return 1f; }
+		}
+
+		/// <summary>读档时按 Id 重建动态减速变体（pvz:core.plant_chill_&lt;千分率&gt;）：变体定义在首次施加时才创建，
+		/// 新会话读档若尚未创建会丢状态；这里按 Id 还原倍率重建，保证存档保真。</summary>
+		private static ModStatusDefinition TryCreateCoreChillVariant(string theId)
+		{
+			const string prefix = "pvz:core.plant_chill_";
+			if (theId == null || !theId.StartsWith(prefix, StringComparison.Ordinal)) return null;
+			int permille;
+			if (!int.TryParse(theId.Substring(prefix.Length), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out permille)) return null;
+			if (permille <= 0 || permille >= 1000) return null;
+			lock (sLock)
+			{
+				ModStatusDefinition existing;
+				if (sDefs.TryGetValue(theId, out existing) && existing != null && existing.IsActive) return existing;
+				ModStatusDefinition variant = CreatePlantChillDefinition(theId, permille / 1000f);
+				sDefs[theId] = variant;
+				return variant;
+			}
+		}
 
 		/// <summary>
 		/// 对植物施加内置冰冻减速状态（带冰蓝着色、按速度倍率降低 Plant.Update 频率）。ticks&lt;=0 使用默认300；倍率0.5使用标准状态 Id，其它倍率创建/复用对应内置变体。
@@ -152,7 +243,7 @@ namespace Lawn.Modding
 			if (theDef.DamagePerTick < 0) throw new ArgumentException("状态 DamagePerTick 不能为负");
 			if (theDef.HealPerTick < 0) throw new ArgumentException("状态 HealPerTick 不能为负");
 			if (float.IsNaN(theDef.DamageReduction) || float.IsInfinity(theDef.DamageReduction) || theDef.DamageReduction < 0f || theDef.DamageReduction > 1f) throw new ArgumentException("状态 DamageReduction 必须在 0..1 之间且有限");
-			if ((theDef.DamagePerTick > 0 || theDef.HealPerTick > 0) && theDef.TickIntervalTicks <= 0) theDef.TickIntervalTicks = 50;
+			if ((theDef.DamagePerTick > 0 || theDef.HealPerTick > 0 || theDef.DamagePerTickResolver != null || theDef.HealPerTickResolver != null) && theDef.TickIntervalTicks <= 0) theDef.TickIntervalTicks = 50;
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			lock (sLock)
 			{
@@ -290,6 +381,7 @@ namespace Lawn.Modding
 				}
 			}
 			ModStatusEvents.RaiseApplied(theEntity, def.Id, inst.Stacks, theSource);
+			InvokeStatusHook(def.OnApplyHook, def, inst, theEntity, "OnApply");
 			return true;
 		}
 
@@ -303,7 +395,9 @@ namespace Lawn.Modding
 			{
 				if (string.Equals(rt.Active[i].StatusId, theStatusId, StringComparison.OrdinalIgnoreCase))
 				{
-					removedIds.Add(rt.Active[i].StatusId);
+					ModStatusInstance removedInst = rt.Active[i];
+					removedIds.Add(removedInst.StatusId);
+					InvokeStatusHook(removedInst.Definition != null ? removedInst.Definition.OnRemoveHook : null, removedInst.Definition, removedInst, theEntity, "OnRemove");
 					rt.Active.RemoveAt(i);
 				}
 			}
@@ -346,7 +440,9 @@ namespace Lawn.Modding
 		{
 			Runtime rt; bool isPlant;
 			if (theEntity == null || !TryResolveExisting(theEntity, out rt, out isPlant)) return;
-			string[] removedIds = rt.Active.Select(i => i.StatusId).ToArray();
+			ModStatusInstance[] removedInstances = rt.Active.ToArray();
+			string[] removedIds = removedInstances.Select(i => i.StatusId).ToArray();
+			foreach (ModStatusInstance removed in removedInstances) InvokeStatusHook(removed.Definition != null ? removed.Definition.OnRemoveHook : null, removed.Definition, removed, theEntity, "OnRemove");
 			rt.Active.Clear(); rt.SpeedCredit = 0; ResetTint(theEntity, rt, isPlant);
 			for (int i = 0; i < removedIds.Length; i++) ModStatusEvents.RaiseRemoved(theEntity, removedIds[i]);
 		}
@@ -410,26 +506,27 @@ namespace Lawn.Modding
 			{
 				ModStatusInstance inst = rt.Active[i];
 				ModStatusDefinition def = inst.Definition;
-				if (def == null || !def.IsActive) { rt.Active.RemoveAt(i); ModStatusEvents.RaiseRemoved(theZombie, inst.StatusId); continue; }
+				if (def == null || !def.IsActive) { if (def != null) InvokeStatusHook(def.OnRemoveHook, def, inst, theZombie, "OnRemove"); rt.Active.RemoveAt(i); ModStatusEvents.RaiseRemoved(theZombie, inst.StatusId); continue; }
 				inst.RemainingTicks--;
-				if ((def.DamagePerTick > 0 || def.HealPerTick > 0) && inst.Stacks > 0)
+				if ((def.DamagePerTick > 0 || def.HealPerTick > 0 || def.DamagePerTickResolver != null || def.HealPerTickResolver != null) && inst.Stacks > 0)
 				{
 					inst.NextTickIn--;
 					if (inst.NextTickIn <= 0)
 					{
 						inst.NextTickIn = Math.Max(1, def.TickIntervalTicks);
-						if (def.DamagePerTick > 0) ModZombieDamageApi.Damage(theZombie, def.DamagePerTick * inst.Stacks, ModZombieDamageKind.StatusEffect, def.Id, 0U);
-						if (def.HealPerTick > 0 && !theZombie.mDead)
+						int dmgPerTick = (int)Math.Round(ResolveStatusDamage(def, inst, theZombie)); int healPerTick = (int)Math.Round(ResolveStatusHeal(def, inst, theZombie));
+						if (dmgPerTick > 0) ModZombieDamageApi.Damage(theZombie, dmgPerTick * inst.Stacks, ModZombieDamageKind.StatusEffect, def.Id, 0U);
+						if (healPerTick > 0 && !theZombie.mDead)
 						{
 							int max = Math.Max(0, theZombie.mBodyMaxHealth);
-							if (theZombie.mBodyHealth < max) theZombie.mBodyHealth = Math.Min(max, theZombie.mBodyHealth + def.HealPerTick * inst.Stacks);
+							if (theZombie.mBodyHealth < max) theZombie.mBodyHealth = Math.Min(max, theZombie.mBodyHealth + healPerTick * inst.Stacks);
 						}
 						if (theZombie.mDead || theZombie.IsDeadOrDying()) break;
 					}
 				}
-				if (inst.RemainingTicks <= 0) { rt.Active.RemoveAt(i); ModStatusEvents.RaiseExpired(theZombie, inst.StatusId); continue; }
+				if (inst.RemainingTicks <= 0) { InvokeStatusHook(def.OnExpireHook, def, inst, theZombie, "OnExpire"); rt.Active.RemoveAt(i); ModStatusEvents.RaiseExpired(theZombie, inst.StatusId); continue; }
 				if (def.ApplyChill) theZombie.mChilledCounter = Math.Max(theZombie.mChilledCounter, 2);
-				speed *= Math.Max(0f, def.SpeedMultiplier);
+				speed *= ResolveStatusSpeed(def, inst, theZombie);
 				if (def.HasTint && tint == null) tint = new SexyColor(def.TintR, def.TintG, def.TintB);
 			}
 			if (tint.HasValue)
@@ -458,36 +555,39 @@ namespace Lawn.Modding
 				ModStatusDefinition def = inst.Definition;
 				if (def == null || !def.IsActive)
 				{
+					if (def != null) InvokeStatusHook(def.OnRemoveHook, def, inst, thePlant, "OnRemove");
 					rt.Active.RemoveAt(i);
 					ModStatusEvents.RaiseRemoved(thePlant, inst.StatusId);
 					continue;
 				}
 				inst.RemainingTicks--;
-				if ((def.DamagePerTick > 0 || def.HealPerTick > 0) && inst.Stacks > 0)
+				if ((def.DamagePerTick > 0 || def.HealPerTick > 0 || def.DamagePerTickResolver != null || def.HealPerTickResolver != null) && inst.Stacks > 0)
 				{
 					inst.NextTickIn--;
 					if (inst.NextTickIn <= 0)
 					{
 						inst.NextTickIn = Math.Max(1, def.TickIntervalTicks);
-						if (def.DamagePerTick > 0)
+						int dmgPerTick = (int)Math.Round(ResolveStatusDamage(def, inst, thePlant)); int healPerTick = (int)Math.Round(ResolveStatusHeal(def, inst, thePlant));
+						if (dmgPerTick > 0)
 						{
-							ModPlantDamageApi.Damage(thePlant, def.DamagePerTick * inst.Stacks, ModPlantDamageKind.StatusEffect, def.Id, 0U);
+							ModPlantDamageApi.Damage(thePlant, dmgPerTick * inst.Stacks, ModPlantDamageKind.StatusEffect, def.Id, 0U);
 							if (thePlant.mDead) break;
 						}
-						if (def.HealPerTick > 0 && !thePlant.mDead)
+						if (healPerTick > 0 && !thePlant.mDead)
 						{
 							int max = Math.Max(0, thePlant.mPlantMaxHealth);
-							if (thePlant.mPlantHealth < max) thePlant.mPlantHealth = Math.Min(max, thePlant.mPlantHealth + def.HealPerTick * inst.Stacks);
+							if (thePlant.mPlantHealth < max) thePlant.mPlantHealth = Math.Min(max, thePlant.mPlantHealth + healPerTick * inst.Stacks);
 						}
 					}
 				}
 				if (inst.RemainingTicks <= 0)
 				{
+					InvokeStatusHook(def.OnExpireHook, def, inst, thePlant, "OnExpire");
 					rt.Active.RemoveAt(i);
 					ModStatusEvents.RaiseExpired(thePlant, inst.StatusId);
 					continue;
 				}
-				speed *= Math.Max(0f, def.SpeedMultiplier);
+				speed *= ResolveStatusSpeed(def, inst, thePlant);
 				if (def.HasTint && tint == null) tint = new SexyColor(def.TintR, def.TintG, def.TintB);
 			}
 			if (tint.HasValue)
@@ -562,6 +662,125 @@ namespace Lawn.Modding
 				}
 			}
 			return false;
+		}
+
+		// ================= 存档集成（ModSavePersistence v4 的 status 块调用） =================
+		/// <summary>
+		/// 导出棋盘上所有植物/僵尸当前活跃且已标记持久化的状态实例。
+		/// 仅保存命名空间状态 Id、剩余 tick、层数、下次周期计数；不保存 Definition 引用/内存临时对象。
+		/// 只持久化 <see cref="ModStatusDefinition.PersistAcrossSave"/> 为 true 的状态；引擎内置黄油/冰冻默认持久化（局中存档保真）。
+		/// </summary>
+		internal static List<ModStatusSavedState> ExportBoardStatuses(Board theBoard)
+		{
+			List<ModStatusSavedState> result = new List<ModStatusSavedState>();
+			if (theBoard == null) return result;
+			if (theBoard.mPlants != null)
+			{
+				for (int i = 0; i < theBoard.mPlants.Count; i++)
+				{
+					Plant p = theBoard.mPlants[i];
+					if (p == null || p.mDead) continue;
+					Runtime rt;
+					if (!sPlantRuntime.TryGetValue(p, out rt) || rt == null || rt.Active.Count == 0) continue;
+					AppendSavedStatuses(result, p.ModSaveId, rt);
+				}
+			}
+			if (theBoard.mZombies != null)
+			{
+				for (int i = 0; i < theBoard.mZombies.Count; i++)
+				{
+					Zombie z = theBoard.mZombies[i];
+					if (z == null || z.mDead || z.IsDeadOrDying()) continue;
+					Runtime rt;
+					if (!sRuntime.TryGetValue(z, out rt) || rt == null || rt.Active.Count == 0) continue;
+					AppendSavedStatuses(result, z.ModSaveId, rt);
+				}
+			}
+			return result;
+		}
+
+		private static void AppendSavedStatuses(List<ModStatusSavedState> theResult, int theEntityId, Runtime theRuntime)
+		{
+			if (theEntityId <= 0 || theRuntime == null) return;
+			for (int i = 0; i < theRuntime.Active.Count; i++)
+			{
+				ModStatusInstance inst = theRuntime.Active[i];
+				if (inst == null || inst.Definition == null || !inst.Definition.IsActive || !inst.Definition.PersistAcrossSave) continue;
+				if (string.IsNullOrEmpty(inst.StatusId) || inst.RemainingTicks <= 0 || inst.Stacks <= 0) continue;
+				ModStatusSavedState s = new ModStatusSavedState();
+				s.EntityId = theEntityId; s.StatusId = inst.StatusId; s.RemainingTicks = inst.RemainingTicks;
+				s.Stacks = Math.Min(inst.Stacks, Math.Max(1, inst.Definition.MaxStacks)); s.NextTickIn = Math.Max(0, inst.NextTickIn);
+				theResult.Add(s);
+			}
+		}
+
+		/// <summary>
+		/// 读档还原状态：直接重建运行时实例，不触发 Applied/Expired/Removed 事件，不重复消耗/施加资源。
+		/// 未注册、已停用、目标种类不符或实体不存在的记录逐个记录日志后跳过；单条坏记录不影响其它记录。
+		/// </summary>
+		internal static int ImportBoardStatuses(Board theBoard, List<ModStatusSavedState> theRecords)
+		{
+			if (theBoard == null || theRecords == null || theRecords.Count == 0) return 0;
+			Dictionary<int, Zombie> zombies = new Dictionary<int, Zombie>();
+			Dictionary<int, Plant> plants = new Dictionary<int, Plant>();
+			if (theBoard.mZombies != null)
+				for (int i = 0; i < theBoard.mZombies.Count; i++)
+				{
+					Zombie z = theBoard.mZombies[i];
+					if (z != null && !z.mDead && z.ModSaveId > 0) zombies[z.ModSaveId] = z;
+				}
+			if (theBoard.mPlants != null)
+				for (int i = 0; i < theBoard.mPlants.Count; i++)
+				{
+					Plant p = theBoard.mPlants[i];
+					if (p != null && !p.mDead && p.ModSaveId > 0) plants[p.ModSaveId] = p;
+				}
+			int restored = 0;
+			for (int i = 0; i < theRecords.Count; i++)
+			{
+				ModStatusSavedState s = theRecords[i];
+				if (s == null || string.IsNullOrEmpty(s.StatusId) || s.RemainingTicks <= 0 || s.Stacks <= 0) continue;
+				ModStatusDefinition def;
+				if (!TryGetStatusDefinition(s.StatusId, out def) || def == null)
+				{
+					def = TryCreateCoreChillVariant(s.StatusId);
+					if (def == null)
+					{
+						Console.WriteLine("[mod_status] 读档跳过未知/已停用状态: " + s.StatusId + " entityId=" + s.EntityId);
+						continue;
+					}
+				}
+				Zombie z = null;
+				Plant p = null;
+				bool isPlant;
+				if (zombies.TryGetValue(s.EntityId, out z)) { isPlant = false; }
+				else if (plants.TryGetValue(s.EntityId, out p)) { isPlant = true; }
+				else
+				{
+					Console.WriteLine("[mod_status] 读档跳过状态（实体不存在）: " + s.StatusId + " entityId=" + s.EntityId);
+					continue;
+				}
+				if (!IsTargetAllowed(def.TargetEntity, isPlant)) continue;
+				Runtime rt = isPlant ? sPlantRuntime.GetOrCreateValue(p) : sRuntime.GetOrCreateValue(z);
+				ModStatusInstance inst = rt.Active.FirstOrDefault(x => string.Equals(x.StatusId, def.Id, StringComparison.OrdinalIgnoreCase));
+				if (inst == null)
+				{
+					inst = new ModStatusInstance();
+					rt.Active.Add(inst);
+				}
+				inst.StatusId = def.Id; inst.Definition = def;
+				inst.RemainingTicks = s.RemainingTicks;
+				inst.Stacks = Math.Max(1, Math.Min(def.MaxStacks, s.Stacks));
+				inst.NextTickIn = Math.Max(0, s.NextTickIn);
+				if (def.HasTint)
+				{
+					SexyColor tint = new SexyColor(def.TintR, def.TintG, def.TintB);
+					rt.TintColor = tint; rt.TintApplied = true;
+					if (!isPlant) ApplyColor(z, tint);
+				}
+				restored++;
+			}
+			return restored;
 		}
 	}
 }

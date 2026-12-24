@@ -34,6 +34,10 @@ namespace Lawn.Modding
 		internal Board mBoard;
 		internal string mOwnerId;
 		public object Entity;
+		/// <summary>当前绘制所属棋盘对象（Board）；无棋盘上下文时为 null。</summary>
+		public object Board { get { return this.mBoard; } }
+		/// <summary>当前绘制所属 MOD Owner Id。</summary>
+		public string OwnerId { get { return this.mOwnerId; } }
 		internal ModDrawContext(Graphics theGraphics, Board theBoard, string theOwnerId, object theEntity)
 		{
 			this.mGraphics = theGraphics; this.mBoard = theBoard; this.mOwnerId = theOwnerId; this.Entity = theEntity;

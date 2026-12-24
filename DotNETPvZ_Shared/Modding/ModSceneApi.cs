@@ -14,6 +14,8 @@ namespace Lawn.Modding
 		public bool IsValid { get { return this.mPlant != null && !this.mPlant.mDead; } }
 		public bool IsAlive { get { return this.IsValid; } }
 		public object Plant { get { return this.mPlant; } }
+		/// <summary>所属棋盘（离线/测试棋盘按实体归属换算屏幕坐标）。</summary>
+		public object Board { get { return this.mPlant != null ? this.mPlant.mBoard : null; } }
 		public int SeedType { get { return this.mPlant != null ? (int)this.mPlant.mSeedType : -1; } }
 		public string ContentId { get { return this.mPlant != null && ModContentRegistry.IsCustomPlant((int)this.mPlant.mSeedType) ? (ModContentRegistry.GetPlantDefinition((int)this.mPlant.mSeedType) != null ? ModContentRegistry.GetPlantDefinition((int)this.mPlant.mSeedType).Id : null) : null; } }
 		public int Row { get { return this.mPlant != null ? this.mPlant.mRow : -1; } }
@@ -47,6 +49,8 @@ namespace Lawn.Modding
 		public bool IsValid { get { return this.mZombie != null && !this.mZombie.mDead; } }
 		public bool IsAlive { get { return this.IsValid && !this.mZombie.IsDeadOrDying(); } }
 		public object Zombie { get { return this.mZombie; } }
+		/// <summary>所属棋盘（离线/测试棋盘按实体归属计算行列，不依赖当前全局棋盘）。</summary>
+		public object Board { get { return this.mZombie != null ? this.mZombie.mBoard : null; } }
 		public int Row { get { return this.mZombie != null ? this.mZombie.mRow : -1; } }
 		public float X { get { return this.mZombie != null ? this.mZombie.mPosX : 0f; } }
 		public int Y { get { return this.mZombie != null ? (int)this.mZombie.mPosY : 0; } }
@@ -73,6 +77,15 @@ namespace Lawn.Modding
 		public float VelocityX { get { return this.mZombie != null ? this.mZombie.mVelX : 0f; } }
 		public int Damage(int theAmount) { return ModZombieDamageApi.Damage(this.mZombie, theAmount); }
 		public int Damage(int theAmount, ModZombieDamageKind theKind, object theSource = null, uint theFlags = 0U) { return ModZombieDamageApi.Damage(this.mZombie, theAmount, theKind, theSource, theFlags); }
+		/// <summary>直接恢复僵尸本体生命（不超过上限；不复活已死亡僵尸，不触发伤害管线）。</summary>
+		public int Heal(int theAmount)
+		{
+			if (this.mZombie == null || this.mZombie.mDead || this.mZombie.IsDeadOrDying() || theAmount <= 0) return 0;
+			int max = Math.Max(0, this.mZombie.mBodyMaxHealth);
+			int before = this.mZombie.mBodyHealth;
+			if (before < max) this.mZombie.mBodyHealth = Math.Min(max, before + theAmount);
+			return Math.Max(0, this.mZombie.mBodyHealth - before);
+		}
 		public bool ApplyStatus(string theStatusId, int theDurationTicks = -1, int theStacks = 1) { return ModStatusRegistry.ApplyStatus(this.mZombie, theStatusId, theDurationTicks, theStacks, null); }
 		public bool RemoveStatus(string theStatusId) { return ModStatusRegistry.RemoveStatus(this.mZombie, theStatusId); }
 		public bool HasStatus(string theStatusId) { return ModStatusRegistry.HasStatus(this.mZombie, theStatusId); }
@@ -93,6 +106,8 @@ namespace Lawn.Modding
 		internal Projectile mProjectile;
 		public bool IsValid { get { return this.mProjectile != null && !this.mProjectile.mDead; } }
 		public object Projectile { get { return this.mProjectile; } }
+		/// <summary>所属棋盘（离线/测试棋盘按实体归属换算屏幕坐标）。</summary>
+		public object Board { get { return this.mProjectile != null ? this.mProjectile.mBoard : null; } }
 		public int Type { get { return this.mProjectile != null ? (int)this.mProjectile.mProjectileType : -1; } }
 		public int Row { get { return this.mProjectile != null ? this.mProjectile.mRow : -1; } }
 		public float X { get { return this.mProjectile != null ? this.mProjectile.mPosX : 0f; } }

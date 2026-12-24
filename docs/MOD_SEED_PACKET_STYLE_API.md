@@ -91,6 +91,7 @@ ModSeedPacketStyleRegistry.Register(new ModSeedPacketStyle
 - `theDrawBackground == false` 时不会调用匹配；此时用 `CreateContext` 构造的上下文也返回无样式。
 - 仅替换卡片本体背景；费用底条（`DrawCostBackground`）、费用文字、原生冷却/倒计时遮罩、种子关闭时的 `PercentDark` 覆盖、Imitater 的绿色透明叠层、卡片命中与交互都不变。**不要在 `Draw` 里重复画冷却/费用**。
 - 换背景后原生整卡 cel 不会被绘制；成功后由引擎叠加植物头像，见下文。
+- 植物头像来自缓存植物图（`IMAGE_CACHED_PLANT_00..48`，对应 `SEED_PEASHOOTER..SEED_IMITATER`）。爆炸坚果（`SEED_EXPLODE_O_NUT`）、巨型坚果（`SEED_GIANT_WALLNUT`）、幼苗（`SEED_SPROUT`）、左向射手（`SEED_LEFTPEATER`）等特殊种子没有独立缓存图（直接查 `10300 + seed` 会越界拿到缓存僵尸图），改为按游戏内植物的真实渲染规则用基础植物缓存图**现场合成**头像：爆炸坚果 = 墙坚果缓存图乘 `(255,64,64)` 颜色覆盖（`Plant` 初始化的 `mColorOverride`）；巨型坚果 = 墙坚果缓存图 2 倍居中放大并裁剪到卡槽（`Plant.Draw` 的 2 倍缩放）；左向射手 = 双发射手缓存图水平翻转（`Plant.Draw` 的镜像）；幼苗 = 万寿菊缓存图（原版 `DrawCachedPlant`）。模仿这些特殊种子的 Imitater 同样使用合成头像并保留绿色叠层。`ResolveStyle` 仍按修正后的 `IsPurpleCard` 将这类卡解析为普通蓝卡主题。
 
 ## `ModSeedPacketContext`：匹配与绘制时的只读状态
 
@@ -99,16 +100,21 @@ ModSeedPacketStyleRegistry.Register(new ModSeedPacketStyle
 | 属性 | 类型 | 含义 |
 | --- | --- | --- |
 | `PacketType` | `Lawn.SeedType` | 卡片槽里的原始卡种。Imitater 卡是 `SEED_IMITATER`；升级卡、紫卡按此值判断。`SeedTypes` 也是与它比较。 |
-| `VisualSeedType` | `Lawn.SeedType` | 实际用于显示头像的视觉卡种，已经解析 Imitater、Lefteater 与自定义植物的 `visualSeedType`。 |
+| `VisualSeedType` | `Lawn.SeedType` | 实际用于显示头像的视觉卡种，已经解析 Imitater 与自定义植物的 `visualSeedType`。注意原生绘制会把 `SEED_LEFTPEATER` 折叠成 `SEED_SPROUT`（共用图集第 51 格），因此左向射手的头像合成会结合 `PacketType`/`ImitaterType` 还原。 |
 | `ImitaterType` | `Lawn.SeedType` | 原始 Imitater 模仿的卡种；非 Imitater 或未指定时为 `SEED_NONE`。 |
 | `IsImitater` | `bool` | `PacketType == SEED_IMITATER`。 |
 | `IsCustomPlant` | `bool` | 原始卡种是否注册为 MOD 自定义植物。 |
 | `IsUpgrade` | `bool` | 原生 `Plant.IsUpgrade(PacketType)` 的结果。 |
-| `IsPurpleCard` | `bool` | 非 Imitater，且 `PacketType >= SEED_GATLINGPEA`。这是原生费用底条使用的紫卡判定，不等同于“升级卡”。 |
+| `IsPurpleCard` | `bool` | 是否为原生升级卡/紫卡：非 Imitater 且 `Plant.IsUpgrade(PacketType)` 为真。爆炸坚果、巨型坚果、幼苗、左向射手等特殊种子以及 MOD 自定义植物都不算紫卡，不会因 `SeedType` 数值较大被误判。 |
 | `PercentDark` | `float` | 传入的冷却/不可用压暗比例。标准卡片分底色、卡面、遮罩三趟绘制，背景回调通常收到 `0`；原生黑色冷却条单独绘制。 |
 | `Grayness` | `int` | 当前灰化强度，`255` 为正常；小于 255 时颜色变暗。 |
 | `DrawBackground` | `bool` | 本次是否要画卡片背景；为 `false` 时不会选择样式。 |
 | `DrawCostBackground` | `bool` | 本次是否要画费用底条。 |
+| `FormIndex` | `int` | 本次卡片实际生效的植物形态索引；已按 FormPool 的主形态→次形态规则映射，普通单形态卡为 `0`。 |
+| `ConfiguredFormIndex` | `int` | 卡片/卡槽保存的原始入场形态索引（`SeedPacket.mModEntryFormIndex` / `ChosenSeed.mModEntryFormIndex`）；默认 `0`。 |
+| `FormId` | `string` | 实际生效形态的命名空间稳定 Id（如 `owner:fire`）；没有注册形态信息时为空字符串。 |
+| `FormName` | `string` | 实际生效形态的显示名；没有形态信息时为空字符串。 |
+| `HasMultipleForms` | `bool` | 该卡片对应植物是否启用了多个可切换形态。 |
 | `Width` / `Height` | `int` | 卡片逻辑尺寸；默认取原生图集 cel 宽高（当前为 81×53），画布使用同一尺寸。 |
 
 `CreateContext` 的公开签名为：
@@ -118,9 +124,119 @@ public static ModSeedPacketContext CreateContext(
     SeedType thePacketType, SeedType theVisualSeedType, SeedType theImitaterType,
     float thePercentDark, int theGrayness,
     bool theDrawBackground, bool theDrawCostBackground);
+
+// 可选第 8 个参数：卡片/卡槽原始入场形态索引（默认 0）
+public static ModSeedPacketContext CreateContext(
+    SeedType thePacketType, SeedType theVisualSeedType, SeedType theImitaterType,
+    float thePercentDark, int theGrayness,
+    bool theDrawBackground, bool theDrawCostBackground, int theFormIndex);
 ```
 
 它是用于只读查询的构造入口，不会主动绘制。想预览某张卡的样式，可传 `theDrawBackground: true` 后调用 `ResolveStyle(ctx)`。
+
+## 新增植物与多形态：用规则定义头像
+
+卡面头像始终由“底图 + 规则”现场合成，底图有三种来源：原版缓存植物图、MOD 自定义美术图、以及**直接用植物自身动画离线渲染的快照**。`ModPlantAvatarRule` 让 MOD 在定义植物或形态时直接描述规则，不需要自绘整张卡，也不用额外准备卡面美术：
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `ArtId` | `string` | `null` | 自定义头像美术 Id（`ModArtRegistry` 注册的图片、资源包图片或 `IMAGE_*`）。设置后卡面底图直接使用这张图，可复用场上植物的美术图；`SourceVisualSeed` / 动画快照被忽略，`Tint`/`FlipX`/`Scale` 仍生效。与场上外观完全无关、且没有重动画的植物用这个字段提供卡面。 |
+| `ArtFrame` | `int` | `0` | `ArtId` 为分帧图集时的帧索引（从 0 开始）；单图或越界时按整图/边界帧处理。不能为负数。 |
+| `AnimationId` | `string` | `null` | 动画快照来源：`ModReanimRegistry` 注册的重动画 Id 或原版 `REANIM_*` 名。显式指定后优先渲染该动画的一帧作为卡面头像。留空时自动使用植物 `Animations` 中替换主体的那条绑定。 |
+| `AnimationTrack` | `string` | `null` | 动画快照播放的轨道/动画层名；留空自动 `anim_idle` → `anim_walk` → 首轨（绑定里写了 `PlayTrack` 时优先用它）。 |
+| `AnimationTime` | `float` | `0f` | 动画快照取帧时间点（秒），必须为不小于 0 的有限数；默认第 0 秒。 |
+| `DisableAnimationSnapshot` | `bool` | `false` | 设为 `true` 关闭“按植物主体动画自动生成头像”，回退原版缓存图推导（不影响显式 `AnimationId`/`ArtId`）。 |
+| `SourceVisualSeed` | `int` | `-1` | 基础植物缓存图种子，`0..48`（对应 `SEED_PEASHOOTER..SEED_IMITATER`）；`-1` 表示沿用植物 `VisualSeedType`（仍支持原版特殊种子规则）。未设置 `ArtId`/`AnimationId`（且没有触发自动动画快照）时生效；超出范围注册时抛 `ArgumentOutOfRangeException`。 |
+| `TintR` / `TintG` / `TintB` | `int` | `255` | RGB 色调；`255,255,255` 为原色。与已有规则叠加时按通道相乘后夹取到 `0..255`。 |
+| `FlipX` | `bool` | `false` | 水平翻转头像（例如左向射手）。 |
+| `Scale` | `float` | `1f` | 相对底图的缩放倍率，必须为大于 0 的有限数；大于 1 时居中放大并裁剪到卡槽。 |
+
+解析优先级（`ModSeedPacketStyleRegistry.TryGetAvatarPlan`）：
+
+1. 当前生效形态的 `ModPlantFormDefinition.AvatarRule`（如有）——显式规则，形态 `TintR/G/B` 不再额外叠加；
+2. 否则取植物的 `ModPlantDefinition.AvatarRule`（如有）；按 `ArtId`（自定义美术）→ `AnimationId`（指定重动画快照）→ `SourceVisualSeed`（指定缓存植物图）依次判断；
+3. 都没指定时：若植物 `Animations` 有**主体动画绑定**（`ParentTrack` 为空、`ReanimationId` 非空）且没有设置 `DisableAnimationSnapshot`，自动取该动画渲染卡面头像——这就是“用植物自身外观当卡面”，不需要任何额外美术或规则；
+4. 否则按 `ctx.VisualSeedType` 自动推导（原版特殊种子规则 / 普通缓存植物图）；
+5. 若当前形态没有自己的规则且 `TintR/G/B` 非白色，用形态 Tint 替换头像色调（与场上 `ApplyFormTint` 覆盖 reanimation 颜色一致）。
+
+### 动画快照怎么工作
+
+- 首次需要该头像时，绘制流程先**回退原生卡面**并把请求入队；游戏逻辑帧（`LawnApp.UpdateFrames` → `ProcessPendingSnapshots`）在绘制批次之外把该重动画的一帧渲染到离屏 `RenderTarget`，按透明区域裁剪成小贴图并缓存；下一帧起卡面即使用“自定义背景 + 动画快照头像”。每逻辑帧最多生成 4 张，失败只会回退缓存图/原生卡面并写诊断日志，不会崩溃。
+- 读取的是**当前实际生效的重动画**：原版 `ReanimationType`、`ModReanimRegistry` 的 JSON/XNB/legacy 重动画都支持；渲染时使用默认播放轨道的第一帧姿态（可用 `AnimationTrack`/`AnimationTime` 调整）。
+- 头像颜色/翻转/缩放规则、多形态 `Tint` 叠加、Imitater 照常生效；形态规则里写了 `AnimationId` 时，该形态会单独渲染一张快照。
+
+```csharp
+// 完全自定义外观的新植物：主体用自定义重动画，卡面头像自动从该动画快照生成
+ModPlantDefinition flower = new ModPlantDefinition
+{
+    Id = "my_mod.crystal_flower",
+    Name = "水晶花",
+    VisualSeedType = ModEmptyType.Value,   // 不使用任何原版植物外观
+    Animations = new List<ModEntityAnimationBinding>
+    {
+        new ModEntityAnimationBinding { ReanimationId = "crystal_flower_reanim", PlayTrack = "anim_idle" }
+    }
+    // 不写 AvatarRule：卡面自动用 "crystal_flower_reanim" 的第 0 秒姿态渲染
+};
+int flowerSeed = ModContentRegistry.RegisterPlant(flower);
+
+// 可选：指定其它动画/轨道/时刻，或为某个形态单独指定动画
+flower.AvatarRule = new ModPlantAvatarRule { AnimationId = "crystal_flower_reanim", AnimationTrack = "anim_idle", AnimationTime = 0.2f };
+frostForm.AvatarRule = new ModPlantAvatarRule { AnimationId = "REANIM_SNOWPEA", AnimationTime = 0.1f };
+```
+
+> 仅用 `DrawCallback` + `ModDrawContext.DrawArt` 绘制、没有重动画的植物无法离线截取 `DrawCallback`，请改用 `ArtId` 指定一张美术图（可与 `DrawArt` 用的图相同或单独出图）作为卡面。
+
+```csharp
+// 0) 完全自定义外观的新植物：自己的美术既是场上外观，也是卡面头像
+ModArtDefinition cardArt = ModArtRegistry.RegisterArt(new ModArtDefinition { Id = "crystal_card", Path = "my_plant/card.png" });
+ModArtDefinition fieldArt = ModArtRegistry.RegisterArt(new ModArtDefinition { Id = "crystal_field", Path = "my_plant/field.png" }); // 可选，供 DrawCallback 使用
+
+ModPlantDefinition custom = new ModPlantDefinition
+{
+    Id = "my_mod.crystal",
+    Name = "水晶花",
+    VisualSeedType = ModEmptyType.Value,   // 不使用任何原版植物外观
+    AvatarRule = new ModPlantAvatarRule
+    {
+        ArtId = "crystal_card",            // 卡面底图直接用 MOD 美术（本地 Id 按植物归属解析）
+        ArtFrame = 0,                      // 若 card.png 是分帧图集，指定帧索引
+        Scale = 1.1f
+    }
+};
+int customSeed = ModContentRegistry.RegisterPlant(custom);
+// 也可以在 DrawCallback 中用 ModDrawContext.DrawArt("field_art", ...) 绘制场上外观
+```
+
+```csharp
+// 1) 新增植物：用向日葵缓存图翻转、放大并染成蓝紫色作为卡面头像
+ModPlantDefinition plant = new ModPlantDefinition
+{
+    Id = "my_mod.crystal_sun",
+    Name = "水晶向日葵",
+    VisualSeedType = (int)SeedType.SEED_SUNFLOWER,   // 场上仍用向日葵动画
+    AvatarRule = new ModPlantAvatarRule
+    {
+        SourceVisualSeed = (int)SeedType.SEED_SUNFLOWER,
+        TintR = 170, TintG = 200, TintB = 255,
+        FlipX = true,
+        Scale = 1.2f
+    }
+};
+int seed = ModContentRegistry.RegisterPlant(plant);
+
+// 2) 多形态：未单独配置规则的形态自动套用 Tint；想让形态换基础图/翻转/缩放时再写形态规则
+ModPlantFormDefinition frost = new ModPlantFormDefinition { Name = "霜华形态", TintR = 150, TintG = 210, TintB = 255 };
+frost.AvatarRule = new ModPlantAvatarRule { SourceVisualSeed = (int)SeedType.SEED_SNOWPEA, Scale = 1.15f };
+ModContentRegistry.RegisterPlantForms(seed, frost);
+```
+
+- 规则只影响**种子包/卡槽头像**，不改变场上植物的 reanimation；`SourceVisualSeed` 选什么，卡面就用哪张缓存小图；`ArtId` 选什么，卡面就用哪张 MOD 美术；`AnimationId`/自动快照则用该重动画的当前帧渲染结果。
+- 使用 `ArtId` 时：美术在绘制时按植物/形态的归属 owner 解析（优先资源包 `owner:image/...`，其次 `ModArtRegistry` 注册项），因此本地 Id 不需要带 `owner:` 前缀；图片加载失败或快照生成失败时仍会绘制背景，只是不画头像，不会崩溃。
+- 未配置任何 `AvatarRule` 的新增植物与多形态植物同样会按 `VisualSeedType` 与形态 `Tint` 自动现场合成；若植物用 `Animations` 替换了主体外观，则自动改用动画快照作为卡面。
+- 形态规则优先于植物规则：切换卡槽/选卡形态后，`ctx.FormIndex` 变化即会改用对应形态的规则或 Tint。
+- 使用 add_all 构建器时可直接链式调用：`AddAll.Content.Plant(id).Visual(...).Avatar(sourceSeed, r, g, b, flipX, scale).Register()`、`AddAll.Content.Plant(id).AvatarArt("my_art", frame, r, g, b, flipX, scale).Register()`、`AddAll.Content.Plant(id).AvatarAnimation("my_reanim", "anim_idle", 0.1f).Register()`、`AddAll.Content.Form(name).Tint(...).Avatar(...)` / `.AvatarArt(...)` / `.AvatarAnimation(...)`；`DefinePlant(..., theAvatarRule)` 与 `DefineForm(..., theAvatarRule)` 也接受规则对象。
+- 规则校验失败（`ArtId` 为空白/含空白或控制字符、`ArtFrame < 0`、`AnimationId` 含空白/控制字符、`AnimationTime < 0` 或非有限数、`SourceVisualSeed` 不在 `-1` 或 `0..48`、`Scale <= 0` 或非有限数）会在注册时抛出 `ArgumentException`/`ArgumentOutOfRangeException`，不会留下半个注册。
 
 ## `ModSeedPacketStyle`：样式定义
 
@@ -132,6 +248,8 @@ public static ModSeedPacketContext CreateContext(
 | `ArtId` | `string` | 可选背景美术 Id。本地名自动归属当前 MOD；填写其他 owner 前缀会被拒绝。美术本身应在 `Draw` 前已注册。 |
 | `FrameIndex` | `int` | 当使用 `ArtId` 时的线性帧索引（行优先从 0 开始，默认 0），不能为负。超出总帧数时按总帧数夹取。 |
 | `SeedTypes` | `int[]` | 可选的原始卡种筛选；`null` 或空数组表示不限。每个元素须 `>= 0`，存的是 `PacketType` 的整数枚举值。Imitater 填 `SEED_IMITATER`，不是被模仿卡种。 |
+| `FormIndex` | `int?` | 可选精确形态筛选，与 `ctx.FormIndex`（实际生效形态）比较；不能为负；`null` 表示不限形态。 |
+| `FormIndices` | `int[]` | 可选形态集合筛选，`ctx.FormIndex` 必须属于其中；元素须 `>= 0`，`null` 或空数组表示不限。与 `FormIndex` 同时提供时两者都需满足。 |
 | `Match` | `Predicate<ModSeedPacketContext>` | 可选额外条件；若同时给了 `SeedTypes`，两者必须都满足。每次解析都会调用，应保持轻量，不要在里面改注册表或做重 I/O。 |
 | `Priority` | `int` | 优先级，数值越大越优先，默认 0。 |
 | `Draw` | `Action<ModSeedPacketCanvas, ModSeedPacketContext>` | 可选自绘回调。成功返回（正常结束）即视为已绘制；抛出异常会记日志并回退原生卡面。 |
@@ -141,10 +259,14 @@ public static ModSeedPacketContext CreateContext(
 
 - **至少提供 `ArtId` 或 `Draw` 之一**，否则 `Register` 抛出 `ArgumentException`。两者同时提供时**优先且只调用 `Draw`**，不会在 `Draw` 异常时改用 `ArtId`；`Draw` 异常直接视为本次绘制失败。
 - `ArtId` 模式把指定帧整幅缩绘到背景逻辑矩形，适合预先做好的卡框；`FrameIndex` 是按行优先的线性帧号（不是 `DrawArt` 的 `frame/row` 对）。
-- `Draw` 模式在受限画布上绘制背景。回调正常返回后，引擎尝试叠加原生缓存的植物头像：
-  - 取 `ctx.VisualSeedType` 对应的游戏缓存小图，按卡片尺寸居中、底部留少量边距；`SEED_SPROUT` 用原版万寿菊缓存图。
+- `Draw` 模式在受限画布上绘制背景。回调正常返回后，引擎叠加植物头像：
+  - 普通植物取 `ctx.VisualSeedType` 对应的游戏缓存小图，按卡片尺寸居中、底部留少量边距；`SEED_SPROUT` 用原版万寿菊缓存图。
+  - 爆炸坚果、巨型坚果（2 倍居中放大并裁剪到卡槽）、左向射手（水平翻转）由基础植物缓存图现场合成，颜色/翻转/缩放与游戏内该植物的 reanimation 表现一致；合成头像同样受灰化与冷却压暗影响。
+  - **MOD 新增植物同样适用**：`ctx.VisualSeedType` 已按 `ModPlantDefinition.VisualSeedType` 解析，若新增植物复用普通原版外观则取对应缓存图；若复用爆炸坚果/巨型坚果/幼苗/左向射手等特殊视觉种子（`visualSeedType` 为 49..52），自动使用同一套现场合成；模仿这些植物的 Imitater 也一样。后续引擎新增同类特殊视觉种子时，会并入同一张合成规则表（基础植物 + 色调/翻转/缩放），绘制代码无需改动。
+  - **多形态植物**：卡面头像按 `ctx.FormIndex` 对应的当前形态合成。形态没有单独规则时，沿用植物规则（或视觉种子推导），并把该形态的 `TintR/G/B` 套到头像上（白色表示不额外染色），与场上 `ApplyFormTint` 一致；长按卡槽/选卡切换形态后，卡面头像会随形态变化。
+  - **按规则自定义头像**：植物定义 `ModPlantDefinition.AvatarRule` 与形态定义 `ModPlantFormDefinition.AvatarRule` 可显式声明现场合成规则（基础缓存图、染色、水平翻转、缩放），详见下文“新增植物与多形态：用规则定义头像”。
   - 头像不是从原版种子包 cel 中抠出的插画，不同卡片与背景融合时观感可能与原生略有差异；你无法在 `Draw` 中替换头像，只能改变背景。
-  - 若头像缓存图不可用，背景仍然生效，只是可能没有头像。`VisualSeedType` 超出原生可显示范围（如没有有效视觉映射的自定义植物）时也不会画头像。
+  - 无法合成头像（`VisualSeedType` 超出原生范围且没有特殊映射，如没有有效视觉映射的自定义植物）时，整张卡回退原生卡面 cel，背景替换不生效，避免缺头像或画错植物。
   - 选了 Imitater 的样式时，原始 `PacketType` 仍是 `SEED_IMITATER`，`VisualSeedType` 是实际显示的植物；绘制完成后原生绿色叠层照常覆盖。
 - `Draw` 应只画背景；无需也不应再次绘制植物头像。
 
@@ -182,11 +304,29 @@ public static ModSeedPacketContext CreateContext(
 
 1. 若 `ctx.DrawBackground == false`，直接无匹配。
 2. 将当前所有样式按 `Priority` **降序**排序；优先级相同则后注册者优先（内部递增注册顺序降序）。
-3. 从高到低逐项检查：若该样式有非空 `SeedTypes`，`ctx.PacketType` 的整数值必须在列表中；若存在 `Match`，调用并必须返回 `true`。
+3. 从高到低逐项检查：若该样式有非空 `SeedTypes`，`ctx.PacketType` 的整数值必须在列表中；若提供 `FormIndex`/非空 `FormIndices`，`ctx.FormIndex` 必须匹配；若存在 `Match`，调用并必须返回 `true`。
 4. 第一个同时通过筛选的样式生效；若 `Draw` 存在就调用它，否则使用 `ArtId` 绘制。若该样式绘制失败，**不会尝试下一个样式**，而是回退原生整张卡面。
 5. `Match` 抛异常时记录日志并把此样式视为不匹配，然后继续检查下一个样式；若最终没有样式匹配则使用原生卡面。
 
 因此给向日葵的专用样式需要比通用样式更高的 `Priority`；示例里通用晴空卡为 0、紫卡为 10、向日葵为 20。后注册的通用样式可以覆盖先注册的同优先级通用样式。紫卡判断、Imitater 判断可在 `Match` 中使用内置属性，不需要自己复制枚举阈值。
+
+### 为特定植物的特定形态设置卡槽背景
+
+`SeedPacket.DrawBackground`、选卡界面已选/飞行卡牌与 `SeedPacketsWidget` 卡池都把自己的 `mModEntryFormIndex` 传入标准绘制；上下文解析出实际生效的 `FormIndex`（含 FormPool 主→次映射）后，可用 `FormIndex` / `FormIndices` 精确匹配。例如只给「百变星卉」的第 2 个实际形态换背景：
+
+```csharp
+ModSeedPacketStyleRegistry.Register(new ModSeedPacketStyle
+{
+    Id = "versatile_frost_bg",
+    Name = "百变星卉·霜华卡面",
+    SeedTypes = new int[] { 190002 }, // 该自定义植物的 SeedType；也可用 Match 按 ctx.PacketType/VisualSeedType 判断
+    FormIndex = 2,                    // ctx.FormIndex；也可用 FormIndices = new[] { 2, 3 } 限定多个形态
+    Priority = 30,
+    Draw = delegate(ModSeedPacketCanvas canvas, ModSeedPacketContext ctx) { /* 只画背景 */ }
+});
+```
+
+需要按原始配置值（而非解析后的实际形态）匹配时，可在 `Match` 中使用 `ctx.ConfiguredFormIndex`；也可用 `ctx.FormId`（命名空间稳定 Id）区分不同 Owner 的形态。
 
 ## 官方内置卡槽样式（无需 MOD 注册）
 

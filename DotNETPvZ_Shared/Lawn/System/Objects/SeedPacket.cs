@@ -191,7 +191,7 @@ namespace Lawn
 				return;
 			}
 			bool theDrawCostBackground = !this.mBoard.HasConveyorBeltSeedBank() && !this.mApp.IsSlotMachineLevel();
-			SeedPacket.DrawSmallSeedPacket(g, 0f, (float)this.mOffsetY, this.mPacketType, this.mImitaterType, 0f, theGrayness, false, true, true, theDrawCostBackground);
+			SeedPacket.DrawSmallSeedPacket(g, 0f, (float)this.mOffsetY, this.mPacketType, this.mImitaterType, 0f, theGrayness, false, true, true, theDrawCostBackground, this.mModEntryFormIndex);
 		}
 
 		
@@ -201,26 +201,7 @@ namespace Lawn
 			{
 				return;
 			}
-			SeedPacket.DrawSmallSeedPacket(g, 0f, (float)this.mOffsetY, this.mPacketType, this.mImitaterType, 0f, 255, true, true, false, false);
-			this.DrawModFormBadge(g);
-		}
-
-		/// <summary>关卡内多形态卡槽显示当前选定的带入形态（与选卡界面相同紧凑样式）。</summary>
-		private void DrawModFormBadge(Graphics g)
-		{
-			int seedId = this.GetModFormSeedType();
-			if (!Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed(seedId)) return;
-			// 仅显示该主形态次形态池内顺序号（1,2,...），不显示形态名、不暴露原始注册索引；关卡内卡槽右上角。
-			string text = Lawn.Modding.ModContentRegistry.GetSeedBankDisplayNumber(seedId, this.mModEntryFormIndex).ToString();
-			g.SetFont(Resources.FONT_DWARVENTODCRAFT12);
-			int tw = g.StringWidth(text);
-			int bx = Math.Max(2, this.mWidth - tw - (int)Constants.InvertAndScale(4f));
-			int by = this.mOffsetY + (int)Constants.InvertAndScale(2f);
-			g.SetColor(new SexyColor(0, 0, 0, 190));
-			g.FillRect(bx - 2, by - 1, tw + 4, (int)Constants.InvertAndScale(12f));
-			g.SetColor(new SexyColor(255, 236, 150));
-			g.DrawString(text, bx, by);
-			g.SetColor(new SexyColor(255, 255, 255));
+			SeedPacket.DrawSmallSeedPacket(g, 0f, (float)this.mOffsetY, this.mPacketType, this.mImitaterType, 0f, 255, true, true, false, false, this.mModEntryFormIndex);
 		}
 
 		
@@ -243,7 +224,7 @@ namespace Lawn
 				@new.PrepareForReuse();
 				return;
 			}
-			SeedPacket.DrawSmallSeedPacket(g, 0f, (float)this.mOffsetY, this.mPacketType, this.mImitaterType, thePercentDark, theGrayness, false, true, false, false);
+			SeedPacket.DrawSmallSeedPacket(g, 0f, (float)this.mOffsetY, this.mPacketType, this.mImitaterType, thePercentDark, theGrayness, false, true, false, false, this.mModEntryFormIndex);
 			if (flag)
 			{
 				g.DrawImage(AtlasResources.IMAGE_SELECTED_PACKET, Constants.SeedPacket_Selector_Pos.X, this.mOffsetY - Constants.SeedPacket_Selector_Pos.Y);
@@ -257,7 +238,7 @@ namespace Lawn
 		}
 
 		
-		public static void DrawSmallSeedPacket(Graphics g, float x, float y, SeedType theSeedType, SeedType theImitaterType, float thePercentDark, int theGrayness, bool theDrawCost, bool theUseCurrentCost, bool theDrawBackground, bool theDrawCostBackground)
+		public static void DrawSmallSeedPacket(Graphics g, float x, float y, SeedType theSeedType, SeedType theImitaterType, float thePercentDark, int theGrayness, bool theDrawCost, bool theUseCurrentCost, bool theDrawBackground, bool theDrawCostBackground, int theFormIndex = 0)
 		{
 			SeedType seedType = theSeedType;
 			if (theSeedType == SeedType.SEED_IMITATER && theImitaterType != SeedType.SEED_NONE)
@@ -317,7 +298,7 @@ namespace Lawn
 				else
 				{
 					Lawn.Modding.ModSeedPacketContext styleContext = Lawn.Modding.ModSeedPacketStyleRegistry.CreateContext(
-						theSeedType, seedType, theImitaterType, thePercentDark, theGrayness, theDrawBackground, theDrawCostBackground);
+						theSeedType, seedType, theImitaterType, thePercentDark, theGrayness, theDrawBackground, theDrawCostBackground, theFormIndex);
 					if (!Lawn.Modding.ModSeedPacketStyleRegistry.DrawBackground(g, x, y, styleContext))
 						g.DrawImageCel(AtlasResources.IMAGE_SEEDPACKETS, (int)x, (int)y, (int)seedType);
 					if (theSeedType == SeedType.SEED_IMITATER)
@@ -525,7 +506,7 @@ namespace Lawn
 			int newIndex = Lawn.Modding.ModContentRegistry.CycleSeedBankEntryForm(seedId, oldIndex);
 			this.mModEntryFormIndex = newIndex;
 			string formName = Lawn.Modding.ModContentRegistry.GetPlantFormName(seedId, newIndex);
-			Console.WriteLine("[mod_forms] 关卡内卡槽长按: seed=" + (SeedType)seedId + " packetSlot=" + this.mIndex + " 入场形态 " + oldEffective + " -> " + newIndex + " 「" + formName + "」（仅下次种下生效；已种下植物不可长按切换）");
+			Console.WriteLine("[mod_forms] 关卡内卡槽长按: seed=" + (SeedType)seedId + " packetSlot=" + this.mIndex + " 入场形态 " + oldEffective + " -> " + newIndex + " 「" + formName + "」（仅下次种下生效）");
 			if (this.mApp != null) this.mApp.PlaySample(Resources.SOUND_TAP);
 		}
 

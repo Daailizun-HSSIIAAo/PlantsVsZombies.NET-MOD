@@ -2,6 +2,27 @@
 
 本示例只引用游戏项目并调用公开 API，不包含补丁类、不修改任何游戏源码；源码保留在 GitHub `Mods/Samples`，默认不部署，开发时用 `tools/build_mod_samples.ps1 -IncludeSamples` 构建。
 
+## 内置原版资源覆盖：持铁门僵尸游泳（已修复普通僵尸不可见）
+
+本 MOD 根目录携带 `assets/pvz/reanim/zombie.reanim`（原始 XML，约 4.5 MB），通过资源包的「覆盖原版资源」机制替换原版 `REANIM_ZOMBIE`，把文件放进 MOD 自身，不需要另装外部资源包：
+
+```text
+Mods/plant_zombie_plus/assets/pvz/reanim/zombie.reanim
+```
+
+该资源在 `zombie.reanim` 的 `anim_swim` 游泳帧区间为持门轨道补上有效帧/贴图：
+
+- `anim_screendoor`：铁门本体（沿用原版三段损伤贴图切换）；
+- `zombie_outerarm_screendoor`：持门外侧手臂；
+- `zombie_innerarm_screendoor_hand`：持门内侧手。
+
+**资源文件保留，原先普通僵尸不渲染的问题已在引擎侧修复。** 根因不是动画数据：raw XML 重动画定义在启动早期（`AtlasResources` 图集静态字段尚未就绪）就被构建并缓存，`ResourcePackManager` 当时查询 `IMAGE_REANIM_ZOMBIE_*` 全部得到 `null`，导致该定义下所有轨道（包括普通僵尸全身与铁门额外轨道）都没有图片可画。现已修复：
+
+- `Reanimation.GetTransformAtTime` 在首次真正采样某帧时，若 `mImage == null` 且有 `mImageName`，延迟调用 `ReanimatorTransform.ExtractImages()` 从已加载的 `AtlasResources` 解析图集图片；后续帧直接复用已解析结果。
+- `ResourcePackManager.ResolveReanimAssetsLocked` 不再对尚未加载的标准 `IMAGE_*` 图集名称提前做注定失败并输出“particle image not found”的查询，保留自定义非 `IMAGE_*` 图片的解析。
+
+因此这份自定义 `zombie.reanim` 覆盖继续生效：普通僵尸、铁门僵尸及游泳动画都能正常显示，同时 MOD 的精英注册、防具、子弹与自检功能不受影响。
+
 ## 功能
 
 ### 1. 全部植物僵尸的手持防具精英
@@ -25,7 +46,7 @@
 - 窝瓜僵尸 `ZOMBIE_SQUASH_HEAD`
 - 高坚果僵尸 `ZOMBIE_TALLNUT_HEAD`
 
-防具通过 `ModArmorBehaviour` 在 `OnEquip/OnBreak` 调用公开 `ModAnimTrackApi` 显示/隐藏**原版僵尸本体重动画**里的门/桶轨道（`anim_screendoor`、`Zombie_outerarm_screendoor`、`Zombie_innerarm_screendoor*`、`anim_bucket`），破甲/卸下时恢复普通手臂。没有修改原版资源或注入代码。
+防具通过 `ModArmorBehaviour` 在 `OnEquip/OnBreak` 调用公开 `ModAnimTrackApi` 显示/隐藏**本体重动画**里的门/桶轨道（`anim_screendoor`、`Zombie_outerarm_screendoor`、`Zombie_innerarm_screendoor*`、`anim_bucket`），破甲/卸下时恢复普通手臂。普通行走等姿态沿用原版轨道；泳池游泳姿态由本 MOD 内置的 `assets/pvz/reanim/zombie.reanim` 覆盖原版资源补齐，不注入代码。
 
 ### 2. 六种新增植物僵尸（可发射子弹）
 

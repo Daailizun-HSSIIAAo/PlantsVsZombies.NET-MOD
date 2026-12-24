@@ -33,7 +33,7 @@ namespace Lawn.Modding
 			try
 			{
 				if (tintField != null) tintField.SetValue(null, false);
-				check("exactly three official triggers", ModPlantFormSwitch.OfficialTriggers.Length == 3 && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerClick) && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerLoadoutLongPress) && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerSeedBankLongPress) && !ModPlantFormSwitch.IsOfficialTrigger("mymod.health_auto"));
+				check("exactly three official triggers", ModPlantFormSwitch.OfficialTriggers.Length == 3 && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerPlantLongPress) && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerClick) && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerLoadoutLongPress) && ModPlantFormSwitch.IsOfficialTrigger(ModPlantFormSwitch.TriggerSeedBankLongPress) && !ModPlantFormSwitch.IsOfficialTrigger("mymod.health_auto"));
 				const int testSeed = 190001;
 				CountingBehaviour b0 = new CountingBehaviour(), b1 = new CountingBehaviour(), b2 = new CountingBehaviour();
 				ModPlantFormDefinition[] forms = new ModPlantFormDefinition[]
@@ -60,8 +60,19 @@ namespace Lawn.Modding
 				ModPlantFormSwitchOutcome thirdParty = ModPlantFormSwitch.RequestSwitch(p, 2, "mymod.health_auto");
 				check("third-party custom trigger switches through unified request, no OnClick", thirdParty == ModPlantFormSwitchOutcome.Success && p.mModFormIndex == 2 && b1.Exited == 1 && b2.Entered == 1 && b2.Clicked == 0);
 				check("same/invalid targets rejected", ModPlantFormSwitch.RequestSwitch(p, 2, "mymod.health_auto") == ModPlantFormSwitchOutcome.SameForm && ModPlantFormSwitch.RequestSwitch(p, 99, "mymod.health_auto") == ModPlantFormSwitchOutcome.InvalidTargetIndex);
-				bool clickConsumed = ModContentRegistry.HandlePlantClick(p);
-				check("official click cycles & OnClick", clickConsumed && p.mModFormIndex == 0 && b2.Exited == 1 && b0.Entered == 1 && b0.Clicked == 1);
+				// 官方植物切换改为长按：短按不切换，按住达到 LongPressTicks 才循环并调用 OnClick。
+				FieldInfo pointerDownField = typeof(Plant).GetField("mModFormPointerDown", BindingFlags.NonPublic | BindingFlags.Instance);
+				FieldInfo holdTicksField = typeof(Plant).GetField("mModFormPointerHoldTicks", BindingFlags.NonPublic | BindingFlags.Instance);
+				FieldInfo longFiredField = typeof(Plant).GetField("mModFormLongFired", BindingFlags.NonPublic | BindingFlags.Instance);
+				p.mModFormIndex = 2;
+				pointerDownField.SetValue(p, true); holdTicksField.SetValue(p, 0); longFiredField.SetValue(p, false);
+				for (int i = 0; i < ModPlantFormSwitch.LongPressTicks - 1; i++) p.AdvanceModFormLongPress(true);
+				bool beforeThreshold = p.mModFormIndex == 2 && b0.Clicked == 0;
+				p.AdvanceModFormLongPress(false); // 短按松手
+				bool shortReleased = p.mModFormIndex == 2 && !(bool)pointerDownField.GetValue(p);
+				pointerDownField.SetValue(p, true); holdTicksField.SetValue(p, 0); longFiredField.SetValue(p, false);
+				for (int i = 0; i < ModPlantFormSwitch.LongPressTicks; i++) p.AdvanceModFormLongPress(true);
+				check("official plant long press cycles & OnClick; short press does not switch", beforeThreshold && shortReleased && p.mModFormIndex == 0 && b2.Exited == 1 && b0.Entered == 1 && b0.Clicked == 1);
 				SeedPacket sp = (SeedPacket)FormatterServices.GetUninitializedObject(typeof(SeedPacket));
 				sp.mPacketType = (SeedType)testSeed;
 				sp.mIndex = 3;
@@ -129,8 +140,33 @@ namespace Lawn.Modding
 				poolPlant.mPlantMaxHealth = 300;
 				poolPlant.mPlantHealth = 300;
 				ModContentRegistry.InitPlant(poolPlant);
-				ModContentRegistry.HandlePlantClick(poolPlant);
+				ModContentRegistry.HandlePlantLongPress(poolPlant);
 				bool clickedBranch = poolPlant.mModFormIndex == 15; // 选卡主2 → 卡槽默认次22(17? no: root1→次12(3)?)
+				// 特定植物特定形态的卡槽背景：上下文暴露有效/配置形态，FormIndex/FormIndices 可精确筛选。
+				ModSeedPacketContext formCtx0 = ModSeedPacketStyleRegistry.CreateContext((SeedType)poolSeed, (SeedType)poolSeed, SeedType.SEED_NONE, 0f, 255, true, true, 0);
+				ModSeedPacketContext formCtx1 = ModSeedPacketStyleRegistry.CreateContext((SeedType)poolSeed, (SeedType)poolSeed, SeedType.SEED_NONE, 0f, 255, true, true, 1);
+				ModSeedPacketStyle formStyle = null;
+				bool formStyleMatched = false, formStyleOtherUnmatched = false;
+				using (ModContext.Activate(new ModOwner("forms_selftest", "FormsSelfTest", typeof(ModPlantFormSelfTest).Assembly)))
+				{
+					formStyle = ModSeedPacketStyleRegistry.Register(new ModSeedPacketStyle
+					{
+						Id = "form_background", Priority = 100,
+						SeedTypes = new int[] { poolSeed }, FormIndex = 2, FormIndices = new int[] { 2 },
+						Draw = delegate(ModSeedPacketCanvas c, ModSeedPacketContext x) { }
+					});
+				}
+				try
+				{
+					formStyleMatched = ModSeedPacketStyleRegistry.ResolveStyle(formCtx0) == formStyle;
+					formStyleOtherUnmatched = ModSeedPacketStyleRegistry.ResolveStyle(formCtx1) != formStyle;
+				}
+				finally
+				{
+					using (ModContext.Activate(new ModOwner("forms_selftest", "FormsSelfTest", typeof(ModPlantFormSelfTest).Assembly)))
+						ModSeedPacketStyleRegistry.Unregister("form_background");
+				}
+				check("seed packet form-specific background context & style filter", formCtx0.HasMultipleForms && formCtx0.ConfiguredFormIndex == 0 && formCtx0.FormIndex == 2 && formCtx1.ConfiguredFormIndex == 1 && formCtx1.FormIndex == 4 && !string.IsNullOrEmpty(formCtx0.FormId) && formCtx0.FormName == "次11" && formStyleMatched && formStyleOtherUnmatched);
 				using (ModContext.Activate(new ModOwner("forms_selftest", "FormsSelfTest", typeof(ModPlantFormSelfTest).Assembly)))
 				{
 					ModContentRegistry.ClearPlantFormPool(poolSeed);

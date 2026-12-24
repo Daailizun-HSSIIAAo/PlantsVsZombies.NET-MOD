@@ -101,6 +101,7 @@ ProjectileHandle bolt = AddAll.Content.Projectile("my_mod.bolt")
 PlantHandle flower = AddAll.Content.Plant("my_mod.flower")
     .Name("霜光花")
     .Visual(1)
+    .Avatar(0, 150, 210, 255)  // 可选：卡槽头像现场合成规则（基础缓存图种子, r, g, b, flipX, scale）
     .Cost(125)
     .Health(300)
     .Refresh(750)
@@ -159,10 +160,12 @@ PlantHandle p = AddAll.Content.Plant("my_mod.behaviour_plant")
 ModPlantFormDefinition[] forms = FormBuilder.Array(
     AddAll.Content.Form("暖阳").Sun(25, 1000).Tint(255, 220, 120),
     AddAll.Content.Form("连珠").Attack(80, 3, bolt).Tint(255, 160, 60),
-    AddAll.Content.Form("霜华").Attack(120, 1, bolt).Tint(150, 210, 255).Switch(300, 50),
-    AddAll.Content.Form("磐石").Health(900).Tint(160, 170, 180));
+    AddAll.Content.Form("霜华").Attack(120, 1, bolt).Tint(150, 210, 255).Switch(300, 50).Avatar(5), // 卡面换用寒冰射手缓存图
+    AddAll.Content.Form("磐石").Health(900).Tint(160, 170, 180).Avatar(2, 255, 255, 255, false, 1.6f)); // 卡面用坚果放大
 PlantFormApi.Register(p, forms);
 ```
+
+多形态卡面头像同样走现场合成：形态未写 `.Avatar(...)` 时自动沿用植物规则并套用 `.Tint(...)`；写了则按形态规则（基础缓存图种子、染色、翻转、缩放）合成。完全自定义外观的新植物可用 `.AvatarArt("my_card_art", frame, ...)`（或 `AvatarRule.ArtId` / `ArtFrame`）直接拿自己注册的美术图当卡面；主体用重动画（`.BodyAnimation(...)`）的植物不用写任何规则，卡面会自动用该动画的一帧渲染成头像，也可用 `.AvatarAnimation("my_reanim", "anim_idle", 0.1f)` 指定动画/轨道/时刻。非构建器写法可在 `ModPlantDefinition.AvatarRule` / `ModPlantFormDefinition.AvatarRule` 直接赋值，或给 `DefinePlant` / `DefineForm` 追加可选的 `ModPlantAvatarRule` 参数。规则字段与优先级见 [种子包样式 API](MOD_SEED_PACKET_STYLE_API.md#新增植物与多形态用规则定义头像)。
 
 也支持给**原版植物**登记形态（例如给豌豆射手增加不同子弹/间隔的形态）。可用 `ModContentRegistry.GetFormCount / GetFormNames` 查询，`SetPlantForm` / `ModContentRegistry.SetForm` 直接切换；切换会触发 `OnFormExit → OnFormEnter` 与 `ModEvents.PlantFormChanged`。
 

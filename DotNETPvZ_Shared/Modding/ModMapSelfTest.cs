@@ -203,6 +203,151 @@ namespace Lawn.Modding
 					Expect(roofTopGrass == Constants.LAWN_YMIN + 10 && roofCell == Constants.LAWN_YMIN + 20 && poolRow == Constants.LAWN_YMIN + 175, "M38 roof maps use 85px rows, native slope, and HighGround cell offset");
 					Expect(board.PixelToGridY(Constants.LAWN_XMIN + 4 * 80 + 5, Constants.LAWN_YMIN + 50) == 0 && board.PixelToGridY(Constants.LAWN_XMIN + 4 * 80 + 5, Constants.LAWN_YMIN + 120) == 1 && board.PixelToGridY(Constants.LAWN_XMIN + 5, Constants.LAWN_YMIN + 180) == 1, "M39 roof-aware vertical picking round-trips normal and sloped columns");
 
+					// ---- 5b) 地图坡度（显式每格偏移 + 原版屋顶纳入同一模型） ----
+					ModMapSlope roofPreset = ModMapSlope.Roof();
+					Expect(roofPreset.Columns == 9 && roofPreset.Rows == 5 && roofPreset.CellYOffsets != null && roofPreset.CellYOffsets.Length == 45
+						&& roofPreset.GetCellYOffset(0, 0) == 90 && roofPreset.GetCellYOffset(4, 0) == 10 && roofPreset.GetCellYOffset(5, 0) == -10 && roofPreset.GetCellYOffset(8, 4) == -10,
+						"M42 ModMapSlope.Roof matches vanilla roof column offsets (90..10, -10 from col 5)");
+					ModMapSlope uniformSlope = ModMapSlope.Uniform(3, 2, -7);
+					ModMapSlope colSlope = ModMapSlope.FromColumns(4, 2, new int[] { 40, 30, 20, 10 });
+					ModMapSlope clonedSlope = colSlope.Clone();
+					clonedSlope.CellYOffsets[0] = 999;
+					Expect(uniformSlope.CellYOffsets.Length == 6 && uniformSlope.GetCellYOffset(2, 1) == -7 && colSlope.GetCellYOffset(2, 1) == 20 && colSlope.GetCellYOffset(3, 0) == 10 && colSlope.GetCellYOffset(0, 0) == 40 && clonedSlope.GetCellYOffset(0, 0) == 999, "M43 slope factories Uniform/FromColumns and Clone array independence");
+					Expect(Throws<ArgumentException>(delegate
+					{
+						ModMapRegistry.Register(new ModMapDefinition { Id = "bad_slope", Columns = 3, Rows = 2, Slope = new ModMapSlope(new int[] { 1, 2 }) });
+					}) && ModMapRegistry.GetMap("bad_slope") == null, "M44 Slope CellYOffsets length mismatch rejected without leaving registration");
+					ModMapDefinition zeroSlopeMap = ModMapRegistry.Register(new ModMapDefinition { Id = "zero_slope", Columns = 2, Rows = 2, Slope = new ModMapSlope() });
+					Expect(zeroSlopeMap.IsActive && zeroSlopeMap.Slope != null && zeroSlopeMap.Slope.CellYOffsets != null && zeroSlopeMap.Slope.CellYOffsets.Length == 4 && zeroSlopeMap.Slope.GetCellYOffset(0, 0) == 0, "M45 explicit null-offset slope is normalized to an all-zero snapshot");
+					ModMapRegistry.Unregister("zero_slope");
+
+					ModMapCellType[] slopeCells = new ModMapCellType[15];
+					for (int i = 0; i < slopeCells.Length; i++) slopeCells[i] = ModMapCellType.Grass;
+					ModMapSlope callerSlope = ModMapSlope.FromColumns(5, 3, new int[] { 40, 30, 20, 10, 0 });
+					ModMapDefinition slopeMap = ModMapRegistry.Register(new ModMapDefinition
+					{
+						Id = "ramp", Name = "缓坡草坪", Columns = 5, Rows = 3, Backdrop = ModMapBackdrop.Day,
+						Cells = slopeCells, Slope = callerSlope
+					});
+					callerSlope.CellYOffsets[0] = 999;
+					ModMapRegistry.ClearBoardState(board);
+					pendingField.SetValue(null, FindHidden(levels, Ns + "ramp"));
+					ModLevelRegistry.ApplyPendingLevel(board);
+					Expect(ModMapSlopeApi.HasSlope(board) && !board.StageHasRoof() && !board.StageHas6Rows() && board.mBackground == BackgroundType.BACKGROUND_1_DAY
+						&& ModMapSlopeApi.GetCellYOffset(board, 1, 2) == 20 && ModMapSlopeApi.GetCellYOffset(board, 2, 0) == 40
+						&& board.GridToPixelY(2, 1) == Constants.LAWN_YMIN + 100 + 20 && board.GridToPixelY(0, 2) == Constants.LAWN_YMIN + 200 + 40,
+						"M46 explicit slope map (non-roof backdrop) applies per-cell offsets to GridToPixelY without enabling roof rules");
+					Expect(ModMapSlopeApi.GetCellYOffset(board, 0, 0) == 40 && ModMapSlopeApi.GetCellYOffset(board, 3, 0) == 0
+						&& ModMapSlopeApi.GetCellYOffset(board, -1, 0) == 0 && ModMapSlopeApi.GetCellYOffset(board, 0, 5) == 0
+						&& !ModMapSlopeApi.HasSlope(null) && !ModMapSlopeApi.HasSlope(new object()) && ModMapSlopeApi.GetCellYOffset(null, 0, 0) == 0
+						&& !ModMapSlopeApi.TryGetSlope(null, out roofPreset),
+						"M47 slope snapshots isolate caller arrays; cell queries clamp-free and invalid inputs are safe");
+					ModMapSlope snapshotSlope;
+					bool gotSnapshot = ModMapSlopeApi.TryGetSlope(board, out snapshotSlope);
+					bool snapshotOk = gotSnapshot && snapshotSlope != null && snapshotSlope.Columns == 5 && snapshotSlope.Rows == 3
+						&& snapshotSlope.CellYOffsets.Length == 15 && snapshotSlope.GetCellYOffset(0, 0) == 40 && snapshotSlope.GetCellYOffset(2, 1) == 20;
+					if (snapshotOk) snapshotSlope.CellYOffsets[0] = 777;
+					Expect(snapshotOk && ModMapSlopeApi.GetCellYOffset(board, 0, 0) == 40 && slopeMap.IsActive && slopeMap.OwnerId == Owner, "M48 TryGetSlope returns an independent effective profile snapshot");
+
+					float leftEdge = Constants.LAWN_XMIN;
+					float rampMid = ModMapSlopeApi.GetRowYOffset(board, 1, leftEdge + 40f);
+					float rampCol1 = ModMapSlopeApi.GetRowYOffset(board, 1, leftEdge + 80f);
+					float rampLeft = ModMapSlopeApi.GetRowYOffset(board, 1, leftEdge - 80f);
+					float rampPast = ModMapSlopeApi.GetRowYOffset(board, 1, leftEdge + 4 * 80f + 100f);
+					float rowY = ModMapSlopeApi.GetRowDesignY(board, 1, leftEdge + 40f);
+					Expect(Math.Abs(rampMid - 35f) < 0.01f && Math.Abs(rampCol1 - 30f) < 0.01f && Math.Abs(rampLeft - 50f) < 0.01f && Math.Abs(rampPast - 0f) < 0.01f
+						&& Math.Abs(rowY - (Constants.LAWN_YMIN + 100 + 35)) < 0.01f && Math.Abs(board.GetPosYBasedOnRow(leftEdge + 40f, 1) - rowY) < 0.01f,
+						"M49 continuous row slope interpolates cell offsets, extrapolates on the left and holds last column on the right");
+
+					int slopeCol = 2;
+					int slopeX = Constants.LAWN_XMIN + slopeCol * 80 + 5;
+					int row1Top = Constants.LAWN_YMIN + 100 + 20;
+					Expect(board.PixelToGridY(slopeX, row1Top) == 1 && board.PixelToGridY(slopeX, row1Top - 1) == 0
+						&& board.PixelToGridY(slopeX, row1Top - 101) == -1 && board.PixelToGridY(slopeX, Constants.LAWN_YMIN + 200 + 20) == 2
+						&& board.PixelToGridY(slopeX, Constants.LAWN_YMIN + 300 + 20) == -1,
+						"M50 explicit slope vertical picking inverts the drawn cell bands per column");
+					TPoint[] rampCel = board.GetCelPosition(2, 1);
+					Expect(rampCel[0].mX == board.GridToPixelX(2, 1) && rampCel[0].mY == board.GridToPixelY(2, 1)
+						&& rampCel[2].mX == rampCel[0].mX + 80 && rampCel[2].mY == rampCel[0].mY + 100,
+						"M51 cel highlight quad follows explicit slope cell top and map row height");
+
+					// 原版屋顶接入同一坡度模型（无自定义地图，直接原版屋顶关卡）。
+					Board vanillaRoof = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
+					vanillaRoof.mApp = (LawnApp)FormatterServices.GetUninitializedObject(typeof(LawnApp));
+					vanillaRoof.mGridSquareType = new GridSquareType[Constants.GRIDSIZEX, Constants.MAX_GRIDSIZEY];
+					vanillaRoof.mPlantRow = new PlantRowType[Constants.MAX_GRIDSIZEY];
+					for (int gx = 0; gx < Constants.GRIDSIZEX; gx++)
+						for (int gy = 0; gy < Constants.MAX_GRIDSIZEY; gy++)
+							vanillaRoof.mGridSquareType[gx, gy] = GridSquareType.GRIDSQUARE_GRASS;
+					vanillaRoof.mBackground = BackgroundType.BACKGROUND_5_ROOF;
+					ModMapRegistry.ClearBoardState(vanillaRoof);
+					ModMapSlope roofProfile;
+					bool roofHasSlope = ModMapSlopeApi.HasSlope(vanillaRoof) && ModMapSlopeApi.TryGetSlope(vanillaRoof, out roofProfile) && roofProfile != null && roofProfile.Columns == 9 && roofProfile.Rows == 5 && roofProfile.CellYOffsets.Length == 45;
+					Expect(roofHasSlope && ModMapSlopeApi.GetCellYOffset(vanillaRoof, 0, 0) == 90 && ModMapSlopeApi.GetCellYOffset(vanillaRoof, 0, 4) == 10
+						&& ModMapSlopeApi.GetCellYOffset(vanillaRoof, 0, 5) == -10 && ModMapSlopeApi.GetCellYOffset(vanillaRoof, 0, 8) == -10 && ModMapSlopeApi.GetCellYOffset(vanillaRoof, 5, 0) == 0,
+						"M52 vanilla roof exposes the same 9x5 slope profile through ModMapSlopeApi");
+					Expect(vanillaRoof.GridToPixelY(2, 1) == Constants.LAWN_YMIN + 85 + 50 && vanillaRoof.GridToPixelY(6, 3) == Constants.LAWN_YMIN + 3 * 85 - 10,
+						"M53 vanilla roof GridToPixelY uses the shared roof slope offsets (col2=50, col6=-10)");
+					Expect(vanillaRoof.PixelToGridY(Constants.LAWN_XMIN + 2 * 80 + 5, Constants.LAWN_YMIN + 85 + 40 + 5) == 1
+						&& Math.Abs(ModMapSlopeApi.GetRowDesignY(vanillaRoof, 1, Constants.LAWN_XMIN) - (1 * 85 + Constants.LAWN_YMIN + 90)) < 0.01f
+						&& Math.Abs(ModMapSlopeApi.GetRowYOffset(vanillaRoof, 1, 0f) - 125f) < 0.01f
+						&& Math.Abs(vanillaRoof.GetPosYBasedOnRow(Constants.LAWN_XMIN, 1) - ModMapSlopeApi.GetRowDesignY(vanillaRoof, 1, Constants.LAWN_XMIN)) < 0.01f,
+						"M54 vanilla roof picking bias and continuous ramp ((440+room-x)*0.25 at col0 edge and off-screen left) are preserved");
+
+					ModMapDefinition explicitRoof = ModMapRegistry.Register(new ModMapDefinition
+					{
+						Id = "flat_roof", Columns = 3, Rows = 2, Backdrop = ModMapBackdrop.Roof,
+						Slope = ModMapSlope.Uniform(3, 2, 5)
+					});
+					ModMapRegistry.ClearBoardState(board);
+					pendingField.SetValue(null, FindHidden(levels, Ns + "flat_roof"));
+					ModLevelRegistry.ApplyPendingLevel(board);
+					Expect(explicitRoof.IsActive && ModMapSlopeApi.HasSlope(board) && ModMapSlopeApi.GetCellYOffset(board, 0, 0) == 5 && board.GridToPixelY(0, 0) == Constants.LAWN_YMIN + 5
+						&& board.StageHasRoof(), "M55 explicit Slope replaces the automatic roof slope while roof gameplay rules remain active");
+
+					// M56 坡度感知拾取：魔法版/通用 TryPickCell 与可见格位矩形（GetCellBounds，即选择框）完全一致。
+					// 用带显式坡度且被应用过的斜坡地图（前面已切到 flat_roof；重新注册 ramp 应用一次）。
+					ModMapRegistry.ClearBoardState(board);
+					pendingField.SetValue(null, FindHidden(levels, Ns + "ramp"));
+					ModLevelRegistry.ApplyPendingLevel(board);
+					int rcx, rcy, rcw, rch; ModNativeWorldApi.GetCellBounds(board, 1, 2, out rcx, out rcy, out rcw, out rch);
+					int pickRow, pickCol;
+					bool rampPickCenter = ModNativeWorldApi.TryPickCell(board, rcx + rcw / 2, rcy + rch / 2, out pickRow, out pickCol) && pickRow == 1 && pickCol == 2;
+					bool rampPickTop = ModNativeWorldApi.TryPickCell(board, rcx, rcy, out pickRow, out pickCol) && pickRow == 1 && pickCol == 2;
+					bool rampPickBottom = ModNativeWorldApi.TryPickCell(board, rcx + rcw - 1, rcy + rch - 1, out pickRow, out pickCol) && pickRow == 1 && pickCol == 2;
+					int r0x, r0y, r0w, r0h; ModNativeWorldApi.GetCellBounds(board, 0, 0, out r0x, out r0y, out r0w, out r0h);
+					bool rampPickOutY = !ModNativeWorldApi.TryPickCell(board, r0x + r0w / 2, r0y - 5, out pickRow, out pickCol);
+					bool rampPickOutX = !ModNativeWorldApi.TryPickCell(board, r0x - 5, r0y + r0h / 2, out pickRow, out pickCol);
+					Expect(rampPickCenter && rampPickTop && rampPickBottom && rampPickOutY && rampPickOutX
+						&& board.GridToPixelY(2, 1) == Constants.LAWN_YMIN + 100 + 20,
+						"M56 slope-aware cell picking matches visible cell rect on explicit slope map (center/corners/outside)");
+
+					// M57 原版屋顶：旧式 PixelToGridY 底部偏差 10px 不再让魔法版选偏，TryPickCell 以可见格位矩形为准。
+					int vrx, vry, vrw, vrh; ModNativeWorldApi.GetCellBounds(vanillaRoof, 1, 2, out vrx, out vry, out vrw, out vrh);
+					bool roofPickCenter = ModNativeWorldApi.TryPickCell(vanillaRoof, vrx + vrw / 2, vry + vrh / 2, out pickRow, out pickCol) && pickRow == 1 && pickCol == 2;
+					bool roofPickTop = ModNativeWorldApi.TryPickCell(vanillaRoof, vrx, vry, out pickRow, out pickCol) && pickRow == 1 && pickCol == 2;
+					bool roofPickBottom = ModNativeWorldApi.TryPickCell(vanillaRoof, vrx + vrw - 1, vry + vrh - 1, out pickRow, out pickCol) && pickRow == 1 && pickCol == 2;
+					Expect(roofPickCenter && roofPickTop && roofPickBottom, "M57 TryPickCell stays consistent with visible cell rect on vanilla roof despite legacy PixelToGridY bias");
+
+					// M58 直射子弹坡度规则：下坡跟随地面下降；上坡不抬升并沿用屋顶阈值撞坡消失（覆盖僵尸/自定义直射子弹）。
+					float gyLeft = ModMapSlopeApi.GetRowDesignY(board, 1, Constants.LAWN_XMIN + 80f);
+					float gyRight = ModMapSlopeApi.GetRowDesignY(board, 1, Constants.LAWN_XMIN + 160f);
+					float deltaRight = gyRight - gyLeft; // 该斜坡向右升高（Y 减小），向左下降（Y 增大）
+					float deltaLeft = -deltaRight;
+					bool followDown = ModProjectileSlopeRules.ComputeFollowDelta(ProjectileMotion.MOTION_STRAIGHT, deltaLeft) == deltaLeft
+						&& ModProjectileSlopeRules.ComputeFollowDelta(ProjectileMotion.MOTION_BACKWARDS, deltaLeft) == deltaLeft
+						&& ModProjectileSlopeRules.ComputeFollowDelta(ProjectileMotion.MOTION_PUFF, deltaLeft) == deltaLeft;
+					bool noFollowUp = ModProjectileSlopeRules.ComputeFollowDelta(ProjectileMotion.MOTION_STRAIGHT, deltaRight) == 0f
+						&& ModProjectileSlopeRules.ComputeFollowDelta(ProjectileMotion.MOTION_LOBBED, deltaLeft) == 0f;
+					bool hitSlope = ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_BACKWARDS, ProjectileType.PROJECTILE_ZOMBIE_PEA, 10f, true, deltaRight)
+						&& ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_STRAIGHT, (ProjectileType)9000, 10f, true, deltaRight)
+						&& !ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_BACKWARDS, ProjectileType.PROJECTILE_ZOMBIE_PEA, 40f, true, deltaRight)
+						&& !ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_BACKWARDS, ProjectileType.PROJECTILE_ZOMBIE_PEA, 10f, false, deltaRight)
+						&& !ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_BACKWARDS, ProjectileType.PROJECTILE_ZOMBIE_PEA, 10f, true, deltaLeft)
+						&& !ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_STRAIGHT, ProjectileType.PROJECTILE_PEA, 10f, true, deltaRight);
+					Expect(deltaRight < 0f && deltaLeft > 0f && followDown && noFollowUp && hitSlope,
+						"M58 straight projectiles descend along downhill slope and vanish on uphill slope with roof threshold");
+
 					// ---- 6) 清理快捷键/热重载入口：按 owner 一次注销全部地图 ----
 					Expect(ModMapRegistry.UnregisterByOwner(Owner) >= 2 && !mixed.IsActive && !roof.IsActive && ModMapRegistry.GetMap("mixed") == null && ModMapRegistry.GetMap("roof_mix") == null && FindHidden(levels, Ns + "mixed") == null && FindHidden(levels, Ns + "roof_mix") == null, "M40 UnregisterByOwner removes every map and hidden level and deactivates definitions");
 					Expect(ModMapRegistry.UnregisterByOwner(Owner) == 0 && !ModMapRegistry.Unregister("mixed") && ModMapRegistry.GetMaps().Length == 0, "M41 repeated/missing unregister is a harmless no-op");
@@ -234,7 +379,7 @@ namespace Lawn.Modding
 				catch { }
 			}
 
-			theReport.AppendLine("自定义地图 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " [" + string.Join(", ", fails.ToArray()) + "]" : "（注册校验/快照/隐藏关卡/覆盖注销/地形网格/种植行/背景主题/坐标换算/屋顶斜坡/按归属清理）"));
+			theReport.AppendLine("自定义地图 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " [" + string.Join(", ", fails.ToArray()) + "]" : "（注册校验/快照/隐藏关卡/覆盖注销/地形网格/种植行/背景主题/坐标换算/屋顶斜坡/坡度高程与原版屋顶统一/按归属清理）"));
 			return failed == 0;
 		}
 	}

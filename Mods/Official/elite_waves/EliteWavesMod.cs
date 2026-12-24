@@ -294,7 +294,8 @@ namespace EliteWaves
 			if (sPool.Count == 0) return 0;
 			int denominator = GetEliteChanceDenominator();
 			EliteWavesPoolEntry chosen;
-			if (!EliteWavesSystem2.TryPickForType(sPool, theZombieType, denominator, NextUnit, out chosen) || chosen == null) return 0;
+			if (!EliteWavesSystem2.TryPickForType(sPool, theZombieType, denominator, NextUnit, out chosen,
+				delegate(EliteWavesPoolEntry e) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(theBoard, e.ArchetypeId, theGridY); }) || chosen == null) return 0;
 			EliteWavesLog.Info("[选卡预告 系统2] base=" + ((ZombieType)theZombieType) + " grid=" + theGridX + "," + theGridY + " -> " + chosen.Id + "(" + chosen.ElitePoints + "点, chance=1/" + denominator + ")");
 			return chosen.ArchetypeId;
 		}
@@ -400,7 +401,8 @@ namespace EliteWaves
 			// 系统1：ZombieAdded 内同帧转化，按实际出怪类型匹配队首并贪心填入最低行
 			if (sCurrentPlan == null) return;
 			EliteWavesPoolEntry entry;
-			if (!EliteWavesSystem1.TryTakeForRow(sCurrentPlan.Pending, e.ZombieType, e.Row, sRowPoints, out entry)) return;
+			if (!EliteWavesSystem1.TryTakeForRow(sCurrentPlan.Pending, e.ZombieType, e.Row, sRowPoints, out entry,
+				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); })) return;
 			bool converted = ModContentRegistry.TransformZombie(e.Zombie, entry.ArchetypeId, true, false);
 			if (converted)
 			{
@@ -428,7 +430,8 @@ namespace EliteWaves
 			}
 			int denominator = GetEliteChanceDenominator();
 			EliteWavesPoolEntry chosen;
-			if (!EliteWavesSystem2.TryPickForType(sPool, e.ZombieType, denominator, NextUnit, out chosen)) return;
+			if (!EliteWavesSystem2.TryPickForType(sPool, e.ZombieType, denominator, NextUnit, out chosen,
+				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); })) return;
 			bool ok = ModContentRegistry.TransformZombie(e.Zombie, chosen.ArchetypeId, true, false);
 			if (ok)
 			{

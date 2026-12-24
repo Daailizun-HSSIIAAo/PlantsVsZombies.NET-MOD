@@ -347,10 +347,12 @@ PlantsVsZombies.NET/
 - 原生 `.xnb` 重动画并行加载与 MOD 字体注册（SpriteFont XNB + TTF/OTF 运行时栅格化）已实现，详见 [docs/FONT_XNB_API.md](docs/FONT_XNB_API.md)。
 - 重动画现已同时支持社区原始 XML `.reanim` 与 PC `.reanim.compiled`（含 MOD `RegisterReanimFromFile` / `LoadNativeReanimFiles` 与资源包覆盖），详见 [docs/ART_FX_AUDIO_API.md](docs/ART_FX_AUDIO_API.md)。
 - 关卡出怪/精英类型修改 API：`ModLevelSpawnApi.SetAllowedZombieTypes` 自定义本关允许出怪表（原版加权随机池），`SetZombieTypes / SetWaveZombiePlan(s) / SetEliteTypes` 可针对原版关卡或自定义关卡覆盖普通波次类型、直接指定每波完整出怪列表与精英允许池，支持跨 MOD 修改、优先级与热重载清理，详见 [docs/LEVEL_SPAWN_API.md](docs/LEVEL_SPAWN_API.md)。
-- 独立 **资源包系统**（`ResourcePacks/`，与 `Mods/` 分开）：逻辑资源 Id、优先级与热切换、冲突查看、目录/zip、MOD 图片/字体/音效/重动画覆盖、原版图集/重动画/内置与本地化字体映射、游戏内管理器，详见 [docs/RESOURCE_PACK_API.md](docs/RESOURCE_PACK_API.md)。
+- 水路出怪支持 API：`ModPoolSpawnApi` 可让原版 `ZombieType`、自定义僵尸原型及其精英原型在泳池行自然生成并进入泳池状态，支持 `poolOnly`、父原型继承、优先级与热重载清理，详见 [docs/WATER_SPAWN_API.md](docs/WATER_SPAWN_API.md)。
+- 自定义格子属性出怪：`ModGridAttributeDefinition.DefaultZombieSpawnAllowed` 可为属性行选择默认允许或默认禁止出怪；`ModGridSpawnApi` 按属性值显式允许/禁止原版僵尸、自定义僵尸与精英原型（支持父链继承、优先级、热重载清理），详见 [docs/WORLD_EXTENSION_API.md](docs/WORLD_EXTENSION_API.md)。
+- 独立 **资源包系统**（`ResourcePacks/`，与 `Mods/` 分开）：逻辑资源 Id、优先级与热切换、冲突查看、目录/zip、MOD 图片/字体/音效/重动画覆盖、原版图集/重动画/内置与本地化字体映射、游戏内管理器；已加载 MOD 也可通过自身根目录 `assets/` 随 MOD 生命周期覆盖原版/其它资源（外部资源包优先），详见 [docs/RESOURCE_PACK_API.md](docs/RESOURCE_PACK_API.md)。
 - 主界面自定义冒险关卡号统一显示为第 6 章 `6-1、6-2…`；多个 MOD 同时注册冒险模式时点击后弹出按 MOD 分类的选择面板（每页 4 项）。
 - `--mod-verify` 内置「命名空间内容/附加形态/读档标号重映射自检」：8 项，覆盖多 MOD 同名内容隔离、附加形态与多形态池合并、存档命名空间表重映射，以及自定义僵尸原型父子精英层级/有效基础类型/Behaviour 继承/循环检测。
-- `--mod-verify` 内置「多形态切换体系自检」：**15 项**断言，覆盖恰好三种官方触发器、选卡循环/入场形态初始化、第三方统一切换、关卡内卡槽长按只改卡槽不改已种植物、选卡变体序列化，以及通用 `FormPool` 的主形态/次形态/点击分支分级切换池与清除回退。
+- `--mod-verify` 内置「多形态切换体系自检」：**16 项**断言，覆盖恰好三种官方触发器、长按植物切换（短按不切换）、选卡循环/入场形态初始化、第三方统一切换、关卡内卡槽长按只改卡槽不改已种植物、选卡变体序列化、特定形态卡槽背景上下文，以及通用 `FormPool` 的主形态/次形态/长按分支分级切换池与清除回退。
 - Android：已在 MuMu 模拟器与 Android 16 实体手机验证完整管线构建、安装启动、MOD 加载与主要 UI 修复。
 
 自行测试时请以实际日志为准：PC 日志位于 `LAWN.exe` 所在输出目录的 `mods_log.txt`、`mod_verify_report.txt` 及 `Mods/<modId>/*_log.txt`；Android 可用 `adb logcat` 查看 `PVZ-MOD` / `PVZ-IME` / `DOTNET` 标签。

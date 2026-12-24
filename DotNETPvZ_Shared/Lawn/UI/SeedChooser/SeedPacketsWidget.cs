@@ -155,11 +155,11 @@ this.mWidth = 4 * Constants.SMALL_SEEDPACKET_WIDTH + 3 * Constants.SEED_PACKET_H
 						{
 							if (this.mImitaters)
 							{
-								SeedPacket.DrawSmallSeedPacket(g, (float)num2, (float)num3, SeedType.SEED_IMITATER, seedType, 0f, 255, theDrawCost, false, theDrawBackground, theDrawBackground);
+								SeedPacket.DrawSmallSeedPacket(g, (float)num2, (float)num3, SeedType.SEED_IMITATER, seedType, 0f, 255, theDrawCost, false, theDrawBackground, theDrawBackground, chosenSeed.mModEntryFormIndex);
 							}
 							else
 							{
-								SeedPacket.DrawSmallSeedPacket(g, (float)num2, (float)num3, seedType, SeedType.SEED_NONE, 0f, 55, theDrawCost, false, theDrawBackground, theDrawBackground);
+								SeedPacket.DrawSmallSeedPacket(g, (float)num2, (float)num3, seedType, SeedType.SEED_NONE, 0f, 55, theDrawCost, false, theDrawBackground, theDrawBackground, chosenSeed.mModEntryFormIndex);
 							}
 						}
 					}
@@ -185,11 +185,11 @@ this.mWidth = 4 * Constants.SMALL_SEEDPACKET_WIDTH + 3 * Constants.SEED_PACKET_H
 				if (customChosen.mSeedState == ChosenSeedState.SEED_IN_CHOOSER) continue;
 				if (this.mImitaters)
 				{
-					SeedPacket.DrawSmallSeedPacket(g, (float)customX, (float)customY, SeedType.SEED_IMITATER, customSeed, 0f, 255, theDrawCost, false, theDrawBackground, theDrawBackground);
+					SeedPacket.DrawSmallSeedPacket(g, (float)customX, (float)customY, SeedType.SEED_IMITATER, customSeed, 0f, 255, theDrawCost, false, theDrawBackground, theDrawBackground, customChosen.mModEntryFormIndex);
 				}
 				else
 				{
-					SeedPacket.DrawSmallSeedPacket(g, (float)customX, (float)customY, customSeed, SeedType.SEED_NONE, 0f, 55, theDrawCost, false, theDrawBackground, theDrawBackground);
+					SeedPacket.DrawSmallSeedPacket(g, (float)customX, (float)customY, customSeed, SeedType.SEED_NONE, 0f, 55, theDrawCost, false, theDrawBackground, theDrawBackground, customChosen.mModEntryFormIndex);
 				}
 			}
 foreach (int j in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
@@ -220,11 +220,11 @@ foreach (int j in Lawn.Modding.ModContentRegistry.GetSelectableSeedTypes())
 						float num7 = (float)(flag ? 115 : 255);
 						if (this.mImitaters)
 						{
-							SeedPacket.DrawSmallSeedPacket(g, (float)num5, (float)num6, SeedType.SEED_IMITATER, chosenSeed2.mSeedType, 0f, (int)num7, theDrawCost, false, theDrawBackground, theDrawBackground);
+							SeedPacket.DrawSmallSeedPacket(g, (float)num5, (float)num6, SeedType.SEED_IMITATER, chosenSeed2.mSeedType, 0f, (int)num7, theDrawCost, false, theDrawBackground, theDrawBackground, chosenSeed2.mModEntryFormIndex);
 						}
 						else
 						{
-							SeedPacket.DrawSmallSeedPacket(g, (float)num5, (float)num6, chosenSeed2.mSeedType, chosenSeed2.mImitaterType, 0f, (int)num7, theDrawCost, false, theDrawBackground, theDrawBackground);
+							SeedPacket.DrawSmallSeedPacket(g, (float)num5, (float)num6, chosenSeed2.mSeedType, chosenSeed2.mImitaterType, 0f, (int)num7, theDrawCost, false, theDrawBackground, theDrawBackground, chosenSeed2.mModEntryFormIndex);
 }
 }
 				}

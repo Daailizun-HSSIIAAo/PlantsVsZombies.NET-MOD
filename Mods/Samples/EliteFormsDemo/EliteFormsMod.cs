@@ -10,7 +10,7 @@
 //        · 连珠形态：每 90 tick 三连发星辉连弹（24 伤害 ×3）
 //        · 霜华形态：每 150 tick 发射霜月冰弹（45 伤害并冰冻减速），切换消耗 25 阳光
 //        · 磐石形态：2000 生命壁垒，切换消耗 50 阳光
-//      点击场上的百变星卉即可循环切换形态，冷却与阳光消耗由形态定义驱动。
+//      长按场上的百变星卉即可循环切换形态，冷却与阳光消耗由形态定义驱动。
 // ============================================================================
 using System;
 using System.IO;
@@ -200,7 +200,7 @@ namespace EliteForms
 			ModContentRegistry.RegisterPlantForms(sVersatileSeed, sunForm, rapidForm, frostForm, wallForm);
 
 			// ---------- 原版植物多形态示例：原版豌豆射手（SeedType 0）也可注册多形态 ----------
-			// 每个形态用持久着色 + 不同子弹/弹道视觉区分，点击原版豌豆射手即可在三种形态间循环切换。
+			// 每个形态用持久着色 + 不同子弹/弹道视觉区分，长按原版豌豆射手即可在三种形态间循环切换。
 			ModPlantFormDefinition peaStandard = new ModPlantFormDefinition();
 			peaStandard.Name = "青翠形态";
 			peaStandard.Mechanic = "原版单发豌豆：每 150 tick 一枚普通豌豆，青绿色着色";
@@ -274,7 +274,7 @@ namespace EliteForms
 				{
 					WriteLog("已注册僵尸原型：" + all[i].Name + " (" + all[i].Id + ") 精英点数=" + all[i].ElitePoints + " 基础类型=" + all[i].BaseZombieType + " 行为类=" + (all[i].Behaviour != null ? all[i].Behaviour.GetType().Name : "无") + " 说明=" + all[i].Description);
 				}
-				WriteLog("多形态植物：百变星卉 seedId=" + sVersatileSeed + " 形态数=4（暖阳/连珠/霜华/磐石）；原版豌豆射手 seedId=0 也已注册 3 形态（青翠/炎阳连珠/霜月射手），点击植物切换");
+				WriteLog("多形态植物：百变星卉 seedId=" + sVersatileSeed + " 形态数=4（暖阳/连珠/霜华/磐石）；原版豌豆射手 seedId=0 也已注册 3 形态（青翠/炎阳连珠/霜月射手），长按植物切换");
 				if (sCurrentBoard != null)
 				{
 					int switched = ModContentRegistry.CycleFormPlants(sCurrentBoard);

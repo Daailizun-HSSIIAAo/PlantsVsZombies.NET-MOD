@@ -12,6 +12,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Sexy;
+using Sexy.TodLib;
 
 namespace Lawn.Modding
 {
@@ -28,7 +29,7 @@ namespace Lawn.Modding
 		public bool IsCustomPlant { get; internal set; }
 		/// <summary>Plant.IsUpgrade(PacketType)：升级类卡片。</summary>
 		public bool IsUpgrade { get; internal set; }
-		/// <summary>原生费用底条按紫卡处理（非 Imitater 且 PacketType &gt;= SEED_GATLINGPEA）。</summary>
+		/// <summary>原生升级卡（紫卡）：由 Plant.IsUpgrade 精确判断，不含 Imitater、爆炸坚果/巨型坚果/幼苗/左向射手等特殊种子，也不含 MOD 自定义植物。</summary>
 		public bool IsPurpleCard { get; internal set; }
 		/// <summary>卡片实际植物是否生产阳光（向日葵、双子向日葵、阳光菇，或 MOD 声明 ProducesSun / 产阳光形态）；Imitater 按其被模仿的视觉植物判定。</summary>
 		public bool IsSunProducer { get; internal set; }
@@ -38,6 +39,16 @@ namespace Lawn.Modding
 		public int Grayness { get; internal set; }
 		public bool DrawBackground { get; internal set; }
 		public bool DrawCostBackground { get; internal set; }
+		/// <summary>卡片实际生效的植物形态索引（已应用 FormPool 的主形态→次形态映射；没有多形态时一般为 0）。</summary>
+		public int FormIndex { get; internal set; }
+		/// <summary>卡片/卡槽保存的原始入场形态索引（SeedPacket.mModEntryFormIndex / ChosenSeed.mModEntryFormIndex）。</summary>
+		public int ConfiguredFormIndex { get; internal set; }
+		/// <summary>实际生效形态的命名空间稳定 Id（owner:formLocal）；单形态未注册形态时可能为空字符串。</summary>
+		public string FormId { get; internal set; }
+		/// <summary>实际生效形态的显示名；无形态信息时为空字符串。</summary>
+		public string FormName { get; internal set; }
+		/// <summary>该卡片对应植物是否启用了多个可切换形态。</summary>
+		public bool HasMultipleForms { get; internal set; }
 		/// <summary>背景逻辑宽度（原版种子包图集格宽，当前为 81）。</summary>
 		public int Width { get; internal set; }
 		/// <summary>背景逻辑高度（原版种子包图集格高，当前为 53）。</summary>
@@ -268,6 +279,10 @@ namespace Lawn.Modding
 		/// 而不是被模仿的卡种。
 		/// </summary>
 		public int[] SeedTypes;
+		/// <summary>可选的精确形态索引筛选（按实际生效的 FormIndex 匹配）；为空表示不限制形态。</summary>
+		public int? FormIndex;
+		/// <summary>可选的形态索引集合筛选（按实际生效的 FormIndex 匹配）；为空表示不限制形态。与 FormIndex 同时提供时两者都需满足。</summary>
+		public int[] FormIndices;
 		/// <summary>可选的额外条件（与 SeedTypes 同时满足才匹配）。每帧绘制都会调用，请保持轻量并避免修改注册表。</summary>
 		public Predicate<ModSeedPacketContext> Match;
 		/// <summary>优先级，数值越大越优先；同优先级后注册的胜出。默认 0。</summary>
@@ -286,6 +301,8 @@ namespace Lawn.Modding
 		{
 			public ModSeedPacketStyle Definition;
 			public int[] SeedTypes;
+			public int? FormIndex;
+			public int[] FormIndices;
 			public Predicate<ModSeedPacketContext> Match;
 			public Action<ModSeedPacketCanvas, ModSeedPacketContext> Draw;
 			public string ArtId;
@@ -327,7 +344,8 @@ namespace Lawn.Modding
 			Entry entry = new Entry
 			{
 				Definition = theStyle, Match = theStyle.Match, Draw = theStyle.Draw,
-				ArtId = string.Empty, FrameIndex = 0, Priority = theStyle.Priority, Order = ++sNextOrder
+				ArtId = string.Empty, FrameIndex = 0, Priority = theStyle.Priority, Order = ++sNextOrder,
+				FormIndex = null, FormIndices = null
 			};
 			sStyles[theStyle.Id] = entry;
 		}
@@ -391,6 +409,22 @@ namespace Lawn.Modding
 					seedTypes[i] = theStyle.SeedTypes[i];
 				}
 			}
+			int? formIndex = null;
+			if (theStyle.FormIndex.HasValue)
+			{
+				if (theStyle.FormIndex.Value < 0) throw new ArgumentException("FormIndex cannot be negative", "theStyle");
+				formIndex = theStyle.FormIndex.Value;
+			}
+			int[] formIndices = null;
+			if (theStyle.FormIndices != null && theStyle.FormIndices.Length > 0)
+			{
+				formIndices = new int[theStyle.FormIndices.Length];
+				for (int i = 0; i < formIndices.Length; i++)
+				{
+					if (theStyle.FormIndices[i] < 0) throw new ArgumentException("FormIndices entries cannot be negative", "theStyle");
+					formIndices[i] = theStyle.FormIndices[i];
+				}
+			}
 			theStyle.OwnerId = owner;
 			theStyle.Id = normalizedId;
 			theStyle.ArtId = artId;
@@ -398,6 +432,8 @@ namespace Lawn.Modding
 			Entry entry = new Entry();
 			entry.Definition = theStyle;
 			entry.SeedTypes = seedTypes;
+			entry.FormIndex = formIndex;
+			entry.FormIndices = formIndices;
 			entry.Match = theStyle.Match;
 			entry.Draw = theStyle.Draw;
 			entry.ArtId = artId;
@@ -507,11 +543,18 @@ namespace Lawn.Modding
 					count++;
 				}
 			}
+			ReleaseSnapshotsByOwner(theOwnerId);
 			return count;
 		}
 
 		/// <summary>构造普通种子包绘制上下文（供查询、测试与自定义绘制；绘制流程会填充相同字段）。</summary>
 		public static ModSeedPacketContext CreateContext(SeedType thePacketType, SeedType theVisualSeedType, SeedType theImitaterType, float thePercentDark, int theGrayness, bool theDrawBackground, bool theDrawCostBackground)
+		{
+			return CreateContext(thePacketType, theVisualSeedType, theImitaterType, thePercentDark, theGrayness, theDrawBackground, theDrawCostBackground, 0);
+		}
+
+		/// <summary>构造普通种子包绘制上下文，并附带卡片/卡槽的原始入场形态索引以及解析后的实际生效形态信息。</summary>
+		public static ModSeedPacketContext CreateContext(SeedType thePacketType, SeedType theVisualSeedType, SeedType theImitaterType, float thePercentDark, int theGrayness, bool theDrawBackground, bool theDrawCostBackground, int theFormIndex)
 		{
 			ModSeedPacketContext ctx = new ModSeedPacketContext();
 			ctx.PacketType = thePacketType;
@@ -520,7 +563,8 @@ namespace Lawn.Modding
 			ctx.IsCustomPlant = ModContentRegistry.IsCustomPlant((int)thePacketType);
 			try { ctx.IsUpgrade = Plant.IsUpgrade(thePacketType); }
 			catch { ctx.IsUpgrade = false; }
-			ctx.IsPurpleCard = thePacketType != SeedType.SEED_IMITATER && thePacketType >= SeedType.SEED_GATLINGPEA;
+			try { ctx.IsPurpleCard = thePacketType != SeedType.SEED_IMITATER && Plant.IsUpgrade(thePacketType); }
+			catch { ctx.IsPurpleCard = false; }
 			SeedType sunRole = thePacketType == SeedType.SEED_IMITATER && theVisualSeedType != SeedType.SEED_IMITATER && theVisualSeedType != SeedType.SEED_NONE
 				? theVisualSeedType : thePacketType;
 			ctx.IsSunProducer = ModOfficialSeedPacketStyles.IsSunProducerSeed(sunRole);
@@ -528,6 +572,22 @@ namespace Lawn.Modding
 			ctx.Grayness = theGrayness;
 			ctx.DrawBackground = theDrawBackground;
 			ctx.DrawCostBackground = theDrawCostBackground;
+			ctx.ConfiguredFormIndex = Math.Max(0, theFormIndex);
+			int formSeed = thePacketType == SeedType.SEED_IMITATER && theImitaterType != SeedType.SEED_NONE ? (int)theImitaterType : (int)thePacketType;
+			try
+			{
+				ctx.FormIndex = ModContentRegistry.GetEffectiveSeedBankEntryForm(formSeed, ctx.ConfiguredFormIndex);
+				ctx.FormId = ModContentRegistry.GetPlantFormId(formSeed, ctx.FormIndex);
+				ctx.FormName = ModContentRegistry.GetPlantFormName(formSeed, ctx.FormIndex);
+				ctx.HasMultipleForms = ModContentRegistry.HasMultiplePlantFormsForSeed(formSeed);
+			}
+			catch
+			{
+				ctx.FormIndex = ctx.ConfiguredFormIndex;
+				ctx.FormId = string.Empty;
+				ctx.FormName = string.Empty;
+				ctx.HasMultipleForms = false;
+			}
 			// The vanilla card cel is 81x53; use its actual size so handlers and art paths
 			// cover the same rectangle as DrawImageCel even if an atlas build differs.
 			ctx.Width = Constants.SMALL_SEEDPACKET_WIDTH;
@@ -586,6 +646,16 @@ namespace Lawn.Modding
 					}
 					if (!found) continue;
 				}
+				if (entry.FormIndex.HasValue && theContext.FormIndex != entry.FormIndex.Value) continue;
+				if (entry.FormIndices != null)
+				{
+					bool formFound = false;
+					for (int j = 0; j < entry.FormIndices.Length; j++)
+					{
+						if (entry.FormIndices[j] == theContext.FormIndex) { formFound = true; break; }
+					}
+					if (!formFound) continue;
+				}
 				if (entry.Match != null)
 				{
 					bool matched = false;
@@ -609,33 +679,329 @@ namespace Lawn.Modding
 			return Math.Max(0, Math.Min(255, theValue));
 		}
 
+		/// <summary>
+		/// 视觉卡种是否有对应的缓存植物头像（IMAGE_CACHED_PLANT_00..48，对应 PEASHOOTER..IMITATER）。
+		/// 爆炸坚果、巨型坚果、幼苗、左向射手等特殊种没有独立缓存图，10300+seed 会越界落到缓存僵尸区；
+		/// 它们的头像由 <see cref="TryGetAvatarPlan"/> 用基础植物缓存图现场合成。
+		/// </summary>
+		internal static bool HasCachedPlantAvatar(SeedType visualSeed)
+		{
+			return visualSeed >= SeedType.SEED_PEASHOOTER && visualSeed <= SeedType.SEED_IMITATER;
+		}
+
+		// 现场合成头像的配方：基础缓存植物图 + 游戏内植物实际使用的颜色覆盖/水平翻转/缩放。
+		// 特殊种没有独立缓存图，但它们在游戏里本来就是基础植物 reanimation 的变体。
+		internal struct ModSeedPacketAvatarPlan
+		{
+			/// <summary>自定义头像美术 Id（ModArtRegistry / 资源包）；非空时忽略 SourceSeedType/IsMarigold。</summary>
+			public string CustomArtId;
+			/// <summary>解析本地 ArtId 时使用的归属 owner。</summary>
+			public string CustomArtOwner;
+			/// <summary>自定义美术为分帧图集时使用的帧索引。</summary>
+			public int CustomArtFrame;
+			/// <summary>非空表示头像由重动画快照离线渲染生成。</summary>
+			public string SnapshotAnimationId;
+			/// <summary>快照动画的播放轨道/动画层（空=自动）。</summary>
+			public string SnapshotAnimationTrack;
+			/// <summary>解析本地动画 Id 时使用的归属 owner。</summary>
+			public string SnapshotAnimationOwner;
+			/// <summary>快照取帧时间点（秒）。</summary>
+			public float SnapshotAnimationTime;
+			/// <summary>用于取 IMAGE_CACHED_PLANT 的基础植物种子；IsMarigold 时忽略。</summary>
+			public SeedType SourceSeedType;
+			public bool IsMarigold;
+			public int TintR;
+			public int TintG;
+			public int TintB;
+			public bool FlipX;
+			public float Scale;
+		}
+
+		// 一条现场合成规则。新增特殊视觉种子（引擎新种子或 MOD 自定义植物复用的 visualSeedType）
+		// 时只需在 sAvatarRules 里补一条，无需改绘制代码；未命中的普通视觉种子自动走缓存植物图，
+		// 缓存也没有则回退原生卡面。
+		private struct ModSeedPacketAvatarRule
+		{
+			public SeedType VisualSeedType;
+			/// <summary>除 VisualSeedType 外，原始卡种（Imitater 看被模仿卡种）等于该值时也匹配。</summary>
+			public bool MatchOrigin;
+			public SeedType SourceSeedType;
+			public bool IsMarigold;
+			public int TintR;
+			public int TintG;
+			public int TintB;
+			public bool FlipX;
+			public float Scale;
+		}
+
+		private static ModSeedPacketAvatarRule MakeAvatarRule(SeedType visual, SeedType source, int r = 255, int g = 255, int b = 255, bool flip = false, float scale = 1f, bool marigold = false, bool matchOrigin = false)
+		{
+			return new ModSeedPacketAvatarRule
+			{
+				VisualSeedType = visual, SourceSeedType = source, TintR = r, TintG = g, TintB = b,
+				FlipX = flip, Scale = scale, IsMarigold = marigold, MatchOrigin = matchOrigin
+			};
+		}
+
+		private static readonly ModSeedPacketAvatarRule[] sAvatarRules = new ModSeedPacketAvatarRule[]
+		{
+			// 爆炸坚果 = 墙坚果 reanim + mColorOverride(255,64,64)（Plant 初始化）。
+			MakeAvatarRule(SeedType.SEED_EXPLODE_O_NUT, SeedType.SEED_WALLNUT, 255, 64, 64),
+			// 巨型坚果 = 墙坚果 2 倍缩放（Plant.Draw）。
+			MakeAvatarRule(SeedType.SEED_GIANT_WALLNUT, SeedType.SEED_WALLNUT, 255, 255, 255, false, 2f),
+			// 左向射手 = 双发射手水平翻转（Plant.Draw）；卡面绘制会把视觉种子折叠成 SPROUT（共用图集第 51 格），
+			// 所以还要按原始卡种匹配才能还原。
+			MakeAvatarRule(SeedType.SEED_LEFTPEATER, SeedType.SEED_REPEATER, 255, 255, 255, true, 1f, false, true),
+			// 幼苗 = 万寿菊缓存图（原版 DrawCachedPlant）。
+			MakeAvatarRule(SeedType.SEED_SPROUT, SeedType.SEED_MARIGOLD, 255, 255, 255, false, 1f, true),
+		};
+
+		/// <summary>
+		/// 解析视觉卡种的头像现场合成配方，不访问图集（供查询、测试与实际绘制共用）。
+		/// 返回 false 表示没有可用配方，调用方应回退原生卡面。
+		/// 优先级：当前生效形态的 AvatarRule → 植物定义的 AvatarRule → 按 VisualSeedType 自动推导
+		/// （原版特殊种子规则 / 缓存植物图）。形态 Tint 在未配置形态级规则时替换头像色调，与场上 ApplyFormTint 一致。
+		/// </summary>
+		internal static bool TryGetAvatarPlan(ModSeedPacketContext ctx, out ModSeedPacketAvatarPlan thePlan)
+		{
+			thePlan = new ModSeedPacketAvatarPlan();
+			if (ctx == null) return false;
+			SeedType visual = ctx.VisualSeedType;
+			SeedType origin = ctx.PacketType == SeedType.SEED_IMITATER && ctx.ImitaterType != SeedType.SEED_NONE ? ctx.ImitaterType : ctx.PacketType;
+			ModSeedPacketAvatarPlan plan = new ModSeedPacketAvatarPlan();
+			plan.TintR = plan.TintG = plan.TintB = 255;
+			plan.Scale = 1f;
+
+			ModPlantDefinition plantDef = null;
+			ModPlantFormDefinition formDef = null;
+			try
+			{
+				int formSeed = (int)origin;
+				plantDef = ModContentRegistry.GetPlantDefinition(formSeed);
+				formDef = ModContentRegistry.GetResolvedFormDefinition(formSeed, ctx.FormIndex);
+			}
+			catch
+			{
+				plantDef = null;
+				formDef = null;
+			}
+			bool fromFormRule = formDef != null && formDef.AvatarRule != null;
+			ModPlantAvatarRule rule = fromFormRule ? formDef.AvatarRule : (plantDef != null ? plantDef.AvatarRule : null);
+
+			string ruleOwner = fromFormRule ? formDef.OwnerId : (plantDef != null ? plantDef.OwnerId : null);
+			bool hasBase = false;
+			if (rule != null && !string.IsNullOrEmpty(rule.ArtId))
+			{
+				// 完全自定义外观的新植物：卡面底图直接用 MOD 自己的美术（可复用场上植物同一张图）。
+				plan.CustomArtId = rule.ArtId;
+				plan.CustomArtOwner = ruleOwner;
+				plan.CustomArtFrame = rule.ArtFrame;
+				hasBase = true;
+			}
+			else if (rule != null && !string.IsNullOrEmpty(rule.AnimationId))
+			{
+				// 显式指定重动画：将指定时刻的一帧渲染成卡面头像。
+				ModEntityAnimationBinding bodyBinding = FindBodyAnimationBinding(plantDef);
+				plan.SnapshotAnimationId = rule.AnimationId;
+				plan.SnapshotAnimationOwner = ruleOwner;
+				plan.SnapshotAnimationTrack = !string.IsNullOrEmpty(rule.AnimationTrack)
+					? rule.AnimationTrack
+					: (bodyBinding != null && string.Equals(bodyBinding.ReanimationId.Trim(), rule.AnimationId, StringComparison.OrdinalIgnoreCase) ? (bodyBinding.PlayTrack ?? string.Empty).Trim() : string.Empty);
+				plan.SnapshotAnimationTime = rule.AnimationTime;
+				hasBase = true;
+			}
+			else if (rule != null && rule.SourceVisualSeed >= 0 && rule.SourceVisualSeed <= (int)SeedType.SEED_IMITATER)
+			{
+				plan.SourceSeedType = (SeedType)rule.SourceVisualSeed;
+				hasBase = true;
+			}
+			else
+			{
+				// 植物用自定义重动画替换了主体外观时，自动取该动画渲染卡面头像（与场上实际外观一致）；
+				// 可用 AvatarRule.DisableAnimationSnapshot 关闭，回退缓存图推导。
+				ModEntityAnimationBinding bodyBinding = (rule == null || !rule.DisableAnimationSnapshot) ? FindBodyAnimationBinding(plantDef) : null;
+				if (bodyBinding != null)
+				{
+					plan.SnapshotAnimationId = bodyBinding.ReanimationId.Trim();
+					plan.SnapshotAnimationOwner = plantDef != null ? plantDef.OwnerId : null;
+					plan.SnapshotAnimationTrack = rule != null && !string.IsNullOrEmpty(rule.AnimationTrack) ? rule.AnimationTrack : (bodyBinding.PlayTrack ?? string.Empty).Trim();
+					plan.SnapshotAnimationTime = rule != null ? rule.AnimationTime : 0f;
+					hasBase = true;
+				}
+				else
+				{
+					hasBase = TryGetBaseAvatarPlan(visual, origin, ref plan);
+				}
+			}
+			if (!hasBase) return false;
+			if (rule != null) ApplyAvatarRuleOverlay(ref plan, rule);
+			// 多形态：形态未单独定义头像规则时，把形态 Tint 套到卡面头像上（与场上 ApplyFormTint 覆盖 reanimation 颜色一致）。
+			if (!fromFormRule && formDef != null && (formDef.TintR != 255 || formDef.TintG != 255 || formDef.TintB != 255))
+			{
+				plan.TintR = ClampChannel(formDef.TintR);
+				plan.TintG = ClampChannel(formDef.TintG);
+				plan.TintB = ClampChannel(formDef.TintB);
+			}
+			thePlan = plan;
+			return true;
+		}
+
+		// 找植物定义里的主体动画绑定（ParentTrack 为空、替换主体外观的那一条）。
+		private static ModEntityAnimationBinding FindBodyAnimationBinding(ModPlantDefinition thePlantDef)
+		{
+			if (thePlantDef == null || thePlantDef.Animations == null) return null;
+			for (int i = 0; i < thePlantDef.Animations.Count; i++)
+			{
+				ModEntityAnimationBinding b = thePlantDef.Animations[i];
+				if (b != null && !string.IsNullOrWhiteSpace(b.ReanimationId) && string.IsNullOrWhiteSpace(b.ParentTrack)) return b;
+			}
+			return null;
+		}
+
+		// 未配置显式规则时的默认配方：原版特殊种子规则 → 普通缓存植物图。
+		private static bool TryGetBaseAvatarPlan(SeedType visual, SeedType origin, ref ModSeedPacketAvatarPlan thePlan)
+		{
+			for (int i = 0; i < sAvatarRules.Length; i++)
+			{
+				ModSeedPacketAvatarRule rule = sAvatarRules[i];
+				if (rule.VisualSeedType != visual && !(rule.MatchOrigin && rule.VisualSeedType == origin)) continue;
+				thePlan.SourceSeedType = rule.SourceSeedType;
+				thePlan.IsMarigold = rule.IsMarigold;
+				thePlan.TintR = rule.TintR;
+				thePlan.TintG = rule.TintG;
+				thePlan.TintB = rule.TintB;
+				thePlan.FlipX = rule.FlipX;
+				thePlan.Scale = rule.Scale;
+				return true;
+			}
+			if (HasCachedPlantAvatar(visual))
+			{
+				thePlan.SourceSeedType = visual;
+				return true;
+			}
+			return false;
+		}
+
+		// 把 MOD 定义的头像规则叠加到基础配方：色调相乘（255 为不变）、翻转取反、缩放相乘。
+		private static void ApplyAvatarRuleOverlay(ref ModSeedPacketAvatarPlan thePlan, ModPlantAvatarRule theRule)
+		{
+			thePlan.TintR = ClampChannel(thePlan.TintR * ClampChannel(theRule.TintR) / 255);
+			thePlan.TintG = ClampChannel(thePlan.TintG * ClampChannel(theRule.TintG) / 255);
+			thePlan.TintB = ClampChannel(thePlan.TintB * ClampChannel(theRule.TintB) / 255);
+			if (theRule.FlipX) thePlan.FlipX = !thePlan.FlipX;
+			float scale = theRule.Scale;
+			if (!float.IsNaN(scale) && !float.IsInfinity(scale) && scale > 0f)
+			{
+				thePlan.Scale = Math.Max(0.05f, Math.Min(16f, thePlan.Scale * scale));
+			}
+		}
+
+		private static bool TryGetAvatarRecipe(ModSeedPacketContext ctx, out ModSeedPacketAvatarPlan thePlan, out Image theImage, out Image theLeasedImage)
+		{
+			theImage = null;
+			theLeasedImage = null;
+			if (!TryGetAvatarPlan(ctx, out thePlan)) return false;
+			if (!string.IsNullOrEmpty(thePlan.SnapshotAnimationId))
+			{
+				if (!TryGetSnapshotImage(thePlan, out theImage))
+				{
+					RequestSnapshot(thePlan);
+					return false;
+				}
+			}
+			else try
+			{
+				if (!string.IsNullOrEmpty(thePlan.CustomArtId))
+				{
+					theImage = ModArtRegistry.AcquireAvatarImageForOwner(thePlan.CustomArtId, thePlan.CustomArtOwner, thePlan.CustomArtFrame, out theLeasedImage);
+				}
+				else
+				{
+					theImage = thePlan.IsMarigold
+						? AtlasResources.IMAGE_CACHED_MARIGOLD
+						: AtlasResources.GetImageInAtlasById((int)(10300 + (int)thePlan.SourceSeedType));
+				}
+			}
+			catch
+			{
+				theImage = null;
+				theLeasedImage = null;
+			}
+			if (theImage == null || theImage.mWidth <= 0 || theImage.mHeight <= 0)
+			{
+				if (theLeasedImage != null) { try { ModArtRegistry.ReleaseParticleImage(theLeasedImage); } catch { } theLeasedImage = null; }
+				return false;
+			}
+			return true;
+		}
+
 		// Draws the cached plant avatar over the replacement background. The native seed cel
 		// contains both border/background and avatar, so replacing only the cel would lose the
 		// avatar. The cache image is the game's own small plant artwork and includes alpha.
 		private static void DrawAvatar(Graphics g, ModSeedPacketContext ctx, int theLeft, int theTop, int theWidth, int theHeight, int theTileWidth, int theTileHeight)
 		{
-			SeedType visual = ctx.VisualSeedType;
-			// 未指定被模仿植物时 VisualSeedType 仍为 SEED_IMITATER；缓存图集 10348 (CACHED_PLANT_48) 正是模仿者自身头像。
-			if (visual < SeedType.SEED_PEASHOOTER || visual >= SeedType.NUM_SEED_TYPES) return;
+			ModSeedPacketAvatarPlan plan;
 			Image image;
-			try
-			{
-				image = visual == SeedType.SEED_SPROUT ? AtlasResources.IMAGE_CACHED_MARIGOLD : AtlasResources.GetImageInAtlasById((int)(10300 + (int)visual));
-			}
-			catch { return; }
-			if (image == null || image.mWidth <= 0 || image.mHeight <= 0) return;
-			int drawW = Math.Max(1, (int)Math.Round((float)image.mWidth * theWidth / Math.Max(1, theTileWidth)));
-			int drawH = Math.Max(1, (int)Math.Round((float)image.mHeight * theHeight / Math.Max(1, theTileHeight)));
+			Image leasedImage;
+			if (!TryGetAvatarRecipe(ctx, out plan, out image, out leasedImage)) return;
+			int tileW = Math.Max(1, theTileWidth);
+			int tileH = Math.Max(1, theTileHeight);
+			float scale = plan.Scale > 0f ? plan.Scale : 1f;
+			int drawW = Math.Max(1, (int)Math.Round((float)image.mWidth * scale * theWidth / tileW));
+			int drawH = Math.Max(1, (int)Math.Round((float)image.mHeight * scale * theHeight / tileH));
 			int drawX = theLeft + (theWidth - drawW) / 2;
-			// Leave roughly two native pixels of bottom margin, like the native seed artwork.
-			int drawY = theTop + theHeight - drawH - Math.Max(0, theHeight / 26);
+			int drawY;
+			if (scale > 1f)
+			{
+				// 巨型坚果等放大特写：像原生卡面一样居中放大，超出卡槽的部分由 surface 的裁剪矩形裁掉。
+				drawY = theTop + (theHeight - drawH) / 2;
+			}
+			else
+			{
+				// Leave roughly two native pixels of bottom margin, like the native seed artwork.
+				drawY = theTop + theHeight - drawH - Math.Max(0, theHeight / 26);
+			}
+			Color oldColor = g.GetColor();
+			bool oldColorize = g.GetColorizeImages();
 			try
 			{
-				g.DrawImage(image, new TRect(drawX, drawY, drawW, drawH), new TRect(0, 0, image.mWidth, image.mHeight));
+				bool needsTint = plan.TintR != 255 || plan.TintG != 255 || plan.TintB != 255;
+				if (needsTint)
+				{
+					// surface 已带有调用方设置的灰化/压暗颜色；把现场合成色调乘上去而不是覆盖。
+					int baseR = oldColorize ? (int)oldColor.R : 255;
+					int baseG = oldColorize ? (int)oldColor.G : 255;
+					int baseB = oldColorize ? (int)oldColor.B : 255;
+					g.SetColorizeImages(true);
+					g.SetColor(new Color((byte)ClampChannel(baseR * plan.TintR / 255), (byte)ClampChannel(baseG * plan.TintG / 255), (byte)ClampChannel(baseB * plan.TintB / 255), oldColor.A));
+				}
+				TRect dest = new TRect(drawX, drawY, drawW, drawH);
+				// 镜像重载内部会自行加 image.mS/mT（sourceOffsetsUsed），源矩形从 0 开始即可。
+				TRect src = new TRect(0, 0, image.mWidth, image.mHeight);
+				if (plan.FlipX)
+					g.DrawImageMirror(image, dest, src);
+				else
+					g.DrawImage(image, dest, src);
 			}
 			catch (Exception ex)
 			{
 				ModDiagnostics.Log("SeedPacketStyle", "avatar draw failed for " + ctx.PacketType + ": " + ex.Message);
+			}
+			finally
+			{
+				try
+				{
+					if (plan.TintR != 255 || plan.TintG != 255 || plan.TintB != 255)
+					{
+						g.SetColor(oldColor, false);
+						g.SetColorizeImages(oldColorize);
+					}
+				}
+				catch { }
+				if (leasedImage != null)
+				{
+					try { ModArtRegistry.ReleaseParticleImage(leasedImage); } catch { }
+				}
 			}
 		}
 
@@ -649,6 +1015,15 @@ namespace Lawn.Modding
 			if (g == null || ctx == null) return false;
 			Entry entry = ResolveEntry(ctx);
 			if (entry == null) return false;
+			// 没有可用头像配方（未知自定义视觉种子等）时回退原生卡面，避免缺头像或画错植物。
+			ModSeedPacketAvatarPlan avatarPlan;
+			if (!TryGetAvatarPlan(ctx, out avatarPlan)) return false;
+			// 动画快照头像尚未生成时先回退原生卡面，等逻辑帧渲染完成后下一帧再启用自定义背景。
+			if (!string.IsNullOrEmpty(avatarPlan.SnapshotAnimationId) && !IsSnapshotReady(avatarPlan))
+			{
+				RequestSnapshot(avatarPlan);
+				return false;
+			}
 			try
 			{
 				float gx = g.mScaleX, gy = g.mScaleY;
@@ -712,5 +1087,356 @@ namespace Lawn.Modding
 				return false;
 			}
 		}
+		// ===================== 动画快照头像（用植物自身动画离线渲染卡面小图） =====================
+		// 原理：在逻辑帧（LawnApp.UpdateFrames → ProcessPendingSnapshots）里把植物主体重动画的一帧
+		// 渲染到 MemoryImage(RenderTarget)，裁剪透明边后拷贝为独立小贴图缓存；绘制期只做图片拷贝，
+		// 不打断游戏绘制批次，也不需要 MOD 额外准备卡面美术。
+		// 注意：PrimitiveBatch 用 800x480 虚拟坐标投影，离屏渲染把 Viewport 设为 800x480（落在 1024x512
+		// 的 RenderTarget 内）按 1:1 像素输出，避免 800x480 画面被拉伸到方形贴图。
+
+		private const int SnapshotCanvasWidth = 800;
+		private const int SnapshotCanvasHeight = 480;
+		private const int SnapshotOriginX = 400;
+		private const int SnapshotOriginY = 432;
+		private const int SnapshotPerTickBudget = 4;
+
+		private sealed class SnapshotEntry
+		{
+			public string OwnerId;
+			public Image Frame;
+			public bool Failed;
+		}
+
+		private struct SnapshotRequest
+		{
+			public string Key;
+			public string AnimationId;
+			public string OwnerId;
+			public string Track;
+			public float Time;
+			public SnapshotEntry Entry;
+		}
+
+		private static readonly object sSnapshotLock = new object();
+		private static readonly Dictionary<string, SnapshotEntry> sSnapshots = new Dictionary<string, SnapshotEntry>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Queue<SnapshotRequest> sSnapshotQueue = new Queue<SnapshotRequest>();
+
+		private static string SnapshotKey(string theOwnerId, string theAnimationId, string theTrack, float theTime)
+		{
+			float safeTime = float.IsNaN(theTime) || float.IsInfinity(theTime) || theTime < 0f ? 0f : theTime;
+			int ms = (int)Math.Round(safeTime * 1000f);
+			return (theOwnerId ?? string.Empty).Trim().ToLowerInvariant() + "|" + (theAnimationId ?? string.Empty).Trim().ToLowerInvariant()
+				+ "|" + (theTrack ?? string.Empty).Trim().ToLowerInvariant() + "|" + ms.ToString();
+		}
+
+		private static bool IsSnapshotReady(ModSeedPacketAvatarPlan thePlan)
+		{
+			if (string.IsNullOrEmpty(thePlan.SnapshotAnimationId)) return false;
+			string key = SnapshotKey(thePlan.SnapshotAnimationOwner, thePlan.SnapshotAnimationId, thePlan.SnapshotAnimationTrack, thePlan.SnapshotAnimationTime);
+			lock (sSnapshotLock)
+			{
+				SnapshotEntry e;
+				return sSnapshots.TryGetValue(key, out e) && e != null && e.Frame != null && !e.Failed;
+			}
+		}
+
+		private static bool TryGetSnapshotImage(ModSeedPacketAvatarPlan thePlan, out Image theImage)
+		{
+			theImage = null;
+			if (string.IsNullOrEmpty(thePlan.SnapshotAnimationId)) return false;
+			string key = SnapshotKey(thePlan.SnapshotAnimationOwner, thePlan.SnapshotAnimationId, thePlan.SnapshotAnimationTrack, thePlan.SnapshotAnimationTime);
+			lock (sSnapshotLock)
+			{
+				SnapshotEntry e;
+				if (!sSnapshots.TryGetValue(key, out e) || e == null || e.Frame == null || e.Failed) return false;
+				theImage = e.Frame;
+				return true;
+			}
+		}
+
+		private static void RequestSnapshot(ModSeedPacketAvatarPlan thePlan)
+		{
+			if (string.IsNullOrEmpty(thePlan.SnapshotAnimationId)) return;
+			string key = SnapshotKey(thePlan.SnapshotAnimationOwner, thePlan.SnapshotAnimationId, thePlan.SnapshotAnimationTrack, thePlan.SnapshotAnimationTime);
+			lock (sSnapshotLock)
+			{
+				if (sSnapshots.ContainsKey(key)) return;
+				SnapshotEntry entry = new SnapshotEntry { OwnerId = thePlan.SnapshotAnimationOwner ?? string.Empty };
+				sSnapshots[key] = entry;
+				if (sSnapshotQueue.Count >= 64) { sSnapshots.Remove(key); return; }
+				sSnapshotQueue.Enqueue(new SnapshotRequest
+				{
+					Key = key,
+					AnimationId = thePlan.SnapshotAnimationId,
+					OwnerId = thePlan.SnapshotAnimationOwner,
+					Track = thePlan.SnapshotAnimationTrack,
+					Time = thePlan.SnapshotAnimationTime,
+					Entry = entry
+				});
+			}
+		}
+
+		internal static void ReleaseSnapshotsByOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return;
+			List<SnapshotEntry> removed = null;
+			lock (sSnapshotLock)
+			{
+				List<string> keys = null;
+				foreach (KeyValuePair<string, SnapshotEntry> kv in sSnapshots)
+				{
+					if (kv.Value != null && string.Equals(kv.Value.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase))
+					{
+						if (keys == null) keys = new List<string>();
+						keys.Add(kv.Key);
+						if (removed == null) removed = new List<SnapshotEntry>();
+						removed.Add(kv.Value);
+					}
+				}
+				if (keys != null) for (int i = 0; i < keys.Count; i++) sSnapshots.Remove(keys[i]);
+			}
+			if (removed != null)
+			{
+				for (int i = 0; i < removed.Count; i++)
+				{
+					try { if (removed[i].Frame != null) removed[i].Frame.Dispose(); } catch { }
+					removed[i].Frame = null;
+				}
+			}
+		}
+
+		/// <summary>每个逻辑帧由 LawnApp.UpdateFrames 调用：分批把待生成的动画快照渲染成贴图。</summary>
+		internal static void ProcessPendingSnapshots()
+		{
+			// 只在帧间（逻辑更新阶段）切渲染目标；若正处于绘制批次中则等下一帧再生成。
+			if (Graphics.IsSpriteBatchBegan || Graphics.gPrimitiveBatch == null || Graphics.gPrimitiveBatch.HasBegun) return;
+			int budget = SnapshotPerTickBudget;
+			while (budget-- > 0)
+			{
+				SnapshotRequest req;
+				lock (sSnapshotLock)
+				{
+					if (sSnapshotQueue.Count == 0) return;
+					req = sSnapshotQueue.Dequeue();
+				}
+				try { GenerateSnapshot(req); }
+				catch (Exception ex) { MarkSnapshotFailed(req, ex.Message); }
+			}
+		}
+
+		private static void MarkSnapshotFailed(SnapshotRequest theRequest, string theReason)
+		{
+			lock (sSnapshotLock)
+			{
+				SnapshotEntry e;
+				if (sSnapshots.TryGetValue(theRequest.Key, out e) && e != null && ReferenceEquals(e, theRequest.Entry) && e.Frame == null)
+				{
+					e.Failed = true;
+					ModDiagnostics.Log("SeedPacketStyle", "avatar snapshot failed (" + theRequest.AnimationId + "): " + theReason);
+				}
+			}
+		}
+
+		private static string ChooseSnapshotTrack(Reanimation theAnim, ReanimatorDefinition theDef, ReanimationType theOriginalType, string thePreferred)
+		{
+			if (!string.IsNullOrWhiteSpace(thePreferred))
+			{
+				string p = thePreferred.Trim();
+				if (theAnim.TrackExists(p)) return p;
+			}
+			if (theAnim.TrackExists("anim_idle")) return "anim_idle";
+			if (theAnim.TrackExists("anim_walk")) return "anim_walk";
+			if (theOriginalType != ReanimationType.REANIM_NONE) return "anim_idle";
+			if (theDef != null && theDef.mTrackCount > 0 && theDef.mTracks != null && theDef.mTracks.Length > 0 && theDef.mTracks[0] != null)
+				return theDef.mTracks[0].mName;
+			return null;
+		}
+
+		private static void GenerateSnapshot(SnapshotRequest theRequest)
+		{
+			lock (sSnapshotLock)
+			{
+				SnapshotEntry cur;
+				if (!sSnapshots.TryGetValue(theRequest.Key, out cur) || !ReferenceEquals(cur, theRequest.Entry)) return;
+			}
+			if (GraphicsState.mGraphicsDeviceManager == null || GraphicsState.mGraphicsDeviceManager.GraphicsDevice == null || Graphics.gPrimitiveBatch == null)
+			{
+				MarkSnapshotFailed(theRequest, "graphics device is not ready");
+				return;
+			}
+			ReanimatorDefinition def; ReanimationType original; long token; string canonical; ModReanimRegistry.Entry reanimEntry;
+			if (!ModEntityAnimationApi.TryResolveAnimation(theRequest.AnimationId, theRequest.OwnerId, out def, out original, out token, out canonical, out reanimEntry)
+				|| def == null || def.mTrackCount <= 0 || def.mTracks == null || def.mTracks.Length == 0)
+			{
+				MarkSnapshotFailed(theRequest, "animation not found: " + theRequest.AnimationId);
+				return;
+			}
+
+			MemoryImage mem = null;
+			Image frame = null;
+			bool rendered = false;
+			Reanimation anim = null;
+			Graphics g = null;
+			GraphicsDevice device = GraphicsState.mGraphicsDeviceManager.GraphicsDevice;
+			RenderTargetBinding[] oldBindings = null;
+			RenderTarget2D oldTarget = null;
+			Viewport oldViewport = default(Viewport);
+			Rectangle oldScissor = default(Rectangle);
+			RasterizerState oldRaster = null;
+			BlendState oldBlend = null;
+			try
+			{
+				oldBindings = device.GetRenderTargets();
+				oldTarget = oldBindings != null && oldBindings.Length > 0 ? oldBindings[0].RenderTarget as RenderTarget2D : null;
+				oldViewport = device.Viewport;
+				oldScissor = device.ScissorRectangle;
+				oldRaster = device.RasterizerState;
+				oldBlend = device.BlendState;
+
+				anim = Reanimation.GetNewReanimation();
+				if (original != ReanimationType.REANIM_NONE) anim.ReanimationInitializeType(SnapshotOriginX, SnapshotOriginY, original);
+				else
+				{
+					// 预览只是在绘制管线里借用原生轨道；DrawTrack 会按 mReanimationType 索引参数表，不能让它是 REANIM_NONE(-1)。
+					anim.mReanimationType = (ReanimationType)0;
+					anim.ReanimationInitializeMod(SnapshotOriginX, SnapshotOriginY, def, token);
+				}
+				string track = ChooseSnapshotTrack(anim, def, original, theRequest.Track);
+				float rate = def.mFPS > 0.01f && !float.IsNaN(def.mFPS) && !float.IsInfinity(def.mFPS) ? def.mFPS : 12f;
+				if (!string.IsNullOrEmpty(track)) anim.PlayReanim(track, ReanimLoopType.REANIM_LOOP, 0, rate);
+				anim.mAnimRate = rate;
+				if (theRequest.Time > 0f && anim.mFrameCount > 0)
+				{
+					float t = theRequest.Time * rate / (float)anim.mFrameCount;
+					if (t > 1f) t = 1f;
+					anim.mAnimTime = t;
+				}
+
+				mem = new MemoryImage();
+				mem.Create(SnapshotCanvasWidth, SnapshotCanvasHeight);
+				g = Graphics.GetNew(mem);
+				// PrimitiveBatch 按 800x480 虚拟坐标投影；把 Viewport 限制在与虚拟画布同尺寸的区域内（RT 为 2 的幂次 1024x512）。
+				device.Viewport = new Viewport(0, 0, SnapshotCanvasWidth, SnapshotCanvasHeight);
+				g.mClipRect = new TRect(0, 0, SnapshotCanvasWidth, SnapshotCanvasHeight);
+				g.Clear(new Color(0, 0, 0, 0));
+				g.SetColorizeImages(false);
+				anim.Draw(g, false);
+				if (Graphics.gPrimitiveBatch.HasBegun) Graphics.gPrimitiveBatch.End();
+				rendered = true;
+			}
+			catch (Exception ex)
+			{
+				ModDiagnostics.Log("SeedPacketStyle", "avatar snapshot render failed (" + theRequest.AnimationId + "): " + ex.Message);
+			}
+			finally
+			{
+				if (g != null) { try { g.PrepareForReuse(); } catch { } }
+				try
+				{
+					device.SetRenderTarget(oldTarget);
+					device.Viewport = oldViewport;
+					device.ScissorRectangle = oldScissor;
+					if (oldRaster != null) device.RasterizerState = oldRaster;
+					if (oldBlend != null) device.BlendState = oldBlend;
+				}
+				catch { }
+				if (anim != null)
+				{
+					try { anim.ReanimationDie(); } catch { }
+					try { anim.PrepareForReuse(); } catch { }
+				}
+			}
+			if (!rendered || mem == null)
+			{
+				try { if (mem != null) mem.Dispose(); } catch { }
+				MarkSnapshotFailed(theRequest, "render failed");
+				return;
+			}
+
+			try
+			{
+				int texW = mem.Texture.Width;
+				int texH = mem.Texture.Height;
+				int scanW = Math.Min(SnapshotCanvasWidth, texW);
+				int scanH = Math.Min(SnapshotCanvasHeight, texH);
+				Color[] pixels = null;
+				try
+				{
+					pixels = new Color[texW * texH];
+					mem.Texture.GetData<Color>(pixels);
+				}
+				catch { pixels = null; }
+
+				int minX = scanW, minY = scanH, maxX = -1, maxY = -1;
+				if (pixels != null)
+				{
+					for (int y = 0; y < scanH; y++)
+					{
+						int row = y * texW;
+						for (int x = 0; x < scanW; x++)
+						{
+							if (pixels[row + x].A > 8)
+							{
+								if (x < minX) minX = x;
+								if (x > maxX) maxX = x;
+								if (y < minY) minY = y;
+								if (y > maxY) maxY = y;
+							}
+						}
+					}
+				}
+				else
+				{
+					// 读回失败（个别平台不支持 RenderTarget.GetData）时退回整张虚拟画布。
+					minX = 0; minY = 0; maxX = scanW - 1; maxY = scanH - 1;
+				}
+				if (maxX < minX || maxY < minY)
+				{
+					MarkSnapshotFailed(theRequest, "animation frame rendered empty");
+					return;
+				}
+				int w = maxX - minX + 1, h = maxY - minY + 1;
+				Color[] crop = new Color[w * h];
+				if (pixels != null)
+				{
+					for (int y = 0; y < h; y++)
+					{
+						int srcRow = (minY + y) * texW + minX;
+						int dstRow = y * w;
+						for (int x = 0; x < w; x++) crop[dstRow + x] = pixels[srcRow + x];
+					}
+				}
+				Texture2D tex = new Texture2D(device, w, h, false, SurfaceFormat.Color);
+				tex.SetData(crop);
+				frame = new Image(tex);
+			}
+			catch (Exception ex)
+			{
+				MarkSnapshotFailed(theRequest, ex.Message);
+				frame = null;
+			}
+			finally
+			{
+				try { mem.Dispose(); } catch { }
+			}
+			if (frame == null) return;
+
+			bool stored = false;
+			lock (sSnapshotLock)
+			{
+				SnapshotEntry e;
+				if (sSnapshots.TryGetValue(theRequest.Key, out e) && ReferenceEquals(e, theRequest.Entry))
+				{
+					e.Frame = frame;
+					e.Failed = false;
+					stored = true;
+				}
+			}
+			if (!stored)
+			{
+				try { frame.Dispose(); } catch { }
+			}
+		}
+
 	}
 }

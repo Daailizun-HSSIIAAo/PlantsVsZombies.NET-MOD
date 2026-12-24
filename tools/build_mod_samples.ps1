@@ -76,7 +76,17 @@ foreach ($m in $mods) {
     if (-not (Test-Path $srcDll)) { throw "未找到产物: $srcDll" }
 
     foreach ($t in $targets) {
-        $dest = Join-Path $t ('Mods\' + $m.Id)
+        $modsRoot = Join-Path $t 'Mods'
+        $dest = Join-Path $modsRoot $m.Id
+        # 已手工安装到与 mod.json id 不同大小写/名称的目录时更新原目录，避免产生重复 id 的第二份副本。
+        if (-not (Test-Path (Join-Path $dest 'mod.json')) -and (Test-Path $modsRoot)) {
+            $existing = Get-ChildItem $modsRoot -Directory | Where-Object {
+                $candidateManifest = Join-Path $_.FullName 'mod.json'
+                if (-not (Test-Path $candidateManifest)) { return $false }
+                try { $manifest = Get-Content $candidateManifest -Raw -Encoding UTF8 | ConvertFrom-Json; return ($manifest.id -eq $m.Id) } catch { return $false }
+            } | Select-Object -First 1
+            if ($null -ne $existing) { $dest = $existing.FullName }
+        }
         New-Item -ItemType Directory -Path $dest -Force | Out-Null
         Copy-Item $srcDll $dest -Force
         Copy-Item $srcJson $dest -Force
@@ -94,6 +104,13 @@ foreach ($m in $mods) {
             $destArt = Join-Path $dest 'art'
             if (Test-Path $destArt) { Remove-Item $destArt -Recurse -Force }
             Copy-Item $artDir $destArt -Recurse -Force
+        }
+        # MOD 内置原版资源覆盖（与资源包相同的 assets/<namespace>/<type>/... 布局）。
+        $assetsDir = Join-Path $projDir 'assets'
+        if (Test-Path $assetsDir) {
+            $destAssets = Join-Path $dest 'assets'
+            if (Test-Path $destAssets) { Remove-Item $destAssets -Recurse -Force }
+            Copy-Item $assetsDir $destAssets -Recurse -Force
         }
         Write-Host "已部署 -> $dest" -ForegroundColor Green
     }

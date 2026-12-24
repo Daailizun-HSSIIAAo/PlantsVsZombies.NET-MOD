@@ -342,7 +342,7 @@ namespace Sexy
 				touch.location.mX = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X);
 				touch.location.mY = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y);
 				GlobalStaticVars.gSexyAppBase.TouchEnded(touch);
-			} else if(ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y 
+			} else if((ms.X != this.previousMouseState.X || ms.Y != this.previousMouseState.Y) 
 				&& ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Pressed)
 			{
 				_Touch touch = default(_Touch);
@@ -365,7 +365,7 @@ namespace Sexy
 					(int)GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X),
 					(int)GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y),
 					Lawn.Modding.ModUIPointerButton.Right);
-			}else if (ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y)
+			}else if (ms.X != this.previousMouseState.X || ms.Y != this.previousMouseState.Y)
 			{
 				GlobalStaticVars.gSexyAppBase.MouseMove(
 						(int)(GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X)),

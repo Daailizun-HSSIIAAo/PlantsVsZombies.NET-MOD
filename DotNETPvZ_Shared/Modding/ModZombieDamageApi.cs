@@ -46,6 +46,8 @@ namespace Lawn.Modding
 
 		[ThreadStatic] private static PendingRequest tPending;
 		[ThreadStatic] private static bool tDispatching;
+		/// <summary>当前线程是否正在派发 ZombieTakingDamage（期间禁止递归伤害；框架可据此延迟结算）。</summary>
+		public static bool IsInEvent { get { return tDispatching; } }
 
 		/// <summary>任意僵尸将受到伤害前触发（在所有 ModHooks Prefix 之后、Behaviour/护甲/本体之前）；可修改 Amount/DamageFlags 或 Cancel。</summary>
 		private static readonly ModOwnedEvent<Action<ModZombieDamageContext>> sTakingDamage = new ModOwnedEvent<Action<ModZombieDamageContext>>();

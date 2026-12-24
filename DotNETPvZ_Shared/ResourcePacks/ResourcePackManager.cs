@@ -23,6 +23,10 @@ namespace Lawn.ResourcePacks
 		public string Description = string.Empty;
 		public string SourcePath = string.Empty;
 		public bool IsZip;
+		/// <summary>由已加载 MOD 的内置 assets/ 目录提供的只读资源覆盖（随 MOD 加载/热重载/卸载自动生效/失效）。</summary>
+		public bool IsModPack;
+		/// <summary>IsModPack 为 true 时对应的 MOD id。</summary>
+		public string ModId = string.Empty;
 		public bool Enabled;
 		public bool EnabledByDefault;
 		public string Error;
@@ -107,6 +111,9 @@ namespace Lawn.ResourcePacks
 		private const string PackFolderName = "ResourcePacks";
 		private static readonly object sLock = new object();
 		private static readonly Dictionary<string, ResourcePackInfo> sPacks = new Dictionary<string, ResourcePackInfo>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, ResourcePackInfo> sModPacks = new Dictionary<string, ResourcePackInfo>(StringComparer.OrdinalIgnoreCase);
+		// 自检注入的 MOD 内置资源根（ModId, Mod 目录）；正常运行时为空，直接读取 ModLoader 已提交状态。
+		private static List<KeyValuePair<string, string>> sModPackRootsForTest;
 		private static readonly List<ResourcePackInfo> sEnabledHighFirst = new List<ResourcePackInfo>();
 		private static readonly Dictionary<string, ResourcePackAsset> sResolved = new Dictionary<string, ResourcePackAsset>(StringComparer.OrdinalIgnoreCase);
 		private static readonly List<string> sOrderIds = new List<string>();
@@ -286,10 +293,16 @@ namespace Lawn.ResourcePacks
 
 		private static void LoadFromDiskLocked(string theRoot)
 		{
+			LoadFromDiskLocked(theRoot, true);
+		}
+
+		private static void LoadFromDiskLocked(string theRoot, bool theIncludeModPacks)
+		{
 			// hot unload previous engine bindings first
 			RestoreBuiltinOverridesLocked();
 			DisposeCachesLocked();
 			sReanims.Clear();
+			RemoveModPacksLocked();
 			foreach (ResourcePackInfo old in sPacks.Values) { try { if (old.Source != null) old.Source.Dispose(); } catch { } }
 			sPacks.Clear(); sEnabledHighFirst.Clear(); sResolved.Clear(); sOrderIds.Clear();
 			sRoot = theRoot;
@@ -376,8 +389,105 @@ namespace Lawn.ResourcePacks
 				if (!sPacks.TryGetValue(configured[i], out p) || p.Error != null || !seen.Add(p.Id)) continue;
 				p.Enabled = true; sEnabledHighFirst.Add(p); sOrderIds.Add(p.Id);
 			}
+			if (theIncludeModPacks) AppendModPacksLocked();
 			RebuildResolverLocked(true);
-			Log("reloaded packs=" + sPacks.Count + " enabled=" + sEnabledHighFirst.Count + " root=" + sRoot);
+			Log("reloaded packs=" + sPacks.Count + " modPacks=" + sModPacks.Count + " enabled=" + sEnabledHighFirst.Count + " root=" + sRoot);
+		}
+
+		// ================= MOD 内置资源覆盖 =================
+		// 已加载 MOD 根目录下的 assets/ 使用与资源包完全相同的 assets/<ns>/<type>/<file> 布局。
+		// 这些资源属于 MOD 自身：随 MOD 提交自动启用、卸载/热重载时重建；外部资源包仍排在它们之前。
+		private static void RemoveModPacksLocked()
+		{
+			if (sModPacks.Count == 0) return;
+			foreach (ResourcePackInfo p in sModPacks.Values)
+			{
+				sEnabledHighFirst.Remove(p);
+				try { p.Source?.Dispose(); } catch { }
+			}
+			sModPacks.Clear();
+		}
+
+		private static void AppendModPacksLocked()
+		{
+			List<KeyValuePair<string, string>> roots = new List<KeyValuePair<string, string>>();
+			if (sModPackRootsForTest != null)
+			{
+				roots.AddRange(sModPackRootsForTest);
+			}
+			else
+			{
+				List<ModLoader.LoadedModState> states = ModLoader.SnapshotLoadedStates();
+				states.Sort(delegate(ModLoader.LoadedModState a, ModLoader.LoadedModState b)
+				{
+					int oa = a != null && a.Info != null ? a.Info.Order : 0;
+					int ob = b != null && b.Info != null ? b.Info.Order : 0;
+					int byOrder = ob.CompareTo(oa); // 更高 order 先加载/后应用，优先
+					if (byOrder != 0) return byOrder;
+					string ia = a != null && a.Info != null ? a.Info.Id : string.Empty;
+					string ib = b != null && b.Info != null ? b.Info.Id : string.Empty;
+					return string.Compare(ia, ib, StringComparison.OrdinalIgnoreCase);
+				});
+				for (int i = 0; i < states.Count; i++)
+				{
+					ModLoader.LoadedModState st = states[i];
+					if (st == null || st.Info == null || string.IsNullOrEmpty(st.Info.Id) || string.IsNullOrEmpty(st.Directory)) continue;
+					roots.Add(new KeyValuePair<string, string>(st.Info.Id, st.Directory));
+				}
+			}
+			for (int i = 0; i < roots.Count; i++)
+			{
+				string modId = roots[i].Key;
+				string modDir;
+				try { modDir = Path.GetFullPath(roots[i].Value); } catch { continue; }
+				if (string.IsNullOrEmpty(modId) || string.IsNullOrEmpty(modDir)) continue;
+				string assetsRoot = Path.Combine(modDir, "assets");
+				if (!Directory.Exists(assetsRoot)) continue;
+				string packKey = "mod:" + modId;
+				if (sModPacks.ContainsKey(packKey)) continue;
+				ResourcePackInfo info = null;
+				try
+				{
+					ModInfo mi = null;
+					try { mi = ModLoader.LoadedMods != null ? System.Linq.Enumerable.FirstOrDefault(ModLoader.LoadedMods, m => m != null && string.Equals(m.Id, modId, StringComparison.OrdinalIgnoreCase)) : null; } catch { }
+					info = new ResourcePackInfo
+					{
+						Id = packKey, Name = (mi != null && !string.IsNullOrEmpty(mi.Name) ? mi.Name : modId) + "（MOD 内置资源）",
+						Version = mi != null && !string.IsNullOrEmpty(mi.Version) ? mi.Version : string.Empty,
+						Description = "随 MOD " + modId + " 自动启用的内置资源覆盖",
+						SourcePath = modDir, IsZip = false, Enabled = true, EnabledByDefault = true, IsModPack = true, ModId = modId,
+						Source = new DirectoryPackSource(modDir)
+					};
+					ScanDirectoryAssets(info);
+					info.AssetCount = info.Assets.Count;
+					if (info.AssetCount <= 0) { try { info.Source.Dispose(); } catch { } continue; }
+					sModPacks[info.Id] = info;
+					sEnabledHighFirst.Add(info);
+					Log("mod built-in assets: " + modId + " count=" + info.AssetCount + " root=" + modDir);
+				}
+				catch (Exception ex)
+				{
+					try { if (info != null && info.Source != null) info.Source.Dispose(); } catch { }
+					Log("scan MOD built-in assets failed " + modId + ": " + ex.Message);
+				}
+			}
+		}
+
+		/// <summary>MOD 提交/卸载/热重载或回滚后重建内置资源覆盖并热应用（由 ModLoader 调用）。</summary>
+		internal static void RefreshModResourcePacks()
+		{
+			lock (sLock)
+			{
+				if (!sInitialized)
+				{
+					sInitialized = true;
+					LoadFromDiskLocked(sRootOverride ?? ComputeRoot());
+					return;
+				}
+				RemoveModPacksLocked();
+				AppendModPacksLocked();
+				RebuildResolverLocked(true);
+			}
 		}
 
 		private static void RegisterDiscoveredPack(ResourcePackInfo info)
@@ -490,7 +600,14 @@ namespace Lawn.ResourcePacks
 
 		public static ResourcePackInfo GetPack(string theId)
 		{
-			EnsureInitialized(); lock (sLock) { ResourcePackInfo p; sPacks.TryGetValue(theId ?? string.Empty, out p); return p; }
+			EnsureInitialized(); lock (sLock)
+			{
+				ResourcePackInfo p;
+				if (sPacks.TryGetValue(theId ?? string.Empty, out p)) return p;
+				sModPacks.TryGetValue(theId ?? string.Empty, out p);
+				if (p == null && !string.IsNullOrEmpty(theId)) sModPacks.TryGetValue("mod:" + theId, out p);
+				return p;
+			}
 		}
 
 		private static void SaveConfigLocked()
@@ -512,6 +629,7 @@ namespace Lawn.ResourcePacks
 			lock (sLock)
 			{
 				ResourcePackInfo p; if (!sPacks.TryGetValue(theId ?? string.Empty, out p) || p.Error != null) return false;
+				if (p.IsModPack) return false; // MOD 内置资源随 MOD 生命周期启用/失效，不能单独禁停
 				if (p.Enabled == theEnabled) return true;
 				p.Enabled = theEnabled;
 				if (theEnabled) { sEnabledHighFirst.Insert(0, p); sOrderIds.Insert(0, p.Id); }
@@ -526,10 +644,12 @@ namespace Lawn.ResourcePacks
 			lock (sLock)
 			{
 				ResourcePackInfo p; if (!sPacks.TryGetValue(theId ?? string.Empty, out p) || !p.Enabled) return false;
+				if (p.IsModPack) return false;
 				int idx = sEnabledHighFirst.IndexOf(p); if (idx < 0) return false;
-				int target = idx + theDelta; if (target < 0 || target >= sEnabledHighFirst.Count) return false;
+				int externalCount = 0; foreach (ResourcePackInfo x in sEnabledHighFirst) if (!x.IsModPack) externalCount++;
+				int target = idx + theDelta; if (target < 0 || target >= externalCount) return false;
 				sEnabledHighFirst.RemoveAt(idx); sEnabledHighFirst.Insert(target, p);
-				sOrderIds.Clear(); foreach (ResourcePackInfo x in sEnabledHighFirst) sOrderIds.Add(x.Id);
+				sOrderIds.Clear(); foreach (ResourcePackInfo x in sEnabledHighFirst) if (!x.IsModPack) sOrderIds.Add(x.Id);
 				SaveConfigLocked(); RebuildResolverLocked(true); return true;
 			}
 		}
@@ -814,7 +934,9 @@ namespace Lawn.ResourcePacks
 							if (!TryGetImage(k, out img))
 							{
 								try { img = AtlasResources.GetImageInAtlasById(AtlasResources.GetAtlasIdByStringId(tx.mImageName.StartsWith("IMAGE_", StringComparison.OrdinalIgnoreCase) ? tx.mImageName : "IMAGE_" + tx.mImageName)); } catch { img = null; }
-								if (img == null) img = ModArtRegistry.AcquireParticleImage(tx.mImageName);
+								// 标准原版 IMAGE_* 名称由 ReanimatorTransform.ExtractImages 在首次绘制时按图集解析；
+								// 重动画定义可能在 AtlasResources 静态图集字段就绪之前构建，过早查询会永久缓存 null。
+								if (img == null && !tx.mImageName.StartsWith("IMAGE_", StringComparison.OrdinalIgnoreCase)) img = ModArtRegistry.AcquireParticleImage(tx.mImageName);
 							}
 							imgs[tx.mImageName] = img;
 						}
@@ -976,7 +1098,21 @@ namespace Lawn.ResourcePacks
 		// ================= self-test helpers =================
 		internal static void ResetForSelfTest(string theRoot)
 		{
-			lock (sLock) { RestoreBuiltinOverridesLocked(); DisposeCachesLocked(); sReanims.Clear(); foreach (ResourcePackInfo p in sPacks.Values) { try { p.Source?.Dispose(); } catch { } } sPacks.Clear(); sEnabledHighFirst.Clear(); sResolved.Clear(); sOrderIds.Clear(); sInitialized = true; sRootOverride = theRoot; LoadFromDiskLocked(theRoot); }
+			lock (sLock) { sModPackRootsForTest = null; RestoreBuiltinOverridesLocked(); DisposeCachesLocked(); sReanims.Clear(); RemoveModPacksLocked(); foreach (ResourcePackInfo p in sPacks.Values) { try { p.Source?.Dispose(); } catch { } } sPacks.Clear(); sEnabledHighFirst.Clear(); sResolved.Clear(); sOrderIds.Clear(); sInitialized = true; sRootOverride = theRoot; LoadFromDiskLocked(theRoot, false); }
+		}
+
+		/// <summary>自检专用：注入临时 MOD 目录并刷新内置资源覆盖；传 null 恢复真实 ModLoader 状态。</summary>
+		internal static void SetModPackRootsForSelfTest(List<KeyValuePair<string, string>> theRoots, string theRoot)
+		{
+			lock (sLock)
+			{
+				sModPackRootsForTest = theRoots;
+				sRootOverride = theRoot;
+				if (!sInitialized) { sInitialized = true; LoadFromDiskLocked(theRoot, false); }
+				RemoveModPacksLocked();
+				AppendModPacksLocked();
+				RebuildResolverLocked(true);
+			}
 		}
 	}
 }

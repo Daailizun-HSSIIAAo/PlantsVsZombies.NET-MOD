@@ -77,11 +77,12 @@ namespace PvZ.Modding.AddAll
 			Register(thePlant.Value, theForms);
 		}
 
-		public static ModPlantFormDefinition DefineForm(string theName, int theSunProduction = 0, int theSunInterval = 1500, int theAttackInterval = 0, int theShots = 1, int theProjectileType = -1, int theMaxHealth = 0, int theSwitchCooldown = 0, int theSwitchSunCost = 0)
+		public static ModPlantFormDefinition DefineForm(string theName, int theSunProduction = 0, int theSunInterval = 1500, int theAttackInterval = 0, int theShots = 1, int theProjectileType = -1, int theMaxHealth = 0, int theSwitchCooldown = 0, int theSwitchSunCost = 0, ModPlantAvatarRule theAvatarRule = null)
 		{
 			ModPlantFormDefinition f = new ModPlantFormDefinition();
 			f.Name = theName; f.SunProduction = theSunProduction; f.SunInterval = theSunInterval; f.AttackInterval = theAttackInterval;
 			f.ShotsPerAttack = theShots; f.ProjectileType = theProjectileType; f.MaxHealth = theMaxHealth; f.SwitchCooldown = theSwitchCooldown; f.SwitchSunCost = theSwitchSunCost;
+			f.AvatarRule = theAvatarRule;
 			return f;
 		}
 	}
@@ -90,12 +91,13 @@ namespace PvZ.Modding.AddAll
 	public static class AddAllContentApi
 	{
 		public static ModPlantDefinition DefinePlant(string theId, string theName, int theVisualSeedType, int theCost = 100, int theMaxHealth = 300, int theRefreshTime = 750,
-			bool theProducesSun = false, int theSunPerCycle = 50, int theSunInterval = 1500, int theAttackInterval = 0, int theShotsPerAttack = 1, int theProjectileType = -1, bool theAlwaysAvailable = true, ModPlantBehaviour theBehaviour = null)
+			bool theProducesSun = false, int theSunPerCycle = 50, int theSunInterval = 1500, int theAttackInterval = 0, int theShotsPerAttack = 1, int theProjectileType = -1, bool theAlwaysAvailable = true, ModPlantBehaviour theBehaviour = null, ModPlantAvatarRule theAvatarRule = null)
 		{
 			ModPlantDefinition d = new ModPlantDefinition();
 			d.Id = theId; d.Name = theName; d.VisualSeedType = theVisualSeedType; d.Cost = theCost; d.MaxHealth = theMaxHealth; d.RefreshTime = theRefreshTime;
 			d.ProducesSun = theProducesSun; d.SunPerCycle = theSunPerCycle; d.SunInterval = theSunInterval; d.AttackInterval = theAttackInterval;
 			d.ShotsPerAttack = theShotsPerAttack; d.ProjectileType = theProjectileType; d.AlwaysAvailable = theAlwaysAvailable; d.Behaviour = theBehaviour;
+			d.AvatarRule = theAvatarRule;
 			return d;
 		}
 

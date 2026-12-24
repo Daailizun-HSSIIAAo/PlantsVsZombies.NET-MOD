@@ -131,12 +131,34 @@ namespace EliteWaves
 		/// </summary>
 		public static bool TryTakeForRow(Dictionary<int, Queue<EliteWavesPoolEntry>> thePending, int theZombieType, int theRow, int[] theRowPoints, out EliteWavesPoolEntry theEntry)
 		{
+			return TryTakeForRow(thePending, theZombieType, theRow, theRowPoints, out theEntry, null);
+		}
+
+		/// <summary>可选 theEligible 过滤：按实际生成行选择队首可用的精英，不适配当前行的候选保留在队列中等待合适行。</summary>
+		public static bool TryTakeForRow(Dictionary<int, Queue<EliteWavesPoolEntry>> thePending, int theZombieType, int theRow, int[] theRowPoints, out EliteWavesPoolEntry theEntry, Func<EliteWavesPoolEntry, bool> theEligible)
+		{
 			theEntry = null;
 			if (thePending == null || theRowPoints == null || theRow < 0 || theRow >= theRowPoints.Length) return false;
 			Queue<EliteWavesPoolEntry> q;
 			if (!thePending.TryGetValue(theZombieType, out q) || q == null || q.Count == 0) return false;
 			if (!IsLowestRow(theRowPoints, theRow)) return false;
-			theEntry = q.Dequeue();
+			if (theEligible == null)
+			{
+				theEntry = q.Dequeue();
+			}
+			else
+			{
+				EliteWavesPoolEntry[] queueItems = q.ToArray();
+				for (int i = 0; i < queueItems.Length; i++)
+				{
+					bool ok;
+					try { ok = theEligible(queueItems[i]); } catch { ok = false; }
+					if (ok) { theEntry = queueItems[i]; break; }
+				}
+				if (theEntry == null) return false;
+				q.Clear();
+				for (int i = 0; i < queueItems.Length; i++) if (!object.ReferenceEquals(queueItems[i], theEntry)) q.Enqueue(queueItems[i]);
+			}
 			if (q.Count == 0) thePending.Remove(theZombieType);
 			return true;
 		}

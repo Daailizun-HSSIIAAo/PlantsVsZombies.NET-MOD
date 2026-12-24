@@ -231,7 +231,7 @@ namespace Lawn.Modding
 					e.Attempted = false; // graphics not ready yet; retry on a later frame
 					return e;
 				}
-				string root = Path.GetFullPath(Path.Combine(ModsRoot, e.Def.OwnerId, "art", "images"));
+				string root = Path.GetFullPath(Path.Combine(ModResourceGuard.ResolveModDirectory(e.Def.OwnerId), "art", "images"));
 				string full = Path.GetFullPath(Path.Combine(root, e.Def.Path.Replace('/', Path.DirectorySeparatorChar)));
 				if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
 				{
@@ -398,6 +398,38 @@ namespace Lawn.Modding
 				}
 			}
 			return AcquireParticleImage(raw);
+		}
+
+		// Seed packet avatars can reuse custom MOD art. Sliced sheets (FrameWidth/FrameHeight)
+		// return a sub-Image wrapper for the requested frame; the caller must still release the
+		// leased root image (theLeasedImage) after drawing.
+		internal static Image AcquireAvatarImageForOwner(string imageId, string ownerId, int frameIndex, out Image theLeasedImage)
+		{
+			theLeasedImage = null;
+			if (string.IsNullOrEmpty(imageId)) return null;
+			Image root = AcquireImageForOwner(imageId, ownerId);
+			if (root == null) return null;
+			theLeasedImage = root;
+			string raw = imageId.Trim();
+			if (raw.StartsWith("IMAGE_", StringComparison.OrdinalIgnoreCase)) return root;
+			string key = raw.IndexOf(':') >= 0 ? raw : (!string.IsNullOrEmpty(ownerId) ? ownerId + ":" + raw : string.Empty);
+			if (key.Length == 0) return root;
+			ModArtDefinition def = null;
+			lock (sLock)
+			{
+				Entry e;
+				if (sEntries.TryGetValue(key, out e) && e != null) def = e.Def;
+			}
+			if (def == null || def.FrameWidth <= 0 || def.FrameHeight <= 0) return root;
+			int cols = root.mNumCols > 0 ? root.mNumCols : Math.Max(1, root.mWidth / def.FrameWidth);
+			int frameCount = Math.Max(1, def.FrameCount);
+			int frame = Math.Max(0, Math.Min(frameCount - 1, frameIndex));
+			int sx = (frame % cols) * def.FrameWidth;
+			int sy = (frame / cols) * def.FrameHeight;
+			if (sx + def.FrameWidth > root.mWidth || sy + def.FrameHeight > root.mHeight) return root;
+			if (frame == 0 && def.FrameWidth == root.mWidth && def.FrameHeight == root.mHeight) return root;
+			try { return new Image(root, sx, sy, def.FrameWidth, def.FrameHeight); }
+			catch { return root; }
 		}
 
 		internal static void ReleaseParticleImage(Image image)

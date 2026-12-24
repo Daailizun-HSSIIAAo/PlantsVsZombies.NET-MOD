@@ -595,6 +595,8 @@ namespace Lawn.Modding
 		public static int GetInputCursor(int handle) { lock (sLock) { Entry e = Find(handle); return e != null && e.Input != null ? e.Cursor : -1; } }
 		public static int GetInputSelectionLength(int handle) { lock (sLock) { Entry e = Find(handle); return e != null && e.Input != null ? (HasSelection(e) ? Math.Abs(e.Cursor - e.SelectionAnchor) : 0) : 0; } }
 		public static int GetInputViewLine(int handle) { lock (sLock) { Entry e = Find(handle); return e != null && e.Input != null ? e.ViewLine : 0; } }
+		/// <summary>当前逻辑坐标下的鼠标位置（由引擎指针事件实时维护），供 MOD 自绘瞄准/拖动交互使用。</summary>
+		public static bool TryGetPointerPosition(out int x, out int y) { ModUIFramework.GetPointerPosition(out x, out y); return x > 0 || y > 0; }
 		internal static void ResetInputStateForTest() { sCapture = false; sPressed = 0; sDragList = 0; sLastDragY = 0; ModUIFramework.ResetForTest(); }
 	}
 

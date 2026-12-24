@@ -738,6 +738,8 @@ namespace Lawn.Modding
 				staged.Consumed = true;
 				lock (sStateLock) { sLoadedStates[theMod.Id] = state; }
 				newState = state;
+				// 提交后才启用该 MOD 根目录 assets/ 下的内置原版资源覆盖；入口异常/回滚不会留下半激活资源。
+				try { Lawn.ResourcePacks.ResourcePackManager.RefreshModResourcePacks(); } catch { }
 				return true;
 			}
 			catch (Exception ex)
@@ -869,6 +871,8 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "重动画", delegate { ModReanimRegistry.RemoveReanimsByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "字体", delegate { ModFontRegistry.RemoveFontsByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "出怪覆盖", delegate { ModLevelSpawnApi.RemoveByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "水路出怪规则", delegate { ModPoolSpawnApi.RemoveByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "属性行出怪规则", delegate { ModGridSpawnApi.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "原生粒子", delegate { ModParticleRegistry.RemoveParticlesByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "美术", delegate { ModArtRegistry.RemoveArtsByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "地图", delegate { ModMapRegistry.UnregisterByOwner(theOwnerId); });
@@ -881,7 +885,7 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "精英规则", delegate { EliteWavesApi.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "菜单项/子页", delegate { ModMenuRegistry.RemoveItemsByOwner(theOwnerId); ModMenuRegistry.RemovePagesByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "防具", delegate { ModArmorRegistry.RemoveArmorsByOwner(theOwnerId); });
-			RunCleanupStep(theLog, theOwnerId, "世界扩展", delegate { ModGridApi.ClearGridAttributesByOwner(theOwnerId); ModGridItemApi.ClearGridItemsByOwner(theOwnerId); ModCoinApi.ClearCoinsByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "世界扩展", delegate { ModGridApi.ClearGridAttributesByOwner(theOwnerId); ModGridItemApi.ClearGridItemsByOwner(theOwnerId); ModCoinApi.ClearCoinsByOwner(theOwnerId); ModWorldRenderOrderApi.ClearByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "轻量特效", delegate { ModEffects.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "音效", delegate { ModSoundRegistry.RemoveSoundsByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "音乐", delegate { ModMusicApi.UnloadAllByOwner(theOwnerId); });
@@ -952,6 +956,8 @@ namespace Lawn.Modding
 				LoadedModState current;
 				if (sLoadedStates.TryGetValue(ownerId, out current) && ReferenceEquals(current, theState)) sLoadedStates.Remove(ownerId);
 			}
+			// 无论正常卸载、热重载替换还是依赖级联卸载，立即撤销该 MOD 内置资源覆盖并恢复下一优先级/原版资源。
+			try { Lawn.ResourcePacks.ResourcePackManager.RefreshModResourcePacks(); } catch { }
 #if ANDROID
 			try
 			{
@@ -1060,6 +1066,7 @@ namespace Lawn.Modding
 					finally { CurrentLoadingModId = null; }
 				}
 				lock (sStateLock) { sLoadedStates[ownerId] = theOldState; }
+				try { Lawn.ResourcePacks.ResourcePackManager.RefreshModResourcePacks(); } catch { }
 				if (theLog != null)
 				{
 					if (entryResult.FailedCount == 0) theLog("[ModHotReload] 已回滚并恢复旧版 MOD " + ownerId + " v" + theOldState.Info.Version);

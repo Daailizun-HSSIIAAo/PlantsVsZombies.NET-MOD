@@ -78,6 +78,18 @@ namespace Lawn.Modding
 			return ModRendering.DrawArt(theArtId, theX, theY, new SexyColor(255, 255, 255, 255), 0f, false, false, theFrameIndex, theWidth, theHeight, true);
 		}
 
+		/// <summary>把游戏内置图集（原版 IMAGE_* 资源，例如 IMAGE_ALMANAC_CLAY_TABLET / IMAGE_ALMANAC_PAPER）拉伸绘制到指定逻辑矩形。仅绘制，不注册新内容；资源不存在时返回 false。</summary>
+		public static bool DrawAtlasImageStretched(string theImageId, int theX, int theY, int theWidth, int theHeight)
+		{
+			return ModRendering.DrawAtlasImageStretched(theImageId, theX, theY, theWidth, theHeight, new SexyColor(255, 255, 255, 255));
+		}
+
+		/// <summary>带色调地绘制游戏内置图集图片。</summary>
+		public static bool DrawAtlasImageStretched(string theImageId, int theX, int theY, int theWidth, int theHeight, SexyColor theTint)
+		{
+			return ModRendering.DrawAtlasImageStretched(theImageId, theX, theY, theWidth, theHeight, theTint);
+		}
+
 		public static bool DrawImageCentered(string theArtId, int theCenterX, int theCenterY, float theScale = 1f, float theRotation = 0f, SexyColor theTint = default(SexyColor), int theFrameIndex = 0)
 		{
 			// The default(SexyColor) value means "no tint"; any explicitly supplied color is used as-is.

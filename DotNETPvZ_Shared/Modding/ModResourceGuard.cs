@@ -22,11 +22,44 @@ namespace Lawn.Modding
 		{
 			if (string.IsNullOrEmpty(owner) || owner == "." || owner == ".." || owner.IndexOfAny(new[] { '/', '\\', ':' }) >= 0)
 				throw new ArgumentException("Invalid MOD owner id");
-			string root = Path.GetFullPath(Path.Combine(ModsRoot, owner, "art", folder));
+			string root = Path.GetFullPath(Path.Combine(ResolveModDirectory(owner), "art", folder));
 			string full = Path.GetFullPath(Path.Combine(root, normalized.Replace('/', Path.DirectorySeparatorChar)));
 			if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
 				throw new ArgumentException("Resource path escapes its MOD folder");
 			return full;
+		}
+
+		/// <summary>解析 MOD 归属的实际目录：优先 &lt;Mods&gt;/&lt;owner&gt;，并兼容本地化/别名目录（按 mod.json 的 id 匹配，例如 Mods/魔法版 → magic_edition）。</summary>
+		internal static string ResolveModDirectory(string owner)
+		{
+			if (string.IsNullOrEmpty(owner) || owner == "." || owner == ".." || owner.IndexOfAny(new[] { '/', '\\', ':' }) >= 0)
+				throw new ArgumentException("Invalid MOD owner id");
+			string direct = Path.Combine(ModsRoot, owner);
+			if (Directory.Exists(direct)) return direct;
+			try
+			{
+				if (Directory.Exists(ModsRoot))
+				{
+					foreach (string dir in Directory.GetDirectories(ModsRoot))
+					{
+						string manifest = Path.Combine(dir, "mod.json");
+						if (!File.Exists(manifest)) continue;
+						try
+						{
+							string json = File.ReadAllText(manifest);
+							int idPos = json.IndexOf("\"id\"", StringComparison.Ordinal);
+							if (idPos < 0) continue;
+							int colon = json.IndexOf(':', idPos + 4); if (colon < 0) continue;
+							int q1 = json.IndexOf('"', colon + 1); if (q1 < 0) continue;
+							int q2 = json.IndexOf('"', q1 + 1); if (q2 < 0) continue;
+							if (string.Equals(json.Substring(q1 + 1, q2 - q1 - 1).Trim(), owner, StringComparison.OrdinalIgnoreCase)) return dir;
+						}
+						catch { }
+					}
+				}
+			}
+			catch { }
+			return direct;
 		}
 
 		internal static bool IsImagePath(string normalized)

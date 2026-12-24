@@ -74,7 +74,29 @@ namespace PlantZombiePlus
 			sLoaded = true;
 			string modsRoot = ModLoader.ModsDirectory;
 			if (string.IsNullOrEmpty(modsRoot)) modsRoot = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods");
-			sLogPath = Path.Combine(modsRoot, ModId, "plant_zombie_plus_log.txt");
+			// 日志始终写到本程序集实际所在的 MOD 目录，避免目录名（PlantZombiePlus）与 mod.json id（plant_zombie_plus）不同时
+			// 因写日志意外创建另一个同名 id 目录，导致下次加载优先命中没有 DLL 的空壳目录。
+			string modDir = Path.Combine(modsRoot, ModId);
+			if (!File.Exists(Path.Combine(modDir, "PlantZombiePlus.dll")))
+			{
+				// 目录名不等于 mod.json id 时（例如手工部署为 PlantZombiePlus），按清单 id 找到实际目录。
+				try
+				{
+					foreach (string candidate in Directory.GetDirectories(modsRoot))
+					{
+						string manifest = Path.Combine(candidate, "mod.json");
+						if (!File.Exists(manifest)) continue;
+						string json = File.ReadAllText(manifest);
+						if (System.Text.RegularExpressions.Regex.IsMatch(json, "\"id\"\\s*:\\s*\"" + ModId + "\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+						{
+							modDir = candidate;
+							break;
+						}
+					}
+				}
+				catch { }
+			}
+			sLogPath = Path.Combine(modDir, "plant_zombie_plus_log.txt");
 
 			try
 			{

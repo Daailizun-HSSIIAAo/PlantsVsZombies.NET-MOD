@@ -706,7 +706,7 @@ namespace Lawn.Modding
 					SavedArmorState rec1 = loadedSave.ArmorItems.Find(delegate(SavedArmorState x) { return x.EntityId == 101; });
 					SavedArmorState rec2 = loadedSave.ArmorItems.Find(delegate(SavedArmorState x) { return x.EntityId == 102; });
 					SavedArmorState rec3 = loadedSave.ArmorItems.Find(delegate(SavedArmorState x) { return x.EntityId == 103; });
-					expect(saveHead == 0x309 && savePrefix == 0x309 && saveMagic == ModSavePersistence.SectionMagic && saveVersion == 3 && loadedSave.HadSection, "H03 section v3 appended after prefix 0x309: magic/version=3 parsed, HadSection true");
+					expect(saveHead == 0x309 && savePrefix == 0x309 && saveMagic == ModSavePersistence.SectionMagic && saveVersion == ModSavePersistence.SectionVersion && saveVersion >= 3 && loadedSave.HadSection, "H03 section v4 appended after prefix 0x309: magic/current version parsed, v3 armor tail readable, HadSection true");
 					expect(loadedSave.ArmorItems.Count == 2 && rec1 != null && rec1.HeadId == Ns + "helm_save" && rec1.HeadHealth == 70 && rec1.HandId == Ns + "shield_save" && rec1.HandHealth == 25, "H04 saved record s1: Head helm_save hp70 + Hand shield_save hp25");
 					expect(rec2 != null && rec2.HeadId == Ns + "helm_save" && rec2.HeadHealth == 33 && rec2.HandId == string.Empty && rec2.HandHealth == 0 && rec3 == null, "H05 saved record s2 only Head hp33 (missing Hand empty/0); zombie s3 without armor has no record");
 					Board dstBoard = NewBoard();

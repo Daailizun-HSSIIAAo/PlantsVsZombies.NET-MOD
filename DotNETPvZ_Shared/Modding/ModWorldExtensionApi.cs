@@ -26,7 +26,37 @@ namespace Lawn.Modding
 		public int DefaultValue = 0;
 		public int MinValue = int.MinValue;
 		public int MaxValue = int.MaxValue;
+		/// <summary>
+		/// 本属性出现在某一行时，未命中显式僵尸/原型规则的默认出怪策略：
+		/// true=默认允许所有僵尸在该行生成（显式 Deny 规则仍可禁止特定类型）；
+		/// false=默认禁止任何僵尸在该行生成，必须通过 ModGridSpawnApi 显式 Allow 对应原版类型/自定义或精英原型。
+		/// 默认 true，保持未开启该特性的普通属性不影响原版出怪。
+		/// </summary>
+		public bool DefaultZombieSpawnAllowed = true;
 		internal int NumericId;
+	}
+
+	/// <summary>MOD 格位属性的单格存档值（按稳定命名空间属性 Id 定位）。</summary>
+	internal sealed class ModGridAttributeCellState
+	{
+		public int X;
+		public int Y;
+		public int Value;
+	}
+
+	/// <summary>MOD 格位属性的整行存档值。</summary>
+	internal sealed class ModGridAttributeRowState
+	{
+		public int Row;
+		public int Value;
+	}
+
+	/// <summary>MOD 格位属性在某棋盘上的存档快照。</summary>
+	internal sealed class ModGridAttributeSavedState
+	{
+		public string AttributeId = string.Empty;
+		public readonly List<ModGridAttributeCellState> Cells = new List<ModGridAttributeCellState>();
+		public readonly List<ModGridAttributeRowState> Rows = new List<ModGridAttributeRowState>();
 	}
 
 	/// <summary>任意命名格子/行属性的注册表与读写 API；属性值按棋盘部分存储，新关卡/重置棋盘自动清空。</summary>
@@ -131,6 +161,54 @@ namespace Lawn.Modding
 			string ns = NormalizeId(theId, theCaller);
 			ModGridAttributeDefinition def;
 			return ns.Length > 0 && sDefs.TryGetValue(ns, out def) && def != null && def.IsActive ? def : null;
+		}
+
+		internal static ModGridAttributeDefinition FindActiveByNamespacedId(string theNamespacedId)
+		{
+			if (string.IsNullOrWhiteSpace(theNamespacedId)) return null;
+			lock (sLock)
+			{
+				ModGridAttributeDefinition def;
+				return sDefs.TryGetValue(theNamespacedId.Trim(), out def) && def != null && def.IsActive ? def : null;
+			}
+		}
+
+		/// <summary>
+		/// 收集某一行实际生效的所有自定义属性非零值（单格覆盖优先于整行值，整行值优先于定义 DefaultValue）。
+		/// 同一属性在一行出现多个不同非零值时全部返回，调用方需逐一满足。
+		/// </summary>
+		internal static void CollectRowAttributeValues(Board theBoard, int theRow, List<KeyValuePair<ModGridAttributeDefinition, int>> theResults)
+		{
+			if (theBoard == null || theRow < 0 || theRow >= GridRows || theResults == null) return;
+			lock (sLock)
+			{
+				foreach (ModGridAttributeDefinition def in sDefs.Values)
+				{
+					if (def == null || !def.IsActive) continue;
+					int[] rowValues = null;
+					int[,] cells = null;
+					bool hasRows = theBoard.mModGridRowAttributes != null && theBoard.mModGridRowAttributes.TryGetValue(def.NumericId, out rowValues) && rowValues != null;
+					bool hasCells = theBoard.mModGridCellAttributes != null && theBoard.mModGridCellAttributes.TryGetValue(def.NumericId, out cells) && cells != null;
+					if (!hasRows && !hasCells && def.DefaultValue == 0) continue;
+					int rowFallback = hasRows && theRow < rowValues.Length ? rowValues[theRow] : def.DefaultValue;
+					int last = int.MinValue;
+					for (int x = 0; x < GridCols; x++)
+					{
+						int value = def.DefaultValue;
+						if (hasCells && x < cells.GetLength(0) && theRow < cells.GetLength(1))
+						{
+							int cellValue = cells[x, theRow];
+							value = cellValue != def.DefaultValue ? cellValue : rowFallback;
+						}
+						else value = rowFallback;
+						if (value == 0 || value == last) continue;
+						bool duplicate = false;
+						for (int i = 0; i < theResults.Count; i++)
+							if (object.ReferenceEquals(theResults[i].Key, def) && theResults[i].Value == value) { duplicate = true; break; }
+						if (!duplicate) { theResults.Add(new KeyValuePair<ModGridAttributeDefinition, int>(def, value)); last = value; }
+					}
+				}
+			}
 		}
 
 		internal static void ClearBoardStorage(Board theBoard)
@@ -281,6 +359,105 @@ namespace Lawn.Modding
 					if (SetCell(theBoard, theAttributeId, x, y, theValue)) n++;
 			return n;
 		}
+
+		// ---- 存档集成：存盘时按稳定命名空间 Id 导出有值的格/行；读档时重新解析当前注册定义并还原 ----
+
+		internal static List<ModGridAttributeSavedState> ExportBoardAttributes(Board theBoard)
+		{
+			List<ModGridAttributeSavedState> result = new List<ModGridAttributeSavedState>();
+			if (theBoard == null) return result;
+			lock (sLock)
+			{
+				foreach (KeyValuePair<string, ModGridAttributeDefinition> kv in sDefs)
+				{
+					ModGridAttributeDefinition def = kv.Value;
+					if (def == null || !def.IsActive || def.NumericId <= 0) continue;
+					int[,] cells = null;
+					int[] rows = null;
+					bool hasCells = theBoard.mModGridCellAttributes != null && theBoard.mModGridCellAttributes.TryGetValue(def.NumericId, out cells) && cells != null;
+					bool hasRows = theBoard.mModGridRowAttributes != null && theBoard.mModGridRowAttributes.TryGetValue(def.NumericId, out rows) && rows != null;
+					if (!hasCells && !hasRows) continue;
+					ModGridAttributeSavedState state = new ModGridAttributeSavedState();
+					state.AttributeId = def.NamespacedId;
+					if (hasCells)
+					{
+						for (int x = 0; x < cells.GetLength(0) && x < GridCols; x++)
+							for (int y = 0; y < cells.GetLength(1) && y < GridRows; y++)
+							{
+								int v = Math.Max(def.MinValue, Math.Min(def.MaxValue, cells[x, y]));
+								if (v == def.DefaultValue) continue;
+								state.Cells.Add(new ModGridAttributeCellState { X = x, Y = y, Value = v });
+							}
+					}
+					if (hasRows)
+					{
+						for (int y = 0; y < rows.Length && y < GridRows; y++)
+						{
+							int v = Math.Max(def.MinValue, Math.Min(def.MaxValue, rows[y]));
+							if (v == def.DefaultValue) continue;
+							state.Rows.Add(new ModGridAttributeRowState { Row = y, Value = v });
+						}
+					}
+					if (state.Cells.Count > 0 || state.Rows.Count > 0) result.Add(state);
+				}
+			}
+			return result;
+		}
+
+		internal static int ImportBoardAttributes(Board theBoard, List<ModGridAttributeSavedState> theStates)
+		{
+			if (theBoard == null) return 0;
+			ClearBoardStorage(theBoard);
+			if (theStates == null || theStates.Count == 0) return 0;
+			int restored = 0;
+			for (int i = 0; i < theStates.Count; i++)
+			{
+				ModGridAttributeSavedState state = theStates[i];
+				if (state == null || string.IsNullOrWhiteSpace(state.AttributeId)) continue;
+				ModGridAttributeDefinition def = FindActiveByNamespacedId(state.AttributeId.Trim());
+				if (def == null)
+				{
+					Console.WriteLine("[mod_world] 读档跳过未知/已停用格位属性: " + state.AttributeId);
+					continue;
+				}
+				if (state.Cells.Count > 0)
+				{
+					if (theBoard.mModGridCellAttributes == null) theBoard.mModGridCellAttributes = new Dictionary<int, int[,]>();
+					int[,] cells = null;
+					if (!theBoard.mModGridCellAttributes.TryGetValue(def.NumericId, out cells) || cells == null)
+					{
+						cells = new int[GridCols, GridRows];
+						for (int x = 0; x < GridCols; x++) for (int y = 0; y < GridRows; y++) cells[x, y] = def.DefaultValue;
+						theBoard.mModGridCellAttributes[def.NumericId] = cells;
+					}
+					for (int c = 0; c < state.Cells.Count; c++)
+					{
+						ModGridAttributeCellState cell = state.Cells[c];
+						if (cell == null || cell.X < 0 || cell.X >= GridCols || cell.Y < 0 || cell.Y >= GridRows) continue;
+						cells[cell.X, cell.Y] = Math.Max(def.MinValue, Math.Min(def.MaxValue, cell.Value));
+					}
+				}
+				if (state.Rows.Count > 0)
+				{
+					if (theBoard.mModGridRowAttributes == null) theBoard.mModGridRowAttributes = new Dictionary<int, int[]>();
+					int[] rows = null;
+					if (!theBoard.mModGridRowAttributes.TryGetValue(def.NumericId, out rows) || rows == null)
+					{
+						rows = new int[GridRows];
+						for (int y = 0; y < GridRows; y++) rows[y] = def.DefaultValue;
+						theBoard.mModGridRowAttributes[def.NumericId] = rows;
+					}
+					for (int r = 0; r < state.Rows.Count; r++)
+					{
+						ModGridAttributeRowState row = state.Rows[r];
+						if (row == null || row.Row < 0 || row.Row >= GridRows) continue;
+						rows[row.Row] = Math.Max(def.MinValue, Math.Min(def.MaxValue, row.Value));
+					}
+				}
+				restored++;
+			}
+			return restored;
+		}
 	}
 	#endregion
 
@@ -291,6 +468,8 @@ namespace Lawn.Modding
 		public virtual void OnUpdate(ModGridItem theItem) { }
 		public virtual void OnDraw(ModGridItem theItem, ModDrawContext theDraw) { }
 		public virtual void OnDeath(ModGridItem theItem) { }
+		/// <summary>可选阻挡语义：若此实例声明占据该格并禁止原版种植，返回 true（Board.CanPlantAt 会拒绝种植）。</summary>
+		public virtual bool BlocksPlantingAt(ModGridItem theItem, int theGridX, int theGridY) { return false; }
 	}
 
 	public sealed class ModGridItemDefinition
@@ -304,6 +483,8 @@ namespace Lawn.Modding
 		public int Width = 80, Height = 80;
 		/// <summary>自定义排序权重（同层较低先画，仅影响自定义物品彼此绘制顺序）。</summary>
 		public int LayerOrder = 0;
+		/// <summary>关卡内渲染顺序（与 ModWorldRenderLayer / 棋盘 z 同刻度，越小越先绘制）。默认 ModWorldRenderLayer.Top（全部场上对象之后、UI 之前）。</summary>
+		public int WorldZOrder = ModWorldRenderLayer.Top;
 		public Action<ModGridItem> SpawnCallback;
 		public Action<ModGridItem> UpdateCallback;
 		public Action<ModGridItem, ModDrawContext> DrawCallback;
@@ -318,6 +499,8 @@ namespace Lawn.Modding
 		internal Board mBoard;
 		internal ModGridItemDefinition mDefinition;
 		internal bool mDeathDispatched;
+		/// <summary>MOD 附着在此实例上的键值数据（随 ModSaveApi 实体 KV 入档，热重载/卸载按 owner 清理）。</summary>
+		internal Dictionary<string, Dictionary<string, string>> mModData;
 		public object Board { get { return this.mBoard; } }
 		public string DefinitionId { get { return this.mDefinition != null ? this.mDefinition.NamespacedId : string.Empty; } }
 		public int DefinitionNumericId { get { return this.mDefinition != null ? this.mDefinition.NumericId : 0; } }
@@ -325,6 +508,8 @@ namespace Lawn.Modding
 		public float X, Y;
 		public int Width, Height;
 		public int LayerOrder;
+		/// <summary>关卡内渲染顺序（与 ModWorldRenderLayer / 棋盘 z 同刻度，越小越先绘制）；生成时继承定义值，可在实例上修改。</summary>
+		public int WorldZOrder;
 		public int Age;
 		public int Timer, Timer2;
 		public float CustomFloat;
@@ -366,11 +551,12 @@ namespace Lawn.Modding
 			string s = theInput.Trim(); if (s.IndexOf(':') >= 0) return s;
 			string owner = CallerOwner(theCaller); return string.IsNullOrEmpty(owner) ? s : owner + ":" + s;
 		}
-		public static string RegisterGridItem(ModGridItemDefinition theDefinition)
+		public static string RegisterGridItem(ModGridItemDefinition theDefinition) { return RegisterGridItem(theDefinition, null); }
+		public static string RegisterGridItem(ModGridItemDefinition theDefinition, string ownerOverride)
 		{
 			if (theDefinition == null) throw new ArgumentNullException("theDefinition");
 			if (string.IsNullOrWhiteSpace(theDefinition.Id)) throw new ArgumentException("Grid item Id is required.", "theDefinition");
-			string owner = CallerOwner(Assembly.GetCallingAssembly());
+			string owner = !string.IsNullOrWhiteSpace(ownerOverride) ? ownerOverride.Trim() : CallerOwner(Assembly.GetCallingAssembly());
 			if (string.IsNullOrWhiteSpace(owner)) throw new InvalidOperationException("A MOD owner context is required to register a grid item.");
 			lock (sLock)
 			{
@@ -420,7 +606,7 @@ namespace Lawn.Modding
 		}
 		private static ModGridItem SpawnRaw(Board theBoard, ModGridItemDefinition theDef, int theGridX, int theGridY, int theX, int theY)
 		{
-			ModGridItem item = new ModGridItem { mBoard = theBoard, mDefinition = theDef, GridX = theGridX, GridY = theGridY, X = theX, Y = theY, Width = theDef.Width, Height = theDef.Height, LayerOrder = theDef.LayerOrder };
+			ModGridItem item = new ModGridItem { mBoard = theBoard, mDefinition = theDef, GridX = theGridX, GridY = theGridY, X = theX, Y = theY, Width = theDef.Width, Height = theDef.Height, LayerOrder = theDef.LayerOrder, WorldZOrder = theDef.WorldZOrder, mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal) };
 			if (theBoard.mModGridItems == null) theBoard.mModGridItems = new List<ModGridItem>();
 			theBoard.mModGridItems.Add(item);
 			ModWorldRuntime.FireGridItemSpawn(item);
@@ -439,6 +625,25 @@ namespace Lawn.Modding
 			Board board = theBoard as Board; if (board == null || board.mModGridItems == null) return 0;
 			int n = 0; for (int i = board.mModGridItems.Count - 1; i >= 0; i--) { ModGridItem it = board.mModGridItems[i]; if (it != null && !it.IsDead) { it.Remove(); n++; } }
 			return n;
+		}
+	}
+
+	/// <summary>自定义格位物品的阻挡查询（由 Board.CanPlantAt 调用；无实例/无行为时零分配短路）。</summary>
+	internal static class ModGridPlacementApi
+	{
+		internal static bool IsPlantingBlocked(Board theBoard, int theGridX, int theGridY)
+		{
+			if (theBoard == null || theBoard.mModGridItems == null || theBoard.mModGridItems.Count == 0) return false;
+			for (int i = 0; i < theBoard.mModGridItems.Count; i++)
+			{
+				ModGridItem it = theBoard.mModGridItems[i];
+				if (it == null || it.IsDead || it.mDefinition == null) continue;
+				ModGridItemBehaviour b = it.mDefinition.Behaviour;
+				if (b == null) continue;
+				try { if (b.BlocksPlantingAt(it, theGridX, theGridY)) return true; }
+				catch (Exception ex) { try { Console.WriteLine("[mod_world] BlocksPlantingAt exception isolated: " + ex.Message); } catch { } }
+			}
+			return false;
 		}
 	}
 	#endregion
@@ -475,6 +680,8 @@ namespace Lawn.Modding
 		/// <summary>Collect() 调用回调后是否自动把 SunValue 加到棋盘阳光、MoneyValue 加到玩家金币（默认 true）。</summary>
 		public bool AutoAwardOnCollect = true;
 		public int LayerOrder = 0;
+		/// <summary>关卡内渲染顺序（与 ModWorldRenderLayer / 棋盘 z 同刻度，越小越先绘制）。默认 ModWorldRenderLayer.Top（全部场上对象之后、UI 之前）。</summary>
+		public int WorldZOrder = ModWorldRenderLayer.Top;
 		public Action<ModCoin> SpawnCallback;
 		public Action<ModCoin> UpdateCallback;
 		public Action<ModCoin> CollectCallback;
@@ -489,12 +696,16 @@ namespace Lawn.Modding
 		internal Board mBoard;
 		internal ModCoinDefinition mDefinition;
 		internal bool mDeathDispatched;
+		/// <summary>MOD 附着在此实例上的键值数据（随 ModSaveApi 实体 KV 入档，热重载/卸载按 owner 清理）。</summary>
+		internal Dictionary<string, Dictionary<string, string>> mModData;
 		public object Board { get { return this.mBoard; } }
 		public string DefinitionId { get { return this.mDefinition != null ? this.mDefinition.NamespacedId : string.Empty; } }
 		public int DefinitionNumericId { get { return this.mDefinition != null ? this.mDefinition.NumericId : 0; } }
 		public float X, Y;
 		public float VelocityX, VelocityY;
 		public int Width, Height, LayerOrder;
+		/// <summary>关卡内渲染顺序（与 ModWorldRenderLayer / 棋盘 z 同刻度，越小越先绘制）；生成时继承定义值，可在实例上修改。</summary>
+		public int WorldZOrder;
 		public int SunValue { get { return this.mDefinition != null ? this.mDefinition.SunValue : 0; } }
 		public int MoneyValue { get { return this.mDefinition != null ? this.mDefinition.MoneyValue : 0; } }
 		/// <summary>是否逐tick应用 VelocityX/Y 与 Gravity；默认继承定义 ApplyVelocity，可在实例上关闭接管运动。</summary>
@@ -547,11 +758,12 @@ namespace Lawn.Modding
 			string s = theInput.Trim(); if (s.IndexOf(':') >= 0) return s;
 			string owner = CallerOwner(theCaller); return string.IsNullOrEmpty(owner) ? s : owner + ":" + s;
 		}
-		public static string RegisterCoin(ModCoinDefinition theDefinition)
+		public static string RegisterCoin(ModCoinDefinition theDefinition) { return RegisterCoin(theDefinition, null); }
+		public static string RegisterCoin(ModCoinDefinition theDefinition, string ownerOverride)
 		{
 			if (theDefinition == null) throw new ArgumentNullException("theDefinition");
 			if (string.IsNullOrWhiteSpace(theDefinition.Id)) throw new ArgumentException("Coin Id is required.", "theDefinition");
-			string owner = CallerOwner(Assembly.GetCallingAssembly());
+			string owner = !string.IsNullOrWhiteSpace(ownerOverride) ? ownerOverride.Trim() : CallerOwner(Assembly.GetCallingAssembly());
 			if (string.IsNullOrWhiteSpace(owner)) throw new InvalidOperationException("A MOD owner context is required to register a coin.");
 			lock (sLock)
 			{
@@ -586,7 +798,7 @@ namespace Lawn.Modding
 		{
 			Board board = theBoard as Board; ModCoinDefinition def = FindCoinDefinition(theDefinitionId, Assembly.GetCallingAssembly());
 			if (board == null || def == null || !def.IsActive) return null;
-			ModCoin coin = new ModCoin { mBoard = board, mDefinition = def, X = theX, Y = theY, VelocityX = float.IsNaN(theVelocityX) || float.IsInfinity(theVelocityX) ? 0f : theVelocityX, VelocityY = float.IsNaN(theVelocityY) || float.IsInfinity(theVelocityY) ? 0f : theVelocityY, Width = def.Width, Height = def.Height, LayerOrder = def.LayerOrder, UseDefaultMotion = def.ApplyVelocity };
+			ModCoin coin = new ModCoin { mBoard = board, mDefinition = def, X = theX, Y = theY, VelocityX = float.IsNaN(theVelocityX) || float.IsInfinity(theVelocityX) ? 0f : theVelocityX, VelocityY = float.IsNaN(theVelocityY) || float.IsInfinity(theVelocityY) ? 0f : theVelocityY, Width = def.Width, Height = def.Height, LayerOrder = def.LayerOrder, WorldZOrder = def.WorldZOrder, UseDefaultMotion = def.ApplyVelocity, mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal) };
 			if (board.mModCoins == null) board.mModCoins = new List<ModCoin>();
 			board.mModCoins.Add(coin);
 			ModWorldRuntime.FireCoinSpawn(coin);
@@ -666,27 +878,159 @@ namespace Lawn.Modding
 			}
 		}
 
-		internal static void Draw(Graphics g, Board theBoard)
+		// ---- 关卡内渲染顺序：自定义格位物品 / 金币 / 注册绘制回调按 WorldZOrder 参与棋盘统一 z 排序 ----
+		private struct WorldDrawEntry
 		{
-			if (g == null || theBoard == null) return;
+			public int Z;
+			public int LayerOrder;
+			public int Seq;
+			public ModGridItem GridItem;
+			public ModCoin Coin;
+			public ModWorldDrawRegistration Registration;
+		}
+
+		private static readonly List<WorldDrawEntry> sWorldEntries = new List<WorldDrawEntry>(32);
+
+		private static void BuildEntries(Board theBoard, List<WorldDrawEntry> theOut)
+		{
+			theOut.Clear();
+			int seq = 0;
 			if (theBoard.mModGridItems != null && theBoard.mModGridItems.Count > 0)
 			{
-				ModGridItem[] items = theBoard.mModGridItems.ToArray(); Array.Sort(items, delegate(ModGridItem a, ModGridItem b) { return (a != null ? a.LayerOrder : 0).CompareTo(b != null ? b.LayerOrder : 0); });
-				for (int i = 0; i < items.Length; i++)
+				for (int i = 0; i < theBoard.mModGridItems.Count; i++)
 				{
-					ModGridItem it = items[i]; if (it == null || it.IsDead) continue;
-					try { ModDrawContext d = new ModDrawContext(g, theBoard, it.mDefinition.OwnerId, it); if (it.mDefinition.Behaviour != null) it.mDefinition.Behaviour.OnDraw(it, d); if (it.mDefinition.DrawCallback != null) it.mDefinition.DrawCallback(it, d); } catch (Exception ex) { LogError("GridItem.OnDraw", ex); }
+					ModGridItem it = theBoard.mModGridItems[i];
+					if (it == null || it.IsDead) continue;
+					theOut.Add(new WorldDrawEntry { Z = it.WorldZOrder, LayerOrder = it.LayerOrder, Seq = seq++, GridItem = it });
 				}
 			}
 			if (theBoard.mModCoins != null && theBoard.mModCoins.Count > 0)
 			{
-				ModCoin[] coins = theBoard.mModCoins.ToArray(); Array.Sort(coins, delegate(ModCoin a, ModCoin b) { return (a != null ? a.LayerOrder : 0).CompareTo(b != null ? b.LayerOrder : 0); });
-				for (int i = 0; i < coins.Length; i++)
+				for (int i = 0; i < theBoard.mModCoins.Count; i++)
 				{
-					ModCoin coin = coins[i]; if (coin == null || coin.IsDead) continue;
-					try { ModDrawContext d = new ModDrawContext(g, theBoard, coin.mDefinition.OwnerId, coin); if (coin.mDefinition.Behaviour != null) coin.mDefinition.Behaviour.OnDraw(coin, d); if (coin.mDefinition.DrawCallback != null) coin.mDefinition.DrawCallback(coin, d); } catch (Exception ex) { LogError("Coin.OnDraw", ex); }
+					ModCoin coin = theBoard.mModCoins[i];
+					if (coin == null || coin.IsDead) continue;
+					theOut.Add(new WorldDrawEntry { Z = coin.WorldZOrder, LayerOrder = coin.LayerOrder, Seq = seq++, Coin = coin });
 				}
 			}
+			ModWorldDrawRegistration[] regs = ModWorldRenderOrderApi.SnapshotActive();
+			for (int i = 0; i < regs.Length; i++)
+			{
+				ModWorldDrawRegistration reg = regs[i];
+				if (reg == null || !reg.IsActive) continue;
+				theOut.Add(new WorldDrawEntry { Z = reg.ZOrder, LayerOrder = 0, Seq = seq++, Registration = reg });
+			}
+			// 插入排序：按 (Z, LayerOrder, 注册/生成顺序) 升序。
+			for (int i = 1; i < theOut.Count; i++)
+			{
+				WorldDrawEntry key = theOut[i];
+				int j = i - 1;
+				while (j >= 0 && CompareEntry(theOut[j], key) > 0) { theOut[j + 1] = theOut[j]; j--; }
+				theOut[j + 1] = key;
+			}
+		}
+
+		private static int CompareEntry(WorldDrawEntry a, WorldDrawEntry b)
+		{
+			if (a.Z != b.Z) return a.Z.CompareTo(b.Z);
+			if (a.LayerOrder != b.LayerOrder) return a.LayerOrder.CompareTo(b.LayerOrder);
+			return a.Seq.CompareTo(b.Seq);
+		}
+
+		/// <summary>棋盘渲染列表收集阶段调用：把存活的自定义格位物品/金币/世界绘制回调追加为 RenderItem，参与统一排序。</summary>
+		internal static void CollectRenderItems(Board theBoard, RenderItem[] theRenderList, ref int theCurRenderItem)
+		{
+			if (theBoard == null || theRenderList == null) return;
+			try
+			{
+				BuildEntries(theBoard, sWorldEntries);
+				for (int i = 0; i < sWorldEntries.Count; i++)
+				{
+					if (theCurRenderItem >= theRenderList.Length) break;
+					WorldDrawEntry e = sWorldEntries[i];
+					RenderItem ri = theRenderList[theCurRenderItem];
+					if (ri == null) break;
+					ri.mZPos = e.Z;
+					ri.mModGridItem = e.GridItem; ri.mModCoin = e.Coin; ri.mModWorldDraw = e.Registration;
+					ri.mGameObject = null;
+					ri.mRenderObjectType = e.GridItem != null ? RenderObjectType.RENDER_ITEM_MOD_GRID_ITEM : (e.Coin != null ? RenderObjectType.RENDER_ITEM_MOD_COIN : RenderObjectType.RENDER_ITEM_MOD_WORLD_DRAW);
+					ri.id = (long)theCurRenderItem;
+					theCurRenderItem++;
+				}
+			}
+			catch (Exception ex) { LogError("CollectRenderItems", ex); }
+		}
+
+		internal static void DrawGridItem(Graphics g, Board theBoard, ModGridItem theItem)
+		{
+			if (g == null || theBoard == null || theItem == null || theItem.IsDead) return;
+			ModGridItemDefinition d = theItem.mDefinition; if (d == null) return;
+			BeginWorldDraw();
+			try
+			{
+				ModDrawContext ctx = new ModDrawContext(g, theBoard, d.OwnerId, theItem);
+				if (d.Behaviour != null) d.Behaviour.OnDraw(theItem, ctx);
+				if (d.DrawCallback != null) d.DrawCallback(theItem, ctx);
+			}
+			catch (Exception ex) { LogError("GridItem.OnDraw", ex); }
+			finally { EndWorldDraw(); }
+		}
+
+		internal static void DrawCoin(Graphics g, Board theBoard, ModCoin theCoin)
+		{
+			if (g == null || theBoard == null || theCoin == null || theCoin.IsDead) return;
+			ModCoinDefinition d = theCoin.mDefinition; if (d == null) return;
+			BeginWorldDraw();
+			try
+			{
+				ModDrawContext ctx = new ModDrawContext(g, theBoard, d.OwnerId, theCoin);
+				if (d.Behaviour != null) d.Behaviour.OnDraw(theCoin, ctx);
+				if (d.DrawCallback != null) d.DrawCallback(theCoin, ctx);
+			}
+			catch (Exception ex) { LogError("Coin.OnDraw", ex); }
+			finally { EndWorldDraw(); }
+		}
+
+		internal static void DrawRegistered(Graphics g, Board theBoard, ModWorldDrawRegistration theRegistration)
+		{
+			if (g == null || theBoard == null || theRegistration == null || !theRegistration.IsActive || theRegistration.Draw == null) return;
+			BeginWorldDraw();
+			try
+			{
+				ModDrawContext ctx = new ModDrawContext(g, theBoard, theRegistration.OwnerId, null);
+				theRegistration.Draw(ctx);
+			}
+			catch (Exception ex) { LogError("WorldDraw", ex); }
+			finally { EndWorldDraw(); }
+		}
+
+		private static void BeginWorldDraw()
+		{
+			try { ModRendering.BeginOperation(); } catch { }
+		}
+
+		private static void EndWorldDraw()
+		{
+			try { ModRendering.EndOperation(); } catch { }
+			try { ModRendering.FlushPending(); } catch { }
+		}
+
+		/// <summary>一次性按 z 顺序绘制全部 MOD 世界层条目（独立入口；棋盘渲染走 RenderItem 排序路径）。</summary>
+		internal static void Draw(Graphics g, Board theBoard)
+		{
+			if (g == null || theBoard == null) return;
+			try
+			{
+				BuildEntries(theBoard, sWorldEntries);
+				for (int i = 0; i < sWorldEntries.Count; i++)
+				{
+					WorldDrawEntry e = sWorldEntries[i];
+					if (e.GridItem != null) DrawGridItem(g, theBoard, e.GridItem);
+					else if (e.Coin != null) DrawCoin(g, theBoard, e.Coin);
+					else if (e.Registration != null) DrawRegistered(g, theBoard, e.Registration);
+				}
+			}
+			catch (Exception ex) { LogError("Draw", ex); }
 		}
 	}
 }

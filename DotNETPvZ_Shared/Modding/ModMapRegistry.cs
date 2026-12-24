@@ -60,6 +60,12 @@ namespace Lawn.Modding
 		public string BackgroundArtId = string.Empty;
 		/// <summary>自定义背景图集帧索引，默认 0。</summary>
 		public int BackgroundFrameIndex;
+		/// <summary>
+		/// 可选地图坡度：每格垂直偏移（设计像素，正数向下），用于类似原版屋顶的斜坡/阶梯高台。
+		/// 为 null 时：若启用屋顶规则（存在 Roof 格或 Backdrop 为 Roof/Boss）自动沿用原版屋顶坡度，否则为平地。
+		/// 显式提供后完全以 CellYOffsets 为准（null 数组=全 0），不会自动叠加屋顶坡度。
+		/// </summary>
+		public ModMapSlope Slope;
 		/// <summary>地形应用完成后的回调（参数为当前 Board，object）；回调在所属 MOD 的上下文中执行。</summary>
 		public Action<object> OnReady;
 		public bool IsActive { get; internal set; }
@@ -73,6 +79,12 @@ namespace Lawn.Modding
 		public bool IsRoof;
 		public bool HasPool;
 		public bool HasRoof;
+		/// <summary>行优先每格坡度垂直偏移（设计像素，正数向下；已包含原版屋顶 -10 基线）。</summary>
+		public int[] SlopeOffsets;
+		/// <summary>是否由 ModMapDefinition.Slope 显式提供（false 时为平地或原版屋顶默认坡度）。</summary>
+		public bool ExplicitSlope;
+		/// <summary>坡度是否存在非零偏移。</summary>
+		public bool HasSlope;
 	}
 
 	public static class ModMapRegistry
@@ -190,6 +202,16 @@ namespace Lawn.Modding
 			}
 			geometry.IsRoof = geometry.HasRoof || backdrop == ModMapBackdrop.Roof || backdrop == ModMapBackdrop.Boss;
 			geometry.RowHeight = (geometry.IsRoof || backdrop == ModMapBackdrop.Pool || backdrop == ModMapBackdrop.Fog || theDefinition.Rows == 6) ? 85 : 100;
+			bool explicitSlope;
+			int[] slopeOffsets = ModMapSlopeRuntime.BakeOffsets(theDefinition, geometry, out explicitSlope);
+			geometry.SlopeOffsets = slopeOffsets;
+			geometry.ExplicitSlope = explicitSlope;
+			bool hasSlope = false;
+			for (int i = 0; i < slopeOffsets.Length; i++)
+			{
+				if (slopeOffsets[i] != 0) { hasSlope = true; break; }
+			}
+			geometry.HasSlope = hasSlope;
 
 			string displayName = string.IsNullOrEmpty(theDefinition.Name) ? localId : theDefinition.Name;
 			Action<object> onReady = theDefinition.OnReady;
@@ -238,6 +260,15 @@ namespace Lawn.Modding
 			theDefinition.Id = normalizedId;
 			// 复制 Cells，调用方之后修改传入数组不会修改已注册的定义。
 			theDefinition.Cells = cells;
+			// 规范化坡度快照：运行中的地图使用 Entry 里的副本，之后修改定义/Slope 数组不会影响已注册地图。
+			if (theDefinition.Slope != null)
+			{
+				ModMapSlope normalizedSlope = new ModMapSlope();
+				normalizedSlope.Columns = theDefinition.Columns;
+				normalizedSlope.Rows = theDefinition.Rows;
+				normalizedSlope.CellYOffsets = (int[])slopeOffsets.Clone();
+				theDefinition.Slope = normalizedSlope;
+			}
 			theDefinition.BackgroundArtId = artId;
 			theDefinition.Name = displayName;
 			List<string> previousKeys = new List<string>();
@@ -372,6 +403,41 @@ namespace Lawn.Modding
 		{
 			if (theBoard == null) return;
 			lock (sLock) sActive.Remove(theBoard);
+		}
+
+		/// <summary>存档用：返回该棋盘当前生效地图的稳定命名空间 Id；未应用地图返回空串。</summary>
+		internal static string ExportAppliedMapId(Board theBoard)
+		{
+			if (theBoard == null) return string.Empty;
+			lock (sLock)
+			{
+				ActiveState state;
+				return sActive.TryGetValue(theBoard, out state) && state != null && state.Entry != null && state.Entry.Definition != null
+					? (state.Entry.Definition.Id ?? string.Empty) : string.Empty;
+			}
+		}
+
+		/// <summary>
+		/// 读档后恢复“该棋盘正由哪张自定义地图驱动”的运行时状态（行列数/屋顶/水面判定/背景美术）。
+		/// 原生地形、背景与作物已由原版存档恢复，因此这里只重新挂接地图元数据，不重写格子，也不重跑 OnReady。
+		/// </summary>
+		internal static bool RestoreAppliedMap(Board theBoard, string theMapId)
+		{
+			if (theBoard == null || string.IsNullOrWhiteSpace(theMapId)) return false;
+			Entry entry;
+			lock (sLock)
+			{
+				if (!sMaps.TryGetValue(theMapId.Trim(), out entry) || entry == null || entry.Definition == null || !entry.Definition.IsActive)
+				{
+					Console.WriteLine("[mod_map] 读档跳过未知/已停用地图: " + theMapId);
+					return false;
+				}
+				ActiveState state = new ActiveState();
+				state.Entry = entry;
+				sActive.Remove(theBoard);
+				sActive.Add(theBoard, state);
+				return true;
+			}
 		}
 
 		internal static bool TryGetGeometry(Board theBoard, out ModMapGeometry theGeometry)

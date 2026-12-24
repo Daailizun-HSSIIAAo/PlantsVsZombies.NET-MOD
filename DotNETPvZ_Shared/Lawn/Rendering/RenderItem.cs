@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Lawn.Modding;
 using Sexy.TodLib;
 
 namespace Lawn
@@ -73,6 +74,9 @@ namespace Lawn
 			this.mMower = null;
 			this.mBossPart = BossPart.BOSS_PART_BACK_LEG;
 			this.mBoardGridY = 0;
+			this.mModGridItem = null;
+			this.mModCoin = null;
+			this.mModWorldDraw = null;
 		}
 
 		
@@ -149,6 +153,13 @@ namespace Lawn
 
 		
 		public int mBoardGridY;
+
+		// ---- MOD 世界层条目（自定义格位物品 / 金币 / 注册绘制回调） ----
+		public ModGridItem mModGridItem;
+
+		public ModCoin mModCoin;
+
+		public ModWorldDrawRegistration mModWorldDraw;
 
 		
 		private static long nextId;

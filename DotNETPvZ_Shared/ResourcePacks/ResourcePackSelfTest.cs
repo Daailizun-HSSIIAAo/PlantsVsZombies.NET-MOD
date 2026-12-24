@@ -42,6 +42,11 @@ namespace Lawn.ResourcePacks
 				Write(root, "pack_b/assets/resourcepack_selftest/reanim/demo.json", "{\"id\":\"demo\",\"fps\":10,\"tracks\":[{\"name\":\"pack_body\",\"frames\":[{}]}]}");
 				WriteBytes(root, "pack_b/assets/pvz/reanim/REANIM_LEGACY_RAW.reanim", ModLegacyReanimSelfTest.BuildRawXmlBytes());
 				WriteBytes(root, "pack_b/assets/pvz/reanim/LEGACY_COMPILED.reanim.compiled", ModLegacyReanimSelfTest.BuildPcCompiled());
+				// MOD 根目录内置 assets/：模拟一个已加载 MOD 对原版文本/重动画的覆盖（应与 MOD 同生命周期并低于外部资源包优先级）。
+				string testModDir = Path.Combine(root, "test_mods", "asset_mod");
+				Write(testModDir, "assets/pvz/text/mod_only.txt", "MOD_ONLY");
+				Write(testModDir, "assets/pvz/text/msg.txt", "MOD_ASSET_LOW");
+				Write(testModDir, "assets/pvz/reanim/REANIM_CATTAIL.json", "{\"id\":\"mod_cat\",\"fps\":17,\"tracks\":[{\"name\":\"mod_pack_anim\",\"frames\":[{}]}]}");
 				string sysFont = null;
 				foreach (string c in new[] { @"C:\Windows\Fonts\arial.ttf", @"C:\Windows\Fonts\segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" }) if (File.Exists(c)) { sysFont = c; break; }
 				if (sysFont != null)
@@ -111,6 +116,24 @@ namespace Lawn.ResourcePacks
 					}
 					ReanimatorDefinition vanilla = ResourcePackManager.ResolveVanillaReanim((int)ReanimationType.REANIM_CATTAIL);
 					Expect(vanilla != null && Math.Abs(vanilla.mFPS - 14f) < 0.01f && vanilla.mTracks[0].mName == "pack_anim", "vanilla ReanimationType logical mapping [vanilla=" + (vanilla != null) + (vanilla != null ? " fps=" + vanilla.mFPS + " track=" + vanilla.mTracks[0].mName : "") + "]");
+					// ---- MOD 内置 assets/ 资源覆盖 ----
+					List<KeyValuePair<string, string>> modRoots = new List<KeyValuePair<string, string>>();
+					modRoots.Add(new KeyValuePair<string, string>("asset_mod", testModDir));
+					ResourcePackManager.SetModPackRootsForSelfTest(modRoots, root);
+					ResourcePackInfo modPack = ResourcePackManager.GetPack("mod:asset_mod");
+					Expect(modPack != null && modPack.IsModPack && modPack.ModId == "asset_mod" && modPack.Enabled && modPack.AssetCount >= 3, "MOD built-in assets discovered as read-only resource overlay");
+					Expect(ResourcePackManager.TryResolveFile("pvz:text/mod_only", out bytes, out winner, out rel) && Encoding.UTF8.GetString(bytes) == "MOD_ONLY" && winner == "mod:asset_mod", "MOD built-in resource resolves by vanilla logical id");
+					// pack_b 为已启用外部资源包：外部包仍高于 MOD 内置资源。
+					Expect(ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winner, out rel) && winner == "pack_b" && Encoding.UTF8.GetString(bytes) == "HIGH_B", "external resource pack outranks MOD built-in assets");
+					// 禁用全部外部包后，MOD 内置资源成为有效覆盖，并可直接替换原版重动画类型。
+					ResourcePackManager.SetPackEnabled("pack_b", false);
+					ResourcePackManager.SetPackEnabled("pack_a", false);
+					Expect(ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winner, out rel) && winner == "mod:asset_mod" && Encoding.UTF8.GetString(bytes) == "MOD_ASSET_LOW", "MOD built-in assets override vanilla when no external pack provides the id");
+					ReanimatorDefinition modVanilla = ResourcePackManager.ResolveVanillaReanim((int)ReanimationType.REANIM_CATTAIL);
+					Expect(modVanilla != null && Math.Abs(modVanilla.mFPS - 17f) < 0.01f && modVanilla.mTracks[0].mName == "mod_pack_anim", "MOD built-in assets can override vanilla ReanimationType definition");
+					Expect(!ResourcePackManager.SetPackEnabled("mod:asset_mod", false) && ResourcePackManager.MovePack("mod:asset_mod", -1) == false && modPack.Enabled, "MOD built-in resource overlay is read-only and follows MOD lifecycle");
+					ResourcePackManager.SetModPackRootsForSelfTest(null, root);
+					Expect(ResourcePackManager.GetPack("mod:asset_mod") == null && !ResourcePackManager.TryResolveFile("pvz:text/mod_only", out bytes, out winner, out rel) && !ResourcePackManager.TryGetReanim("pvz:reanim/REANIM_CATTAIL", out modVanilla), "removing MOD unloads its built-in assets and restores vanilla resolution");
 				}
 			}
 			catch (Exception ex) { failed++; fail = ex.GetType().Name + ": " + ex.Message; }

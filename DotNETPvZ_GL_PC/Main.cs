@@ -337,7 +337,7 @@ namespace Sexy
 				touch.location.mY = GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y);
 				GlobalStaticVars.gSexyAppBase.TouchEnded(touch);
 			}
-			else if (ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y
+			else if ((ms.X != this.previousMouseState.X || ms.Y != this.previousMouseState.Y)
 			  && ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Pressed)
 			{
 				_Touch touch = default(_Touch);
@@ -347,9 +347,21 @@ namespace Sexy
 			}
 			else if (ms.RightButton == ButtonState.Pressed && this.previousMouseState.RightButton == ButtonState.Released)
 			{
-				GlobalStaticVars.gSexyAppBase.BackButtonPress();
+				int rightX = (int)GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X);
+				int rightY = (int)GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y);
+				if (!Lawn.Modding.ModUIApi.HandlePointerDown(rightX, rightY, Lawn.Modding.ModUIPointerButton.Right, false))
+				{
+					GlobalStaticVars.gSexyAppBase.BackButtonPress();
+				}
 			}
-			else if (ms.X != this.previousMouseState.X && ms.Y != this.previousMouseState.Y)
+			else if (ms.RightButton == ButtonState.Released && this.previousMouseState.RightButton == ButtonState.Pressed)
+			{
+				Lawn.Modding.ModUIApi.HandlePointerUp(
+					(int)GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X),
+					(int)GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y),
+					Lawn.Modding.ModUIPointerButton.Right);
+			}
+			else if (ms.X != this.previousMouseState.X || ms.Y != this.previousMouseState.Y)
 			{
 				GlobalStaticVars.gSexyAppBase.MouseMove(
 						(int)(GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X)),

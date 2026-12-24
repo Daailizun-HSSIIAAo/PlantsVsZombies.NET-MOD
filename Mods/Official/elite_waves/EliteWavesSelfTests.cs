@@ -107,6 +107,23 @@ namespace EliteWaves
 					&& !EliteWavesSystem1.IsLowestRow(rows, 0) && !EliteWavesSystem1.IsLowestRow(rows, 3)
 					&& !EliteWavesSystem1.IsLowestRow(rows, -1) && !EliteWavesSystem1.IsLowestRow(rows, 5);
 			});
+			Test("system1 row eligibility filter skips to an eligible queued elite and preserves skipped entries", delegate
+			{
+				EliteWavesWavePlan p = new EliteWavesWavePlan();
+				EliteWavesPoolEntry first = Entry(1, 0, 1);
+				EliteWavesPoolEntry second = Entry(2, 0, 1);
+				p.Pending[0] = new Queue<EliteWavesPoolEntry>(new[] { first, second });
+				int[] rows = new int[5];
+				Func<EliteWavesPoolEntry, bool> onlySecond = delegate(EliteWavesPoolEntry e) { return e.ArchetypeId == 2; };
+				EliteWavesPoolEntry picked;
+				bool tookSecond = EliteWavesSystem1.TryTakeForRow(p.Pending, 0, 0, rows, out picked, onlySecond);
+				if (tookSecond) rows[0] += picked.ElitePoints;
+				EliteWavesPoolEntry noMore;
+				bool noEligible = EliteWavesSystem1.TryTakeForRow(p.Pending, 0, 1, rows, out noMore, onlySecond);
+				EliteWavesPoolEntry remaining;
+				bool tookFirst = EliteWavesSystem1.TryTakeForRow(p.Pending, 0, 1, rows, out remaining, null);
+				return tookSecond && picked.ArchetypeId == 2 && !noEligible && noMore == null && tookFirst && remaining.ArchetypeId == 1 && p.Pending.Count == 0;
+			});
 			Test("system2 chance threshold is exactly 1/N", delegate
 			{
 				return EliteWavesSystem2.RollElite(5, Seq(0.0)) && EliteWavesSystem2.RollElite(5, Seq(0.199999))
@@ -146,6 +163,15 @@ namespace EliteWaves
 				bool wrongBase = EliteWavesSystem2.TryPickForType(pool, 4, 5, Seq(0.0, 0.0), out miss);
 				bool lowChance = EliteWavesSystem2.TryPickForType(pool, 0, 5, Seq(0.8, 0.0), out miss);
 				return matched && hit.ArchetypeId == 1 && !wrongBase && !lowChance;
+			});
+			Test("system2 row eligibility filter is applied before rolling and before consuming random numbers", delegate
+			{
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { Entry(1, 0, 1), Entry(2, 0, 1) };
+				EliteWavesPoolEntry chosen;
+				bool picked = EliteWavesSystem2.TryPickForType(pool, 0, 1, Seq(0.0), out chosen, delegate(EliteWavesPoolEntry e) { return e.ArchetypeId == 2; });
+				EliteWavesPoolEntry none;
+				bool rejected = EliteWavesSystem2.TryPickForType(pool, 0, 1, Seq(0.0), out none, delegate(EliteWavesPoolEntry e) { return false; });
+				return picked && chosen.ArchetypeId == 2 && !rejected && none == null;
 			});
 			Test("config matcher supports adventure/gamemode/custom AND and union", delegate
 			{

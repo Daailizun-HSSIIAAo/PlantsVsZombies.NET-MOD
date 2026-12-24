@@ -581,11 +581,14 @@ namespace Sexy.TodLib
         }
 
 
-        public void GetTransformAtTime(int theTrackIndex, out ReanimatorTransform aTransform, ReanimatorFrameTime theFrameTime, bool nullIfInvalidFrame)
-        {
-            ReanimatorTrack reanimatorTrack = this.mDefinition.mTracks[theTrackIndex];
-            ReanimatorTransform reanimatorTransform = reanimatorTrack.mTransforms[(int)theFrameTime.mAnimFrameBeforeInt];
-            ReanimatorTransform reanimatorTransform2 = reanimatorTrack.mTransforms[(int)theFrameTime.mAnimFrameAfterInt];
+		public void GetTransformAtTime(int theTrackIndex, out ReanimatorTransform aTransform, ReanimatorFrameTime theFrameTime, bool nullIfInvalidFrame)
+		{
+			ReanimatorTrack reanimatorTrack = this.mDefinition.mTracks[theTrackIndex];
+			ReanimatorTransform reanimatorTransform = reanimatorTrack.mTransforms[(int)theFrameTime.mAnimFrameBeforeInt];
+			ReanimatorTransform reanimatorTransform2 = reanimatorTrack.mTransforms[(int)theFrameTime.mAnimFrameAfterInt];
+			// 原版/资源包重动画的 IMAGE_* 图集图片在首次真正采样时解析，避免定义在 AtlasResources 就绪前加载导致图片永久为 null（僵尸整体不可见）。
+			if (reanimatorTransform.mImage == null && !string.IsNullOrEmpty(reanimatorTransform.mImageName)) { try { reanimatorTransform.ExtractImages(); } catch { } }
+			if (reanimatorTransform2 != reanimatorTransform && reanimatorTransform2.mImage == null && !string.IsNullOrEmpty(reanimatorTransform2.mImageName)) { try { reanimatorTransform2.ExtractImages(); } catch { } }
             if (nullIfInvalidFrame && (reanimatorTransform.mFrame == -1f || (reanimatorTransform.mFrame != -1f && reanimatorTransform2.mFrame == -1f && theFrameTime.mFraction > 0f && this.mTrackInstances[theTrackIndex].mTruncateDisappearingFrames)))
             {
                 aTransform = null;
@@ -1461,20 +1464,16 @@ namespace Sexy.TodLib
                 return;
             }
 
-            bool formerHardwareClip = false;
             if (isHardwareClipRequired) // 2021-7-19	Solving the malfunction of SPRITES on the BOARD.
             {
-                formerHardwareClip = g.IsHardWareClipping();
                 g.HardwareClip();   //	Enable HardwareClip
 
             }
             TodCommon.TodBltMatrix(g, theImage, ref theTransform, theClipRect, theColor, theDrawMode, theSrcRect, this.mClip);
             if (isHardwareClipRequired)
             {
-                if (formerHardwareClip == false)
-                {
-                    g.EndHardwareClip();
-                }   //	Disable HardwareClip
+                // 新的硬件裁剪按栈嵌套：本方法每次 HardwareClip 都必须成对弹出，外层裁剪会由栈自动恢复。
+                g.EndHardwareClip();
 
             }
         }

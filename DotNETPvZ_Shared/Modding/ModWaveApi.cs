@@ -41,6 +41,7 @@ namespace Lawn.Modding
 	{
 		private const string PlanOwner = "pvz:core.mod_wave";
 		private const string PlanKey = "custom_wave_plan_v1";
+		private const string FlagsKey = "spawn_override_flags_v1";
 
 		private sealed class RegisteredPlan
 		{
@@ -175,6 +176,15 @@ namespace Lawn.Modding
 			theList.Add(new WaveCandidate { IsCustom = true, ArchetypeId = theArchetypeId, Cost = cost, Weight = Math.Max(1, theWeight), MinWave = Math.Max(0, theMinWave), MaxWave = theMaxWave });
 		}
 
+		private static bool CandidateHasSpawnRow(Board theBoard, WaveCandidate theCandidate)
+		{
+			if (theBoard == null || theCandidate == null) return false;
+			if (!theCandidate.IsCustom) return ModGridSpawnApi.HasAnySpawnRow(theBoard, theCandidate.VanillaType, 0);
+			int baseType = ModContentRegistry.GetZombieSpawnBaseType(theCandidate.ArchetypeId);
+			if (baseType < 0 || baseType >= (int)ZombieType.NUM_ZOMBIE_TYPES) return false;
+			return ModGridSpawnApi.HasAnySpawnRow(theBoard, (ZombieType)baseType, theCandidate.ArchetypeId);
+		}
+
 		private static bool BuildCandidates(Board theBoard, RegisteredPlan thePlan, List<WaveCandidate> theCandidates)
 		{
 			ModWavePlanDefinition def = thePlan.Definition;
@@ -239,6 +249,7 @@ namespace Lawn.Modding
 						if (c.Cost > thePicker.mZombiePoints) continue;
 						if (theWaveIndex < c.MinWave) continue;
 						if (c.MaxWave >= 0 && theWaveIndex > c.MaxWave) continue;
+						if (!CandidateHasSpawnRow(theBoard, c)) continue;
 						totalWeight += c.Weight;
 					}
 					if (totalWeight <= 0) break;
@@ -250,6 +261,7 @@ namespace Lawn.Modding
 						if (c.Cost > thePicker.mZombiePoints) continue;
 						if (theWaveIndex < c.MinWave) continue;
 						if (c.MaxWave >= 0 && theWaveIndex > c.MaxWave) continue;
+						if (!CandidateHasSpawnRow(theBoard, c)) continue;
 						roll -= c.Weight;
 						if (roll < 0) { chosen = c; break; }
 					}
@@ -365,6 +377,46 @@ namespace Lawn.Modding
 				}
 			}
 			catch { theBoard.mModWaveArchetypes = new int[100, 50]; }
+		}
+
+		// 出怪覆盖开关（自定义出怪表/出怪计划是否已接管运行时选怪）：随关卡初始化写入 Board KV，
+		// 与波次计划同载体；读档后由 RestoreSpawnOverrideFlags 恢复。缺省 false 保证旧档安全降级。
+		internal static void SaveSpawnOverrideFlags(Board theBoard)
+		{
+			if (theBoard == null) return;
+			try
+			{
+				bool planOv = theBoard.mModSpawnPlanOverridden;
+				bool allowedOv = theBoard.mModZombieAllowedOverridden;
+				if (!planOv && !allowedOv)
+				{
+					Dictionary<string, string> existing;
+					if (theBoard.mModData != null && theBoard.mModData.TryGetValue(PlanOwner, out existing) && existing != null) existing.Remove(FlagsKey);
+					return;
+				}
+				if (theBoard.mModData == null) theBoard.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+				Dictionary<string, string> map;
+				if (!theBoard.mModData.TryGetValue(PlanOwner, out map) || map == null) { map = new Dictionary<string, string>(StringComparer.Ordinal); theBoard.mModData[PlanOwner] = map; }
+				map[FlagsKey] = (planOv ? "1" : "0") + (allowedOv ? "1" : "0");
+			}
+			catch { }
+		}
+
+		internal static void RestoreSpawnOverrideFlags(Board theBoard)
+		{
+			if (theBoard == null) return;
+			theBoard.mModSpawnPlanOverridden = false;
+			theBoard.mModZombieAllowedOverridden = false;
+			try
+			{
+				Dictionary<string, string> map;
+				if (theBoard.mModData == null || !theBoard.mModData.TryGetValue(PlanOwner, out map) || map == null) return;
+				string data;
+				if (!map.TryGetValue(FlagsKey, out data) || data == null || data.Length < 2) return;
+				theBoard.mModSpawnPlanOverridden = data[0] == '1';
+				theBoard.mModZombieAllowedOverridden = data[1] == '1';
+			}
+			catch { theBoard.mModSpawnPlanOverridden = false; theBoard.mModZombieAllowedOverridden = false; }
 		}
 
 		// ================= 查询 =================

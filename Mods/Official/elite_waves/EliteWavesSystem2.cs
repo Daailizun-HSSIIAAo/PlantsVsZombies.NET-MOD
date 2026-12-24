@@ -56,8 +56,25 @@ namespace EliteWaves
 
 		public static bool TryPickForType(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, int theChanceDenominator, Func<double> nextUnit, out EliteWavesPoolEntry theChosen)
 		{
+			return TryPickForType(thePool, theBaseZombieType, theChanceDenominator, nextUnit, out theChosen, null);
+		}
+
+		/// <summary>可选 theEligible 过滤（例如按实际出怪行过滤仅支持水路/陆地生成的精英原型）；先过滤再掷概率，无可用候选时不消耗随机数。</summary>
+		public static bool TryPickForType(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, int theChanceDenominator, Func<double> nextUnit, out EliteWavesPoolEntry theChosen, Func<EliteWavesPoolEntry, bool> theEligible)
+		{
 			theChosen = null;
 			List<EliteWavesPoolEntry> candidates = CandidatesForBase(thePool, theBaseZombieType);
+			if (theEligible != null && candidates.Count > 0)
+			{
+				List<EliteWavesPoolEntry> filtered = new List<EliteWavesPoolEntry>(candidates.Count);
+				for (int i = 0; i < candidates.Count; i++)
+				{
+					bool ok;
+					try { ok = theEligible(candidates[i]); } catch { ok = false; }
+					if (ok) filtered.Add(candidates[i]);
+				}
+				candidates = filtered;
+			}
 			if (candidates.Count == 0) return false;
 			if (!RollElite(theChanceDenominator, nextUnit)) return false;
 			theChosen = PickWeighted(candidates, nextUnit);

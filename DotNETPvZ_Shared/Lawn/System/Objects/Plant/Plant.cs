@@ -68,8 +68,6 @@ namespace Lawn
             this.mStartRow = 0;
             this.mParticleID = null;
             this.mShootingCounter = 0;
-            this.mModChilledCounter = 0;
-            this.mModChilledSpeedMultiplier = 1f;
             this.mBodyReanimID = null;
             this.mHeadReanimID = null;
             this.mHeadReanimID2 = null;
@@ -105,6 +103,9 @@ namespace Lawn
             this.mModFormSunCounter = 0;
             this.mModFormAttackCounter = 0;
             this.mModEntryFormIndex = -1;
+            this.mModFormPointerDown = false;
+            this.mModFormPointerHoldTicks = 0;
+            this.mModFormLongFired = false;
         }
 
 
@@ -142,8 +143,6 @@ namespace Lawn
             this.mAnimPing = true;
             this.mFrame = 0;
             this.mShootingCounter = 0;
-            this.mModChilledCounter = 0;
-            this.mModChilledSpeedMultiplier = 1f;
             this.mFrameLength = TodCommon.RandRangeInt(12, 18);
             this.mNumFrames = 5;
             this.mState = PlantState.STATE_NOTREADY;
@@ -540,6 +539,7 @@ namespace Lawn
             {
                 return;
             }
+            this.UpdateModFormLongPress();
             this.UpdateAbilities();
             this.Animate();
             // 统一植物伤害入口可能把生命精确扣到 0；0 也是死亡，不能继续以 0 血存活（否则子弹永远打不死植物）。
@@ -827,8 +827,15 @@ namespace Lawn
             {
                 return;
             }
-            if (Lawn.Modding.ModContentRegistry.HandlePlantClick(this))
+            if (Lawn.Modding.ModContentRegistry.HasMultiplePlantForms(this))
             {
+                // 多形态植物：短按不再切换形态；按住达到 LongPressTicks 后由 Update 轮询触发长按切换。
+                if (this.mBoard != null && this.mApp != null && this.mApp.mGameScene == GameScenes.SCENE_PLAYING && !this.mBoard.mPaused)
+                {
+                    this.mModFormPointerDown = true;
+                    this.mModFormPointerHoldTicks = 0;
+                    this.mModFormLongFired = false;
+                }
                 return;
             }
             if (this.mState == PlantState.STATE_COBCANNON_READY && this.mBoard.mCursorObject.mCursorType == CursorType.CURSOR_TYPE_NORMAL)
@@ -842,6 +849,32 @@ namespace Lawn
                 this.mBoard.mCobCannonCursorDelayCounter = 30;
                 this.mBoard.mCobCannonMouseX = x;
                 this.mBoard.mCobCannonMouseY = y;
+            }
+        }
+
+        private void UpdateModFormLongPress()
+        {
+            if (!this.mModFormPointerDown) return;
+            bool stillDown = this.mApp != null && this.mApp.mWidgetManager != null && (this.mApp.mWidgetManager.mDownButtons & 1) != 0;
+            this.AdvanceModFormLongPress(stillDown);
+        }
+
+        /// <summary>推进多形态植物长按手势状态机：达到阈值仅触发一次；短按松手不切换形态。</summary>
+        internal void AdvanceModFormLongPress(bool theStillDown)
+        {
+            if (!this.mModFormPointerDown) return;
+            if (!theStillDown || !Lawn.Modding.ModContentRegistry.HasMultiplePlantForms(this))
+            {
+                this.mModFormPointerDown = false;
+                this.mModFormPointerHoldTicks = 0;
+                this.mModFormLongFired = false;
+                return;
+            }
+            this.mModFormPointerHoldTicks++;
+            if (!this.mModFormLongFired && this.mModFormPointerHoldTicks >= Lawn.Modding.ModPlantFormSwitch.LongPressTicks)
+            {
+                this.mModFormLongFired = true;
+                Lawn.Modding.ModContentRegistry.HandlePlantLongPress(this);
             }
         }
 
@@ -6076,7 +6109,10 @@ namespace Lawn
         public int mModFormSunCounter;
         public int mModFormAttackCounter;
         /// <summary>选卡阶段选定、仅首次 PlantInitialize 消费的入场形态索引；-1 表示未指定（默认形态 0）。</summary>
-        public int mModEntryFormIndex = -1;
+		public int mModEntryFormIndex = -1;
+        private bool mModFormPointerDown;
+        private int mModFormPointerHoldTicks;
+        private bool mModFormLongFired;
 
 
         public int mDisappearCountdown;
@@ -6113,10 +6149,6 @@ namespace Lawn
 
 
         public int mShootingCounter;
-        /// <summary>MOD 僵尸冰弹造成的植物减速剩余 tick（0=无）。</summary>
-        public int mModChilledCounter;
-        /// <summary>MOD 植物减速倍率（作用于 Plant.Update 执行速率，默认 1）。</summary>
-        public float mModChilledSpeedMultiplier = 1f;
 
 
         public Reanimation mBodyReanimID;

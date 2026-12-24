@@ -1,6 +1,6 @@
 # 资源包系统（Resource Packs）
 
-资源包系统与 MOD 系统分离：MOD 在 `Mods/`，资源包在兄弟目录 `ResourcePacks/`；资源包只替换资源，不执行代码，也不要求有代码程序集。
+资源包系统与 MOD 系统分离：MOD 在 `Mods/`，资源包在兄弟目录 `ResourcePacks/`；资源包只替换资源，不执行代码，也不要求有代码程序集。此外，已加载的 MOD 可在自己的根目录携带 `assets/` 内置资源覆盖（自动随 MOD 生命周期启用/失效，不需要 `pack.json`）。
 
 ## 目录与打包格式
 
@@ -21,6 +21,24 @@ ResourcePacks/
 ```
 
 Android 设备根同样是 `files/ResourcePacks/`（与 `files/Mods/` 同级），由 `Activity1` 首次启动创建；`tools/deploy_mods_android.ps1` 会把工作区根目录 `ResourcePacks/` 中的目录/zip 单独推送到该目录，不混入 `Mods/`。
+
+### MOD 内置 `assets/` 覆盖
+
+MOD 根目录下的 `assets/` 直接复用上述资源包目录结构：
+
+```text
+Mods/plant_zombie_plus/
+├── PlantZombiePlus.dll
+├── mod.json
+└── assets/
+    └── pvz/reanim/zombie.reanim   # 逻辑 Id: pvz:reanim/zombie → 原版 REANIM_ZOMBIE
+```
+
+- 无需 `pack.json`，文件大小/路径校验与资源包一致；空目录或没有可识别资源的目录不注册。
+- MOD 在 `ModLoader` 中提交成功后才加入解析器；`OnModLoaded` 执行期间该 MOD 的内置资源尚未生效，运行时/关卡/后续回调中已可用。热重载替换、卸载、依赖级联卸载或提交失败回滚时会重建解析器并撤销旧资源。
+- 资源包管理器中条目 Id 为 `mod:<modId>`，`ResourcePackInfo.IsModPack=true`、`ModId=<modId>`；随 MOD 自动启用，`SetPackEnabled`/`MovePack` 对其返回 `false`，也不会写入 `enabled.json`。
+- 优先级：已启用外部资源包（按 `enabled.json` 顺序高→低）高于全部 MOD 内置资源；MOD 内置资源之间按 `mod.json` 的 `order` 大者优先，其次按 MOD id 忽略大小写字典序靠前者优先。`GetConflicts` 会同时列出外部包与 MOD 内置包的候选链。
+- `tools/build_mod_samples.ps1` 部署示例 MOD 的 `assets/`；Android 部署脚本同步 MOD 子目录时同样包含 `assets/`。
 
 `pack.json` 例：
 
@@ -56,7 +74,7 @@ Android 设备根同样是 `files/ResourcePacks/`（与 `files/Mods/` 同级）�
 ## 解析与优先级
 
 1. 原版/MOD 默认资源。
-2. 已启用资源包按优先级高→低；第一个提供该逻辑 Id 的包生效。
+2. 已启用资源包按优先级高→低；其后是已加载 MOD 的内置 `assets/`（按 `order` 降序、MOD id 升序）；第一个提供该逻辑 Id 的包生效。
 3. MOD 的运行时实体级覆盖（如 `ModAnimTrackApi` 对单体显式调用、`SetTrackImageOverride`）优先于资源包静态替换；未显式运行时覆盖时资源包替换 MOD 默认美术/字体/音效/重动画。
 4. `Remap MOD reanim`：资源包覆盖 `my_mod:reanim/<id>` 时，`ModReanimRegistry` 实例使用资源包构建的引擎定义；资源包切换会清理受影响的旧实例（下次播放生效）。
 5. 原版重动画：`ReanimationEnsureDefinitionLoaded` 先查资源包 `pvz:reanim/<枚举名或去REANIM_名>`；命中写入该原版实例定义，未启用/移除后重新加载原版 XNB。
@@ -106,4 +124,4 @@ ResourcePackManager.TryResolveFile("pvz:text/msg", out bytes, out winnerPackId, 
 
 ## 自检
 
-`LAWN.exe --mod-verify` 新增「资源包系统自检」**19 passed**：目录与 zip 发现、大小写不敏感逻辑 Id、优先级热切换/持久化、冲突候选链、路径逃逸拒绝、MOD 重动画替换、MOD 字体 TTF 替换+字号、原版重动画类型映射、内置/Yahei 字体映射、Foley 选中采样 `SOUND_*` 精确映射/`FOLEY_*` 别名兜底/重排后优先级热跟随、资源包原始 `.reanim` 与 `.reanim.compiled` 复合后缀解析；测试结束恢复原环境根目录。另有「原生 reanim / reanim.compiled 格式自检」**19 passed**（含真实原版数据的重复轨道名/超过100轨道回归）。
+`LAWN.exe --mod-verify` 新增「资源包系统自检」**26 passed**：目录与 zip 发现、大小写不敏感逻辑 Id、优先级热切换/持久化、冲突候选链、路径逃逸拒绝、MOD 重动画替换、MOD 字体 TTF 替换+字号、原版重动画类型映射、内置/Yahei 字体映射、Foley 选中采样 `SOUND_*` 精确映射/`FOLEY_*` 别名兜底/重排后优先级热跟随、资源包原始 `.reanim` 与 `.reanim.compiled` 复合后缀解析，以及 **MOD 内置 `assets/` 发现、原版/重动画覆盖、外部资源包优先、只读随 MOD 生命周期卸载恢复**；测试结束恢复原环境根目录。另有「原生 reanim / reanim.compiled 格式自检」**19 passed**（含真实原版数据的重复轨道名/超过100轨道回归）。

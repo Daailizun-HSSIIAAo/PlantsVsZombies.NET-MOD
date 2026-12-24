@@ -43,6 +43,28 @@ namespace Lawn.Modding
 		public int HandHealth;
 	}
 
+	/// <summary>v4：MOD 自定义格位物品运行时状态（定义命名空间 Id + 位置/计时/业务字段；Data 任意对象不入档，请用实体 KV）。</summary>
+	internal sealed class SavedModGridItemState
+	{
+		public string DefinitionId = string.Empty;
+		public int GridX, GridY;
+		public float X, Y;
+		public int Width, Height, LayerOrder;
+		public int Age, Timer, Timer2;
+		public float CustomFloat;
+	}
+
+	/// <summary>v4：MOD 自定义金币/阳光投影运行时状态（定义命名空间 Id + 坐标/速度/计时/业务字段）。</summary>
+	internal sealed class SavedModCoinState
+	{
+		public string DefinitionId = string.Empty;
+		public float X, Y, VelocityX, VelocityY;
+		public int Width, Height, LayerOrder;
+		public int Age, Timer, Timer2;
+		public float CustomFloat;
+		public bool UseDefaultMotion;
+	}
+
 	/// <summary>存档内“新增内容数字标号 ↔ 命名空间稳定 Id”映射；Kind: 0植物 1子弹 2僵尸原型 3植物形态（TypeId=植物数字Id, SubId=形态索引）。</summary>
 	internal sealed class SavedContentId
 	{
@@ -60,6 +82,12 @@ namespace Lawn.Modding
 		public readonly List<SavedSysInt> SysItems = new List<SavedSysInt>();
 		public readonly List<SavedContentId> ContentItems = new List<SavedContentId>();
 		public readonly List<SavedArmorState> ArmorItems = new List<SavedArmorState>();
+		// ---- v4 运行时持久块（均为可选块：v1~v3 旧档读出为空，v4 缺失尾部也安全降级）----
+		public readonly List<ModStatusSavedState> StatusItems = new List<ModStatusSavedState>();
+		public readonly List<SavedModGridItemState> ModGridItems = new List<SavedModGridItemState>();
+		public readonly List<SavedModCoinState> ModCoins = new List<SavedModCoinState>();
+		public readonly List<ModGridAttributeSavedState> GridAttributes = new List<ModGridAttributeSavedState>();
+		public string AppliedMapId = string.Empty;
 	}
 
 	/// <summary>持久化实体引用：GameObject 用其持久化 id；LawnMower/GridItem 非 GameObject，以列表序号生成负数合成键（同一存档内稳定）。</summary>
@@ -74,9 +102,11 @@ namespace Lawn.Modding
 	internal static class ModSavePersistence
 	{
 		internal const int SectionMagic = 0x3153444D; // 'MDS1' little-endian
-	internal const int SectionVersion = 3;
-	internal const int LegacySectionVersion = 1;
-	internal const int ContentSectionVersion = 2;
+		/// <summary>v4 = v3 防具尾 + 状态实例 + 自定义格位物品 + 自定义金币 + 格位属性 + 生效地图 Id。</summary>
+		internal const int SectionVersion = 4;
+		internal const int LegacySectionVersion = 1;
+		internal const int ContentSectionVersion = 2;
+		internal const int ArmorSectionVersion = 3;
 		internal const int MaxValueBytes = 64 * 1024;
 		internal const int MaxOwnerCarrierBytes = 256 * 1024;
 		internal const int MaxSectionTotalBytes = 1024 * 1024;
@@ -173,6 +203,20 @@ namespace Lawn.Modding
 				if (gridItem.mModData == null && theCreate) gridItem.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 				theDescription = "griditem";
 				return gridItem.mModData;
+			}
+			ModGridItem modGridItem = theEntity as ModGridItem;
+			if (modGridItem != null)
+			{
+				if (modGridItem.mModData == null && theCreate) modGridItem.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+				theDescription = "mod_griditem:" + modGridItem.DefinitionId;
+				return modGridItem.mModData;
+			}
+			ModCoin modCoin = theEntity as ModCoin;
+			if (modCoin != null)
+			{
+				if (modCoin.mModData == null && theCreate) modCoin.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+				theDescription = "mod_coin:" + modCoin.DefinitionId;
+				return modCoin.mModData;
 			}
 			theValid = false;
 			return null;
@@ -288,9 +332,10 @@ namespace Lawn.Modding
 					Zombie zombie = entityRef.Target as Zombie;
 					if (zombie != null)
 					{
-						int[] values = new int[] { zombie.mModZombieDefId, zombie.mModShootInterval, zombie.mModShootCounter, zombie.mModProjectileType };
-						int[] defaults = new int[] { 0, 0, 0, -1 };
-						for (int f = 0; f < 4; f++)
+						// 字段索引 4 = mModFromInitialWavePlan(0/1)："由预置出怪计划生成"标记，ModWaveApi 查询依赖；旧档无此索引天然跳过。
+						int[] values = new int[] { zombie.mModZombieDefId, zombie.mModShootInterval, zombie.mModShootCounter, zombie.mModProjectileType, zombie.mModFromInitialWavePlan ? 1 : 0 };
+						int[] defaults = new int[] { 0, 0, 0, -1, 0 };
+						for (int f = 0; f < 5; f++)
 						{
 							if (values[f] == defaults[f]) continue;
 							if (payloadBytes + 12 > MaxSectionPayloadBytes) { Log("保存时跳过系统条目: zombie entity=" + eid + " field=" + f + " reason=MOD段总大小超过1MB"); continue; }
@@ -300,8 +345,9 @@ namespace Lawn.Modding
 					Plant plant = entityRef.Target as Plant;
 					if (plant != null)
 					{
-						int[] values = new int[] { plant.mModFormIndex, plant.mModFormSwitchCooldown, plant.mModFormSunCounter, plant.mModFormAttackCounter };
-						for (int f = 0; f < 4; f++)
+						// 字段索引 8 = mModFormBaseMaxHealth：形态系统基血量，防止读档后被按当前形态血量错误懒再推导（ModContentRegistry 形态切换路径）。
+						int[] values = new int[] { plant.mModFormIndex, plant.mModFormSwitchCooldown, plant.mModFormSunCounter, plant.mModFormAttackCounter, plant.mModFormBaseMaxHealth };
+						for (int f = 0; f < 5; f++)
 						{
 							if (values[f] == 0) continue;
 							if (payloadBytes + 12 > MaxSectionPayloadBytes) { Log("保存时跳过系统条目: plant entity=" + eid + " field=" + (f + 4) + " reason=MOD段总大小超过1MB"); continue; }
@@ -351,33 +397,119 @@ namespace Lawn.Modding
 						payloadBytes += armorBytes;
 					}
 				}
-				if (boardItems.Count == 0 && entityItems.Count == 0 && sysItems.Count == 0 && contentItems.Count == 0 && armorItems.Count == 0) return;
-				byte[] payload;
-				using (MemoryStream ms = new MemoryStream())
-				using (BinaryWriter w = new BinaryWriter(ms, sUtf8, true))
+				// 4) v4 运行时持久块：状态实例、自定义格位物品、自定义金币、格位属性、生效地图。
+				//    这些数据与 Board/Entity KV 共用 1MB MOD 段预算；正常体积很小，极端超限时从低优先级逐条裁剪并记录日志。
+				List<ModStatusSavedState> statusItems = ModStatusRegistry.ExportBoardStatuses(theBoard);
+				List<SavedModGridItemState> modGridItemStates = new List<SavedModGridItemState>();
+				if (theBoard.mModGridItems != null)
 				{
-					w.Write(boardItems.Count);
-					for (int i = 0; i < boardItems.Count; i++) { WriteString(w, boardItems[i].Owner); WriteString(w, boardItems[i].Key); WriteString(w, boardItems[i].Value); }
-					w.Write(entityItems.Count);
-					for (int i = 0; i < entityItems.Count; i++) { w.Write(entityItems[i].EntityId); WriteString(w, entityItems[i].Owner); WriteString(w, entityItems[i].Key); WriteString(w, entityItems[i].Value); }
-					w.Write(sysItems.Count);
-					for (int i = 0; i < sysItems.Count; i++) { w.Write(sysItems[i].EntityId); w.Write(sysItems[i].FieldIndex); w.Write(sysItems[i].Value); }
-					w.Write(contentItems.Count);
-					for (int i = 0; i < contentItems.Count; i++) { w.Write(contentItems[i].Kind); w.Write(contentItems[i].TypeId); w.Write(contentItems[i].SubId); WriteString(w, contentItems[i].NamespacedId ?? string.Empty); }
-					w.Write(armorItems.Count);
-					for (int i = 0; i < armorItems.Count; i++)
+					for (int i = 0; i < theBoard.mModGridItems.Count; i++)
 					{
-						SavedArmorState armor = armorItems[i];
-						w.Write(armor.EntityId);
-						WriteString(w, armor.HeadId ?? string.Empty);
-						w.Write(armor.HeadHealth);
-						WriteString(w, armor.HandId ?? string.Empty);
-						w.Write(armor.HandHealth);
+						ModGridItem item = theBoard.mModGridItems[i];
+						if (item == null || item.IsDead || item.mDefinition == null || !item.mDefinition.IsActive) continue;
+						SavedModGridItemState s = new SavedModGridItemState();
+						s.DefinitionId = item.mDefinition.NamespacedId;
+						s.GridX = item.GridX; s.GridY = item.GridY; s.X = item.X; s.Y = item.Y;
+						s.Width = item.Width; s.Height = item.Height; s.LayerOrder = item.LayerOrder;
+						s.Age = item.Age; s.Timer = item.Timer; s.Timer2 = item.Timer2; s.CustomFloat = item.CustomFloat;
+						modGridItemStates.Add(s);
 					}
-					w.Flush();
-					payload = ms.ToArray();
 				}
-				if (payload.Length > MaxSectionPayloadBytes) { Log("MOD 数据段超过 1MB 上限，已跳过写入，原版存档照常保存"); return; }
+				List<SavedModCoinState> modCoinStates = new List<SavedModCoinState>();
+				if (theBoard.mModCoins != null)
+				{
+					for (int i = 0; i < theBoard.mModCoins.Count; i++)
+					{
+						ModCoin coin = theBoard.mModCoins[i];
+						if (coin == null || coin.IsDead || coin.mDefinition == null || !coin.mDefinition.IsActive) continue;
+						SavedModCoinState s = new SavedModCoinState();
+						s.DefinitionId = coin.mDefinition.NamespacedId;
+						s.X = coin.X; s.Y = coin.Y; s.VelocityX = coin.VelocityX; s.VelocityY = coin.VelocityY;
+						s.Width = coin.Width; s.Height = coin.Height; s.LayerOrder = coin.LayerOrder;
+						s.Age = coin.Age; s.Timer = coin.Timer; s.Timer2 = coin.Timer2; s.CustomFloat = coin.CustomFloat;
+						s.UseDefaultMotion = coin.UseDefaultMotion;
+						modCoinStates.Add(s);
+					}
+				}
+				List<ModGridAttributeSavedState> gridAttrStates = ModGridApi.ExportBoardAttributes(theBoard);
+				string appliedMapId = ModMapRegistry.ExportAppliedMapId(theBoard);
+				if (boardItems.Count == 0 && entityItems.Count == 0 && sysItems.Count == 0 && contentItems.Count == 0 && armorItems.Count == 0
+					&& statusItems.Count == 0 && modGridItemStates.Count == 0 && modCoinStates.Count == 0 && gridAttrStates.Count == 0 && string.IsNullOrEmpty(appliedMapId)) return;
+				byte[] payload;
+				while (true)
+				{
+					using (MemoryStream ms = new MemoryStream())
+					using (BinaryWriter w = new BinaryWriter(ms, sUtf8, true))
+					{
+						w.Write(boardItems.Count);
+						for (int i = 0; i < boardItems.Count; i++) { WriteString(w, boardItems[i].Owner); WriteString(w, boardItems[i].Key); WriteString(w, boardItems[i].Value); }
+						w.Write(entityItems.Count);
+						for (int i = 0; i < entityItems.Count; i++) { w.Write(entityItems[i].EntityId); WriteString(w, entityItems[i].Owner); WriteString(w, entityItems[i].Key); WriteString(w, entityItems[i].Value); }
+						w.Write(sysItems.Count);
+						for (int i = 0; i < sysItems.Count; i++) { w.Write(sysItems[i].EntityId); w.Write(sysItems[i].FieldIndex); w.Write(sysItems[i].Value); }
+						w.Write(contentItems.Count);
+						for (int i = 0; i < contentItems.Count; i++) { w.Write(contentItems[i].Kind); w.Write(contentItems[i].TypeId); w.Write(contentItems[i].SubId); WriteString(w, contentItems[i].NamespacedId ?? string.Empty); }
+						w.Write(armorItems.Count);
+						for (int i = 0; i < armorItems.Count; i++)
+						{
+							SavedArmorState armor = armorItems[i];
+							w.Write(armor.EntityId);
+							WriteString(w, armor.HeadId ?? string.Empty);
+							w.Write(armor.HeadHealth);
+							WriteString(w, armor.HandId ?? string.Empty);
+							w.Write(armor.HandHealth);
+						}
+						// ---- v4 runtime blocks ----
+						w.Write(statusItems.Count);
+						for (int i = 0; i < statusItems.Count; i++)
+						{
+							ModStatusSavedState s = statusItems[i];
+							w.Write(s.EntityId); WriteString(w, s.StatusId ?? string.Empty); w.Write(s.RemainingTicks); w.Write(s.Stacks); w.Write(s.NextTickIn);
+						}
+						w.Write(modGridItemStates.Count);
+						for (int i = 0; i < modGridItemStates.Count; i++)
+						{
+							SavedModGridItemState s = modGridItemStates[i];
+							WriteString(w, s.DefinitionId ?? string.Empty);
+							w.Write(s.GridX); w.Write(s.GridY); w.Write(s.X); w.Write(s.Y);
+							w.Write(s.Width); w.Write(s.Height); w.Write(s.LayerOrder);
+							w.Write(s.Age); w.Write(s.Timer); w.Write(s.Timer2); w.Write(s.CustomFloat);
+						}
+						w.Write(modCoinStates.Count);
+						for (int i = 0; i < modCoinStates.Count; i++)
+						{
+							SavedModCoinState s = modCoinStates[i];
+							WriteString(w, s.DefinitionId ?? string.Empty);
+							w.Write(s.X); w.Write(s.Y); w.Write(s.VelocityX); w.Write(s.VelocityY);
+							w.Write(s.Width); w.Write(s.Height); w.Write(s.LayerOrder);
+							w.Write(s.Age); w.Write(s.Timer); w.Write(s.Timer2); w.Write(s.CustomFloat); w.Write(s.UseDefaultMotion);
+						}
+						w.Write(gridAttrStates.Count);
+						for (int i = 0; i < gridAttrStates.Count; i++)
+						{
+							ModGridAttributeSavedState s = gridAttrStates[i];
+							WriteString(w, s.AttributeId ?? string.Empty);
+							w.Write(s.Cells.Count);
+							for (int c = 0; c < s.Cells.Count; c++) { w.Write(s.Cells[c].X); w.Write(s.Cells[c].Y); w.Write(s.Cells[c].Value); }
+							w.Write(s.Rows.Count);
+							for (int r = 0; r < s.Rows.Count; r++) { w.Write(s.Rows[r].Row); w.Write(s.Rows[r].Value); }
+						}
+						WriteString(w, appliedMapId ?? string.Empty);
+						w.Flush();
+						payload = ms.ToArray();
+					}
+					if (payload.Length <= MaxSectionPayloadBytes) break;
+					// 预算裁剪：金币 → 自定义物品 → 地图 → 属性 → 状态 → 旧内容映射/防具。棋盘/实体 KV 与格位业务状态优先保留。
+					if (modCoinStates.Count > 0) { modCoinStates.RemoveAt(modCoinStates.Count - 1); Log("保存时裁剪 1 条自定义金币以维持 MOD 段 1MB 预算"); continue; }
+					if (modGridItemStates.Count > 0) { modGridItemStates.RemoveAt(modGridItemStates.Count - 1); Log("保存时裁剪 1 条自定义格位物品以维持 MOD 段 1MB 预算"); continue; }
+					if (!string.IsNullOrEmpty(appliedMapId)) { appliedMapId = string.Empty; Log("保存时跳过生效地图记录以维持 MOD 段 1MB 预算"); continue; }
+					if (gridAttrStates.Count > 0) { gridAttrStates.RemoveAt(gridAttrStates.Count - 1); Log("保存时裁剪 1 组格位属性以维持 MOD 段 1MB 预算"); continue; }
+					if (statusItems.Count > 0) { statusItems.RemoveAt(statusItems.Count - 1); Log("保存时裁剪 1 条状态实例以维持 MOD 段 1MB 预算"); continue; }
+					if (contentItems.Count > 0) { contentItems.RemoveAt(contentItems.Count - 1); Log("保存时裁剪 1 条内容命名空间映射以维持 MOD 段 1MB 预算"); continue; }
+					if (armorItems.Count > 0) { armorItems.RemoveAt(armorItems.Count - 1); Log("保存时裁剪 1 条防具状态以维持 MOD 段 1MB 预算"); continue; }
+					Log("MOD 数据段超过 1MB 上限，已跳过写入，原版存档照常保存");
+					return;
+				}
 				theBuffer.WriteLong(SectionMagic);
 				theBuffer.WriteLong(SectionVersion);
 				theBuffer.WriteLong(payload.Length);
@@ -427,19 +559,42 @@ namespace Lawn.Modding
 					list.Add(item);
 				}
 			}
-			if (theBoard.mGridItems != null)
-			{
-				for (int i = 0; i < theBoard.mGridItems.Count; i++)
+				if (theBoard.mGridItems != null)
 				{
-					GridItem grid = theBoard.mGridItems[i];
-					if (grid == null) continue;
-					ModSaveEntityRef item = new ModSaveEntityRef();
-					item.Target = grid; item.KeyId = -2000000 - i; item.Data = grid.mModData;
-					list.Add(item);
+					for (int i = 0; i < theBoard.mGridItems.Count; i++)
+					{
+						GridItem grid = theBoard.mGridItems[i];
+						if (grid == null) continue;
+						ModSaveEntityRef item = new ModSaveEntityRef();
+						item.Target = grid; item.KeyId = -2000000 - i; item.Data = grid.mModData;
+						list.Add(item);
+					}
 				}
+				// v4：MOD 自定义格位物品/金币也拥有 owner 隔离的实体 KV；合成键与读档重建时的列表序号对应。
+				if (theBoard.mModGridItems != null)
+				{
+					for (int i = 0; i < theBoard.mModGridItems.Count; i++)
+					{
+						ModGridItem modItem = theBoard.mModGridItems[i];
+						if (modItem == null || modItem.IsDead) continue;
+						ModSaveEntityRef item = new ModSaveEntityRef();
+						item.Target = modItem; item.KeyId = -3000000 - i; item.Data = modItem.mModData;
+						list.Add(item);
+					}
+				}
+				if (theBoard.mModCoins != null)
+				{
+					for (int i = 0; i < theBoard.mModCoins.Count; i++)
+					{
+						ModCoin modCoin = theBoard.mModCoins[i];
+						if (modCoin == null || modCoin.IsDead) continue;
+						ModSaveEntityRef item = new ModSaveEntityRef();
+						item.Target = modCoin; item.KeyId = -4000000 - i; item.Data = modCoin.mModData;
+						list.Add(item);
+					}
+				}
+				return list;
 			}
-			return list;
-		}
 
 		// ================= 读取存档段 =================
 		internal static ModSaveLoadedData ReadSection(Sexy.Buffer theBuffer)
@@ -465,7 +620,7 @@ namespace Lawn.Modding
 					Log("MOD 数据段长度非法，整段丢弃: length=" + length + " remaining=" + payloadRemaining);
 					return result;
 				}
-				if (version != SectionVersion && version != ContentSectionVersion && version != LegacySectionVersion)
+				if (version != SectionVersion && version != ArmorSectionVersion && version != ContentSectionVersion && version != LegacySectionVersion)
 				{
 					Log("MOD 数据段版本不识别，按长度跳过: version=" + version + " length=" + length);
 					theBuffer.mData.Seek(length, SeekOrigin.Current);
@@ -536,6 +691,73 @@ namespace Lawn.Modding
 							item.HandHealth = r.ReadInt32();
 							result.ArmorItems.Add(item);
 						}
+					}
+					if (version >= 4)
+					{
+						if (ms.Length - ms.Position < 4) throw new InvalidDataException("v4 MOD 段缺少必备 statusCount 块");
+						int statusCount = r.ReadInt32();
+						ValidateCount(statusCount, "statusCount");
+						for (int i = 0; i < statusCount; i++)
+						{
+							ModStatusSavedState item = new ModStatusSavedState();
+							item.EntityId = r.ReadInt32();
+							item.StatusId = ReadString(r, ms);
+							item.RemainingTicks = r.ReadInt32();
+							item.Stacks = r.ReadInt32();
+							item.NextTickIn = r.ReadInt32();
+							result.StatusItems.Add(item);
+						}
+						if (ms.Length - ms.Position < 4) throw new InvalidDataException("v4 MOD 段缺少 modGridItemCount 块");
+						int modGridItemCount = r.ReadInt32();
+						ValidateCount(modGridItemCount, "modGridItemCount");
+						for (int i = 0; i < modGridItemCount; i++)
+						{
+							SavedModGridItemState item = new SavedModGridItemState();
+							item.DefinitionId = ReadString(r, ms);
+							item.GridX = r.ReadInt32(); item.GridY = r.ReadInt32(); item.X = r.ReadSingle(); item.Y = r.ReadSingle();
+							item.Width = r.ReadInt32(); item.Height = r.ReadInt32(); item.LayerOrder = r.ReadInt32();
+							item.Age = r.ReadInt32(); item.Timer = r.ReadInt32(); item.Timer2 = r.ReadInt32(); item.CustomFloat = r.ReadSingle();
+							result.ModGridItems.Add(item);
+						}
+						if (ms.Length - ms.Position < 4) throw new InvalidDataException("v4 MOD 段缺少 modCoinCount 块");
+						int modCoinCount = r.ReadInt32();
+						ValidateCount(modCoinCount, "modCoinCount");
+						for (int i = 0; i < modCoinCount; i++)
+						{
+							SavedModCoinState item = new SavedModCoinState();
+							item.DefinitionId = ReadString(r, ms);
+							item.X = r.ReadSingle(); item.Y = r.ReadSingle(); item.VelocityX = r.ReadSingle(); item.VelocityY = r.ReadSingle();
+							item.Width = r.ReadInt32(); item.Height = r.ReadInt32(); item.LayerOrder = r.ReadInt32();
+							item.Age = r.ReadInt32(); item.Timer = r.ReadInt32(); item.Timer2 = r.ReadInt32(); item.CustomFloat = r.ReadSingle();
+							item.UseDefaultMotion = r.ReadBoolean();
+							result.ModCoins.Add(item);
+						}
+						if (ms.Length - ms.Position < 4) throw new InvalidDataException("v4 MOD 段缺少 gridAttributeCount 块");
+						int gridAttrCount = r.ReadInt32();
+						ValidateCount(gridAttrCount, "gridAttributeCount");
+						for (int i = 0; i < gridAttrCount; i++)
+						{
+							ModGridAttributeSavedState item = new ModGridAttributeSavedState();
+							item.AttributeId = ReadString(r, ms);
+							int cellCount = r.ReadInt32();
+							ValidateCount(cellCount, "gridAttributeCellCount");
+							for (int c = 0; c < cellCount; c++)
+							{
+								ModGridAttributeCellState cell = new ModGridAttributeCellState();
+								cell.X = r.ReadInt32(); cell.Y = r.ReadInt32(); cell.Value = r.ReadInt32();
+								item.Cells.Add(cell);
+							}
+							int rowCount = r.ReadInt32();
+							ValidateCount(rowCount, "gridAttributeRowCount");
+							for (int c = 0; c < rowCount; c++)
+							{
+								ModGridAttributeRowState row = new ModGridAttributeRowState();
+								row.Row = r.ReadInt32(); row.Value = r.ReadInt32();
+								item.Rows.Add(row);
+							}
+							result.GridAttributes.Add(item);
+						}
+						result.AppliedMapId = ReadString(r, ms);
 					}
 					if (ms.Position != ms.Length) throw new InvalidDataException("MOD 数据段存在未消费或越界尾字节: position=" + ms.Position + " length=" + ms.Length);
 				}
@@ -821,6 +1043,7 @@ namespace Lawn.Modding
 			if (theBoard == null || theData == null) return;
 			try
 			{
+				RestoreRuntimeState(theBoard, theData);
 				Dictionary<int, ModSaveEntityRef> lookup = new Dictionary<int, ModSaveEntityRef>();
 				List<ModSaveEntityRef> entities = CollectEntities(theBoard);
 				for (int i = 0; i < entities.Count; i++)
@@ -859,10 +1082,12 @@ namespace Lawn.Modding
 						Log("系统条目仅支持 GameObject 实体: entityId=" + item.EntityId + " field=" + item.FieldIndex + "（已跳过）");
 						continue;
 					}
-					if (item.FieldIndex >= 0 && item.FieldIndex <= 3)
+					// 注意：僵尸块 FieldIndex 0-4 与植物块 FieldIndex 4-8 在 4 处重叠，必须先按实体类型分派，
+					// 再按索引解释；否则植物的 mModFormIndex(4) 会被误当僵尸的出怪计划标记。旧档植物索引 4-7 语义不变。
+					Zombie zombie = target as Zombie;
+					Plant plant = target as Plant;
+					if (zombie != null)
 					{
-						Zombie zombie = target as Zombie;
-						if (zombie == null) { Log("系统条目类型不符（期望 Zombie）: entityId=" + item.EntityId + " field=" + item.FieldIndex + "（已跳过）"); continue; }
 						switch (item.FieldIndex)
 						{
 							case 0:
@@ -872,23 +1097,25 @@ namespace Lawn.Modding
 							case 1: zombie.mModShootInterval = item.Value; break;
 							case 2: zombie.mModShootCounter = item.Value; break;
 							case 3: zombie.mModProjectileType = item.Value; break;
+							case 4: zombie.mModFromInitialWavePlan = item.Value != 0; break;
+							default: Log("未知僵尸系统条目 fieldIndex=" + item.FieldIndex + " entityId=" + item.EntityId + "（已跳过）"); break;
 						}
 					}
-					else if (item.FieldIndex >= 4 && item.FieldIndex <= 7)
+					else if (plant != null)
 					{
-						Plant plant = target as Plant;
-						if (plant == null) { Log("系统条目类型不符（期望 Plant）: entityId=" + item.EntityId + " field=" + item.FieldIndex + "（已跳过）"); continue; }
 						switch (item.FieldIndex)
 						{
 							case 4: plant.mModFormIndex = item.Value; break;
 							case 5: plant.mModFormSwitchCooldown = item.Value; break;
 							case 6: plant.mModFormSunCounter = item.Value; break;
 							case 7: plant.mModFormAttackCounter = item.Value; break;
+							case 8: plant.mModFormBaseMaxHealth = item.Value; break;
+							default: Log("未知植物系统条目 fieldIndex=" + item.FieldIndex + " entityId=" + item.EntityId + "（已跳过）"); break;
 						}
 					}
 					else
 					{
-						Log("未知系统条目 fieldIndex=" + item.FieldIndex + " entityId=" + item.EntityId + "（已跳过）");
+						Log("系统条目类型不符（期望 Zombie/Plant）: entityId=" + item.EntityId + " field=" + item.FieldIndex + "（已跳过）");
 					}
 				}
 				for (int i = 0; i < theData.ArmorItems.Count; i++)
@@ -921,6 +1148,94 @@ namespace Lawn.Modding
 			catch (Exception ex)
 			{
 				Log("还原 MOD 数据异常（已忽略，读档继续）: " + ex.Message);
+			}
+		}
+
+		private static float FiniteOr(float theValue, float theFallback)
+		{
+			return float.IsNaN(theValue) || float.IsInfinity(theValue) ? theFallback : theValue;
+		}
+
+		/// <summary>
+		/// v4 还原：状态实例、格位属性、生效地图、自定义格位物品、自定义金币。
+		/// 各处独立隔离：单个定义缺失/回调抛异常不会阻断其余记录与后面的 KV/防具还原。
+		/// </summary>
+		private static void RestoreRuntimeState(Board theBoard, ModSaveLoadedData theData)
+		{
+			// 1) 状态实例：只重建当前仍注册且允许持久化的定义。
+			try
+			{
+				int n = ModStatusRegistry.ImportBoardStatuses(theBoard, theData.StatusItems);
+				if (n > 0) Log("读档还原状态实例 " + n + " 条");
+			}
+			catch (Exception ex) { Log("还原状态实例异常（已忽略）: " + ex.Message); }
+
+			// 2) 自定义格位属性（单格 + 整行）。
+			try
+			{
+				int n = ModGridApi.ImportBoardAttributes(theBoard, theData.GridAttributes);
+				if (n > 0) Log("读档还原自定义格位属性 " + n + " 组");
+			}
+			catch (Exception ex) { Log("还原自定义格位属性异常（已忽略）: " + ex.Message); }
+
+			// 3) 生效地图元数据（不改写原版存档已恢复的格子地形/背景）。
+			try
+			{
+				if (!string.IsNullOrEmpty(theData.AppliedMapId)) ModMapRegistry.RestoreAppliedMap(theBoard, theData.AppliedMapId);
+			}
+			catch (Exception ex) { Log("还原生效地图异常（已忽略）: " + ex.Message); }
+
+			// 4) 自定义格位物品：按稳定命名空间 Id 重新生成，再恢复全部业务字段（不在存档里的 Data 由 OnSpawn 初始化）。
+			if (theData.ModGridItems != null)
+			{
+				for (int i = 0; i < theData.ModGridItems.Count; i++)
+				{
+					SavedModGridItemState s = theData.ModGridItems[i];
+					if (s == null || string.IsNullOrEmpty(s.DefinitionId)) continue;
+					try
+					{
+						ModGridItem item = ModGridItemApi.Spawn(theBoard, s.DefinitionId, s.GridX, s.GridY);
+						if (item == null) { Log("还原自定义格位物品跳过：定义未注册或已停用 " + s.DefinitionId); continue; }
+						if (!item.IsDead && item.IsValid)
+						{
+							item.GridX = s.GridX; item.GridY = s.GridY;
+							item.X = FiniteOr(s.X, item.X); item.Y = FiniteOr(s.Y, item.Y);
+							item.Width = Math.Max(0, s.Width); item.Height = Math.Max(0, s.Height);
+							item.LayerOrder = s.LayerOrder;
+							item.Age = Math.Max(0, s.Age); item.Timer = s.Timer; item.Timer2 = s.Timer2;
+							item.CustomFloat = FiniteOr(s.CustomFloat, 0f);
+						}
+						else Log("还原自定义格位物品时 OnSpawn 将其移除: " + s.DefinitionId);
+					}
+					catch (Exception ex) { Log("还原自定义格位物品异常（已跳过 " + s.DefinitionId + "）: " + ex.Message); }
+				}
+			}
+
+			// 5) 自定义金币/阳光投影：按稳定命名空间 Id 重新生成并恢复运动/业务字段。
+			if (theData.ModCoins != null)
+			{
+				for (int i = 0; i < theData.ModCoins.Count; i++)
+				{
+					SavedModCoinState s = theData.ModCoins[i];
+					if (s == null || string.IsNullOrEmpty(s.DefinitionId)) continue;
+					try
+					{
+						ModCoin coin = ModCoinApi.Spawn(theBoard, s.DefinitionId, FiniteOr(s.X, 0f), FiniteOr(s.Y, 0f), FiniteOr(s.VelocityX, 0f), FiniteOr(s.VelocityY, 0f));
+						if (coin == null) { Log("还原自定义金币跳过：定义未注册或已停用 " + s.DefinitionId); continue; }
+						if (!coin.IsDead && coin.IsValid)
+						{
+							coin.X = FiniteOr(s.X, coin.X); coin.Y = FiniteOr(s.Y, coin.Y);
+							coin.VelocityX = FiniteOr(s.VelocityX, 0f); coin.VelocityY = FiniteOr(s.VelocityY, 0f);
+							coin.Width = Math.Max(1, s.Width); coin.Height = Math.Max(1, s.Height);
+							coin.LayerOrder = s.LayerOrder;
+							coin.Age = Math.Max(0, s.Age); coin.Timer = s.Timer; coin.Timer2 = s.Timer2;
+							coin.CustomFloat = FiniteOr(s.CustomFloat, 0f);
+							coin.UseDefaultMotion = s.UseDefaultMotion;
+						}
+						else Log("还原自定义金币时 OnSpawn 将其移除: " + s.DefinitionId);
+					}
+					catch (Exception ex) { Log("还原自定义金币异常（已跳过 " + s.DefinitionId + "）: " + ex.Message); }
+				}
 			}
 		}
 

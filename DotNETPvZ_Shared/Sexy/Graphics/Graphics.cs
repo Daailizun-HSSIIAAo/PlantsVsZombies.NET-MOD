@@ -295,6 +295,7 @@ namespace Sexy
 				Graphics.hardwareClippingEnabled = false;
 				Graphics.hardwareClippedRectangle = TRect.Empty;
 				Graphics.hardwareClipRects.Clear();
+				this.ResetDeviceToUnclippedState();
 			}
 		}
 
@@ -1705,6 +1706,7 @@ namespace Sexy
 				Graphics.hardwareClippingEnabled = false;
 				Graphics.hardwareClippedRectangle = TRect.Empty;
 				if (Graphics.primitiveBatch.HasBegun) Graphics.primitiveBatch.End();
+				this.ResetDeviceToUnclippedState();
 				this.BeginFrameCore(SpriteSortMode.Deferred);
 				return;
 			}
@@ -1724,7 +1726,22 @@ namespace Sexy
 			Graphics.hardwareClippingEnabled = false;
 			Graphics.hardwareClippedRectangle = TRect.Empty;
 			Graphics.hardwareClipRects.Clear();
+			this.ResetDeviceToUnclippedState();
 			if (hadBatch) this.BeginFrameCore(SpriteSortMode.Deferred);
+		}
+
+		/// <summary>清掉硬件裁剪后把设备恢复为无裁剪状态，避免上一帧的 scissor/rasterizer 残留污染后续原生与 MOD 绘制。</summary>
+		private void ResetDeviceToUnclippedState()
+		{
+			try
+			{
+				GraphicsDevice d = this.GraphicsDevice;
+				if (d == null || d.IsDisposed) return;
+				Viewport vp = d.Viewport;
+				d.ScissorRectangle = new Rectangle(vp.X, vp.Y, vp.Width, vp.Height);
+				d.RasterizerState = Graphics.unclippedRasterizerState;
+			}
+			catch { }
 		}
 
 		
@@ -1736,7 +1753,10 @@ namespace Sexy
 		
 		public void HardwareClipRect(TRect theClip, SpriteSortMode sortMode)
 		{
-			this.EndFrame();
+			// 显式替换当前硬件裁剪矩形（保留外层嵌套栈深度，不额外多压一层导致 EndHardwareClip 不配对）。
+			this.SettleDeferredHardwareClip();
+			if (Graphics.spritebatchBegan) this.EndFrameCore();
+			else if (Graphics.primitiveBatch.HasBegun) { try { Graphics.primitiveBatch.End(); } catch { } }
 			theClip.mX += this.mTransX;
 			theClip.mY += this.mTransY;
 			ScreenScales scales = GlobalStaticVars.gSexyAppBase != null ? GlobalStaticVars.gSexyAppBase.mScreenScales : null;
@@ -1745,10 +1765,17 @@ namespace Sexy
 				scales.Scale(ref theClip);
 			}
 			TRect clipped = theClip.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
+			if (Graphics.hardwareClipRects.Count == 0) Graphics.hardwareClipRects.Push(clipped);
+			else
+			{
+				Graphics.hardwareClipRects.Pop();
+				Graphics.hardwareClipRects.Push(clipped);
+			}
 			Graphics.hardwareClippingEnabled = true;
 			Graphics.hardwareClippedRectangle = clipped;
+			Graphics.hardwareClipDeferredRestore = false;
 			this.GraphicsDevice.ScissorRectangle = clipped;
-			this.BeginFrame(Graphics.hardwareClipState, sortMode);
+			this.BeginFrameCore(Graphics.hardwareClipState, sortMode);
 		}
 
 		
@@ -1760,6 +1787,8 @@ namespace Sexy
 			Graphics.hardwareClippingEnabled = false;
 			Graphics.hardwareClippedRectangle = TRect.Empty;
 			if (Graphics.spritebatchBegan) this.EndFrameCore();
+			else if (Graphics.primitiveBatch.HasBegun) { try { Graphics.primitiveBatch.End(); } catch { } }
+			this.ResetDeviceToUnclippedState();
 			this.BeginFrameCore(SpriteSortMode.Deferred);
 		}
 
@@ -1841,6 +1870,12 @@ namespace Sexy
 		private static RasterizerState hardwareClipState = new RasterizerState
 		{
 			ScissorTestEnable = true,
+			CullMode = CullMode.None
+		};
+
+		private static readonly RasterizerState unclippedRasterizerState = new RasterizerState
+		{
+			ScissorTestEnable = false,
 			CullMode = CullMode.None
 		};
 

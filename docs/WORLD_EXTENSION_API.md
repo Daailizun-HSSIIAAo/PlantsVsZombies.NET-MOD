@@ -53,7 +53,56 @@ int heat = ModGridApi.GetCellOrRow(board, lava, 3, 2);             // 单元格�
 | `GetCellOrRow` / `HasCellOrRow` | 单元格非默认值优先，否则行值（可做整行属性并逐格覆盖例外） |
 | `FillCells(board,id,x0,y0,x1,y1,value=1)` | 矩形区域批量写单格属性，返回写入数 |
 
-存储按棋盘运行时管理：`Board.InitLevel` 与 `Board` 清空时重置，不污染其它关卡。每个格子的属性值可由 MOD 的行为、Hook 或回调读取，从而实现种植限制、伤害区、生成规则、特殊地形、绘制等任意机制；不会自动改变原版移动/种植规则，避免隐式破坏原版玩法。
+存储按棋盘运行时管理：`Board.InitLevel` 与 `Board` 清空时重置，不污染其它关卡。每个格子的属性值可由 MOD 的行为、Hook 或回调读取，从而实现种植限制、伤害区、生成规则、特殊地形、绘制等任意机制；不会自动改变原版移动/种植规则，避免隐式破坏原版玩法（属性行出怪仅在下述显式注册/开启后生效）。
+
+### 2A. 属性行出怪：`ModGridSpawnApi`
+
+自定义属性可直接约束“带该属性的行能自然生成哪些僵尸”。属性定义新增：
+
+```csharp
+public bool DefaultZombieSpawnAllowed = true;
+```
+
+- `true`（默认）：属性行默认允许所有僵尸，可显式 `Deny*` 禁止特定类型。
+- `false`：属性行默认禁止出怪，必须通过 `ModGridSpawnApi` 显式 `Allow*` 原版僵尸/自定义原型/精英原型。
+
+示例：
+
+```csharp
+// 默认禁止：只有显式注册的僵尸/精英能在“岩浆”属性行自然生成
+ModGridApi.RegisterGridAttribute(new ModGridAttributeDefinition
+{
+    Id = "lava", Name = "岩浆", MinValue = 0, MaxValue = 3,
+    DefaultZombieSpawnAllowed = false
+});
+ModGridApi.SetRow(board, "lava", 2, 1);                 // 第 2 行为岩浆属性值 1
+ModGridSpawnApi.AllowVanillaZombie("lava", ZombieType.ZOMBIE_FOOTBALL);
+ModGridSpawnApi.AllowArchetype("lava", "my_mod.fire_walker"); // 自定义/精英原型
+
+// 默认允许：可以只拉黑某些僵尸
+ModGridApi.RegisterGridAttribute(new ModGridAttributeDefinition
+{
+    Id = "swamp", Name = "沼泽", MinValue = 0, MaxValue = 3 // DefaultZombieSpawnAllowed=true
+});
+ModGridSpawnApi.DenyVanillaZombie("swamp", ZombieType.ZOMBIE_ZAMBONI);
+```
+
+| API | 作用 |
+|---|---|
+| `SetVanillaZombieRule(attr, zombieType, allowed, attributeValue=0, priority=0)` / `AllowVanillaZombie` / `DenyVanillaZombie` | 为原版 `ZombieType` 注册/覆盖属性行允许或禁止规则，返回 `ModGridZombieRule` 快照 |
+| `SetArchetypeRule(attr, archetypeId, allowed, attributeValue=0, priority=0)` / `AllowArchetype` / `DenyArchetype` | 为自定义僵尸或精英原型注册规则；`archetypeId` 可传本地 Id、完整 `owner:local` 或数字原型 Id |
+| `ClearVanillaRule(attr, zombieType, attributeValue=0)` / `ClearArchetypeRule(attr, archetypeId, attributeValue=0)` | 清除本 MOD 的对应直接规则 |
+| `IsVanillaZombieAllowed(attr, attributeValue, zombieType)` / `IsArchetypeAllowed(attr, attributeValue, archetypeId)` | 查询命中规则/父链继承/默认策略后的结果 |
+| `GetRules()` / `RemoveByOwner(owner)` | 规则快照 / 按归属清理（`ModLoader` 自动调用） |
+
+规则匹配语义：
+
+- **行值来源**：整行值来自 `ModGridApi.SetRow`；单格 `SetCell` 非默认值优先于该格的行值。一行内任意列最终值为非零即带该属性；同一属性一行出现多个不同非零值时，每个值都必须允许该僵尸（整行覆盖例外时不会因某一格仍允许而放行）。值 `0` 表示不带该属性，不施加属性出怪限制。
+- **会作用于哪些类型**：原版 `ZombieType` 直接按类型规则；自定义/精英原型依次查“原型自身规则 → `ParentArchetypeId` 父链规则 → 宿主基础 `BaseZombieType` 的原版类型规则 → 属性默认 `DefaultZombieSpawnAllowed`”。
+- **属性值筛选**：`attributeValue` 非零的规则只匹配该属性值；`attributeValue=0` 为通配所有非零值。同一目标层级内 `priority` 大者优先；同优先级时指定值的规则优先于通配规则，再按后注册者优先。
+- **多属性叠加**：一行有多个自定义属性时，必须所有属性都允许；它们与 `ModPoolSpawnApi` 的水路/陆地可生成规则、原版泳池/屋顶/冰道等行限制同时生效（AND）。
+- **作用范围**：自然出怪的选行（`Board.PickRowForNewZombie` / `RowCanHaveZombieType`）、原版加权选型与模板预计划、`ModWaveApi` 自定义预算池都会跳过没有任何可用生成行的候选；`elite_waves` 系统1/系统2及预告通过 `CanArchetypeSpawnInRow` 自动遵循属性规则。显式按坐标生成（`SpawnZombie` / `SpawnZombieAt` / `AddZombieInRow`）仍按调用者指定行执行，不重选行。
+- **归属与跨 MOD**：写规则时属性/原型可写本地 Id（归属当前调用 MOD），也可写完整命名空间 Id 对其它 MOD 的属性/原型添加规则；规则自动归属调用者并在卸载/热重载/提交回滚时清理。属性注销后针对它的规则不会再生效。
 
 ### 读取/写入原版格子属性
 
@@ -136,6 +185,7 @@ sun.Collect(); // 触发收集回调，按定义自动加阳光/金币（若开�
 
 ## 5. 生命周期与自检
 
-- 三个注册表均按 MOD Owner 隔离；卸载/热重载时 `ModLoader` 与 `ModHotReloader` 自动清理对应 Owner 的定义（`Clear*ByOwner`），运行时新关卡清空实例列表。
+- 三个注册表均按 MOD Owner 隔离；卸载/热重载时 `ModLoader` 与 `ModHotReloader` 自动清理对应 Owner 的定义（`Clear*ByOwner`）以及 `ModGridSpawnApi` 属性出怪规则，运行时新关卡清空实例列表/属性存储。
 - 运行时自定义场景物品/金币不进原版存档段，需持久化时由 MOD 使用 `ModSaveApi` 自行保存生成参数；格子属性当前为棋盘运行时数据，新关卡清空。
 - 自检 `ModWorldExtensionSelfTest.Run` 已接入 PC `LAWN.exe --mod-verify`：**21 passed, 0 failed**（格子属性注册/单格·整行·组合读写/夹紧与坐标校验/清空/原版地形与行走行读写；场景物品空白模板生成/回调/运动/死亡一次/卸载；自定义金币运动·寿命·收集结算；空白关卡模板字段及专用 GameMode）。
+- 属性行出怪自检 `ModGridSpawnSelfTest.Run`：**28 passed, 0 failed**（默认允许/默认禁止、显式允许禁止原版类型、属性值与通配优先级、多属性 AND、单格覆盖与多值约束、自定义原型/精英父链继承与独立覆盖、跨 MOD 优先级和清理）。

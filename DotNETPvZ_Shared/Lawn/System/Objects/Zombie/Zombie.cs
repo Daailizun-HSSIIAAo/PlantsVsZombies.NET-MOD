@@ -2664,7 +2664,7 @@ namespace Lawn
 
         public void CheckForPool()
         {
-            if (!Zombie.ZombieTypeCanGoInPool(this.mZombieType))
+            if (!Lawn.Modding.ModPoolSpawnApi.CanZombieEnterPool(this))
             {
                 return;
             }
@@ -7367,8 +7367,7 @@ namespace Lawn
                 this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_walk_nopaper, ReanimLoopType.REANIM_LOOP, theBlendTime, 0f);
                 return;
             }
-            if (this.mInPool && this.mZombieHeight != ZombieHeight.HEIGHT_IN_TO_POOL && this.mZombieHeight != ZombieHeight.HEIGHT_OUT_OF_POOL && reanimation.TrackExists(GlobalMembersReanimIds.ReanimTrackId_anim_swim)
-                && Lawn.Modding.ModContentRegistry.ShouldUseSwimAnimation(this))
+            if (this.mInPool && this.mZombieHeight != ZombieHeight.HEIGHT_IN_TO_POOL && this.mZombieHeight != ZombieHeight.HEIGHT_OUT_OF_POOL && reanimation.TrackExists(GlobalMembersReanimIds.ReanimTrackId_anim_swim))
             {
                 this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_swim, ReanimLoopType.REANIM_LOOP, theBlendTime, 0f);
                 return;
@@ -11070,7 +11069,7 @@ namespace Lawn
 
         public static bool ZombieTypeCanGoInPool(ZombieType theZombieType)
         {
-            return theZombieType == ZombieType.ZOMBIE_NORMAL || theZombieType == ZombieType.ZOMBIE_TRAFFIC_CONE || theZombieType == ZombieType.ZOMBIE_PAIL || theZombieType == ZombieType.ZOMBIE_FLAG || theZombieType == ZombieType.ZOMBIE_SNORKEL || theZombieType == ZombieType.ZOMBIE_DOLPHIN_RIDER || theZombieType == ZombieType.ZOMBIE_PEA_HEAD || theZombieType == ZombieType.ZOMBIE_WALLNUT_HEAD || theZombieType == ZombieType.ZOMBIE_JALAPENO_HEAD || theZombieType == ZombieType.ZOMBIE_GATLING_HEAD || theZombieType == ZombieType.ZOMBIE_TALLNUT_HEAD;
+            return Lawn.Modding.ModPoolSpawnApi.CanVanillaZombieSpawnInPool(theZombieType);
         }
 
 

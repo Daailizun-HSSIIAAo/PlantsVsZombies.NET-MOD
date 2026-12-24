@@ -300,7 +300,7 @@ namespace Lawn
 				if (seedType != SeedType.SEED_NONE)
 				{
 					ChosenSeed chosenSeed = this.mChosenSeeds[(int)seedType];
-					SeedPacket.DrawSmallSeedPacket(g, (float)num, (float)num2, seedType, chosenSeed.mImitaterType, 0f, 255, true, false, true, true);
+					SeedPacket.DrawSmallSeedPacket(g, (float)num, (float)num2, seedType, chosenSeed.mImitaterType, 0f, 255, true, false, true, true, chosenSeed.mModEntryFormIndex);
 					if (chosenSeed.mCrazyDavePicked)
 					{
 						g.DrawImage(AtlasResources.IMAGE_LOCK, num, num2 + (int)Constants.InvertAndScale(13f));
@@ -314,16 +314,6 @@ namespace Lawn
 			if (bankPageCount > 1)
 			{
 				this.DrawBankPageFooter(g, bankPageCount);
-			}
-			// 徽标放在所有卡牌绘制完之后统一画，避免继承 DrawSmallSeedPacket 内部的图形变换/裁剪状态。
-			for (int i = bankPageStart; i < bankPageEnd; i++)
-			{
-				SeedType badgeSeedType = this.FindSeedInBank(i);
-				if (badgeSeedType == SeedType.SEED_NONE) continue;
-				int badgeX = 0, badgeY = 0;
-				this.GetSeedPositionInBank(i, ref badgeX, ref badgeY);
-				ChosenSeed badgeChosen = this.mChosenSeeds[(int)badgeSeedType];
-				this.DrawModLoadoutBadge(g, (int)badgeSeedType, badgeChosen.mModEntryFormIndex, badgeX, badgeY);
 			}
 			base.DeferOverlay();
 			this.mStartButton.Draw(g);
@@ -373,7 +363,7 @@ namespace Lawn
 						g.HardwareClip();
 						flag = true;
 					}
-					SeedPacket.DrawSmallSeedPacket(g, (float)chosenSeed.mX, (float)chosenSeed.mY, chosenSeed.mSeedType, chosenSeed.mImitaterType, 0f, 255, true, false, true, true);
+					SeedPacket.DrawSmallSeedPacket(g, (float)chosenSeed.mX, (float)chosenSeed.mY, chosenSeed.mSeedType, chosenSeed.mImitaterType, 0f, 255, true, false, true, true, chosenSeed.mModEntryFormIndex);
 				}
 			}
 			if (flag)
@@ -724,23 +714,6 @@ namespace Lawn
 			g.SetColor(new SexyColor(120, 255, 140));
 			string gt = ">";
 			g.DrawString(gt, footerX + footerW - g.StringWidth(gt) - (int)Constants.InvertAndScale(5f), footerY + (int)Constants.InvertAndScale(2f));
-		}
-
-		/// <summary>选卡阶段多形态卡牌底部显示当前带入形态（如「形2:烈焰」），让长按切换有可见反馈。</summary>
-		private void DrawModLoadoutBadge(Graphics g, int theSeedType, int theFormIndex, int x, int y)
-		{
-			if (!Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed(theSeedType)) return;
-			// 仅显示 LoadoutForms 池内顺序号（1,2,...），不显示形态名、不暴露原始注册索引；左下角。
-			string text = Lawn.Modding.ModContentRegistry.GetLoadoutDisplayNumber(theSeedType, theFormIndex).ToString();
-			g.SetFont(Resources.FONT_DWARVENTODCRAFT12);
-			int tw = g.StringWidth(text);
-			int bx = x + (int)Constants.InvertAndScale(4f);
-			int by = y + (int)Constants.InvertAndScale(26f);
-			g.SetColor(new SexyColor(0, 0, 0, 190));
-			g.FillRect(bx - 2, by - 1, tw + 4, (int)Constants.InvertAndScale(12f));
-			g.SetColor(new SexyColor(255, 236, 150));
-			g.DrawString(text, bx, by);
-			g.SetColor(new SexyColor(255, 255, 255));
 		}
 
 		/// <summary>官方 Loadout 长按：仅在选卡界面生效，按住 30 tick 后循环该卡槽要带入关卡的入场形态；不修改任何对局植物实例。</summary>

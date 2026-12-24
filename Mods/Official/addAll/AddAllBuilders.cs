@@ -43,6 +43,25 @@ namespace PvZ.Modding.AddAll
 		public PlantBuilder Attack(int every, int shots, string projectileId) { this.mDef.AttackInterval = every; this.mDef.ShotsPerAttack = shots; this.mProjectileId = projectileId; this.mProjectileHandle = ProjectileHandle.None; return this; }
 		public PlantBuilder AlwaysAvailable(bool v = true) { this.mDef.AlwaysAvailable = v; return this; }
 		public PlantBuilder Behaviour(ModPlantBehaviour v) { this.mDef.Behaviour = v; return this; }
+		/// <summary>设置卡槽/选卡头像的现场合成规则（原版缓存植物图 + 染色/翻转/缩放）；未设置时按 Visual 自动推导。</summary>
+		public PlantBuilder Avatar(ModPlantAvatarRule rule) { this.mDef.AvatarRule = rule; return this; }
+		public PlantBuilder Avatar(int sourceVisualSeed, int tintR = 255, int tintG = 255, int tintB = 255, bool flipX = false, float scale = 1f)
+		{
+			this.mDef.AvatarRule = new ModPlantAvatarRule { SourceVisualSeed = sourceVisualSeed, TintR = tintR, TintG = tintG, TintB = tintB, FlipX = flipX, Scale = scale };
+			return this;
+		}
+		/// <summary>用自定义美术（ModArtRegistry 注册的图片，可复用场上植物同一张图）作为卡槽/选卡头像底图。</summary>
+		public PlantBuilder AvatarArt(string artId, int frame = 0, int tintR = 255, int tintG = 255, int tintB = 255, bool flipX = false, float scale = 1f)
+		{
+			this.mDef.AvatarRule = new ModPlantAvatarRule { ArtId = artId, ArtFrame = frame, TintR = tintR, TintG = tintG, TintB = tintB, FlipX = flipX, Scale = scale };
+			return this;
+		}
+		/// <summary>指定用哪段重动画渲染卡面头像（留空 AnimationTrack/AnimationTime 取默认轨道与第 0 秒）；不设置时会自动取主体动画绑定。</summary>
+		public PlantBuilder AvatarAnimation(string animationId, string animationTrack = null, float animationTime = 0f)
+		{
+			this.mDef.AvatarRule = new ModPlantAvatarRule { AnimationId = animationId, AnimationTrack = animationTrack, AnimationTime = animationTime };
+			return this;
+		}
 		/// <summary>追加一条定义级动画绑定（主体或附件）。ReanimationId 支持 MOD 注册重动画 Id 或原版 ReanimationType 名。</summary>
 		public PlantBuilder Animation(ModEntityAnimationBinding binding) { if (binding != null) { if (this.mDef.Animations == null) this.mDef.Animations = new List<ModEntityAnimationBinding>(); this.mDef.Animations.Add(binding); } return this; }
 		public PlantBuilder Animations(params ModEntityAnimationBinding[] bindings) { if (bindings != null) foreach (ModEntityAnimationBinding b in bindings) this.Animation(b); return this; }
@@ -202,6 +221,25 @@ namespace PvZ.Modding.AddAll
 		public FormBuilder Switch(int cooldownTicks, int sunCost) { this.mDef.SwitchCooldown = cooldownTicks; this.mDef.SwitchSunCost = sunCost; return this; }
 		public FormBuilder Tint(int r, int g, int b) { this.mDef.TintR = r; this.mDef.TintG = g; this.mDef.TintB = b; return this; }
 		public FormBuilder Behaviour(ModPlantBehaviour v) { this.mDef.Behaviour = v; return this; }
+		/// <summary>设置该形态在卡槽/选卡上的现场合成头像规则；未设置时沿用植物规则并把 Tint 套到头像上。</summary>
+		public FormBuilder Avatar(ModPlantAvatarRule rule) { this.mDef.AvatarRule = rule; return this; }
+		public FormBuilder Avatar(int sourceVisualSeed, int tintR = 255, int tintG = 255, int tintB = 255, bool flipX = false, float scale = 1f)
+		{
+			this.mDef.AvatarRule = new ModPlantAvatarRule { SourceVisualSeed = sourceVisualSeed, TintR = tintR, TintG = tintG, TintB = tintB, FlipX = flipX, Scale = scale };
+			return this;
+		}
+		/// <summary>用自定义美术（ModArtRegistry 注册的图片）作为该形态的卡槽/选卡头像底图。</summary>
+		public FormBuilder AvatarArt(string artId, int frame = 0, int tintR = 255, int tintG = 255, int tintB = 255, bool flipX = false, float scale = 1f)
+		{
+			this.mDef.AvatarRule = new ModPlantAvatarRule { ArtId = artId, ArtFrame = frame, TintR = tintR, TintG = tintG, TintB = tintB, FlipX = flipX, Scale = scale };
+			return this;
+		}
+		/// <summary>指定该形态用哪段重动画渲染卡面头像；不设置时沿用植物动画快照并套用形态 Tint。</summary>
+		public FormBuilder AvatarAnimation(string animationId, string animationTrack = null, float animationTime = 0f)
+		{
+			this.mDef.AvatarRule = new ModPlantAvatarRule { AnimationId = animationId, AnimationTrack = animationTrack, AnimationTime = animationTime };
+			return this;
+		}
 		/// <summary>提交构建；字符串子弹引用在这里解析为稳定数值。</summary>
 		public ModPlantFormDefinition Build()
 		{

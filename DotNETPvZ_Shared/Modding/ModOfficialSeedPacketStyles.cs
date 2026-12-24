@@ -62,9 +62,13 @@ namespace Lawn.Modding
 
 		private static bool IsPurpleSeed(SeedType visualSeed)
 		{
-			if (visualSeed == SeedType.SEED_IMITATER || visualSeed == SeedType.SEED_NONE || visualSeed >= SeedType.NUM_SEED_TYPES) return false;
+			if (visualSeed == SeedType.SEED_IMITATER || visualSeed == SeedType.SEED_NONE) return false;
+			if (visualSeed < SeedType.SEED_PEASHOOTER || visualSeed >= SeedType.NUM_SEED_TYPES) return false;
 			try { if (ModContentRegistry.IsCustomPlant((int)visualSeed)) return false; } catch { }
-			return visualSeed >= SeedType.SEED_GATLINGPEA;
+			// 按原生升级卡精确判定；不能用 >= SEED_GATLINGPEA 的数值阈值，否则会把爆炸坚果(49)、
+			// 巨型坚果(50)、幼苗(51)、左向射手(52)也误判成紫卡。
+			try { return Plant.IsUpgrade(visualSeed); }
+			catch { return false; }
 		}
 
 		/// <summary>

@@ -27,9 +27,9 @@ namespace Lawn.Modding
 				// ---------- 1) 全类型数据+系统 mMod* 字段往返 ----------
 				Board source = NewBoard();
 				Zombie z = New<Zombie>(); z.ModSaveId = 101; z.mModData = new Dictionary<string, Dictionary<string, string>>();
-				z.mModZombieDefId = 7; z.mModShootInterval = 180; z.mModShootCounter = 45; z.mModProjectileType = 3;
+				z.mModZombieDefId = 7; z.mModShootInterval = 180; z.mModShootCounter = 45; z.mModProjectileType = 3; z.mModFromInitialWavePlan = true;
 				Plant p = New<Plant>(); p.ModSaveId = 201; p.mModData = new Dictionary<string, Dictionary<string, string>>();
-				p.mModFormIndex = 2; p.mModFormSwitchCooldown = 120; p.mModFormSunCounter = 33; p.mModFormAttackCounter = 44;
+				p.mModFormIndex = 2; p.mModFormSwitchCooldown = 120; p.mModFormSunCounter = 33; p.mModFormAttackCounter = 44; p.mModFormBaseMaxHealth = 456;
 				Projectile pr = New<Projectile>(); pr.ModSaveId = 301; pr.mModData = new Dictionary<string, Dictionary<string, string>>();
 				Coin coin = New<Coin>(); coin.ModSaveId = 401; coin.mModData = new Dictionary<string, Dictionary<string, string>>();
 				LawnMower mower = New<LawnMower>(); mower.mModData = new Dictionary<string, Dictionary<string, string>>();
@@ -67,6 +67,9 @@ namespace Lawn.Modding
 
 				Sexy.Buffer buffer = new Sexy.Buffer();
 				buffer.WriteLong(0x309);
+				source.mModZombieAllowedOverridden = true;
+				source.mModSpawnPlanOverridden = true;
+				ModWaveApi.SaveSpawnOverrideFlags(source);
 				ModSavePersistence.WriteSection(buffer, source);
 				byte[] raw = new byte[buffer.mData.Length];
 				Array.Copy(buffer.mData.GetBuffer(), raw, raw.Length);
@@ -78,7 +81,7 @@ namespace Lawn.Modding
 				buffer.SeekFront();
 				int readCheck = buffer.ReadLong();
 				ModSaveLoadedData loaded = ModSavePersistence.ReadSection(buffer);
-				check("ReadSection parses board/entity/system records", readCheck == 0x309 && loaded.HadSection && loaded.BoardItems.Count == 3 && loaded.EntityItems.Count == 8 && loaded.SysItems.Count == 8);
+				check("ReadSection parses board/entity/system records", readCheck == 0x309 && loaded.HadSection && loaded.BoardItems.Count == 4 && loaded.EntityItems.Count == 8 && loaded.SysItems.Count == 10);
 
 				Board restored = NewBoard();
 				Zombie z2 = New<Zombie>(); z2.ModSaveId = 101; z2.mModData = new Dictionary<string, Dictionary<string, string>>(); z2.mModProjectileType = -1;
@@ -89,13 +92,17 @@ namespace Lawn.Modding
 				GridItem grid2 = New<GridItem>(); grid2.mModData = new Dictionary<string, Dictionary<string, string>>();
 				restored.mZombies.Add(z2); restored.mPlants.Add(p2); restored.mProjectiles.Add(pr2); restored.mCoins.Add(coin2); restored.mLawnMowers.Add(mower2); restored.mGridItems.Add(grid2);
 				ModSavePersistence.ApplyLoaded(restored, loaded);
+				ModWaveApi.RestoreSpawnOverrideFlags(restored);
 				using (ModContext.Activate(new ModOwner("save_test_a", "A", typeof(ModSaveSelfTest).Assembly)))
 				{
 					check("roundtrip board values open readable", ModSaveApi.GetBoardData(restored, "save_test_a", "config") == "{\"owner\":\"A\",\"v\":1}" && ModSaveApi.GetBoardData(restored, "config") == "{\"owner\":\"A\",\"v\":1}" && ModSaveApi.GetBoardData(restored, "save_test_b", "shared") == "B");
 					check("roundtrip all entity types data", ModSaveApi.GetEntityData(z2, "phase") == "enraged" && ModSaveApi.GetEntityData(z2, "save_test_b", "tag") == "b" && ModSaveApi.GetEntityData(p2, "tag") == "plant_a" && ModSaveApi.GetEntityData(pr2, "tag") == "proj_a" && ModSaveApi.GetEntityData(coin2, "tag") == "coin_a" && ModSaveApi.GetEntityData(mower2, "tag") == "mower_a" && ModSaveApi.GetEntityData(grid2, "tag") == "grid_a" && ModSaveApi.GetEntityData(grid2, "save_test_b", "tag") == null);
 					check("roundtrip my keys convenience", Array.IndexOf(ModSaveApi.GetMyBoardKeys(restored), "config") >= 0 && Array.IndexOf(ModSaveApi.GetMyEntityKeys(z2), "phase") >= 0);
 				}
-				check("system mMod* fields restored", z2.mModZombieDefId == 7 && z2.mModShootInterval == 180 && z2.mModShootCounter == 45 && z2.mModProjectileType == 3 && p2.mModFormIndex == 2 && p2.mModFormSwitchCooldown == 120 && p2.mModFormSunCounter == 33 && p2.mModFormAttackCounter == 44);
+				check("system mMod* fields restored", z2.mModZombieDefId == 7 && z2.mModShootInterval == 180 && z2.mModShootCounter == 45 && z2.mModProjectileType == 3 && p2.mModFormIndex == 2 && p2.mModFormSwitchCooldown == 120 && p2.mModFormSunCounter == 33 && p2.mModFormAttackCounter == 44 && z2.mModFromInitialWavePlan && p2.mModFormBaseMaxHealth == 456);
+				check("spawn override flags restored via board KV", restored.mModZombieAllowedOverridden && restored.mModSpawnPlanOverridden);
+				Board noFlags = NewBoard(); ModWaveApi.RestoreSpawnOverrideFlags(noFlags);
+				check("missing flags key leaves overrides false", !noFlags.mModZombieAllowedOverridden && !noFlags.mModSpawnPlanOverridden);
 
 				// ---------- 2) 写入隔离/删除隔离/保留字/体积上限 ----------
 				bool bCannotRemoveA = true;

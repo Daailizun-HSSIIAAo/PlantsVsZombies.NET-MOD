@@ -353,6 +353,9 @@ namespace Lawn.Modding
 			sCommands.Add(c);
 		}
 
+		/// <summary>Immediately submits any queued commands at the current outer-batch position (used between board render stages).</summary>
+		internal static void FlushPending() { FlushCommands(); }
+
 		private static void FlushCommands()
 		{
 			if (sFlushing) return;
@@ -363,9 +366,6 @@ namespace Lawn.Modding
 			GraphicsDevice d = Device;
 			if (d == null || d.IsDisposed) { sCommands.Clear(); sFlushing = false; if (!sCollecting) { ReleaseParticleLeases(); DisposeRetiredTextures(); } return; }
 			EnsureResources(d);
-			RasterizerState oldRaster = d.RasterizerState;
-			BlendState oldBlend = d.BlendState;
-			Rectangle oldScissor = d.ScissorRectangle;
 			// Graphics keeps its outer SpriteBatch open for the whole DrawGame. Flush it
 			// once, submit every queued MOD batch, then reopen it so later vanilla drawing
 			// (and the final EndFrame) keeps the original layering contract.
@@ -373,6 +373,12 @@ namespace Lawn.Modding
 			{
 				try { g.EndFrame(); resumeOuter = true; } catch { resumeOuter = false; }
 			}
+			// Capture engine state AFTER ending the outer batch: EndFrame may settle a deferred
+			// hardware clip left by native widgets (e.g. modal dialog reanimation). Restoring the
+			// pre-EndFrame scissor/rasterizer here would resurrect a stale clip on the next frame.
+			RasterizerState oldRaster = d.RasterizerState;
+			BlendState oldBlend = d.BlendState;
+			Rectangle oldScissor = d.ScissorRectangle;
 			try
 			{
 				int drawn;
@@ -717,7 +723,13 @@ namespace Lawn.Modding
 				catch (Exception ex) { Log("gradient texture unavailable: " + ex.Message); return false; }
 			}
 			BeginOperation();
-			try { EnqueueQuad(tex, new Vector2(x, y), null, Color.White, 0f, Vector2.Zero, new Vector2(w, h), SpriteEffects.None); }
+			try
+			{
+				// The cached gradient texture is Nx1 (horizontal) or 1xN (vertical), not 1x1:
+				// scale factors must map its texel dimensions onto the requested rect size.
+				float sx = (float)w / tex.Width, sy = (float)h / tex.Height;
+				EnqueueQuad(tex, new Vector2(x, y), null, Color.White, 0f, Vector2.Zero, new Vector2(sx, sy), SpriteEffects.None);
+			}
 			finally { EndOperation(); }
 			return true;
 		}
@@ -897,6 +909,32 @@ namespace Lawn.Modding
 		}
 
 		internal static bool IsArt(string artId) { return ModArtRegistry.GetArtById(artId) != null; }
+
+		/// <summary>Draws a vanilla atlas / particle image (for example IMAGE_ALMANAC_CLAY_TABLET) stretched into a logical rectangle.</summary>
+		internal static bool DrawAtlasImageStretched(string imageId, int x, int y, int width, int height, SexyColor tint)
+		{
+			if (string.IsNullOrEmpty(imageId) || width <= 0 || height <= 0) return false;
+			Image img = ModArtRegistry.AcquireParticleImage(imageId);
+			if (img == null || img.Texture == null) return false;
+			try
+			{
+				GraphicsDevice d = Device;
+				if (d == null || d.IsDisposed) return false;
+				EnsureResources(d);
+				BeginOperation();
+				try
+				{
+					Rectangle src = new Rectangle(img.mS, img.mT, img.mWidth, img.mHeight);
+					if (src.Width <= 0 || src.Height <= 0) src = new Rectangle(0, 0, img.Texture.Width, img.Texture.Height);
+					EnqueueQuad(img.Texture, new Vector2(x, y), src, tint.Color, 0f, Vector2.Zero,
+						new Vector2((float)width / src.Width, (float)height / src.Height), SpriteEffects.None);
+					return true;
+				}
+				finally { EndOperation(); }
+			}
+			catch (Exception ex) { Log("atlas image draw failed for " + imageId + ": " + ex.Message); return false; }
+			finally { ModArtRegistry.ReleaseParticleImage(img); }
+		}
 
 		// ---- particles ----------------------------------------------------------------
 		private static void ReleaseParticleLeases()

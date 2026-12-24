@@ -45,6 +45,8 @@ namespace Lawn.Modding
 		public int PanelHandle { get; internal set; }
 		public ModUIRect Rect;
 		public int ZOrder;
+		/// <summary>true 时该全局浮层（建议 ZOrder 高于 6000）即使存在模态面板也可接收点击，供右键菜单式弹出列表使用。</summary>
+		public bool AllowAboveModal;
 		internal ModOwner CachedOwner;
 		internal ModDrawContext CachedDrawContext;
 		internal int LastClickMs, ClickCount;
@@ -589,7 +591,11 @@ namespace Lawn.Modding
 		{
 			// Topmost visible modal panel blocks every lower layer. Its own widgets remain active.
 			ModPanel modal = null; int best = int.MinValue; foreach (Root r in sRoots.ToArray()) { if (r.Panel == null || !IsPanelVisible(r.Panel) || !r.Panel.Spec.Modal) continue; int score = (int)r.Panel.Spec.Layer * 100000 + r.Panel.Spec.ZOrder; if (score >= best) { best = score; modal = r.Panel; } }
-			if (modal == null) return false; if (hitRoot.Panel == modal && hitRoot.Panel != null) return false; if (hitRoot.Widget != null && hitRoot.Widget.PanelHandle == modal.Handle) return false; return true;
+			if (modal == null) return false;
+			if (hitRoot.Widget != null && hitRoot.Widget.AllowAboveModal) return false;
+			if (hitRoot.Panel == modal && hitRoot.Panel != null) return false;
+			if (hitRoot.Widget != null && hitRoot.Widget.PanelHandle == modal.Handle) return false;
+			return true;
 		}
 		private static Hit HitTest(int x, int y)
 		{
@@ -597,6 +603,13 @@ namespace Lawn.Modding
 			List<Root> all = new List<Root>(); lock (sLock) { foreach (Root r in sRoots.ToArray()) { if (r.Panel != null) { if (IsPanelVisible(r.Panel)) all.Add(r); } else if (r.Widget != null && r.Widget.Visible) all.Add(r); } }
 			all.Sort(delegate(Root a, Root b) { int sa = a.Widget != null ? a.Widget.ZOrder * 10000 + (int)ModUILayer.AboveVanillaHUD * 1000 + 500 + a.Widget.Handle % 500 : (int)a.Panel.Spec.Layer * 1000 + a.Panel.Spec.ZOrder * 10000 + a.Panel.Handle % 100; int sb = b.Widget != null ? b.Widget.ZOrder * 10000 + (int)ModUILayer.AboveVanillaHUD * 1000 + 500 + b.Widget.Handle % 500 : (int)b.Panel.Spec.Layer * 1000 + b.Panel.Spec.ZOrder * 10000 + b.Panel.Handle % 100; return sb.CompareTo(sa); });
 			foreach (Root r in all) if (r.Panel == null && IsInModalClosure(r)) return new Hit { Root = r, OnPanelChrome = true };
+			// 允许高于模态面板的全局浮层（右键式弹出列表）先于面板/面板内控件命中。
+			foreach (Root r in all)
+			{
+				if (r.Panel != null || r.Widget == null || !r.Widget.AllowAboveModal || !r.Widget.Visible || !r.Widget.Enabled) continue;
+				ModCustomWidget gw = r.Widget; bool gh = gw.HitTest != null ? gw.HitTest(gw, x, y) : gw.Rect.Contains(x, y);
+				if (gh) return new Hit { Root = r, Widget = gw };
+			}
 			foreach (Root r in all)
 			{
 				if (r.Panel == null || r.Widget != null) continue;
@@ -727,6 +740,7 @@ namespace Lawn.Modding
 			InvalidateAllVisuals();
 			ModCustomWidget w = sHover > 0 ? FindWidgetRaw(sHover) : null; if (w == null) return false; ModUIPointerEvent e = new ModUIPointerEvent { X = sX, Y = sY, DeltaY = delta, mWidget = w }; Invoke(w.OnWheel, w, e); return e.Handled;
 		}
+		internal static void GetPointerPosition(out int x, out int y) { x = sX; y = sY; }
 		private static void CancelCapture() { ModCustomWidget w = sPressed > 0 ? FindWidgetRaw(sPressed) : null; sCapture = false; sPressed = 0; sCaptureKey = 0; if (w == null) { EndDrag(); return; } w.IsPressed = false; w.IsDragging = false; ModUIPointerEvent e = new ModUIPointerEvent { X = sX, Y = sY, mWidget = w }; Invoke(w.OnPointerCancel, w, e); if (Drag.Source == w) { Invoke(w.OnDragEnd, w, e); EndDrag(); } }
 		private static void EndDrag() { Drag.Active = false; Drag.Source = null; Drag.DeltaX = Drag.DeltaY = 0; }
 		private static ModCustomWidget FindWidgetRaw(int handle) { lock (sLock) { foreach (Root r in sRoots.ToArray()) if (r.Widget != null && r.Widget.Handle == handle) return r.Widget; } return null; }
@@ -766,7 +780,7 @@ namespace Lawn.Modding
 		{
 			ModUIWorldPoint p = new ModUIWorldPoint { X = (int)x, Y = (int)y, Row = -1, Col = -1 }; try
 			{
-				LawnApp app = GlobalStaticVars.gSexyAppBase as LawnApp; Board b = app != null ? app.mBoard : null; if (b == null) return p; p.Board = b; p.Col = b.PixelToGridX((int)x, (int)y); p.Row = b.PixelToGridY((int)x, (int)y); p.Valid = p.Row >= 0 && p.Row < 6 && p.Col >= 0 && p.Col < 9;
+				LawnApp app = GlobalStaticVars.gSexyAppBase as LawnApp; Board b = app != null ? app.mBoard : null; if (b == null) return p; p.Board = b; p.Col = ModNativeWorldApi.PixelToGridX(b, (int)x, (int)y); p.Row = ModNativeWorldApi.PixelToGridY(b, (int)x, (int)y); p.Valid = p.Row >= 0 && p.Row < ModNativeWorldApi.GetGridRows(b) && p.Col >= 0 && p.Col < ModNativeWorldApi.GetGridColumns(b);
 			}
 			catch { } return p;
 		}

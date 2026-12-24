@@ -17,16 +17,18 @@ namespace Lawn.Modding
 
 	/// <summary>
 	/// 多形态切换的统一公开扩展入口。
-	/// 官方仅内置三种切换方式：ModPlantFormSwitch.TriggerClick（点击已种下的植物切换）、
+	/// 官方仅内置三种切换方式：ModPlantFormSwitch.TriggerPlantLongPress（长按已种下的植物切换）、
 	/// TriggerLoadoutLongPress（关卡外选卡界面的卡牌长按选择带入形态）、
-	/// TriggerSeedBankLongPress（关卡内长按卡槽选择该卡槽下一次种下的形态；已放下的植物不可长按切换）。
+	/// TriggerSeedBankLongPress（关卡内长按卡槽选择该卡槽下一次种下的形态）。
 	/// 其他切换路径（生命阈值、攻击计数、阳光、波次、环境、相邻植物等）由第三方 MOD 通过
 	/// OnTick / ModEvents / 自己的手势 Hook 调用 RequestSwitch / TrySwitchToNext 实现，引擎不内置这些触发器。
 	/// </summary>
 	public static class ModPlantFormSwitch
 	{
-		/// <summary>官方点击植物切换。</summary>
-		public const string TriggerClick = "official.click";
+		/// <summary>官方长按已种下植物切换。</summary>
+		public const string TriggerPlantLongPress = "official.plant.long_press";
+		/// <summary>旧名称兼容别名：现在实际对应长按植物切换，不再是点击切换。</summary>
+		public const string TriggerClick = TriggerPlantLongPress;
 		/// <summary>官方选卡界面卡牌长按选择带入形态（Loadout 作用域；进入关卡前配置）。</summary>
 		public const string TriggerLoadoutLongPress = "official.loadout.long_press";
 		/// <summary>官方关卡内长按卡槽选择即将种下的形态（Runtime 卡槽作用域；植物放下后不可再通过长按切换）。</summary>
@@ -34,7 +36,7 @@ namespace Lawn.Modding
 		/// <summary>长按判定阈值（逻辑 tick，100Hz 约 0.3 秒）；选卡与关卡内卡槽共用同一手势阈值。</summary>
 		public const int LongPressTicks = 30;
 
-		public static readonly string[] OfficialTriggers = new string[] { TriggerClick, TriggerLoadoutLongPress, TriggerSeedBankLongPress };
+		public static readonly string[] OfficialTriggers = new string[] { TriggerPlantLongPress, TriggerLoadoutLongPress, TriggerSeedBankLongPress };
 
 		public static bool IsOfficialTrigger(string theTriggerId)
 		{

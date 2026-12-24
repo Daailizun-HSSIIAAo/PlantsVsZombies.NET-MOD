@@ -25,7 +25,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModResourceGuard.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDiagnostics.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModUIApi.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModUIFramework.cs" />
+		<Compile Include="$(MSBuildThisFileDirectory)Modding\ModUIFramework.cs" />
+		<Compile Include="$(MSBuildThisFileDirectory)Modding\ModUIPopupMenu.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModUISelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModUIMenuPages.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModUIAdvancedWidgets.cs" />
@@ -50,6 +51,10 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelEliteSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelSpawnApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelSpawnSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPoolSpawnApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPoolSpawnSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModGridSpawnApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModGridSpawnSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModTextInputApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantDamageApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModContext.cs" />
@@ -61,8 +66,10 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusEvents.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModWorldExtensionApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModNativeWorldApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModWorldExtensionSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModMapRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModMapSlope.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModMapSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSeedPacketStyleRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModOfficialSeedPacketStyles.cs" />
@@ -88,6 +95,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\UI\IModFontRenderer.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantStatusSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSceneApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModVisualBoundsApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModWorldRenderOrderApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSpawnApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAlmanacRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAlmanacVisibilitySelfTest.cs" />
@@ -96,6 +105,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSavePersistence.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSaveApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSaveSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModRuntimeSaveSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModServiceRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModServiceSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModPlantFormSwitch.cs" />

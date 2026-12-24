@@ -123,6 +123,43 @@ namespace Lawn.Modding
 	}
 
 	/// <summary>自定义植物定义。</summary>
+	/// <summary>
+	/// 种子包/卡槽头像的现场合成规则：用原版缓存植物小图按本条规则拼出头像。
+	/// 用于 MOD 新增植物与多形态：未配置时按 VisualSeedType 自动推导（普通植物缓存图 / 原版特殊种子规则）；
+	/// 配置后优先使用本规则，可换基础图、染色、水平翻转、缩放。
+	/// </summary>
+	public sealed class ModPlantAvatarRule
+	{
+		/// <summary>
+		/// 自定义头像美术 Id（ModArtRegistry 注册的图片 / 资源包图片 / IMAGE_*）；为空时使用原版缓存植物图。
+		/// 设置后卡面底图直接使用该美术（可复用场上植物同一张图），SourceVisualSeed 被忽略；染色/翻转/缩放仍然生效。
+		/// </summary>
+		public string ArtId;
+		/// <summary>ArtId 为分帧图集时的帧索引（从 0 开始，默认 0）；单图或越界时按第 0 帧/整图处理。</summary>
+		public int ArtFrame;
+		/// <summary>
+		/// 动画快照头像：指定用于生成卡面的重动画 Id（ModReanimRegistry 注册 Id 或原版 REANIM_* 名）。
+		/// 留空时自动取植物 Animations 里的主体动画绑定（VisualSeedType 为原版时则回退缓存图）；显式设置后优先渲染该动画。
+		/// </summary>
+		public string AnimationId;
+		/// <summary>动画快照播放的轨道/动画层名（留空自动 anim_idle → anim_walk → 首轨）。</summary>
+		public string AnimationTrack;
+		/// <summary>动画快照取帧时间点（秒，默认 0，取该时刻的一帧渲染成卡面头像）。</summary>
+		public float AnimationTime;
+		/// <summary>设为 true 关闭“按植物主体动画自动生成卡面头像”，回退原版缓存图推导（不影响显式 AnimationId/ArtId）。</summary>
+		public bool DisableAnimationSnapshot;
+		/// <summary>基础植物缓存图种子：0..48（对应 SEED_PEASHOOTER..SEED_IMITATER）；-1 表示沿用植物 VisualSeedType（仍支持原版特殊种子规则）。</summary>
+		public int SourceVisualSeed = -1;
+		/// <summary>RGB 色调覆盖（默认 255,255,255 不变色）；与原版规则叠加时按通道相乘。</summary>
+		public int TintR = 255;
+		public int TintG = 255;
+		public int TintB = 255;
+		/// <summary>是否水平翻转头像（如左向射手）。</summary>
+		public bool FlipX;
+		/// <summary>头像相对底图的缩放倍率（默认 1；&gt;1 时居中放大并裁剪到卡槽）。</summary>
+		public float Scale = 1f;
+	}
+
 	public sealed class ModPlantDefinition
 	{
 		public string OwnerId = string.Empty;
@@ -154,6 +191,8 @@ namespace Lawn.Modding
 		public System.Collections.Generic.List<ModEntityAnimationBinding> Animations;
 		/// <summary>完全自定义渲染：VisualSeedType=ModEmptyType.Value 时默认植物绘制全部跳过，每帧调用此回调；非空外观时作为额外覆盖层回调。</summary>
 		public Action<ModPlantContext, ModDrawContext> DrawCallback;
+		/// <summary>卡槽/选卡头像现场合成规则；null 时按 VisualSeedType 自动推导。形态可用自己的 AvatarRule 覆盖。</summary>
+		public ModPlantAvatarRule AvatarRule;
 		public Action<ModPlantContext> InitializeCallback;
 		public Action<ModPlantContext> TickCallback;
 		public Action<ModPlantContext> DieCallback;
@@ -188,6 +227,11 @@ namespace Lawn.Modding
 		public int TintR = 255;
 		public int TintG = 255;
 		public int TintB = 255;
+		/// <summary>
+		/// 该形态在卡槽/选卡上显示的现场合成头像规则；null 时沿用植物 AvatarRule（或按视觉种子推导），
+		/// 并把本形态 Tint 应用到卡面头像（与场上 ApplyFormTint 一致）。
+		/// </summary>
+		public ModPlantAvatarRule AvatarRule;
 		/// <summary>该形态专属行为对象；OnFire 可改子弹/连发，OnTick 可写任意机制（阳光雨/召唤/治疗等）。</summary>
 		public ModPlantBehaviour Behaviour;
 		public Action<ModPlantContext> InitializeCallback;
@@ -557,14 +601,79 @@ namespace Lawn.Modding
 			RebuildFormsLocked(theSeedType);
 		}
 
+		/// <summary>校验头像合成规则；SourceVisualSeed 必须为 -1 或 0..48，Scale 必须为正有限数。</summary>
+		private static void ValidateAvatarRule(ModPlantAvatarRule theRule, string theContext)
+		{
+			if (theRule == null) return;
+			if (theRule.ArtId != null)
+			{
+				string artId = theRule.ArtId.Trim();
+				if (artId.Length == 0 || artId.Length > 200)
+					throw new ArgumentException(theContext + " 的 AvatarRule.ArtId 不能为空白或超过 200 字符");
+				for (int i = 0; i < artId.Length; i++)
+				{
+					if (char.IsWhiteSpace(artId[i]) || char.IsControl(artId[i]))
+						throw new ArgumentException(theContext + " 的 AvatarRule.ArtId 不能包含空白或控制字符");
+				}
+				theRule.ArtId = artId;
+			}
+			if (theRule.ArtFrame < 0)
+				throw new ArgumentOutOfRangeException("AvatarRule.ArtFrame", theContext + " 的 AvatarRule.ArtFrame 不能为负数");
+			if (theRule.AnimationId != null)
+			{
+				string animId = theRule.AnimationId.Trim();
+				if (animId.Length == 0) theRule.AnimationId = null;
+				else
+				{
+					if (animId.Length > 200) throw new ArgumentException(theContext + " 的 AvatarRule.AnimationId 超过 200 字符");
+					for (int i = 0; i < animId.Length; i++)
+					{
+						if (char.IsWhiteSpace(animId[i]) || char.IsControl(animId[i]))
+							throw new ArgumentException(theContext + " 的 AvatarRule.AnimationId 不能包含空白或控制字符");
+					}
+					theRule.AnimationId = animId;
+				}
+			}
+			if (theRule.AnimationTrack != null)
+			{
+				string track = theRule.AnimationTrack.Trim();
+				if (track.Length == 0) theRule.AnimationTrack = null;
+				else
+				{
+					if (track.Length > 200) throw new ArgumentException(theContext + " 的 AvatarRule.AnimationTrack 超过 200 字符");
+					for (int i = 0; i < track.Length; i++)
+						if (char.IsControl(track[i])) throw new ArgumentException(theContext + " 的 AvatarRule.AnimationTrack 不能包含控制字符");
+					theRule.AnimationTrack = track;
+				}
+			}
+			if (float.IsNaN(theRule.AnimationTime) || float.IsInfinity(theRule.AnimationTime) || theRule.AnimationTime < 0f)
+				throw new ArgumentOutOfRangeException("AvatarRule.AnimationTime", theContext + " 的 AvatarRule.AnimationTime 必须为不小于 0 的有限数");
+			if (theRule.SourceVisualSeed < -1 || theRule.SourceVisualSeed > (int)SeedType.SEED_IMITATER)
+				throw new ArgumentOutOfRangeException("AvatarRule.SourceVisualSeed", theContext + " 的 AvatarRule.SourceVisualSeed 必须为 -1 或 0..48（原版缓存植物头像种子）");
+			if (float.IsNaN(theRule.Scale) || float.IsInfinity(theRule.Scale) || theRule.Scale <= 0f)
+				throw new ArgumentOutOfRangeException("AvatarRule.Scale", theContext + " 的 AvatarRule.Scale 必须为大于 0 的有限数");
+		}
+
+		/// <summary>解析某植物在指定形态索引下实际生效的形态定义；未启用多形态/无形态时返回 null。</summary>
+		internal static ModPlantFormDefinition GetResolvedFormDefinition(int theSeedType, int theFormIndex)
+		{
+			if (!IsPlantFormsEnabled(theSeedType)) return null;
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length == 0) return null;
+			int idx = theFormIndex >= 0 && theFormIndex < forms.Length ? theFormIndex : 0;
+			return forms[idx];
+		}
+
 		/// <summary>注册新植物，返回分配给它的自定义 SeedType 数值（>=100）。</summary>
-		public static int RegisterPlant(ModPlantDefinition theDef)
+	public static int RegisterPlant(ModPlantDefinition theDef) { return RegisterPlant(theDef, null); }
+	public static int RegisterPlant(ModPlantDefinition theDef, string ownerOverride)
 		{
 			if (theDef == null || string.IsNullOrEmpty(theDef.Id))
 			{
 				throw new ArgumentException("植物定义与 Id 不能为空");
 			}
-			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			ValidateAvatarRule(theDef.AvatarRule, "植物 " + theDef.Id);
+			string owner = !string.IsNullOrWhiteSpace(ownerOverride) ? ownerOverride.Trim() : ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			string namespacedKey = CanonicalNamespacedId(owner, theDef.Id);
 			lock (sLock)
 			{
@@ -605,6 +714,10 @@ namespace Lawn.Modding
 			if (theForms == null || theForms.Length == 0)
 			{
 				throw new ArgumentException("至少需要一个形态");
+			}
+			for (int i = 0; i < theForms.Length; i++)
+			{
+				if (theForms[i] != null) ValidateAvatarRule(theForms[i].AvatarRule, "形态 " + (string.IsNullOrEmpty(theForms[i].Name) ? i.ToString() : theForms[i].Name));
 			}
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			lock (sLock)
@@ -742,13 +855,14 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>注册新子弹，返回分配给它的自定义 ProjectileType 数值（>=200）。</summary>
-		public static int RegisterProjectile(ModProjectileDefinition theDef)
+	public static int RegisterProjectile(ModProjectileDefinition theDef) { return RegisterProjectile(theDef, null); }
+	public static int RegisterProjectile(ModProjectileDefinition theDef, string ownerOverride)
 		{
 			if (theDef == null || string.IsNullOrEmpty(theDef.Id))
 			{
 				throw new ArgumentException("子弹定义与 Id 不能为空");
 			}
-			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			string owner = !string.IsNullOrWhiteSpace(ownerOverride) ? ownerOverride.Trim() : ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			string namespacedKey = CanonicalNamespacedId(owner, theDef.Id);
 			lock (sLock)
 			{
@@ -773,13 +887,14 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>注册僵尸原型/精英怪，返回原型 Id（>=1）。</summary>
-		public static int RegisterZombieArchetype(ModZombieArchetypeDefinition theDef)
+	public static int RegisterZombieArchetype(ModZombieArchetypeDefinition theDef) { return RegisterZombieArchetype(theDef, null); }
+	public static int RegisterZombieArchetype(ModZombieArchetypeDefinition theDef, string ownerOverride)
 		{
 			if (theDef == null || string.IsNullOrEmpty(theDef.Id))
 			{
 				throw new ArgumentException("僵尸原型定义与 Id 不能为空");
 			}
-			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
+			string owner = !string.IsNullOrWhiteSpace(ownerOverride) ? ownerOverride.Trim() : ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			string namespacedKey = CanonicalNamespacedId(owner, theDef.Id);
 			string parentKey = string.Empty;
 			if (!string.IsNullOrWhiteSpace(theDef.ParentArchetypeId))
@@ -1286,7 +1401,7 @@ namespace Lawn.Modding
 				{
 					owner = def.OwnerId;
 					def.IsActive = false; def.Behaviour = null; def.DrawCallback = null; def.InitializeCallback = null; def.TickCallback = null; def.DieCallback = null;
-					def.TrackRules = null; def.Animations = null;
+					def.TrackRules = null; def.Animations = null; def.AvatarRule = null;
 				}
 				ModPlantFormDefinition[] forms;
 				if (sForms.TryGetValue(seed, out forms) && forms != null)
@@ -1294,7 +1409,7 @@ namespace Lawn.Modding
 					for (int i = 0; i < forms.Length; i++)
 					{
 						ModPlantFormDefinition f = forms[i]; if (f == null || !string.Equals(f.OwnerId, owner, StringComparison.OrdinalIgnoreCase)) continue;
-						f.Behaviour = null; f.DrawCallback = null; f.InitializeCallback = null; f.TickCallback = null; f.DieCallback = null;
+						f.Behaviour = null; f.DrawCallback = null; f.InitializeCallback = null; f.TickCallback = null; f.DieCallback = null; f.AvatarRule = null;
 					}
 				}
 				sDisabledFormSeeds.Add(seed);
@@ -1672,6 +1787,12 @@ internal static bool TickPlant(Plant thePlant)
 			return cur;
 		}
 
+		/// <summary>官方长按植物切换的下一形态；沿用 ClickGroups 循环组配置语义。</summary>
+		public static int GetLongPressNextFormIndex(int theSeedType, int theCurrentFormIndex)
+		{
+			return GetClickNextFormIndex(theSeedType, theCurrentFormIndex);
+		}
+
 		/// <summary>选卡界面显示的形态序号：按当前 LoadoutForms 池中的顺序从 1 开始，不直接使用注册索引（避免 1 跳到 3）。</summary>
 		public static int GetLoadoutDisplayNumber(int theSeedType, int theCurrentFormIndex)
 		{
@@ -1716,8 +1837,19 @@ internal static bool TickPlant(Plant thePlant)
 			return forms[theFormIndex].Name ?? string.Empty;
 		}
 
-		/// <summary>官方点击切换（兼容旧行为）：循环到下一形态并遵守冷却/阳光/OnClick。返回 true 表示由形态系统消费了该点击。</summary>
-		internal static bool HandlePlantClick(Plant thePlant)
+		/// <summary>查询指定植物形态的命名空间稳定 Id；不存在返回空字符串。</summary>
+		public static string GetPlantFormId(int theSeedType, int theFormIndex)
+		{
+			ModPlantFormDefinition[] forms;
+			if (!sForms.TryGetValue(theSeedType, out forms) || forms == null || theFormIndex < 0 || theFormIndex >= forms.Length || forms[theFormIndex] == null) return string.Empty;
+			if (!string.IsNullOrEmpty(forms[theFormIndex].NamespacedId)) return forms[theFormIndex].NamespacedId;
+			string owner = string.IsNullOrEmpty(forms[theFormIndex].OwnerId) ? "unknown" : forms[theFormIndex].OwnerId;
+			string local = string.IsNullOrEmpty(forms[theFormIndex].Id) ? "form" + theFormIndex : forms[theFormIndex].Id;
+			return owner + ":" + local;
+		}
+
+		/// <summary>官方长按已种下植物切换：循环到下一形态并遵守冷却/阳光/OnClick。返回 true 表示由形态系统消费了该长按。</summary>
+		internal static bool HandlePlantLongPress(Plant thePlant)
 		{
 			if (thePlant == null || sForms.Count == 0) return false;
 			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return false;
@@ -1725,9 +1857,9 @@ internal static bool TickPlant(Plant thePlant)
 			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length <= 1) return false;
 			int oldIndex = thePlant.mModFormIndex;
 			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
-			int newIndex = GetClickNextFormIndex((int)thePlant.mSeedType, oldIndex);
-			if (newIndex == oldIndex) return true; // FormPool 配置当前点无可点击分支：消费点击但不切换
-			ModPlantFormSwitchOutcome outcome = SwitchFormCore(thePlant, newIndex, ModPlantFormSwitch.TriggerClick, false, true, true, true);
+			int newIndex = GetLongPressNextFormIndex((int)thePlant.mSeedType, oldIndex);
+			if (newIndex == oldIndex) return true; // FormPool 配置当前形态不在任何循环组：消费长按但不切换
+			ModPlantFormSwitchOutcome outcome = SwitchFormCore(thePlant, newIndex, ModPlantFormSwitch.TriggerPlantLongPress, false, true, true, true);
 			if (outcome == ModPlantFormSwitchOutcome.Cooldown || outcome == ModPlantFormSwitchOutcome.InsufficientSun || outcome == ModPlantFormSwitchOutcome.Rejected)
 			{
 				if (thePlant.mApp != null) thePlant.mApp.PlaySample(Resources.SOUND_BUZZER);
@@ -1735,7 +1867,13 @@ internal static bool TickPlant(Plant thePlant)
 			return true;
 		}
 
-		/// <summary>统一形态切换核心：官方已种下植物点击切换与第三方触发器共用同一请求语义（选卡/关卡内卡槽长按只配置种子包 EntryForm，不进入此核心）。</summary>
+		/// <summary>旧名称兼容别名：现在等同于长按植物切换；短按点击不再调用本入口。</summary>
+		internal static bool HandlePlantClick(Plant thePlant)
+		{
+			return HandlePlantLongPress(thePlant);
+		}
+
+		/// <summary>统一形态切换核心：官方长按已种下植物切换与第三方触发器共用同一请求语义（选卡/关卡内卡槽长按只配置种子包 EntryForm，不进入此核心）。</summary>
 		internal static ModPlantFormSwitchOutcome SwitchFormCore(Plant thePlant, int theNewIndex, string theTriggerId, bool theBypassCooldown, bool thePaySun, bool thePlaySound, bool theInvokeOnClick)
 		{
 			if (thePlant == null || thePlant.mDead || thePlant.mBoard == null) return ModPlantFormSwitchOutcome.InvalidCarrier;
@@ -2032,8 +2170,8 @@ internal static bool TickPlant(Plant thePlant)
 		}
 
 		/// <summary>
-		/// 每帧轻量维护 MOD 僵尸的原生铁门/铁桶外观：池水切换/行走动画切换若重置了轨道渲染组或损伤贴图，
-		/// 这里会重新确保铁门处于 RENDER_GROUP_SHIELD、持门手臂可见（进食时除外）以及铁桶/铁门当前阶段贴图正确。
+		/// 每帧轻量维护 MOD 僵尸的原生铁门/铁桶外观：确保铁门处于 RENDER_GROUP_SHIELD、持门手臂可见（进食时除外）
+		/// 以及铁桶/铁门当前阶段贴图正确。不干预游泳/行走动画选择：是否可进水路及动画轨显示由开发者配置和美术定义决定。
 		/// </summary>
 		internal static void MaintainNativeArmorVisuals(Zombie theZombie)
 		{
@@ -2046,19 +2184,6 @@ internal static bool TickPlant(Plant thePlant)
 			{
 				Reanimation anim = theZombie.mApp.ReanimationTryToGet(theZombie.mBodyReanimID);
 				if (anim == null || anim.mDead) return;
-				// 原版 REANIM_ZOMBIE 的 anim_swim 游泳层不包含持门姿态（持门僵尸不应切入游泳层，否则铁门/持门手臂随该层消失）。
-				// 带原生铁门的 MOD 僵尸在泳池使用鸭子圈+行走层；若当前已在游泳层则立即切回行走层。
-				if (theZombie.mInPool && !ShouldUseSwimAnimation(theZombie) && anim.TrackExists("anim_swim"))
-				{
-					short swimStart, swimCount;
-					anim.GetFramesForLayer("anim_swim", out swimStart, out swimCount);
-					if (anim.mFrameStart == swimStart && anim.mFrameCount == swimCount && (anim.TrackExists("anim_walk2") || anim.TrackExists("anim_walk")))
-					{
-						theZombie.StartWalkAnim(0);
-						anim = theZombie.mApp.ReanimationTryToGet(theZombie.mBodyReanimID);
-						if (anim == null || anim.mDead) return;
-					}
-				}
 				if (def.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mHasShield && theZombie.mShieldHealth > 0 && anim.TrackExists("anim_screendoor"))
 				{
 					ReanimatorTrackInstance doorTrack = anim.GetTrackInstanceByName("anim_screendoor");
@@ -2089,16 +2214,6 @@ internal static bool TickPlant(Plant thePlant)
 				}
 			}
 			catch { }
-		}
-
-		/// <summary>MOD 僵尸是否可在泳池切换 anim_swim；携带仍存活的 MOD 原生铁门时为 false（保留持门姿态与铁门显示）。</summary>
-		internal static bool ShouldUseSwimAnimation(Zombie theZombie)
-		{
-			if (theZombie == null || theZombie.mModZombieDefId <= 0) return true;
-			ModZombieArchetypeDefinition def;
-			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || !def.IsActive) return true;
-			if (def.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mShieldType == ShieldType.SHIELDTYPE_DOOR && theZombie.mHasShield && theZombie.mShieldHealth > 0) return false;
-			return true;
 		}
 
 		private static string QualifyOwnedId(string theOwnerId, string theId)
@@ -2252,7 +2367,7 @@ internal static bool TickPlant(Plant thePlant)
 			if (board != null) board.ResizeSeedBankForLayout();
 		}
 
-		/// <summary>依次触发棋盘上所有多形态植物的下一次形态切换（与点击植物走同一逻辑，含冷却/阳光消耗校验）。返回发生切换的植物株数。</summary>
+		/// <summary>依次触发棋盘上所有多形态植物的下一次形态切换（与长按植物走同一逻辑，含冷却/阳光消耗校验）。返回发生切换的植物株数。</summary>
 		public static int CycleFormPlants(object theBoard)
 		{
 			Board board = theBoard as Board;
@@ -2265,7 +2380,7 @@ internal static bool TickPlant(Plant thePlant)
 				ModPlantFormDefinition[] forms;
 				if (!sForms.TryGetValue((int)p.mSeedType, out forms) || forms == null || forms.Length <= 1) continue;
 				int before = p.mModFormIndex;
-				if (HandlePlantClick(p) && p.mModFormIndex != before) switched++;
+				if (HandlePlantLongPress(p) && p.mModFormIndex != before) switched++;
 			}
 			return switched;
 		}
