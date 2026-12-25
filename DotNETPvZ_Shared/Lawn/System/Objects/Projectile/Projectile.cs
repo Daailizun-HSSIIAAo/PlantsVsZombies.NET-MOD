@@ -713,7 +713,7 @@ namespace Lawn
 				this.mApp.AddTodParticle(num3, num4, aRenderOrder, particleEffect);
 			}
 			}
-			Lawn.Modding.ModEvents.RaiseProjectileHit(this.mBoard, this, theZombie);
+			Lawn.Modding.ModLevelEventApi.RaiseProjectile(this.mBoard, this, theZombie, Lawn.Modding.ModLevelEventKind.ProjectileHit);
 			if (theZombie != null && Lawn.Modding.ModContentRegistry.ShouldProjectilePierce(this, theZombie))
 			{
 				return;
@@ -1800,6 +1800,14 @@ namespace Lawn
 			if (!theHasSlope || theGroundDelta >= 0f) return false;
 			if (!IsStraightSlopeFollower(theMotion)) return false;
 			return theRelativeHeight < GetHighGroundThreshold(theType);
+		}
+
+		/// <summary>是否为僵尸阵营子弹（供局内事件 FromZombie 与玩法特性判定）。</summary>
+		internal static bool IsZombieProjectile(ProjectileType theType)
+		{
+			if (theType == ProjectileType.PROJECTILE_ZOMBIE_PEA || theType == ProjectileType.PROJECTILE_BASKETBALL) return true;
+			Lawn.Modding.ModProjectileDefinition def = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)theType);
+			return def != null && def.FromZombie;
 		}
 	}
 }

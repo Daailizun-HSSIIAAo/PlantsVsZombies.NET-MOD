@@ -97,7 +97,7 @@ namespace CheatDebug
 				Console.WriteLine("[cheat_debug] 一键通过小游戏模式：已标记 " + n + " 项挑战记录");
 			}, ModMenuScope.Menu, true);
 			ModEvents.UpdateFrame += OnUpdateFrame;
-			ModEvents.LevelStarted += OnLevelStarted;
+			ModLevelEventApi.LevelStarted += OnLevelStarted;
 			Console.WriteLine("[cheat_debug] 已加载：含冒险首通/全小游戏/一键通关/清怪/金币/解锁商店；配置含无限金币/阳光/后台运行/自动收集/关卡加速（均需先勾选作弊模式）");
 		}
 

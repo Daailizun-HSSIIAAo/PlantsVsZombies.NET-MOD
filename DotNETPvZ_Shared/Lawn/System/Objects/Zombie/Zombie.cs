@@ -1459,7 +1459,7 @@ namespace Lawn
             Lawn.Modding.ModContentRegistry.DispatchZombieDeath(this);
             if (this.mBoard != null)
             {
-                Lawn.Modding.ModEvents.RaiseZombieDied(this.mBoard, this);
+                Lawn.Modding.ModLevelEventApi.RaiseZombie(this.mBoard, this, Lawn.Modding.ModLevelEventKind.ZombieDied);
             }
             this.TrySpawnLevelAward();
             if (this.mApp.mPlayerInfo != null && this.mFromWave != GameConstants.ZOMBIE_WAVE_UI && giveAchievements)
@@ -1802,6 +1802,10 @@ namespace Lawn
                 theDamage = hookArgs.Damage;
                 theDamageFlags = hookArgs.DamageFlags;
             }
+            Lawn.Modding.ModLevelFlowContext dmgCtx = Lawn.Modding.ModLevelEventApi.RaiseZombieDamaged(this.mBoard, this, theDamage, theDamageFlags);
+            if (dmgCtx != null && dmgCtx.Canceled) return;
+            theDamage = dmgCtx != null ? dmgCtx.IntA : theDamage;
+            theDamageFlags = dmgCtx != null ? dmgCtx.Flags : theDamageFlags;
             if (this.mZombiePhase == ZombiePhase.PHASE_JACK_IN_THE_BOX_POPPING)
             {
                 return;
@@ -1850,7 +1854,6 @@ namespace Lawn
             {
                 this.TakeBodyDamage(num, theDamageFlags);
             }
-            Lawn.Modding.ModEvents.RaiseZombieDamaged(this.mBoard, this, theDamage, theDamageFlags);
             if (Lawn.Modding.ModHooks.HasTakeDamagePostfix)
             {
                 if (hookArgs == null)
@@ -3159,7 +3162,7 @@ namespace Lawn
             }
             this.mBoard.mLevelAwardSpawned = true;
             this.mApp.mBoardResult = BoardResult.BOARDRESULT_WON;
-            Lawn.Modding.ModEvents.RaiseLevelWon(this.mBoard);
+            Lawn.Modding.ModLevelEventApi.RaiseLevelWon(this.mBoard);
             TRect zombieRect = this.GetZombieRect();
             int num = zombieRect.mX + zombieRect.mWidth / 2;
             int theY = zombieRect.mY + zombieRect.mHeight / 2;

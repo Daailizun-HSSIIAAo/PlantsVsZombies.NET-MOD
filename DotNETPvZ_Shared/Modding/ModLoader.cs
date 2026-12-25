@@ -898,6 +898,19 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "音效", delegate { ModSoundRegistry.RemoveSoundsByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "音乐", delegate { ModMusicApi.UnloadAllByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "事件", delegate { ModEvents.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModEvents.RemoveHandlersFromAssembly(theAssembly); });
+			RunCleanupStep(theLog, theOwnerId, "局内事件/流程/特性", delegate {
+				ModLevelEventApi.RemoveByOwner(theOwnerId);
+				ModLevelFlowApi.RemoveByOwner(theOwnerId);
+				ModLevelTraitsApi.RemoveByOwner(theOwnerId);
+				ModLevelFeatureApi.RemoveByOwner(theOwnerId);
+				if (theAssembly != null)
+				{
+					ModLevelEventApi.RemoveHandlersFromAssembly(theAssembly);
+					ModLevelFlowApi.RemoveHandlersFromAssembly(theAssembly);
+					ModLevelTraitsApi.RemoveHandlersFromAssembly(theAssembly);
+					ModLevelFeatureApi.RemoveHandlersFromAssembly(theAssembly);
+				}
+			});
 			RunCleanupStep(theLog, theOwnerId, "防具事件", delegate { ModArmorEvents.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModArmorEvents.RemoveHandlersFromAssembly(theAssembly); });
 			RunCleanupStep(theLog, theOwnerId, "通用 Hook", delegate { ModHooks.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModHooks.RemoveHandlersFromAssembly(theAssembly); });
 			RunCleanupStep(theLog, theOwnerId, "动态 Hook", delegate { ModDynamicHooks.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModDynamicHooks.RemoveHandlersFromAssembly(theAssembly); });

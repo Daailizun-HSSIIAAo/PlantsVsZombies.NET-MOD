@@ -1215,6 +1215,8 @@ namespace Lawn
 		
 		public void ScoreCoin()
 		{
+			Lawn.Modding.ModLevelFlowContext coinCtx = Lawn.Modding.ModLevelEventApi.RaiseCoin(this.mBoard, this, Lawn.Modding.ModLevelEventKind.CoinCollected);
+			if (coinCtx != null && coinCtx.Canceled) return;
 			this.Die();
 			if (this.IsSun())
 			{

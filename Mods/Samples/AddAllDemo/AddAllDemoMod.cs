@@ -108,18 +108,18 @@ namespace AddAllDemo
 			ModLayoutConfig.ExtraSeedSlots = sExtraSeedSlots;
 
 			ModEvents.ModsLoaded += OnModsLoaded;
-			ModEvents.LevelStarted += OnLevelStarted;
-			ModEvents.LevelWon += OnLevelWon;
-			ModEvents.LevelLost += OnLevelLost;
-			ModEvents.PlantAdded += OnPlantAdded;
-			ModEvents.PlantDied += OnPlantDied;
-			ModEvents.PlantUpdated += OnPlantUpdated;
-			ModEvents.ZombieAdded += OnZombieAdded;
-			ModEvents.ZombieDamaged += OnZombieDamaged;
-			ModEvents.ZombieDied += OnZombieDied;
-			ModEvents.ProjectileAdded += OnProjectileAdded;
-			ModEvents.ProjectileHit += OnProjectileHit;
-			ModEvents.CoinAdded += OnCoinAdded;
+			ModLevelEventApi.LevelStarted += OnLevelStarted;
+			ModLevelEventApi.LevelWon += OnLevelWon;
+			ModLevelEventApi.LevelLost += OnLevelLost;
+			ModLevelEventApi.PlantAdded += OnPlantAdded;
+			ModLevelEventApi.PlantDied += OnPlantDied;
+			ModLevelEventApi.PlantUpdated += OnPlantUpdated;
+			ModLevelEventApi.ZombieAdded += OnZombieAdded;
+			ModLevelEventApi.ZombieDamaged += OnZombieDamaged;
+			ModLevelEventApi.ZombieDied += OnZombieDied;
+			ModLevelEventApi.ProjectileAdded += OnProjectileAdded;
+			ModLevelEventApi.ProjectileHit += OnProjectileHit;
+			ModLevelEventApi.CoinAdded += OnCoinAdded;
 			RegisterNewContent();
 			sTickHook = ModHooks.AddPostfix<ModUpdateGameObjectsArgs>(ModHookNames.UpdateGameObjects, OnGameTick);
 

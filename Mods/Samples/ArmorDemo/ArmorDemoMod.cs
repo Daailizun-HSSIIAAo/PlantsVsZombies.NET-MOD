@@ -128,10 +128,10 @@ namespace ArmorDemo
 
 			// ---------- 3. 订阅 4 个防具事件 + 关卡事件（缓存 Board 供菜单动作使用） ----------
 			SubscribeArmorEvents();
-			ModEvents.LevelStarted += OnLevelStarted;
-			ModEvents.LevelLoaded += OnLevelStarted;
-			ModEvents.LevelWon += OnLevelEnded;
-			ModEvents.LevelLost += OnLevelEnded;
+			ModLevelEventApi.LevelStarted += OnLevelStarted;
+			ModLevelEventApi.LevelLoaded += OnLevelStarted;
+			ModLevelEventApi.LevelWon += OnLevelEnded;
+			ModLevelEventApi.LevelLost += OnLevelEnded;
 
 			// ---------- 4. 注册游戏内 MOD 菜单 ----------
 			// 详情面板会给标签自动加「(内) 」前缀；这里用短标签避免按钮文字溢出。
@@ -150,10 +150,10 @@ namespace ArmorDemo
 		{
 			if (!sLoaded) return;
 			UnsubscribeArmorEvents();
-			ModEvents.LevelStarted -= OnLevelStarted;
-			ModEvents.LevelLoaded -= OnLevelStarted;
-			ModEvents.LevelWon -= OnLevelEnded;
-			ModEvents.LevelLost -= OnLevelEnded;
+			ModLevelEventApi.LevelStarted -= OnLevelStarted;
+			ModLevelEventApi.LevelLoaded -= OnLevelStarted;
+			ModLevelEventApi.LevelWon -= OnLevelEnded;
+			ModLevelEventApi.LevelLost -= OnLevelEnded;
 			sCurrentBoard = null;
 			WriteLog("OnModUnloading：已显式退订 4 个防具事件与 4 个关卡事件；防具定义与僵尸原型由热重载流程按 owner 自动清理。");
 			sLoaded = false;

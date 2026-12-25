@@ -7,7 +7,7 @@ namespace SunflowerBoost
 {
 	/// <summary>
 	/// 示例 MOD：向日葵阳光产量翻倍。
-	/// 使用公开事件 ModEvents.PlantProducedSun（原版每完成一轮产阳光时触发），在事件里
+	/// 使用公开事件 ModLevelEventApi.PlantProducedSun（原版每完成一轮产阳光时触发），在事件里
 	/// 为原版向日葵追加 1 枚可收集阳光；不再依赖 Harmony 补丁/反射/构建期预注入，
 	/// PC 与 Android 任意构建方式（直接 dotnet build 或完整 mod 管线）行为一致。
 	/// </summary>
@@ -20,7 +20,7 @@ namespace SunflowerBoost
 		{
 			if (sLoaded) return;
 			sLoaded = true;
-			ModEvents.PlantProducedSun += OnPlantProducedSun;
+			ModLevelEventApi.PlantProducedSun += OnPlantProducedSun;
 			Console.WriteLine("[sunflower_boost] 已加载：原版向日葵每轮生产额外 +1 阳光（纯事件驱动，无 Harmony 补丁）");
 		}
 

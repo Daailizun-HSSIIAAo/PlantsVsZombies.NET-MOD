@@ -420,7 +420,7 @@ namespace Lawn.Modding
 				// 框架内部生命周期桥属于引擎而非首个打开面板的 MOD；显式引擎 Owner，避免该 MOD 卸载时误清理全局桥。
 				using (ModContext.Activate(new ModOwner("pvz", "PvZ Engine", typeof(ModUIFramework).Assembly)))
 				{
-					ModEvents.LevelStarted += OnLevelEvent; ModEvents.LevelLoaded += OnLevelEvent; ModEvents.LevelWon += OnLevelEvent; ModEvents.LevelLost += OnLevelEvent;
+					ModLevelEventApi.LevelStarted += OnLevelEvent; ModLevelEventApi.LevelLoaded += OnLevelEvent; ModLevelEventApi.LevelWon += OnLevelEvent; ModLevelEventApi.LevelLost += OnLevelEvent;
 				}
 			}
 			sHasLifecycleHooks = true; return p;

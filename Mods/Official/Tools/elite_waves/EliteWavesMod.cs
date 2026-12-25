@@ -70,12 +70,12 @@ namespace EliteWaves
 			ModConfigRegistry.RegisterChoice(EliteChanceId, "系统2 精英化概率", sChanceLabels, 2, OnChoiceChanged);
 			ModConfigRegistry.RegisterToggle(UnlimitedId, "无限制出精英怪", false, OnToggleChanged);
 
-			ModEvents.LevelStarted += OnLevelStarted;
-			ModEvents.WaveStarted += OnWaveStarted;
-			ModEvents.ZombieAdded += OnZombieAdded;
-			ModEvents.LevelWon += OnLevelEnded;
-			ModEvents.LevelLost += OnLevelEnded;
-			ModEvents.LevelLoaded += OnLevelLoaded;
+			ModLevelEventApi.LevelStarted += OnLevelStarted;
+			ModLevelEventApi.WaveStarted += OnWaveStarted;
+			ModLevelEventApi.ZombieAdded += OnZombieAdded;
+			ModLevelEventApi.LevelWon += OnLevelEnded;
+			ModLevelEventApi.LevelLost += OnLevelEnded;
+			ModLevelEventApi.LevelLoaded += OnLevelLoaded;
 			EliteWavesApi.PreviewEliteResolver = PreviewResolveElite;
 			ModMenuRegistry.RegisterItem("elite_waves.inspect", "查看本关精英允许池与最近一波结果", OnMenuInspect);
 			ModMenuRegistry.RegisterItem("elite_waves.reload", "重新加载精英配置文件", OnMenuReload);
@@ -86,12 +86,12 @@ namespace EliteWaves
 		{
 			EliteWavesLog.Info("=== elite_waves 卸载 ===");
 			CleanupPending("MOD卸载");
-			ModEvents.LevelStarted -= OnLevelStarted;
-			ModEvents.WaveStarted -= OnWaveStarted;
-			ModEvents.ZombieAdded -= OnZombieAdded;
-			ModEvents.LevelWon -= OnLevelEnded;
-			ModEvents.LevelLost -= OnLevelEnded;
-			ModEvents.LevelLoaded -= OnLevelLoaded;
+			ModLevelEventApi.LevelStarted -= OnLevelStarted;
+			ModLevelEventApi.WaveStarted -= OnWaveStarted;
+			ModLevelEventApi.ZombieAdded -= OnZombieAdded;
+			ModLevelEventApi.LevelWon -= OnLevelEnded;
+			ModLevelEventApi.LevelLost -= OnLevelEnded;
+			ModLevelEventApi.LevelLoaded -= OnLevelLoaded;
 			EliteWavesApi.PreviewEliteResolver = null;
 			sBoard = null;
 			sEffective = EliteWavesEffective.Disabled;

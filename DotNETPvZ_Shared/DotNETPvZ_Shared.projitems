@@ -17,6 +17,11 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLoader.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHotReloader.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModEvents.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelEventApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelFlowApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelTraits.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelFeatureApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelFlowSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDrawApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModDisplayApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModRendering.cs" />

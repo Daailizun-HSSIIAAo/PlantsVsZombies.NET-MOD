@@ -1080,6 +1080,8 @@ namespace Lawn
             {
                 projectileType = ProjectileType.PROJECTILE_BUTTER;
             }
+            Lawn.Modding.ModLevelFlowContext fireCtx = Lawn.Modding.ModLevelEventApi.RaisePlant(this.mBoard, this, Lawn.Modding.ModLevelEventKind.PlantFired, (int)thePlantWeapon, projectileType);
+            if (fireCtx != null && fireCtx.Canceled) return;
             mApp.PlayFoley(FoleyType.FOLEY_THROW);
             if (mSeedType == SeedType.SEED_SNOWPEA || mSeedType == SeedType.SEED_WINTERMELON)
             {
@@ -1450,7 +1452,7 @@ namespace Lawn
             Lawn.Modding.ModContentRegistry.DispatchPlantDie(this);
             if (this.mBoard != null)
             {
-                Lawn.Modding.ModEvents.RaisePlantDied(this.mBoard, this);
+                Lawn.Modding.ModLevelEventApi.RaisePlant(this.mBoard, this, Lawn.Modding.ModLevelEventKind.PlantDied);
             }
             this.RemoveEffects();
             if (!Plant.IsFlying(this.mSeedType) && this.IsOnBoard())
@@ -1544,7 +1546,7 @@ namespace Lawn
                     }
 					this.mBoard.AddCoin(this.mX, this.mY, theCoinType, CoinMotion.COIN_MOTION_COIN);
 				}
-				int modBonusSun = Lawn.Modding.ModEvents.RaisePlantProducedSun(this.mBoard, this);
+				int modBonusSun = Lawn.Modding.ModLevelEventApi.RaisePlantProducedSun(this.mBoard, this);
 				for (int modSunIndex = 0; modSunIndex < modBonusSun; modSunIndex++)
 				{
 					this.mBoard.AddCoin(this.mX, this.mY, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_FROM_PLANT);
@@ -4576,6 +4578,8 @@ namespace Lawn
 
         public void StarFruitFire()
         {
+            Lawn.Modding.ModLevelFlowContext fireCtx = Lawn.Modding.ModLevelEventApi.RaisePlant(this.mBoard, this, Lawn.Modding.ModLevelEventKind.PlantFired, (int)PlantWeapon.WEAPON_PRIMARY, ProjectileType.PROJECTILE_STAR);
+            if (fireCtx != null && fireCtx.Canceled) return;
             this.mApp.PlayFoley(FoleyType.FOLEY_THROW);
             for (int i = 0; i < 5; i++)
             {

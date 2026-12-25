@@ -1248,7 +1248,9 @@ namespace Lawn
 		
 		public void StartLevel()
 		{
-			Lawn.Modding.ModEvents.RaiseLevelStarted(this);
+			Lawn.Modding.ModLevelEventApi.RaiseLevelStarted(this);
+			Lawn.Modding.ModLevelTraitsApi.ApplyStartTraits(this);
+			Lawn.Modding.ModLevelFeatureApi.StartLevel(this);
 			this.mCoinBankFadeCount = 0;
 			this.mLevelFadeCount = 1000;
 			this.mApp.mLastLevelStats.Reset();
@@ -1364,7 +1366,7 @@ namespace Lawn
 			{
 				this.mMushroomsUsed = true;
 			}
-			Lawn.Modding.ModEvents.RaisePlantAdded(this, plant);
+			Lawn.Modding.ModLevelEventApi.RaisePlant(this, plant, Lawn.Modding.ModLevelEventKind.PlantAdded);
 			if (Lawn.Modding.ModHooks.HasAddPlantPostfix)
 			{
 				if (hookArgs == null)
@@ -1417,7 +1419,7 @@ namespace Lawn
 			Projectile newProjectile = Projectile.GetNewProjectile();
 			newProjectile.ProjectileInitialize(theX, theY, aRenderOrder, theRow, projectileType);
 			this.mProjectiles.Add(newProjectile);
-			Lawn.Modding.ModEvents.RaiseProjectileAdded(this, newProjectile);
+			Lawn.Modding.ModLevelEventApi.RaiseProjectile(this, newProjectile, null, Lawn.Modding.ModLevelEventKind.ProjectileAdded);
 			if (Lawn.Modding.ModHooks.HasAddProjectilePostfix)
 			{
 				if (hookArgs == null)
@@ -1464,7 +1466,7 @@ namespace Lawn
 			Coin coin = new Coin();
 			coin.CoinInitialize(theX, theY, theCoinType, theCoinMotion);
 			this.mCoins.Add(coin);
-			Lawn.Modding.ModEvents.RaiseCoinAdded(this, coin);
+			Lawn.Modding.ModLevelEventApi.RaiseCoin(this, coin, Lawn.Modding.ModLevelEventKind.CoinAdded);
 			bool firstTime = this.mApp.IsFirstTimeAdventureMode();
 			if (firstTime && this.mLevel == 1)
 			{
@@ -1747,7 +1749,8 @@ namespace Lawn
 		{
 			// 空白草坪沙盒关卡（SuppressZombieWaves）：不发起任何自然波次，仅保留地图与调试预览实体。
 			if (Lawn.Modding.ModLevelRegistry.IsZombieWaveSpawningSuppressed(this)) { this.mZombieCountDown = 60000; return; }
-			Lawn.Modding.ModEvents.RaiseWaveStarted(this, this.mCurrentWave);
+			Lawn.Modding.ModLevelEventApi.RaiseWaveStarted(this, this.mCurrentWave);
+			Lawn.Modding.ModLevelFlowApi.FireWavePhase(this, this.mCurrentWave, Lawn.Modding.ModWavePhase.BeforeSpawn);
 			// 只有本方法内按 mZombiesInWave 发起的出怪视为“关卡开始已预先确定”；其他时间/来源的动态 ZombieAdded 标记为 false。
 			this.mModSpawningPredeterminedWave = true;
 			try
@@ -1808,6 +1811,8 @@ namespace Lawn
 			{
 				this.mModSpawningPredeterminedWave = false;
 			}
+			this.mModLastSpawnedWave = this.mCurrentWave;
+			Lawn.Modding.ModLevelFlowApi.FireWavePhase(this, this.mCurrentWave, Lawn.Modding.ModWavePhase.AfterSpawn);
 			if (this.mCurrentWave == this.mNumWaves - 1 && !this.mApp.IsContinuousChallenge())
 			{
 				this.mRiseFromGraveCounter = 210;
@@ -2126,7 +2131,7 @@ namespace Lawn
 			this.mLastToolY = y;
 			base.MouseMove(x, y);
 			this.mChallenge.MouseMove(x, y);
-			
+			Lawn.Modding.ModLevelFeatureApi.MouseMove(this, x, y);
 		}
 
 		
@@ -2166,6 +2171,12 @@ namespace Lawn
 			{
 				return;
 			}
+			bool? allowShovel = Lawn.Modding.ModLevelTraitsApi.AllowShovel(this);
+			if (allowShovel.HasValue && !allowShovel.Value && this.mCursorObject.mCursorType == CursorType.CURSOR_TYPE_SHOVEL)
+			{
+				this.ClearCursor();
+				return;
+			}
 			HitResult theHitResult;
 			this.MouseHitTest(x, y, out theHitResult, false);
 			if (this.mSeedBank.ConsumePageClick())
@@ -2173,6 +2184,10 @@ namespace Lawn
 				return;
 			}
 			if (this.mChallenge.MouseDown(x, y, theClickCount, theHitResult))
+			{
+				return;
+			}
+			if (Lawn.Modding.ModLevelFeatureApi.MouseDown(this, x, y, theClickCount, theHitResult))
 			{
 				return;
 			}
@@ -2357,6 +2372,10 @@ namespace Lawn
 					return;
 				}
 				if (this.mChallenge.MouseUp(this.mLastToolX, this.mLastToolY) && theClickCount > 0)
+				{
+					return;
+				}
+				if (theClickCount > 0 && Lawn.Modding.ModLevelFeatureApi.MouseUp(this, this.mLastToolX, this.mLastToolY))
 				{
 					return;
 				}
@@ -3353,10 +3372,12 @@ namespace Lawn
 			this.UpdateGridItems();
 			Lawn.Modding.ModWorldRuntime.Update(this);
 			this.UpdateFwoosh();
-			this.UpdateGame();
+			this.UpdateGameWithTraits();
 			this.UpdateFog();
 			if (!Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate()) this.mChallenge.Update();
 			this.UpdateLevelEndSequence();
+			Lawn.Modding.ModLevelFeatureApi.Update(this);
+			this.UpdateModFlow();
 			this.mPrevMouseX = this.mApp.mWidgetManager.mLastMouseX;
 			this.mPrevMouseY = this.mApp.mWidgetManager.mLastMouseY;
 		}
@@ -3568,7 +3589,7 @@ namespace Lawn
 			}
 			if (oldSun != this.mSunMoney)
 			{
-				Lawn.Modding.ModEvents.RaiseSunChanged(oldSun, this.mSunMoney);
+				Lawn.Modding.ModLevelEventApi.RaiseSunChanged(oldSun, this.mSunMoney);
 			}
 		}
 
@@ -3579,7 +3600,7 @@ namespace Lawn
 			{
 				int oldSun = this.mSunMoney;
 				this.mSunMoney -= theAmount;
-				Lawn.Modding.ModEvents.RaiseSunChanged(oldSun, this.mSunMoney);
+				Lawn.Modding.ModLevelEventApi.RaiseSunChanged(oldSun, this.mSunMoney);
 				return true;
 			}
 			this.mApp.PlaySample(Resources.SOUND_BUZZER);
@@ -3662,7 +3683,7 @@ namespace Lawn
 			{
 				if (this.mPlants[i].mDead)
 				{
-					Lawn.Modding.ModEvents.RaisePlantRemoved(this, this.mPlants[i]);
+					Lawn.Modding.ModLevelEventApi.RaisePlant(this, this.mPlants[i], Lawn.Modding.ModLevelEventKind.PlantRemoved);
 					this.mPlants[i].PrepareForReuse();
 					this.mPlants.RemoveAt(i);
 				}
@@ -3684,7 +3705,7 @@ namespace Lawn
 						List<Zombie> zombiesInRow2 = this.GetZombiesInRow(this.mZombies[j].mRow);
 						zombiesInRow2.Remove(this.mZombies[j]);
 					}
-					Lawn.Modding.ModEvents.RaiseZombieRemoved(this, this.mZombies[j]);
+					Lawn.Modding.ModLevelEventApi.RaiseZombie(this, this.mZombies[j], Lawn.Modding.ModLevelEventKind.ZombieRemoved);
 					this.mZombies[j].PrepareForReuse();
 					this.mZombies.RemoveAt(j);
 				}
@@ -3693,7 +3714,7 @@ namespace Lawn
 			{
 				if (this.mProjectiles[l].mDead)
 				{
-					Lawn.Modding.ModEvents.RaiseProjectileRemoved(this, this.mProjectiles[l]);
+					Lawn.Modding.ModLevelEventApi.RaiseProjectile(this, this.mProjectiles[l], null, Lawn.Modding.ModLevelEventKind.ProjectileRemoved);
 					this.mProjectiles[l].PrepareForReuse();
 					this.mProjectiles.RemoveAt(l);
 				}
@@ -3702,7 +3723,7 @@ namespace Lawn
 			{
 				if (this.mCoins[m].mDead)
 				{
-					Lawn.Modding.ModEvents.RaiseCoinRemoved(this, this.mCoins[m]);
+					Lawn.Modding.ModLevelEventApi.RaiseCoin(this, this.mCoins[m], Lawn.Modding.ModLevelEventKind.CoinRemoved);
 					this.mCoins.RemoveAt(m);
 				}
 			}
@@ -3980,7 +4001,7 @@ namespace Lawn
 					{
 						plant.Update();
 					}
-					Lawn.Modding.ModEvents.RaisePlantUpdated(this, plant);
+					Lawn.Modding.ModLevelEventApi.RaisePlant(this, plant, Lawn.Modding.ModLevelEventKind.PlantUpdated);
 				}
 			}
 			count = this.mZombies.Count;
@@ -3994,7 +4015,7 @@ namespace Lawn
 					{
 						zombie.Update();
 					}
-					Lawn.Modding.ModEvents.RaiseZombieUpdated(this, zombie);
+					Lawn.Modding.ModLevelEventApi.RaiseZombie(this, zombie, Lawn.Modding.ModLevelEventKind.ZombieUpdated);
 				}
 			}
 			count = this.mProjectiles.Count;
@@ -4004,7 +4025,7 @@ namespace Lawn
 				if (!projectile.mDead)
 				{
 					projectile.Update();
-					Lawn.Modding.ModEvents.RaiseProjectileUpdated(this, projectile);
+					Lawn.Modding.ModLevelEventApi.RaiseProjectile(this, projectile, null, Lawn.Modding.ModLevelEventKind.ProjectileUpdated);
 				}
 			}
 			Coin coin = null;
@@ -5037,6 +5058,8 @@ namespace Lawn
 			{
 				return;
 			}
+			bool? vanilla = Lawn.Modding.ModLevelTraitsApi.VanillaWinLose(this);
+			if (vanilla.HasValue && !vanilla.Value) return;
 			this.ClearAdvice(AdviceType.ADVICE_NONE);
 			this.ClearCursor();
 			if (this.mNextSurvivalStageCounter > 0)
@@ -5044,7 +5067,7 @@ namespace Lawn
 				this.mNextSurvivalStageCounter = 0;
 			}
 			this.mApp.mBoardResult = BoardResult.BOARDRESULT_LOST;
-			Lawn.Modding.ModEvents.RaiseLevelLost(this);
+			Lawn.Modding.ModLevelEventApi.RaiseLevelLost(this);
 			int count = this.mZombies.Count;
 			for (int i = 0; i < count; i++)
 			{
@@ -5373,6 +5396,8 @@ namespace Lawn
 		
 		public void UpdateSunSpawning()
 		{
+			bool? allowSun = Lawn.Modding.ModLevelTraitsApi.AllowNaturalSun(this);
+			if (allowSun.HasValue && !allowSun.Value) return;
 			if (this.StageIsNight())
 			{
 				return;
@@ -6260,7 +6285,7 @@ namespace Lawn
 				newZombie3.ZombieInitialize(theRow, ZombieType.ZOMBIE_BOBSLED, false, newZombie, theFromWave);
 				newZombie4.ZombieInitialize(theRow, ZombieType.ZOMBIE_BOBSLED, false, newZombie, theFromWave);
 			}
-			Lawn.Modding.ModEvents.RaiseZombieAdded(this, newZombie);
+			Lawn.Modding.ModLevelEventApi.RaiseZombie(this, newZombie, Lawn.Modding.ModLevelEventKind.ZombieAdded);
 			return newZombie;
 		}
 
@@ -6286,7 +6311,7 @@ namespace Lawn
 			this.AddToZombieList(newZombie);
 			Lawn.Modding.ModContentRegistry.ApplyZombieArchetype(newZombie, theArchetypeId);
 			newZombie.mModFromInitialWavePlan = this.mModSpawningPredeterminedWave;
-			Lawn.Modding.ModEvents.RaiseZombieAdded(this, newZombie);
+			Lawn.Modding.ModLevelEventApi.RaiseZombie(this, newZombie, Lawn.Modding.ModLevelEventKind.ZombieAdded);
 			return newZombie;
 		}
 
@@ -7472,6 +7497,42 @@ namespace Lawn
 		}
 
 		
+		private static readonly System.Collections.Generic.Dictionary<Board, float> sModSpeedAccum = new System.Collections.Generic.Dictionary<Board, float>();
+
+		/// <summary>按 ModLevelTraits.GameSpeed 调节 UpdateGame 频率（0.25~4 倍，不影响 UI 与输入）。</summary>
+		private void UpdateGameWithTraits()
+		{
+			float? speed = Lawn.Modding.ModLevelTraitsApi.GameSpeed(this);
+			if (!speed.HasValue || Math.Abs(speed.Value - 1f) < 0.001f)
+			{
+				lock (sModSpeedAccum) sModSpeedAccum.Remove(this);
+				this.UpdateGame();
+				return;
+			}
+			float s = Math.Max(0.25f, Math.Min(4f, speed.Value));
+			float acc;
+			lock (sModSpeedAccum) { if (!sModSpeedAccum.TryGetValue(this, out acc)) acc = 0f; acc += s; if (acc > 8f) acc = 8f; sModSpeedAccum[this] = acc; }
+			int steps = (int)acc;
+			lock (sModSpeedAccum) sModSpeedAccum[this] = acc - steps;
+			if (steps > 4) steps = 4;
+			for (int i = 0; i < steps; i++) this.UpdateGame();
+		}
+
+		/// <summary>波次清空检测、自定义胜负条件与特性胜负判定。</summary>
+		internal void UpdateModFlow()
+		{
+			if (this.mApp == null || this.mApp.mGameScene != GameScenes.SCENE_PLAYING) return;
+			int wave = this.mModLastSpawnedWave;
+			if (wave >= 0 && wave > this.mModLastClearedWave && this.mZombies.Count == 0)
+			{
+				this.mModLastClearedWave = wave;
+				Lawn.Modding.ModLevelEventApi.RaiseWaveCleared(this, wave);
+				Lawn.Modding.ModLevelFlowApi.FireWavePhase(this, wave, Lawn.Modding.ModWavePhase.Cleared);
+			}
+			Lawn.Modding.ModLevelTraitsApi.CheckCustomConditions(this);
+			Lawn.Modding.ModLevelFeatureApi.CheckWinLose(this);
+		}
+
 		public void UpdateGame()
 		{
 			this.UpdateGameObjects();
@@ -9481,6 +9542,8 @@ namespace Lawn
 		
 		public void InitLawnMowers()
 		{
+			bool? allowMowers = Lawn.Modding.ModLevelTraitsApi.AllowLawnMowers(this);
+			if (allowMowers.HasValue && !allowMowers.Value) return;
 			for (int i = 0; i < Constants.MAX_GRIDSIZEY; i++)
 			{
 				bool flag = (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_RESODDED && i <= 4) || ((this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()) && this.mLevel == 35) || (this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED_TWIST && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN && this.mApp.mGameMode != GameMode.GAMEMODE_TREE_OF_WISDOM && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_LAST_STAND && !this.mApp.IsScaryPotterLevel() && !this.mApp.IsSquirrelLevel() && !this.mApp.IsIZombieLevel() && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_ZOMBIQUARIUM && (!this.StageHasRoof() || this.mApp.mPlayerInfo.mPurchases[23] != 0) && this.mPlantRow[i] != PlantRowType.PLANTROW_DIRT);
@@ -10796,7 +10859,7 @@ namespace Lawn
 			Lawn.Modding.ModWaveApi.RestoreCustomPlanFromBoard(this);
 			Lawn.Modding.ModWaveApi.RestoreSpawnOverrideFlags(this);
 			Lawn.Modding.ModSavePersistence.EnsureEntityNextIdAbove(this);
-			Lawn.Modding.ModEvents.RaiseLevelLoaded(this);
+			Lawn.Modding.ModLevelEventApi.RaiseLevelLoaded(this);
 			this.doAddGraveStones = true;
 			this.mApp.mSoundManager.StopAllSounds();
 			return true;
@@ -11013,6 +11076,10 @@ namespace Lawn
 		internal List<Lawn.Modding.ModCoin> mModCoins = new List<Lawn.Modding.ModCoin>();
 		/// <summary>瞬态标记：本帧是否正处于 SpawnZombieWave 按初始 mZombiesInWave 发起出怪；不存档。</summary>
 		internal bool mModSpawningPredeterminedWave;
+		/// <summary>已通过 AfterSpawn 的最近波号（-1=尚未刷怪），用于 WaveCleared 检测。</summary>
+		internal int mModLastSpawnedWave = -1;
+		/// <summary>已触发 WaveCleared 的最近波号（-1=尚未清空）。</summary>
+		internal int mModLastClearedWave = -1;
 		/// <summary>每波规划时实际用于随机出怪的僵尸点数预算（-1=未记录，旧存档按 ComputeWaveZombiePoints 懒重算）。</summary>
 		internal int[] mWaveZombiePoints;
 

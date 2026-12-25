@@ -79,7 +79,7 @@ namespace Lawn.Modding
 			int now = Math.Max(0, Math.Min(99990, theSun));
 			if (old == now) return;
 			b.mSunMoney = now;
-			ModEvents.RaiseSunChanged(old, now);
+			ModLevelEventApi.RaiseSunChanged(old, now);
 		}
 
 		/// <summary>一键完成当前关卡：标记棋盘完成，随后由原版 CheckForGameEnd 走正常结算/奖励流程。</summary>

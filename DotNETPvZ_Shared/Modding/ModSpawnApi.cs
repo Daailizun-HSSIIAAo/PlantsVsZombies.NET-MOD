@@ -1,6 +1,6 @@
 // ============================================================================
 // P1-14 出怪注入点：Board.AddZombieInRow 创建僵尸前派发，可修改类型/行/来源波次或取消。
-// 观察/精英化既有实例可在创建后通过 ModEvents.ZombieAdded + ApplyZombieArchetype 完成。
+// 观察/精英化既有实例可在创建后通过 ModLevelEventApi.ZombieAdded + ApplyZombieArchetype 完成。
 // ============================================================================
 using System;
 using System.Collections.Generic;

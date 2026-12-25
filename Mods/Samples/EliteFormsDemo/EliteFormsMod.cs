@@ -250,10 +250,10 @@ namespace EliteForms
 			});
 			ModContentRegistry.SetFormTintEnabled(tintItem.BoolValue);
 
-			ModEvents.LevelStarted += OnLevelStarted;
-			ModEvents.LevelWon += OnLevelEnded;
-			ModEvents.LevelLost += OnLevelEnded;
-			ModEvents.PlantFormChanged += OnFormChanged;
+			ModLevelEventApi.LevelStarted += OnLevelStarted;
+			ModLevelEventApi.LevelWon += OnLevelEnded;
+			ModLevelEventApi.LevelLost += OnLevelEnded;
+			ModLevelEventApi.PlantFormChanged += OnFormChanged;
 
 			ModMenuRegistry.RegisterItem("elite_forms.spawn_spore", "召唤3点精英孢子怪", delegate
 			{

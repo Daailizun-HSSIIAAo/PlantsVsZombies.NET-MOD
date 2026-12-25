@@ -69,48 +69,54 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 3. `[HarmonyPatch]` + `[HarmonyPrefix]/[HarmonyPostfix]/[HarmonyTranspiler]` 声明注入点；目标方法可用静态 `TargetMethod()` 提供。
 4. 产物 dll + mod.json 放入 `<游戏目录>\Mods\<id>\`。
 
-## 事件系统（Lawn.Modding.ModEvents）
+## 事件系统（全局 / 局内分离）
 
-不打补丁的 MOD 可以通过游戏侧事件总线参与游戏循环。所有事件在 `Lawn.Modding.ModEvents` 上以 C# event 暴露，**逐个订阅者异常隔离**（异常计数写入 `mods_log.txt`，不影响其它订阅者与其它 MOD）；无订阅者时零开销。
+事件总线按作用域拆成两套，职责互不重叠；均**逐个订阅者异常隔离**（异常计数写入 `mods_log.txt`，不影响其它订阅者与其它 MOD），无订阅者时零开销，卸载/热重载按 Owner 自动退订。
+
+### 全局事件：`Lawn.Modding.ModEvents`
 
 | 事件 | 参数 | 触发点 |
 |---|---|---|
 | `UpdateFrame` | `FrameCount` | 每逻辑帧（加载屏期间不触发） |
 | `KeyPressed` | `KeyCode`(int)、`Handled` | 按键按下；PC 主循环键名轮询经 `ModKeyMap` 映射。订阅者置 `Handled=true` 可消费该键 |
-| `SunChanged` | `OldSun`/`NewSun` | 阳光增减（AddSunMoney/TakeSunMoney） |
 | `UIDraw` | `Graphics`(object)、`GameTime` | 每帧 Widget 绘制之后、EndFrame 之前（覆盖层绘制窗口） |
 | `ModsLoaded` | `Mods`(ModInfo 只读列表) | 全部 MOD 加载流程结束（含早退路径） |
 | `ModUnloading` | `Mod`(旧 ModInfo) | 热重载：旧版本即将卸载（旧程序集仍可执行清理入口） |
 | `ModReloaded` | `Mod`、`Success`、`Error` | 热重载完成（成功或失败） |
-| `LevelStarted` | `Board`、`Level` | `Board.StartLevel` 入口 |
-| `LevelLoaded` | `Board`、`Level` | 读档完成 |
-| `WaveStarted` | `Board`、`Level`(=当前波次) | `Board.SpawnZombieWave` 入口 |
-| `LevelWon` | `Board`、`Level` | 关卡胜利结算（冒险/挑战奖励路径） |
-| `LevelLost` | `Board`、`Level` | 关卡失败（僵尸进屋，`ZombiesWon`） |
-| `PlantAdded` | `Board`、`Plant`、`SeedType`、`Row`、`Col` | `Board.AddPlant` 末尾 |
-| `PlantDied` | 同上 | `Plant.Die` 标记 `mDead` 后 |
-| `PlantRemoved` | 同上 | `ProcessDeleteQueue` 移除并回收植物对象前 |
-| `PlantUpdated` | 同上（位置/状态为更新后实时值） | `Board.UpdateGameObjects` 中每株存活植物 `Update()` 之后 |
+
+### 局内事件：`Lawn.Modding.ModLevelEventApi`
+
+支持强类型 C# event（`ModLevelEventApi.ZombieDied += ...`）与按关卡键过滤的 `On(levelKey, kind, ctx => ...)`（`levelKey` 可用 `ModLevelSpawnApi.AdventureLevelKey/GameModeKey` 或自定义地图 Id，`"*"` 表示全部关卡，按 `priority` 排序）。
+上下文 `ModLevelFlowContext` 提供 `SpawnZombie / PlacePlant / GiveSun / ShowAdvice / Win / Lose` 动作；`PlantFired`、`ZombieDamaged`、`LawnMowerTriggered`、`CoinCollected` 支持 `Canceled=true` 取消原版行为（其中 `ZombieDamaged` 可改写 `IntA` 伤害与 `Flags` 伤害标志）。
+
+| 事件 | 参数 | 触发点 |
+|---|---|---|
+| `LevelStarted` / `LevelLoaded` | `Board`、`Level` | `Board.StartLevel` 入口 / 读档完成 |
+| `WaveStarted` / `WaveCleared` | `Board`、`Level`(=当前波次) | `Board.SpawnZombieWave` 入口 / 本波僵尸清空 |
+| `LevelWon` / `LevelLost` | `Board`、`Level` | 关卡胜利结算 / 失败（`ZombiesWon`） |
+| `SunChanged` | `OldSun`/`NewSun` | 阳光增减（AddSunMoney/TakeSunMoney） |
+| `PlantAdded` / `PlantDied` / `PlantRemoved` / `PlantUpdated` | `Board`、`Plant`、`SeedType`、`Row`、`Col` | 种植 / 死亡 / 回收前 / 每帧更新后 |
+| `PlantFired` | 同上 + `Weapon`、`ProjectileType` | 植物发射子弹前（可取消） |
 | `PlantFormChanged` | `Plant`、旧/新形态序号、名称、机制说明 | 植物形态切换后 |
 | `PlantProducedSun` | 植物事件参数 + `BonusSunDrops` | 植物产出阳光后（可控制额外掉落阳光数） |
-| `ZombieAdded` | `Board`、`Zombie`、`ZombieType`、`Row` | `Board.AddZombieInRow` 末尾 |
-| `ZombieDamaged` | 同上 + `Damage`、`DamageFlags` | `Zombie.TakeDamage` 结束（请求伤害值） |
-| `ZombieDied` | `Board`、`Zombie`、`ZombieType`、`Row` | `Zombie.DieNoLoot` 标记 `mDead` 后 |
-| `ZombieRemoved` | 同上 | `ProcessDeleteQueue` 移除并回收僵尸对象前 |
-| `ZombieUpdated` | 同上 | `Board.UpdateGameObjects` 中每个存活僵尸 `Update()` 之后 |
-| `ProjectileAdded` | `Board`、`Projectile`、`ProjectileType`、`Row` | `Board.AddProjectile` 末尾 |
-| `ProjectileHit` | 同上 + `TargetZombie`（可空） | `Projectile.DoImpact` 伤害结算后、`Die()` 前 |
-| `ProjectileRemoved` | `Board`、`Projectile`、`ProjectileType`、`Row` | `ProcessDeleteQueue` 移除并回收子弹前 |
-| `ProjectileUpdated` | 同上 | `Board.UpdateGameObjects` 中每个存活子弹 `Update()` 之后 |
-| `CoinAdded` | `Board`、`Coin`、`CoinType`、`CoinMotion` | `Board.AddCoin` 末尾（含向日葵产阳光与天上阳光） |
-| `CoinRemoved` | 同上 | `ProcessDeleteQueue` 移除金币/阳光前 |
+| `ZombieAdded` / `ZombieDied` / `ZombieRemoved` / `ZombieUpdated` | `Board`、`Zombie`、`ZombieType`、`Row` | 刷出 / 死亡 / 回收前 / 每帧更新后 |
+| `ZombieDamaged` | 同上 + `Damage`、`DamageFlags` | `Zombie.TakeDamage` 入口（可改伤害/取消） |
+| `ProjectileAdded` / `ProjectileHit` / `ProjectileRemoved` / `ProjectileUpdated` | `Board`、`Projectile`、`ProjectileType`、`Row`、`FromZombie` | 发射 / 命中 / 回收前 / 每帧更新后 |
+| `CoinAdded` / `CoinCollected` / `CoinRemoved` | `Board`、`Coin`、`CoinType`、`CoinMotion` | 金币产生 / 拾取计分前（可取消） / 回收前 |
+| `LawnMowerTriggered` | `Board`、`Level`(`IntA`=行号) | 割草机触发前（可取消） |
+
+### 关卡流程编排
+
+- `ModLevelFlowApi.OnWave(levelKey, wave, phase, action)` / `OnEveryWave(...)`：按 `BeforeSpawn / AfterSpawn / Cleared` 阶段编排逐波事件。
+- `ModLevelTraitsApi.SetTraits(levelKey, ModLevelTraits)`：一次声明关卡总体特性（自然阳光、割草机、选卡、出怪、铲子、原版胜负、速度倍率、开局阳光、`survive/kill/waves` 自定义胜利与 `time/plant` 自定义失败）。
+- `ModLevelFeatureApi.Register(levelKey, IModLevelFeature)`：仿原版 `Challenge` 的自定义玩法钩子（`OnLevelStart / Update / Draw / MouseDown`（返回 `true` 拦截原版输入）/ `OnEvent / CheckWin / CheckLose`），可直接实现“锤僵尸”等新特性，无需改 `GameMode` 枚举。`ModLevelFeatureBase` / `ModLevelFeatureCallbacks` 提供便捷实现。
 
 实体类型（`Lawn.Board`/`Plant`/`Zombie`/`Projectile`/`Coin`）在游戏程序集内是 `internal`，
 因此事件参数里的实体引用以 `object` 暴露（与 `ModDrawEventArgs.Graphics` 同一约定）；枚举与坐标
 在派发时已快照为 `int`/`uint`，回调里可直接安全使用。需要读写实体字段时请用反射
-（参考 `ModSceneApi` / `ModVanillaObjectApi`，或 `Mods\Official\API\addAll\` 与示例 MOD）。所有事件共用同一 `SafeInvoke`：逐个订阅者
-独立 try/catch，异常只计入 `ModEvents.IsolatedExceptionCount` 并写入 `mods_log.txt`，
-后续订阅者与游戏主循环不受影响；无订阅者时仅一次判空。`ModEvents.HasSubscribers` 可廉价判断。
+（参考 `ModSceneApi` / `ModVanillaObjectApi`，或 `Mods\Official\API\addAll\` 与示例 MOD）。
+异常隔离计数分别位于 `ModEvents.IsolatedExceptionCount`、`ModLevelEventApi.IsolatedExceptionCount`、
+`ModLevelFlowApi.IsolatedExceptionCount` 与 `ModLevelFeatureApi.IsolatedExceptionCount`。
 
 > 每个实体每 tick 的 `*Updated` 事件在无订阅者时调用开销仅一次判空；若 MOD 订阅了它们，
 > 请保持回调轻量（不要做文件 IO 或反射查找），重活放到 `UpdateFrame` 或节流处理。

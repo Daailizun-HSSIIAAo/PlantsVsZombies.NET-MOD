@@ -2570,7 +2570,7 @@ namespace Lawn
 			}
 			this.mBoard.mLevelAwardSpawned = true;
 			this.mApp.mBoardResult = BoardResult.BOARDRESULT_WON;
-			Lawn.Modding.ModEvents.RaiseLevelWon(this.mBoard);
+			Lawn.Modding.ModLevelEventApi.RaiseLevelWon(this.mBoard);
 			this.mApp.PlayFoley(FoleyType.FOLEY_SPAWN_SUN);
 			this.mBoard.AddCoin((int)num, (int)num2, theCoinType, CoinMotion.COIN_MOTION_COIN);
 			this.mApp.AddTodParticle(400f, 300f, 400000, ParticleEffect.PARTICLE_SCREEN_FLASH);

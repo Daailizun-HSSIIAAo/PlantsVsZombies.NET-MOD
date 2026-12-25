@@ -317,11 +317,9 @@ namespace Lawn.Modding
 		public ModZombieTakeDamageCallback TakeDamageCallback;
 	}
 
-	/// <summary>植物形态切换事件参数。</summary>
-	public class ModPlantFormChangedEventArgs : EventArgs
+	/// <summary>植物形态切换事件参数（局内事件，经 ModLevelEventApi.PlantFormChanged 派发）。</summary>
+	public class ModPlantFormChangedEventArgs : ModPlantEventArgs
 	{
-		public object Plant;
-		public int SeedType;
 		public int OldFormIndex;
 		public int NewFormIndex;
 		public string FormName;
@@ -1311,7 +1309,7 @@ namespace Lawn.Modding
 			}
 			if (playSound) p.mApp.PlaySample(Resources.SOUND_TAP);
 			Console.WriteLine("[mod_forms] SetForm " + p.mSeedType + " (" + p.mPlantCol + "," + p.mRow + ") 形态 " + oldIndex + " -> " + theIndex + " 「" + target.Name + "」");
-			ModEvents.RaisePlantFormChanged(p.mBoard, p, oldIndex, theIndex, target.Name, target.Mechanic);
+			ModLevelEventApi.RaisePlantFormChanged(p.mBoard, p, oldIndex, theIndex, target.Name, target.Mechanic);
 			return true;
 		}
 
@@ -1917,7 +1915,7 @@ internal static bool TickPlant(Plant thePlant)
 			if (thePlaySound && thePlant.mApp != null) thePlant.mApp.PlaySample(Resources.SOUND_TAP);
 			string trigger = string.IsNullOrEmpty(theTriggerId) ? "custom" : theTriggerId;
 			Console.WriteLine("[mod_forms] " + thePlant.mSeedType + " (" + thePlant.mPlantCol + "," + thePlant.mRow + ") 形态 " + oldIndex + " -> " + theNewIndex + " 「" + target.Name + "」 trigger=" + trigger + (string.IsNullOrEmpty(target.Mechanic) ? string.Empty : " [" + target.Mechanic + "]"));
-			ModEvents.RaisePlantFormChanged(thePlant.mBoard, thePlant, oldIndex, theNewIndex, target.Name, target.Mechanic);
+			ModLevelEventApi.RaisePlantFormChanged(thePlant.mBoard, thePlant, oldIndex, theNewIndex, target.Name, target.Mechanic);
 			return ModPlantFormSwitchOutcome.Success;
 		}
 

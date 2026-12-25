@@ -47,7 +47,7 @@ namespace ArtFxDemo
 				MinDurationMs = 400, MaxDurationMs = 800, MinParticles = 6, MaxParticles = 12,
 				MinSpeed = 25, MaxSpeed = 75, Gravity = 25f
 			});
-			ModEvents.LevelStarted += OnLevelStarted;
+			ModLevelEventApi.LevelStarted += OnLevelStarted;
 			ModEvents.UIDraw += OnUIDraw;
 		}
 

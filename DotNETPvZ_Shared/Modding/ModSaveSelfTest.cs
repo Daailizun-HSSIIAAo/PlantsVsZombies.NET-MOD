@@ -183,9 +183,9 @@ namespace Lawn.Modding
 				// ---------- 7) LevelLoaded 事件 ----------
 				Board seenBoard = null; int hits = 0;
 				EventHandler<ModBoardEventArgs> handler = delegate(object sender, ModBoardEventArgs e) { seenBoard = e.Board as Board; hits++; };
-				ModEvents.LevelLoaded += handler;
-				ModEvents.RaiseLevelLoaded(restored);
-				ModEvents.LevelLoaded -= handler;
+				ModLevelEventApi.LevelLoaded += handler;
+				ModLevelEventApi.RaiseLevelLoaded(restored);
+				ModLevelEventApi.LevelLoaded -= handler;
 				check("LevelLoaded event raised with restored board", hits == 1 && object.ReferenceEquals(seenBoard, restored));
 			}
 			catch (Exception ex)

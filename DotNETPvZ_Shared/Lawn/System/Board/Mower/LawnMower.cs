@@ -121,6 +121,8 @@ namespace Lawn
 			{
 				return;
 			}
+			Lawn.Modding.ModLevelFlowContext mowerCtx = Lawn.Modding.ModLevelEventApi.RaiseLawnMowerTriggered(this.mBoard, this.mRow);
+			if (mowerCtx != null && mowerCtx.Canceled) return;
 			Reanimation reanimation = this.mApp.ReanimationGet(this.mReanimID);
 			if (this.mMowerType == LawnMowerType.LAWNMOWER_POOL)
 			{

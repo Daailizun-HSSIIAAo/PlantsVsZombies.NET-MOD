@@ -102,9 +102,9 @@ namespace HeadTuner
 				SuppressZombieWaves = true, ForceFrontLawn = true, SkipSeedSelection = true
 			});
 			ModMenuRegistry.RegisterItem("head_tuner.open", "动画部件可视化调节器（进入空白草坪）", OnMenuOpen, ModMenuScope.Menu);
-			ModEvents.LevelStarted += OnLevelStarted;
-			ModEvents.LevelWon += OnLevelEnded;
-			ModEvents.LevelLost += OnLevelEnded;
+			ModLevelEventApi.LevelStarted += OnLevelStarted;
+			ModLevelEventApi.LevelWon += OnLevelEnded;
+			ModLevelEventApi.LevelLost += OnLevelEnded;
 			ModEvents.UpdateFrame += OnFrame;
 			Log("head_tuner loaded font=" + (sFontId ?? "<default>"));
 		}
@@ -112,9 +112,9 @@ namespace HeadTuner
 		public static void OnModUnloading(ModInfo theInfo)
 		{
 			if (!sLoaded) return;
-			ModEvents.LevelStarted -= OnLevelStarted;
-			ModEvents.LevelWon -= OnLevelEnded;
-			ModEvents.LevelLost -= OnLevelEnded;
+			ModLevelEventApi.LevelStarted -= OnLevelStarted;
+			ModLevelEventApi.LevelWon -= OnLevelEnded;
+			ModLevelEventApi.LevelLost -= OnLevelEnded;
 			ModEvents.UpdateFrame -= OnFrame;
 			CloseTuner();
 			sLoaded = false;

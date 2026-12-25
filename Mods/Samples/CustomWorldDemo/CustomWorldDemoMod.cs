@@ -55,7 +55,7 @@ namespace CustomWorldDemo
 					OnReady = delegate(object board) { BuildWorld(board); }
 				});
 				ModMenuRegistry.RegisterItem("custom_world_demo.open", "自定义空白世界演示（属性/场景物品/金币）", delegate { ModLevelRegistry.LaunchCustomLevel(LevelId); }, ModMenuScope.Menu);
-				ModEvents.LevelStarted += OnLevelStarted; ModEvents.LevelWon += OnLevelEnded; ModEvents.LevelLost += OnLevelEnded;
+				ModLevelEventApi.LevelStarted += OnLevelStarted; ModLevelEventApi.LevelWon += OnLevelEnded; ModLevelEventApi.LevelLost += OnLevelEnded;
 				Log("示例自检: PASS (空白关卡/格子属性/场景物品/金币已注册)");
 			}
 			catch (Exception ex) { Log("初始化失败: " + ex); }
@@ -64,7 +64,7 @@ namespace CustomWorldDemo
 		public static void OnModUnloading(ModInfo theInfo)
 		{
 			if (!sLoaded) return;
-			ModEvents.LevelStarted -= OnLevelStarted; ModEvents.LevelWon -= OnLevelEnded; ModEvents.LevelLost -= OnLevelEnded;
+			ModLevelEventApi.LevelStarted -= OnLevelStarted; ModLevelEventApi.LevelWon -= OnLevelEnded; ModLevelEventApi.LevelLost -= OnLevelEnded;
 			sLoaded = false; sBoard = null;
 		}
 

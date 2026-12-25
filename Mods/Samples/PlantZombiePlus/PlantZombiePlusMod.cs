@@ -211,10 +211,10 @@ namespace PlantZombiePlus
 				});
 
 				// ---------- 7) MOD 菜单演示入口 ----------
-				ModEvents.LevelStarted += OnLevelStarted;
-				ModEvents.LevelLoaded += OnLevelStarted;
-				ModEvents.LevelWon += OnLevelEnded;
-				ModEvents.LevelLost += OnLevelEnded;
+				ModLevelEventApi.LevelStarted += OnLevelStarted;
+				ModLevelEventApi.LevelLoaded += OnLevelStarted;
+				ModLevelEventApi.LevelWon += OnLevelEnded;
+				ModLevelEventApi.LevelLost += OnLevelEnded;
 				ModMenuRegistry.RegisterItem("plant_zombie_plus.launch_plant_zombies_3", "进入小游戏：植物僵尸3", delegate { ModLevelRegistry.LaunchCustomLevel(MiniGame3LevelId); }, ModMenuScope.Menu);
 				RegisterSpawnItem("new.snow_pea", "召唤：寒冰射手僵尸");
 				RegisterSpawnItem("new.repeater", "召唤：双发射手僵尸");

@@ -411,6 +411,8 @@ namespace Lawn.Modding
 		internal static bool IsZombieWaveSpawningSuppressed(Board theBoard)
 		{
 			if (theBoard == null) return false;
+			bool? traitSuppress = ModLevelTraitsApi.SuppressZombieWaves(theBoard);
+			if (traitSuppress.HasValue) return traitSuppress.Value;
 			string id = CurrentLevelId;
 			if (string.IsNullOrWhiteSpace(id)) return false;
 			lock (sLock)
@@ -446,6 +448,8 @@ namespace Lawn.Modding
 
 		internal static bool IsCurrentLevelSkipSeedSelection()
 		{
+			bool? allow = ModLevelTraitsApi.AllowSeedSelection(ModDebugApi.CurrentBoard as Board);
+			if (allow.HasValue) return !allow.Value;
 			return IsCurrentLevelFlagSet(lv => lv.SkipSeedSelection || lv.BlankTemplate);
 		}
 
@@ -896,7 +900,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>由 ModEvents.RaiseLevelWon 调用：自定义冒险关卡首次通关记录进度并发放奖励植物。</summary>
+		/// <summary>由 ModLevelEventApi.RaiseLevelWon 调用：自定义冒险关卡首次通关记录进度并发放奖励植物。</summary>
 		internal static void HandleLevelWon(Lawn.Board theBoard)
 		{
 			ModLevelDefinition def = sActiveDef;
