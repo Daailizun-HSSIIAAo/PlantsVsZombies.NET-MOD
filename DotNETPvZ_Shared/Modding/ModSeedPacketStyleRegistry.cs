@@ -935,6 +935,30 @@ namespace Lawn.Modding
 			return true;
 		}
 
+		// 原版投手类植物（卷心菜/玉米/西瓜/冰西瓜）的缓存头像偏右下，右下角阳光弧形边框会压住脸。
+		// 以 81×53 原生卡面为基准把 avatar 左移 10px；实际卡槽缩放时等比换算，并限制不超过卡槽宽度的 1/5。
+		private const float CatapultAvatarShiftBase = 10f;
+
+		/// <summary>投手类卡种（含模仿者）的头像左移像素数；其余卡种为 0。</summary>
+		internal static int GetAvatarShiftX(ModSeedPacketContext ctx, int theWidth, int theTileWidth)
+		{
+			if (ctx == null) return 0;
+			SeedType visual = ctx.VisualSeedType;
+			bool isCatapult = visual == SeedType.SEED_CABBAGEPULT || visual == SeedType.SEED_KERNELPULT
+				|| visual == SeedType.SEED_MELONPULT || visual == SeedType.SEED_WINTERMELON;
+			if (!isCatapult && ctx.PacketType == SeedType.SEED_IMITATER)
+			{
+				SeedType origin = ctx.ImitaterType;
+				isCatapult = origin == SeedType.SEED_CABBAGEPULT || origin == SeedType.SEED_KERNELPULT
+					|| origin == SeedType.SEED_MELONPULT || origin == SeedType.SEED_WINTERMELON;
+			}
+			if (!isCatapult) return 0;
+			int width = Math.Max(1, theWidth);
+			int tileW = Math.Max(1, theTileWidth);
+			int shift = (int)Math.Round(CatapultAvatarShiftBase * width / tileW);
+			return Math.Max(0, Math.Min(shift, width / 5));
+		}
+
 		// Draws the cached plant avatar over the replacement background. The native seed cel
 		// contains both border/background and avatar, so replacing only the cel would lose the
 		// avatar. The cache image is the game's own small plant artwork and includes alpha.
@@ -949,7 +973,7 @@ namespace Lawn.Modding
 			float scale = plan.Scale > 0f ? plan.Scale : 1f;
 			int drawW = Math.Max(1, (int)Math.Round((float)image.mWidth * scale * theWidth / tileW));
 			int drawH = Math.Max(1, (int)Math.Round((float)image.mHeight * scale * theHeight / tileH));
-			int drawX = theLeft + (theWidth - drawW) / 2;
+			int drawX = theLeft + (theWidth - drawW) / 2 - GetAvatarShiftX(ctx, theWidth, tileW);
 			int drawY;
 			if (scale > 1f)
 			{

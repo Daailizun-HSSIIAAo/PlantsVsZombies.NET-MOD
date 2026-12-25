@@ -267,6 +267,26 @@ namespace Lawn.Modding
 					Expect(removed >= 4 && !wild.IsActive && !sunflower.IsActive && !wallnutOnly.IsActive && !snapshot.IsActive && !secondReplacement.IsActive && ModSeedPacketStyleRegistry.GetStyles().Length == 3 && ModSeedPacketStyleRegistry.ResolveStyle(pea) != null && ModSeedPacketStyleRegistry.ResolveStyle(pea).OwnerId == ModOfficialSeedPacketStyles.OfficialOwner && ModSeedPacketStyleRegistry.ResolveStyle(sun).Id == ModOfficialSeedPacketStyles.GoldStyleId && ModSeedPacketStyleRegistry.ResolveStyle(upgraded).Id == ModOfficialSeedPacketStyles.PurpleStyleId && ModSeedPacketStyleRegistry.ResolveStyle(imitaterPea).Id == ModOfficialSeedPacketStyles.BlueStyleId && ModSeedPacketStyleRegistry.ResolveStyle(explodeNut).Id == ModOfficialSeedPacketStyles.BlueStyleId && ModSeedPacketStyleRegistry.ResolveStyle(imitaterExplode).Id == ModOfficialSeedPacketStyles.BlueStyleId && ModSeedPacketStyleRegistry.ResolveStyle(imitater).Id == ModOfficialSeedPacketStyles.GoldStyleId, "S28 UnregisterByOwner removes MOD styles; official blue/gold fallback remains including Imitater and special seeds, purple uses official violet");
 					Expect(ModSeedPacketStyleRegistry.UnregisterByOwner(Owner) == 0 && !ModSeedPacketStyleRegistry.Unregister("wild"), "S29 repeated/missing unregister is a harmless no-op");
 					Expect(ModSeedPacketStyleRegistry.UnregisterByOwner(ModOfficialSeedPacketStyles.OfficialOwner) == 0 && ModSeedPacketStyleRegistry.Unregister(ModOfficialSeedPacketStyles.BlueStyleId) == false && ModSeedPacketStyleRegistry.GetStyles().Length == 3, "S30 official styles are protected from MOD cleanup/unregister");
+
+					// ---- 6) 投手类卡槽头像左移（避开右下角阳光弧形边框） ----
+					int[] catapults = new int[] { (int)SeedType.SEED_CABBAGEPULT, (int)SeedType.SEED_KERNELPULT, (int)SeedType.SEED_MELONPULT, (int)SeedType.SEED_WINTERMELON };
+					bool allCatapultsShifted = true;
+					for (int i = 0; i < catapults.Length; i++)
+					{
+						SeedType s = (SeedType)catapults[i];
+						ModSeedPacketContext c = ModSeedPacketStyleRegistry.CreateContext(s, s, SeedType.SEED_NONE, 0f, 255, true, true);
+						if (ModSeedPacketStyleRegistry.GetAvatarShiftX(c, 81, 81) != 10) allCatapultsShifted = false;
+					}
+					Expect(allCatapultsShifted, "S31 catapult seed packets shift avatar 10px left at 81px base width");
+					ModSeedPacketContext imitaterCatapult = ModSeedPacketStyleRegistry.CreateContext(SeedType.SEED_IMITATER, SeedType.SEED_MELONPULT, SeedType.SEED_MELONPULT, 0f, 255, true, true);
+					ModSeedPacketContext peaCtx = ModSeedPacketStyleRegistry.CreateContext(SeedType.SEED_PEASHOOTER, SeedType.SEED_PEASHOOTER, SeedType.SEED_NONE, 0f, 255, true, true);
+					Expect(ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 81, 81) == 10
+						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(peaCtx, 81, 81) == 0
+						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(null, 81, 81) == 0, "S31b imitater of catapult shifts too; non-catapult and null context stay centered");
+					Expect(ModSeedPacketStyleRegistry.GetAvatarShiftX(peaCtx, 0, 81) == 0
+						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 162, 81) == 20
+						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 40, 81) == 5
+						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 40, 20) == 8, "S31c avatar shift scales with card width and is capped at one fifth of the card");
 				}
 			}
 			catch (Exception ex)
@@ -279,7 +299,7 @@ namespace Lawn.Modding
 				try { ModSeedPacketStyleRegistry.UnregisterByOwner(Owner); } catch { }
 			}
 
-			theReport.AppendLine("种子包背景样式 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " [" + string.Join(", ", fails.ToArray()) + "]" : "（注册校验/归属/上下文/卡种与谓词/优先级/快照/异常隔离/覆盖与清理/特殊种子分类与头像合成配方；实际 Graphics 绘制需运行中游戏）"));
+			theReport.AppendLine("种子包背景样式 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " [" + string.Join(", ", fails.ToArray()) + "]" : "（注册校验/归属/上下文/卡种与谓词/优先级/快照/异常隔离/覆盖与清理/特殊种子分类与头像合成配方/投手头像左移；实际 Graphics 绘制需运行中游戏）"));
 			return failed == 0;
 		}
 	}
