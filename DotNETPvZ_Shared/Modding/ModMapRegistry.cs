@@ -52,6 +52,12 @@ namespace Lawn.Modding
 		public int Columns = 9;
 		/// <summary>可玩行数，1~8（默认 5；原版为 5/6，MOD 地图可扩展）。</summary>
 		public int Rows = 5;
+		/// <summary>
+		/// 可选格子行高（设计像素，30~120；0 = 按行数与坡度自动适配，原版 5 行=100、6 行=85）。
+		/// 列宽固定为原版 80 设计像素；7 行以上默认按屏幕可见设计高度并扣除坡度峰值自适应，
+		/// 如需更宽松或更紧凑的格子可显式指定该值（需自行保证最后一行不超出屏幕）。
+		/// </summary>
+		public int RowHeight = 0;
 		public ModMapBackdrop Backdrop = ModMapBackdrop.Day;
 		/// <summary>
 		/// 按「行优先」排列的格子地形：索引 y * Columns + x。长度必须为 Columns * Rows。
@@ -195,6 +201,8 @@ namespace Lawn.Modding
 				throw new ArgumentException("Invalid map Backdrop", "theDefinition");
 			if (theDefinition.BackgroundFrameIndex < 0)
 				throw new ArgumentException("BackgroundFrameIndex cannot be negative", "theDefinition");
+			if (theDefinition.RowHeight < 0 || theDefinition.RowHeight > 120)
+				throw new ArgumentException("RowHeight must be 0 (auto) or 30..120", "theDefinition");
 			string artId = (theDefinition.BackgroundArtId ?? string.Empty).Trim();
 			if (artId.Length > 0)
 			{
@@ -212,22 +220,34 @@ namespace Lawn.Modding
 			}
 			geometry.IsRoof = geometry.HasRoof || backdrop == ModMapBackdrop.Roof || backdrop == ModMapBackdrop.Boss;
 			geometry.RowHeight = (geometry.IsRoof || backdrop == ModMapBackdrop.Pool || backdrop == ModMapBackdrop.Fog || theDefinition.Rows == 6) ? 85 : 100;
-			// 7 行以上的自定义地图按可用高度自适应行高，避免最后一行落到屏幕外。
-			if (theDefinition.Rows > 6)
-			{
-				int availH = Constants.BOARD_HEIGHT > 0 ? Constants.BOARD_HEIGHT - Constants.LAWN_YMIN - 10 : 390;
-				geometry.RowHeight = Math.Min(85, Math.Max(30, availH / theDefinition.Rows));
-			}
 			bool explicitSlope;
 			int[] slopeOffsets = ModMapSlopeRuntime.BakeOffsets(theDefinition, geometry, out explicitSlope);
 			geometry.SlopeOffsets = slopeOffsets;
 			geometry.ExplicitSlope = explicitSlope;
 			bool hasSlope = false;
+			int maxDownSlope = 0;
 			for (int i = 0; i < slopeOffsets.Length; i++)
 			{
-				if (slopeOffsets[i] != 0) { hasSlope = true; break; }
+				if (slopeOffsets[i] != 0) hasSlope = true;
+				if (slopeOffsets[i] > maxDownSlope) maxDownSlope = slopeOffsets[i];
 			}
 			geometry.HasSlope = hasSlope;
+			if (theDefinition.RowHeight > 0)
+			{
+				// MOD 显式指定行高：优先采用，开发者自行控制格位是否落在屏幕内。
+				geometry.RowHeight = theDefinition.RowHeight;
+			}
+			else if (theDefinition.Rows > 6)
+			{
+				// 背景图在屏幕上以 Constants.S 缩放绘制，可见设计高度 = BOARD_HEIGHT / S
+				// （480x800 下为 600 设计像素，而非 480）；再扣除向下最大坡度偏移，
+				// 避免最后一行被挤出屏幕，同时不把格子压得过于逼仄。
+				int visibleDesignH = Constants.BOARD_HEIGHT > 0
+					? (Constants.S > 0f ? (int)(Constants.BOARD_HEIGHT / Constants.S) : Constants.BOARD_HEIGHT)
+					: 600;
+				int availH = Math.Max(210, visibleDesignH - Constants.LAWN_YMIN - 10 - maxDownSlope);
+				geometry.RowHeight = Math.Min(85, Math.Max(30, availH / theDefinition.Rows));
+			}
 
 			string displayName = string.IsNullOrEmpty(theDefinition.Name) ? localId : theDefinition.Name;
 			Action<object> onReady = theDefinition.OnReady;
@@ -337,6 +357,19 @@ namespace Lawn.Modding
 		public static bool TryGetMap(string mapId, out ModMapDefinition theDefinition)
 		{
 			return TryGetMapCore(mapId, CallerOwner(Assembly.GetCallingAssembly()), out theDefinition);
+		}
+
+		/// <summary>查询地图实际生效的格子行高（设计像素）；未注册返回 0。供自定义背景美术按行高对齐。</summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		public static int GetRowHeight(string mapId)
+		{
+			string key = NormalizeKey(mapId, CallerOwner(Assembly.GetCallingAssembly()));
+			if (key.Length == 0) return 0;
+			lock (sLock)
+			{
+				Entry entry;
+				return sMaps.TryGetValue(key, out entry) ? entry.Geometry.RowHeight : 0;
+			}
 		}
 
 		private static bool TryGetMapCore(string mapId, string theOwner, out ModMapDefinition theDefinition)
@@ -556,6 +589,11 @@ namespace Lawn.Modding
 				else theBoard.mPlantRow[y] = PlantRowType.PLANTROW_NORMAL;
 			}
 			theBoard.mBackground = ToBackground(theEntry.Backdrop);
+			// 若地图应用晚于过场放置小推车（例如热重载/延迟切换），按新地形补齐缺失行的小推车（幂等去重）。
+			if (theBoard.mCutScene != null && theBoard.mCutScene.mPlacedLawnItems)
+			{
+				theBoard.InitLawnMowers();
+			}
 			ActiveState state = new ActiveState();
 			state.Entry = theEntry;
 			lock (sLock)

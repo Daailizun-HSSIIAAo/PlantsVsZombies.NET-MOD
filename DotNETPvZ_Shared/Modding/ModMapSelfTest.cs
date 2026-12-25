@@ -119,6 +119,17 @@ namespace Lawn.Modding
 					ModMapDefinition wideTall = ModMapRegistry.Register(new ModMapDefinition { Id = "wide_tall", Columns = 10, Rows = 7, Backdrop = ModMapBackdrop.Night });
 					Expect(wideTall.IsActive && wideTall.Columns == 10 && wideTall.Rows == 7 && wideTall.Backdrop == ModMapBackdrop.Night, "M06b 10x7 night map is supported beyond vanilla 9x6");
 					ModMapRegistry.Unregister(wideTall.Id);
+					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 2, Rows = 2, RowHeight = -1 }); })
+						&& Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 2, Rows = 2, RowHeight = 121 }); }), "M06c RowHeight outside 0..120 rejected");
+					int[] ridgeOffsets = new int[9 * 7];
+					int[] ridgeCols = new int[] { 0, 15, 30, 45, 60, 45, 30, 15, 0 };
+					for (int ry = 0; ry < 7; ry++) for (int rx = 0; rx < 9; rx++) ridgeOffsets[ry * 9 + rx] = ridgeCols[rx];
+					ModMapDefinition ridgeAuto = ModMapRegistry.Register(new ModMapDefinition { Id = "ridge_auto", Columns = 9, Rows = 7, Backdrop = ModMapBackdrop.Night, Slope = new ModMapSlope(ridgeOffsets) });
+					Expect(ModMapRegistry.GetRowHeight(ridgeAuto.Id) == 64, "M06d 7-row sloped map auto row height accounts for visible design height and max downward slope");
+					ModMapRegistry.Unregister(ridgeAuto.Id);
+					ModMapDefinition ridgeManual = ModMapRegistry.Register(new ModMapDefinition { Id = "ridge_manual", Columns = 9, Rows = 7, RowHeight = 72 });
+					Expect(ModMapRegistry.GetRowHeight(ridgeManual.Id) == 72, "M06e explicit RowHeight override is honored");
+					ModMapRegistry.Unregister(ridgeManual.Id);
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 2, Rows = 2, Cells = new ModMapCellType[] { ModMapCellType.Grass } }); }), "M07 cells length mismatch rejected");
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 1, Rows = 1, Cells = new ModMapCellType[] { (ModMapCellType)99 } }); }), "M08 unknown cell type rejected");
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 1, Rows = 1, Backdrop = (ModMapBackdrop)99 }); }), "M09 unknown backdrop rejected");
@@ -215,6 +226,17 @@ namespace Lawn.Modding
 					pendingField.SetValue(null, mixedHidden);
 					ModLevelRegistry.ApplyPendingMapEarly(board);
 					Expect(readyCalls == 2 && pendingField.GetValue(null) == null && ModMapRegistry.TryGetAppliedMap(board, out applied) && applied == mixed && board.mBackground == BackgroundType.BACKGROUND_2_NIGHT && board.mGridSquareType[2, 0] == GridSquareType.GRIDSQUARE_POOL, "M39a ApplyPendingMapEarly applies custom map terrain and backdrop before level intro");
+
+					// 7 行地图应用后第 7 行（索引 6）必须可种植、可生成小推车，第 8 行保持 DIRT。
+					ModMapDefinition sevenRows = ModMapRegistry.Register(new ModMapDefinition { Id = "seven_rows", Columns = 9, Rows = 7, Backdrop = ModMapBackdrop.Night });
+					ModLevelDefinition sevenHidden = FindHidden(levels, Ns + "seven_rows");
+					board.mPlantRow[6] = PlantRowType.PLANTROW_DIRT;
+					board.mGridSquareType[0, 6] = GridSquareType.GRIDSQUARE_DIRT;
+					pendingField.SetValue(null, sevenHidden);
+					ModLevelRegistry.ApplyPendingLevel(board);
+					Expect(board.mPlantRow[6] == PlantRowType.PLANTROW_NORMAL && board.mPlantRow[7] == PlantRowType.PLANTROW_DIRT && board.mGridSquareType[0, 6] == GridSquareType.GRIDSQUARE_GRASS, "M39b 7-row map marks the 7th row playable for lawn mowers and leaves row 8 dirt");
+					ModMapRegistry.Unregister(sevenRows.Id);
+					activeField.SetValue(null, oldActive);
 
 					// ---- 5b) 地图坡度（显式每格偏移 + 原版屋顶纳入同一模型） ----
 					ModMapSlope roofPreset = ModMapSlope.Roof();

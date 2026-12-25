@@ -9522,19 +9522,49 @@ namespace Lawn
 		}
 
 		
+		/// <summary>为指定行补建一台小推车（已存在则跳过）；供自定义地图在地形应用晚于小推车初始化时补齐。</summary>
+		internal void EnsureLawnMowerForRow(int theRow)
+		{
+			if (theRow < 0 || theRow >= Constants.MOD_MAX_GRIDSIZEY) return;
+			if (this.mLawnMowers == null || this.mApp == null) return;
+			for (int i = 0; i < this.mLawnMowers.Count; i++)
+			{
+				if (this.mLawnMowers[i].mRow == theRow) return;
+			}
+			LawnMower newLawnMower = LawnMower.GetNewLawnMower();
+			newLawnMower.LawnMowerInitialize(theRow);
+			newLawnMower.mVisible = false;
+			this.mLawnMowers.Add(newLawnMower);
+		}
+
 		public void InitLawnMowers()
 		{
 			bool? allowMowers = Lawn.Modding.ModLevelTraitsApi.AllowLawnMowers(this);
 			if (allowMowers.HasValue && !allowMowers.Value) return;
-			for (int i = 0; i < Constants.MOD_MAX_GRIDSIZEY; i++)
+			Lawn.Modding.ModMapGeometry geometry;
+			bool customMap = Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out geometry);
+			int maxRows = customMap ? Math.Min(Constants.MOD_MAX_GRIDSIZEY, geometry.Rows) : Constants.MOD_MAX_GRIDSIZEY;
+			for (int i = 0; i < maxRows; i++)
 			{
-				bool flag = (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_RESODDED && i <= 4) || ((this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()) && this.mLevel == 35) || (this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED_TWIST && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN && this.mApp.mGameMode != GameMode.GAMEMODE_TREE_OF_WISDOM && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_LAST_STAND && !this.mApp.IsScaryPotterLevel() && !this.mApp.IsSquirrelLevel() && !this.mApp.IsIZombieLevel() && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_ZOMBIQUARIUM && (!this.StageHasRoof() || this.mApp.mPlayerInfo.mPurchases[23] != 0) && this.mPlantRow[i] != PlantRowType.PLANTROW_DIRT);
+				bool playableRow = this.mPlantRow[i] != PlantRowType.PLANTROW_DIRT;
+				if (customMap && !playableRow && this.mGridSquareType != null)
+				{
+					// 自定义地图以实际地形格为准；新增的第 7/8 行即使模板 mPlantRow 仍为 DIRT，
+					// 只要存在可种植格就应获得小推车。
+					for (int x = 0; x < geometry.Columns && x < Constants.MOD_MAX_GRIDSIZEX; x++)
+					{
+						GridSquareType cell = this.mGridSquareType[x, i];
+						if (cell == GridSquareType.GRIDSQUARE_GRASS || cell == GridSquareType.GRIDSQUARE_POOL || cell == GridSquareType.GRIDSQUARE_HIGH_GROUND)
+						{
+							playableRow = true;
+							break;
+						}
+					}
+				}
+				bool flag = (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_RESODDED && i <= 4) || ((this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()) && this.mLevel == 35) || (this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BEGHOULED_TWIST && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN && this.mApp.mGameMode != GameMode.GAMEMODE_TREE_OF_WISDOM && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_LAST_STAND && !this.mApp.IsScaryPotterLevel() && !this.mApp.IsSquirrelLevel() && !this.mApp.IsIZombieLevel() && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_ZOMBIQUARIUM && (!this.StageHasRoof() || this.mApp.mPlayerInfo.mPurchases[23] != 0) && playableRow);
 				if (flag)
 				{
-					LawnMower newLawnMower = LawnMower.GetNewLawnMower();
-					newLawnMower.LawnMowerInitialize(i);
-					newLawnMower.mVisible = false;
-					this.mLawnMowers.Add(newLawnMower);
+					this.EnsureLawnMowerForRow(i);
 				}
 			}
 		}
