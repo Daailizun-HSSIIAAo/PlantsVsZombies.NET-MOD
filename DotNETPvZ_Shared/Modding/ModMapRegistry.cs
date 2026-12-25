@@ -240,12 +240,16 @@ namespace Lawn.Modding
 			else if (theDefinition.Rows > 6)
 			{
 				// 背景图在屏幕上以 Constants.S 缩放绘制，可见设计高度 = BOARD_HEIGHT / S
-				// （480x800 下为 600 设计像素，而非 480）；再扣除向下最大坡度偏移，
-				// 避免最后一行被挤出屏幕，同时不把格子压得过于逼仄。
-				int visibleDesignH = Constants.BOARD_HEIGHT > 0
-					? (Constants.S > 0f ? (int)(Constants.BOARD_HEIGHT / Constants.S) : Constants.BOARD_HEIGHT)
+				// （480x800 与 320x480 下均为 600 设计像素，而非 BOARD_HEIGHT 本身）；
+				// 再扣除向下最大坡度偏移，避免最后一行被挤出屏幕，同时不把格子压得过于逼仄。
+				// MOD 通常在分辨率常量载入前注册，此时 BOARD_HEIGHT/S/LAWN_YMIN 均为 0，
+				// 必须回退到原版 480x800 基线（600 / 80），否则行高会被多算 80/7 像素，
+				// 导致格位与小推车逐行下移、最后一行落到屏幕外。
+				int visibleDesignH = (Constants.BOARD_HEIGHT > 0 && Constants.S > 0f)
+					? (int)(Constants.BOARD_HEIGHT / Constants.S)
 					: 600;
-				int availH = Math.Max(210, visibleDesignH - Constants.LAWN_YMIN - 10 - maxDownSlope);
+				int lawnYMin = Constants.LAWN_YMIN > 0 ? Constants.LAWN_YMIN : 80;
+				int availH = Math.Max(210, visibleDesignH - lawnYMin - 10 - maxDownSlope);
 				geometry.RowHeight = Math.Min(85, Math.Max(30, availH / theDefinition.Rows));
 			}
 

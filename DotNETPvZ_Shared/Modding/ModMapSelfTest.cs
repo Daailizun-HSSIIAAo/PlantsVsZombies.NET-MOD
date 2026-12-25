@@ -127,6 +127,25 @@ namespace Lawn.Modding
 					ModMapDefinition ridgeAuto = ModMapRegistry.Register(new ModMapDefinition { Id = "ridge_auto", Columns = 9, Rows = 7, Backdrop = ModMapBackdrop.Night, Slope = new ModMapSlope(ridgeOffsets) });
 					Expect(ModMapRegistry.GetRowHeight(ridgeAuto.Id) == 64, "M06d 7-row sloped map auto row height accounts for visible design height and max downward slope");
 					ModMapRegistry.Unregister(ridgeAuto.Id);
+					// 真实 MOD 在分辨率常量载入前注册地图：LAWN_YMIN=0 曾把行高算成 75，
+					// 使格位/小推车逐行下移、最后一行落到屏幕外；冷启动必须与载入后一致。
+					int coldBH = Constants.BOARD_HEIGHT, coldYMin = Constants.LAWN_YMIN;
+					float coldS = Constants.S;
+					try
+					{
+						Constants.BOARD_HEIGHT = 0;
+						Constants.S = 0f;
+						Constants.LAWN_YMIN = 0;
+						ModMapDefinition ridgeCold = ModMapRegistry.Register(new ModMapDefinition { Id = "ridge_cold", Columns = 9, Rows = 7, Backdrop = ModMapBackdrop.Night, Slope = new ModMapSlope(ridgeOffsets) });
+						Expect(ModMapRegistry.GetRowHeight(ridgeCold.Id) == 64, "M06d2 7-row sloped map auto row height stays 64 before resolution constants load");
+						ModMapRegistry.Unregister(ridgeCold.Id);
+					}
+					finally
+					{
+						Constants.BOARD_HEIGHT = coldBH;
+						Constants.S = coldS;
+						Constants.LAWN_YMIN = coldYMin;
+					}
 					ModMapDefinition ridgeManual = ModMapRegistry.Register(new ModMapDefinition { Id = "ridge_manual", Columns = 9, Rows = 7, RowHeight = 72 });
 					Expect(ModMapRegistry.GetRowHeight(ridgeManual.Id) == 72, "M06e explicit RowHeight override is honored");
 					ModMapRegistry.Unregister(ridgeManual.Id);
