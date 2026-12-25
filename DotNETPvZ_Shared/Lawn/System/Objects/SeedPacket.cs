@@ -227,7 +227,9 @@ namespace Lawn
 			SeedPacket.DrawSmallSeedPacket(g, 0f, (float)this.mOffsetY, this.mPacketType, this.mImitaterType, thePercentDark, theGrayness, false, true, false, false, this.mModEntryFormIndex);
 			if (flag)
 			{
-				g.DrawImage(AtlasResources.IMAGE_SELECTED_PACKET, Constants.SeedPacket_Selector_Pos.X, this.mOffsetY - Constants.SeedPacket_Selector_Pos.Y);
+				g.DrawImage(AtlasResources.IMAGE_SELECTED_PACKET,
+					(int)Math.Round(Constants.SeedPacket_Selector_Pos.X * g.mScaleX),
+					(int)Math.Round(this.mOffsetY - Constants.SeedPacket_Selector_Pos.Y * g.mScaleY));
 			}
 		}
 
@@ -238,8 +240,27 @@ namespace Lawn
 		}
 
 		
+		/// <summary>
+		/// 卡槽右下角阳光弧形底板/数字的实际屏幕矩形（相对卡片左上角，按 g 的缩放系数整体缩放）。
+		/// Graphics.SetScale 只缩放 DrawImage 的宽高而不缩放坐标，TodDrawString 更完全忽略 g 缩放，
+		/// 因此弧形底板与阳光数字的偏移、尺寸都必须显式乘 uiScaleX/Y，才能与卡面一起缩小。
+		/// </summary>
+		internal static TRect ComputeCostSlotRect(float x, float y, float uiScaleX, float uiScaleY)
+		{
+			float sx = uiScaleX > 0f ? uiScaleX : 1f;
+			float sy = uiScaleY > 0f ? uiScaleY : 1f;
+			float costUx = Constants.SMALL_SEEDPACKET_WIDTH / 81f, costUy = Constants.SMALL_SEEDPACKET_HEIGHT / 52f;
+			return new TRect(
+				(int)Math.Round(x + 45f * costUx * sx),
+				(int)Math.Round(y + 28f * costUy * sy),
+				Math.Max(1, (int)Math.Round(35f * costUx * sx)),
+				Math.Max(1, (int)Math.Round(22f * costUy * sy)));
+		}
+
 		public static void DrawSmallSeedPacket(Graphics g, float x, float y, SeedType theSeedType, SeedType theImitaterType, float thePercentDark, int theGrayness, bool theDrawCost, bool theUseCurrentCost, bool theDrawBackground, bool theDrawCostBackground, int theFormIndex = 0)
 		{
+			float uiScaleX = g.mScaleX > 0f ? g.mScaleX : 1f;
+			float uiScaleY = g.mScaleY > 0f ? g.mScaleY : 1f;
 			SeedType seedType = theSeedType;
 			if (theSeedType == SeedType.SEED_IMITATER && theImitaterType != SeedType.SEED_NONE)
 			{
@@ -304,15 +325,18 @@ namespace Lawn
 					if (theSeedType == SeedType.SEED_IMITATER)
 					{
 						g.SetColor(new SexyColor(0, 255, 0, 128));
-						g.FillRect((int)x, (int)y, Constants.SMALL_SEEDPACKET_WIDTH, Constants.SMALL_SEEDPACKET_HEIGHT);
+						g.FillRect((int)x, (int)y,
+							Math.Max(1, (int)Math.Round(Constants.SMALL_SEEDPACKET_WIDTH * uiScaleX)),
+							Math.Max(1, (int)Math.Round(Constants.SMALL_SEEDPACKET_HEIGHT * uiScaleY)));
 					}
 				}
 			}
 			// 卡槽实测可见区域 80×50，右下角阳光显示区 35×22，相对卡槽左上角偏移 (45,28)。
-			// 运行时绘制/命中单元为 81×52，按该基准等比换算；弧形底板与阳光文字共用同一矩形，避免两者错位。
+			// 运行时绘制/命中单元为 81×52，按该基准等比换算；弧形底板与阳光文字共用缩放后的同一矩形，避免两者错位。
 			float costUx = Constants.SMALL_SEEDPACKET_WIDTH / 81f, costUy = Constants.SMALL_SEEDPACKET_HEIGHT / 52f;
-			int costSlotX = (int)Math.Round(x + 45f * costUx), costSlotY = (int)Math.Round(y + 28f * costUy);
-			int costSlotW = Math.Max(1, (int)Math.Round(35f * costUx)), costSlotH = Math.Max(1, (int)Math.Round(22f * costUy));
+			TRect costSlot = ComputeCostSlotRect(x, y, uiScaleX, uiScaleY);
+			int costSlotX = costSlot.mX, costSlotY = costSlot.mY;
+			int costSlotW = costSlot.mWidth, costSlotH = costSlot.mHeight;
 			if (theDrawCostBackground)
 			{
 				Image theImage;
@@ -328,14 +352,16 @@ namespace Lawn
 				{
 					theImage = AtlasResources.IMAGE_SEEDPACKETS_PURPLE_TAB;
 				}
-				// 原版底板 33×20，按实测阳光区 35×22 放在右下角；拉伸 2px 仅为贴合实测边界。
-				g.DrawImage(theImage, costSlotX, costSlotY, costSlotW, costSlotH);
+				// 原版底板 33×20，按实测阳光区 35×22 放在右下角；DrawImage 本身会再乘 g.mScaleX/Y。
+				g.DrawImage(theImage, costSlotX, costSlotY,
+					Math.Max(1, (int)Math.Round(35f * costUx)), Math.Max(1, (int)Math.Round(22f * costUy)));
 			}
 			if (thePercentDark > 0f)
 			{
-				int theHeight = TodCommon.FloatRoundToInt((float)Constants.SMALL_SEEDPACKET_HEIGHT * thePercentDark) + 2;
+				int theHeight = TodCommon.FloatRoundToInt((float)Constants.SMALL_SEEDPACKET_HEIGHT * thePercentDark * uiScaleY) + 2;
 				g.SetColor(new SexyColor(0, 0, 0, 150));
-				g.FillRect((int)x, (int)y, Constants.SMALL_SEEDPACKET_WIDTH, theHeight);
+				g.FillRect((int)x, (int)y,
+					Math.Max(1, (int)Math.Round(Constants.SMALL_SEEDPACKET_WIDTH * uiScaleX)), theHeight);
 			}
 			if (theDrawCost)
 			{

@@ -289,14 +289,44 @@ namespace Lawn.Modding
 						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 40, 20) == 8, "S31c avatar shift scales with card width and is capped at one fifth of the card");
 
 					// ---- 7) 关卡内/选卡时卡槽一页 10 张 + 等比缩放不压翻页条 ----
-					int pitch10 = Lawn.SeedBank.ComputeCardPitch(10, 480);
-					float scale10 = Lawn.SeedBank.ComputeCardScale(10, 480);
-					int bottomLimit = 480 - (int)Constants.InvertAndScale(24f) - (int)Constants.InvertAndScale(2f);
-					int lastCardBottom = 9 * pitch10 + (int)Math.Round(Constants.SMALL_SEEDPACKET_HEIGHT * scale10);
-					Expect(Lawn.SeedBank.ModSeedSlotPageSize == 10
-						&& pitch10 > 0 && scale10 > 0f && scale10 <= 1f && lastCardBottom <= bottomLimit
-						&& Lawn.SeedBank.ComputeCardPitch(7, 480) == Constants.SMALL_SEEDPACKET_HEIGHT + (int)Constants.InvertAndScale(8f),
-						"S32 seed bank fits 10 scaled cards per page above the pager footer while keeping vanilla 7-card spacing");
+					// headless 自检不经过 Constants.Load，临时装配 480x800 基准常量并在 finally 恢复，避免影响其它自检。
+					int oldCardW = Constants.SMALL_SEEDPACKET_WIDTH, oldCardH = Constants.SMALL_SEEDPACKET_HEIGHT;
+					float oldS = Constants.S, oldIS = Constants.IS;
+					try
+					{
+						Constants.S = 0.8f;
+						Constants.IS = 1.25f;
+						Constants.SMALL_SEEDPACKET_WIDTH = 81;
+						Constants.SMALL_SEEDPACKET_HEIGHT = 52;
+						int pitch10 = Lawn.SeedBank.ComputeCardPitch(10, 480);
+						float scale10 = Lawn.SeedBank.ComputeCardScale(10, 480);
+						int bottomLimit = 480 - (int)Constants.InvertAndScale(24f) - (int)Constants.InvertAndScale(2f);
+						int lastCardBottom = 9 * pitch10 + (int)Math.Round(Constants.SMALL_SEEDPACKET_HEIGHT * scale10);
+						Expect(Lawn.SeedBank.ModSeedSlotPageSize == 10
+							&& pitch10 > 0 && scale10 > 0f && scale10 < 1f && lastCardBottom <= bottomLimit
+							&& Lawn.SeedBank.ComputeCardPitch(7, 480) == Constants.SMALL_SEEDPACKET_HEIGHT + (int)Constants.InvertAndScale(8f),
+							"S32 seed bank fits 10 scaled cards per page above the pager footer while keeping vanilla 7-card spacing");
+						TRect costFull = SeedPacket.ComputeCostSlotRect(0f, 0f, 1f, 1f);
+						TRect costScaled = SeedPacket.ComputeCostSlotRect(0f, 0f, scale10, scale10);
+						int cardW = (int)Math.Round(Constants.SMALL_SEEDPACKET_WIDTH * scale10);
+						int cardH = (int)Math.Round(Constants.SMALL_SEEDPACKET_HEIGHT * scale10);
+						float ux = Constants.SMALL_SEEDPACKET_WIDTH / 81f, uy = Constants.SMALL_SEEDPACKET_HEIGHT / 52f;
+						Expect(costFull.mX == 45 && costFull.mY == 28 && costFull.mWidth == 35 && costFull.mHeight == 22
+							&& Math.Abs(costScaled.mX - 45f * ux * scale10) <= 1
+							&& Math.Abs(costScaled.mY - 28f * uy * scale10) <= 1
+							&& Math.Abs(costScaled.mWidth - 35f * ux * scale10) <= 1
+							&& Math.Abs(costScaled.mHeight - 22f * uy * scale10) <= 1
+							&& costScaled.mX + costScaled.mWidth <= cardW + 1
+							&& costScaled.mY + costScaled.mHeight <= cardH + 1,
+							"S33 sun cost tab and number scale together with the card (offset, size, inside card bounds)");
+					}
+					finally
+					{
+						Constants.SMALL_SEEDPACKET_WIDTH = oldCardW;
+						Constants.SMALL_SEEDPACKET_HEIGHT = oldCardH;
+						Constants.S = oldS;
+						Constants.IS = oldIS;
+					}
 				}
 			}
 			catch (Exception ex)
@@ -309,7 +339,7 @@ namespace Lawn.Modding
 				try { ModSeedPacketStyleRegistry.UnregisterByOwner(Owner); } catch { }
 			}
 
-			theReport.AppendLine("种子包背景样式 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " [" + string.Join(", ", fails.ToArray()) + "]" : "（注册校验/归属/上下文/卡种与谓词/优先级/快照/异常隔离/覆盖与清理/特殊种子分类与头像合成配方/投手头像左移/每页 10 槽缩放布局；实际 Graphics 绘制需运行中游戏）"));
+			theReport.AppendLine("种子包背景样式 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " [" + string.Join(", ", fails.ToArray()) + "]" : "（注册校验/归属/上下文/卡种与谓词/优先级/快照/异常隔离/覆盖与清理/特殊种子分类与头像合成配方/投手头像左移/每页 10 槽缩放布局与右下角阳光区同步缩放；实际 Graphics 绘制需运行中游戏）"));
 			return failed == 0;
 		}
 	}

@@ -305,7 +305,7 @@ namespace Lawn
 					SeedPacket.DrawSmallSeedPacket(g, (float)num, (float)num2, seedType, chosenSeed.mImitaterType, 0f, 255, true, false, true, true, chosenSeed.mModEntryFormIndex);
 					if (chosenSeed.mCrazyDavePicked)
 					{
-						g.DrawImage(AtlasResources.IMAGE_LOCK, num, num2 + (int)Constants.InvertAndScale(13f));
+						g.DrawImage(AtlasResources.IMAGE_LOCK, num, num2 + (int)Math.Round(Constants.InvertAndScale(13f) * bankCardScale));
 					}
 				}
 				else
