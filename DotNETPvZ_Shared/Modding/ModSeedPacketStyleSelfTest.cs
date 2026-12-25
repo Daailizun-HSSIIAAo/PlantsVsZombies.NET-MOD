@@ -287,6 +287,16 @@ namespace Lawn.Modding
 						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 162, 81) == 30
 						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 40, 81) == 7
 						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 40, 20) == 8, "S31c avatar shift scales with card width and is capped at one fifth of the card");
+
+					// ---- 7) 关卡内/选卡时卡槽一页 10 张 + 等比缩放不压翻页条 ----
+					int pitch10 = Lawn.SeedBank.ComputeCardPitch(10, 480);
+					float scale10 = Lawn.SeedBank.ComputeCardScale(10, 480);
+					int bottomLimit = 480 - (int)Constants.InvertAndScale(24f) - (int)Constants.InvertAndScale(2f);
+					int lastCardBottom = 9 * pitch10 + (int)Math.Round(Constants.SMALL_SEEDPACKET_HEIGHT * scale10);
+					Expect(Lawn.SeedBank.ModSeedSlotPageSize == 10
+						&& pitch10 > 0 && scale10 > 0f && scale10 <= 1f && lastCardBottom <= bottomLimit
+						&& Lawn.SeedBank.ComputeCardPitch(7, 480) == Constants.SMALL_SEEDPACKET_HEIGHT + (int)Constants.InvertAndScale(8f),
+						"S32 seed bank fits 10 scaled cards per page above the pager footer while keeping vanilla 7-card spacing");
 				}
 			}
 			catch (Exception ex)
@@ -299,7 +309,7 @@ namespace Lawn.Modding
 				try { ModSeedPacketStyleRegistry.UnregisterByOwner(Owner); } catch { }
 			}
 
-			theReport.AppendLine("种子包背景样式 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " [" + string.Join(", ", fails.ToArray()) + "]" : "（注册校验/归属/上下文/卡种与谓词/优先级/快照/异常隔离/覆盖与清理/特殊种子分类与头像合成配方/投手头像左移；实际 Graphics 绘制需运行中游戏）"));
+			theReport.AppendLine("种子包背景样式 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " [" + string.Join(", ", fails.ToArray()) + "]" : "（注册校验/归属/上下文/卡种与谓词/优先级/快照/异常隔离/覆盖与清理/特殊种子分类与头像合成配方/投手头像左移/每页 10 槽缩放布局；实际 Graphics 绘制需运行中游戏）"));
 			return failed == 0;
 		}
 	}

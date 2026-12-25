@@ -4974,26 +4974,7 @@ namespace Lawn
 		/// <summary>按指定可见槽位数计算槽位 Y（供卡槽分页时计算单页布局，不改变全局槽位计数）。</summary>
 		public int GetSeedPacketPositionYForCount(int theIndex, int theCount)
 		{
-			int mNumPackets = theCount;
-			int num = Constants.SMALL_SEEDPACKET_HEIGHT;
-			if (mNumPackets <= 7)
-			{
-				num += (int)Constants.InvertAndScale(8f);
-			}
-			else if (mNumPackets == 8)
-			{
-				num += (int)Constants.InvertAndScale(5f);
-			}
-			else if (mNumPackets > 9)
-			{
-				// MOD 扩展卡槽：槽位超过原生 9 个时按屏幕高度自适应行距，保证全部槽位仍在可见区域内。
-				int fitted = (this.mApp.mHeight - (int)Constants.InvertAndScale(8f)) / mNumPackets;
-				if (fitted < num)
-				{
-					num = fitted;
-				}
-			}
-			return theIndex * num;
+			return theIndex * SeedBank.ComputeCardPitch(theCount, this.mApp.mHeight);
 		}
 
 		/// <summary>布局配置变化时实时同步当前棋盘卡槽容量/分页（不丢弃已有卡槽内容）。</summary>
@@ -8248,7 +8229,7 @@ namespace Lawn
 			{
 				if (this.mPlants.Count == 0)
 				{
-					float num = (float)(this.mSeedBank.mX + this.mSeedBank.mSeedPackets[0].mX + Constants.SMALL_SEEDPACKET_WIDTH / 2) - Constants.InvertAndScale(13f);
+					float num = (float)(this.mSeedBank.mX + this.mSeedBank.mSeedPackets[0].mX + this.mSeedBank.mSeedPackets[0].mWidth / 2) - Constants.InvertAndScale(13f);
 					float num2 = 0f;
 					this.TutorialArrowShow((int)num, (int)num2);
 					this.DisplayAdvice("[ADVICE_CLICK_SEED_PACKET]", MessageStyle.MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType.ADVICE_NONE);
@@ -8617,7 +8598,7 @@ namespace Lawn
 				this.DisplayAdvice("[ADVICE_CLICK_PEASHOOTER]", MessageStyle.MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType.ADVICE_NONE);
 				float num = (float)(this.mSeedBank.mX + this.mSeedBank.mSeedPackets[0].mX);
 				float num2 = 0f;
-				this.TutorialArrowShow((int)(num + (float)(Constants.SMALL_SEEDPACKET_WIDTH / 2) - Constants.InvertAndScale(13f)), (int)num2);
+				this.TutorialArrowShow((int)(num + (float)(this.mSeedBank.mSeedPackets[0].mWidth / 2) - Constants.InvertAndScale(13f)), (int)num2);
 				this.mTutorialTimer = -1;
 			}
 			if (this.mTutorialState == TutorialState.TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER || this.mTutorialState == TutorialState.TUTORIAL_LEVEL_2_PLANT_SUNFLOWER || this.mTutorialState == TutorialState.TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER)

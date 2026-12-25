@@ -48,34 +48,41 @@ namespace Lawn
 				g.DrawImage(Resources.IMAGE_CONVEYORBELT_BACKDROP, 0, 0);
 				g.SetClipRect(ref Constants.ConveyorBeltClipRect);
 			}
-			this.GetVisibleRange(out int pageStart, out int pageEnd);
-			for (int j = pageStart; j < pageEnd; j++)
+		float cardScale = this.GetCardScale();
+		this.GetVisibleRange(out int pageStart, out int pageEnd);
+		for (int j = pageStart; j < pageEnd; j++)
+		{
+			SeedPacket seedPacket = this.mSeedPackets[j];
+			if (seedPacket.mPacketType != SeedType.SEED_NONE && seedPacket.BeginDraw(g))
 			{
-				SeedPacket seedPacket = this.mSeedPackets[j];
-				if (seedPacket.mPacketType != SeedType.SEED_NONE && seedPacket.BeginDraw(g))
-				{
-					seedPacket.DrawBackground(g);
-					seedPacket.EndDraw(g);
-				}
+				g.SetScale(cardScale, cardScale, 0f, 0f);
+				seedPacket.DrawBackground(g);
+				g.SetScale(1f, 1f);
+				seedPacket.EndDraw(g);
 			}
-			for (int k = pageStart; k < pageEnd; k++)
+		}
+		for (int k = pageStart; k < pageEnd; k++)
+		{
+			SeedPacket seedPacket2 = this.mSeedPackets[k];
+			if (seedPacket2.mPacketType != SeedType.SEED_NONE && seedPacket2.BeginDraw(g))
 			{
-				SeedPacket seedPacket2 = this.mSeedPackets[k];
-				if (seedPacket2.mPacketType != SeedType.SEED_NONE && seedPacket2.BeginDraw(g))
-				{
-					seedPacket2.Draw(g);
-					seedPacket2.EndDraw(g);
-				}
+				g.SetScale(cardScale, cardScale, 0f, 0f);
+				seedPacket2.Draw(g);
+				g.SetScale(1f, 1f);
+				seedPacket2.EndDraw(g);
 			}
-			for (int l = pageStart; l < pageEnd; l++)
+		}
+		for (int l = pageStart; l < pageEnd; l++)
+		{
+			SeedPacket seedPacket3 = this.mSeedPackets[l];
+			if (seedPacket3.mPacketType != SeedType.SEED_NONE && seedPacket3.BeginDraw(g))
 			{
-				SeedPacket seedPacket3 = this.mSeedPackets[l];
-				if (seedPacket3.mPacketType != SeedType.SEED_NONE && seedPacket3.BeginDraw(g))
-				{
-					seedPacket3.DrawOverlay(g);
-					seedPacket3.EndDraw(g);
-				}
+				g.SetScale(cardScale, cardScale, 0f, 0f);
+				seedPacket3.DrawOverlay(g);
+				g.SetScale(1f, 1f);
+				seedPacket3.EndDraw(g);
 			}
+		}
 			g.ClearClipRect();
 			if (this.mModPageCount > 1)
 			{
@@ -254,8 +261,8 @@ namespace Lawn
 			{
 				return false;
 			}
-			SeedPacket seedPacket = null;
-			int num = Constants.SMALL_SEEDPACKET_HEIGHT * 2;
+		SeedPacket seedPacket = null;
+		int num = this.GetCardHeight() * 2;
 			this.GetVisibleRange(out int pageStart, out int pageEnd);
 			int footerH = (int)Constants.InvertAndScale(24f);
 			int footerY = this.mHeight - footerH;
@@ -442,27 +449,54 @@ namespace Lawn
 			this.RefreshPagePositions();
 		}
 
-		/// <summary>每页可见槽位数（默认 9，保持原版卡槽可读大小；超过即分页而不是无限压缩）。</summary>
-		public const int ModSeedSlotPageSize = 9;
+		/// <summary>每页可见槽位数：关卡内与选卡界面共用，固定 10 张一页，超出自动分页。</summary>
+		public const int ModSeedSlotPageSize = 10;
 		public int mModPageIndex;
 		public int mModPageCount = 1;
-		public int mModPageSize = 9;
+		public int mModPageSize = ModSeedSlotPageSize;
 		private bool mPageClickHandled;
 
-		/// <summary>
-		/// 按当前屏幕高度计算一页可完整容纳的卡槽数：底部为翻页码预留 footer 高度，
-		/// 使用与绘制完全相同的原版槽位间距公式，保证最后一张卡不压到翻页条。
-		/// </summary>
+		/// <summary>当前页容量（一页固定 10 张，不随屏幕高度缩水）。</summary>
 		private int ComputeFittingPageSize()
 		{
+			return ModSeedSlotPageSize;
+		}
+
+		/// <summary>
+		/// 计算单页卡槽的行距：≤7 张沿用原版间距；≥8 张按可用高度均分并等比缩放卡片，
+		/// 保证 10 张卡片完整落在翻页条上方。
+		/// </summary>
+		internal static int ComputeCardPitch(int theCount, int theScreenHeight)
+		{
+			int count = Math.Max(1, theCount);
+			if (count <= 7) return Constants.SMALL_SEEDPACKET_HEIGHT + (int)Constants.InvertAndScale(8f);
 			int footerH = (int)Constants.InvertAndScale(24f);
-			int bottomLimit = this.mHeight - footerH - (int)Constants.InvertAndScale(2f);
-			for (int n = 9; n >= 1; n--)
-			{
-				int lastBottom = this.mBoard.GetSeedPacketPositionYForCount(n - 1, n) + Constants.SMALL_SEEDPACKET_HEIGHT;
-				if (lastBottom <= bottomLimit) return n;
-			}
-			return 1;
+			int bottomLimit = theScreenHeight - footerH - (int)Constants.InvertAndScale(2f);
+			int pitch = bottomLimit / count;
+			return Math.Max(1, Math.Min(Constants.SMALL_SEEDPACKET_HEIGHT, pitch));
+		}
+
+		/// <summary>卡片相对原生 SMALL_SEEDPACKET 尺寸的等比缩放系数（≤1）。</summary>
+		internal static float ComputeCardScale(int theCount, int theScreenHeight)
+		{
+			int h = Constants.SMALL_SEEDPACKET_HEIGHT;
+			return h > 0 ? Math.Min(1f, (float)ComputeCardPitch(theCount, theScreenHeight) / h) : 1f;
+		}
+
+		public float GetCardScale()
+		{
+			if (this.mBoard != null && this.mBoard.HasConveyorBeltSeedBank()) return 1f;
+			return ComputeCardScale(this.mModPageSize, this.mHeight);
+		}
+
+		public int GetCardWidth()
+		{
+			return Math.Max(1, (int)Math.Round(Constants.SMALL_SEEDPACKET_WIDTH * this.GetCardScale()));
+		}
+
+		public int GetCardHeight()
+		{
+			return Math.Max(1, (int)Math.Round(Constants.SMALL_SEEDPACKET_HEIGHT * this.GetCardScale()));
 		}
 
 		private void GetVisibleRange(out int theStart, out int theEnd)
@@ -480,17 +514,25 @@ namespace Lawn
 				// mOffsetY 只是在此基础上叠加入场下滑动画。把所有 mY 清 0 会让滑入结束后全部堆到同一位置。
 				for (int i = 0; i < this.mNumPackets && i < this.mSeedPackets.Length; i++)
 				{
-					if (this.mSeedPackets[i] != null) this.mSeedPackets[i].mY = this.mBoard.GetSeedPacketPositionY(i);
+					if (this.mSeedPackets[i] != null)
+					{
+						this.mSeedPackets[i].mY = this.mBoard.GetSeedPacketPositionY(i);
+						this.mSeedPackets[i].mWidth = Constants.SMALL_SEEDPACKET_WIDTH;
+						this.mSeedPackets[i].mHeight = Constants.SMALL_SEEDPACKET_HEIGHT;
+					}
 				}
 				return;
 			}
-			int visibleCount = Math.Max(1, Math.Min(this.mNumPackets, Math.Max(1, this.mModPageSize)));
 			int size = Math.Max(1, this.mModPageSize);
+			int cardW = this.GetCardWidth();
+			int cardH = this.GetCardHeight();
 			for (int i = 0; i < this.mNumPackets && i < this.mSeedPackets.Length; i++)
 			{
 				SeedPacket seedPacket = this.mSeedPackets[i];
 				if (seedPacket == null) continue;
-				seedPacket.mY = this.mBoard.GetSeedPacketPositionYForCount(i % size, visibleCount);
+				seedPacket.mY = this.mBoard.GetSeedPacketPositionYForCount(i % size, size);
+				seedPacket.mWidth = cardW;
+				seedPacket.mHeight = cardH;
 			}
 		}
 

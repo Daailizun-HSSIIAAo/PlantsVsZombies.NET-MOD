@@ -291,12 +291,14 @@ namespace Lawn
 			this.ClampChooserBankPage();
 			int bankPageStart = this.mModChooserPageIndex * bankPageSize;
 			int bankPageEnd = Math.Min(mNumPackets, bankPageStart + bankPageSize);
+			float bankCardScale = this.mBoard.mSeedBank.GetCardScale();
 			for (int i = bankPageStart; i < bankPageEnd; i++)
 			{
 				SeedType seedType = this.FindSeedInBank(i);
 				int num = 0;
 				int num2 = 0;
 				this.GetSeedPositionInBank(i, ref num, ref num2);
+				g.SetScale(bankCardScale, bankCardScale, 0f, 0f);
 				if (seedType != SeedType.SEED_NONE)
 				{
 					ChosenSeed chosenSeed = this.mChosenSeeds[(int)seedType];
@@ -310,6 +312,7 @@ namespace Lawn
 				{
 					g.DrawImage(AtlasResources.IMAGE_SEEDPACKETSILHOUETTE, num, num2);
 				}
+				g.SetScale(1f, 1f);
 			}
 			if (bankPageCount > 1)
 			{
@@ -503,7 +506,8 @@ namespace Lawn
 					if (chosenSeed2.mSeedState != ChosenSeedState.SEED_IN_BANK) continue;
 					int bankX = chosenSeed2.mX, bankY = chosenSeed2.mY;
 					this.GetSeedPositionInBank(chosenSeed2.mSeedIndexInBank, ref bankX, ref bankY);
-					if (x >= bankX && y >= bankY && x < bankX + Constants.SMALL_SEEDPACKET_WIDTH && y < bankY + Constants.SMALL_SEEDPACKET_HEIGHT)
+					SeedBank bank = this.mBoard.mSeedBank;
+					if (x >= bankX && y >= bankY && x < bankX + bank.GetCardWidth() && y < bankY + bank.GetCardHeight())
 					{
 						if (Lawn.Modding.ModContentRegistry.HasMultiplePlantFormsForSeed((int)chosenSeed2.mSeedType))
 						{
@@ -638,8 +642,7 @@ namespace Lawn
 				y = bank.mY + bank.mHeight + (int)Constants.InvertAndScale(40f) - this.mY;
 				return;
 			}
-			int visibleCount = Math.Max(1, Math.Min(total, pageSize));
-			y = bank.mY + this.mBoard.GetSeedPacketPositionYForCount(localIndex, visibleCount) - this.mY;
+			y = bank.mY + this.mBoard.GetSeedPacketPositionYForCount(localIndex, pageSize) - this.mY;
 		}
 
 		private void ClampChooserBankPage()
