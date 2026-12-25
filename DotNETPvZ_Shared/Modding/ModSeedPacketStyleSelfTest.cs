@@ -275,17 +275,17 @@ namespace Lawn.Modding
 					{
 						SeedType s = (SeedType)catapults[i];
 						ModSeedPacketContext c = ModSeedPacketStyleRegistry.CreateContext(s, s, SeedType.SEED_NONE, 0f, 255, true, true);
-						if (ModSeedPacketStyleRegistry.GetAvatarShiftX(c, 81, 81) != 10) allCatapultsShifted = false;
+						if (ModSeedPacketStyleRegistry.GetAvatarShiftX(c, 81, 81) != 15) allCatapultsShifted = false;
 					}
-					Expect(allCatapultsShifted, "S31 catapult seed packets shift avatar 10px left at 81px base width");
+					Expect(allCatapultsShifted, "S31 catapult seed packets shift avatar 15px left at 81px base width");
 					ModSeedPacketContext imitaterCatapult = ModSeedPacketStyleRegistry.CreateContext(SeedType.SEED_IMITATER, SeedType.SEED_MELONPULT, SeedType.SEED_MELONPULT, 0f, 255, true, true);
 					ModSeedPacketContext peaCtx = ModSeedPacketStyleRegistry.CreateContext(SeedType.SEED_PEASHOOTER, SeedType.SEED_PEASHOOTER, SeedType.SEED_NONE, 0f, 255, true, true);
-					Expect(ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 81, 81) == 10
+					Expect(ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 81, 81) == 15
 						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(peaCtx, 81, 81) == 0
 						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(null, 81, 81) == 0, "S31b imitater of catapult shifts too; non-catapult and null context stay centered");
 					Expect(ModSeedPacketStyleRegistry.GetAvatarShiftX(peaCtx, 0, 81) == 0
-						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 162, 81) == 20
-						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 40, 81) == 5
+						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 162, 81) == 30
+						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 40, 81) == 7
 						&& ModSeedPacketStyleRegistry.GetAvatarShiftX(imitaterCatapult, 40, 20) == 8, "S31c avatar shift scales with card width and is capped at one fifth of the card");
 				}
 			}

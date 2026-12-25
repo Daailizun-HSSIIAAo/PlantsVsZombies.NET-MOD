@@ -936,8 +936,8 @@ namespace Lawn.Modding
 		}
 
 		// 原版投手类植物（卷心菜/玉米/西瓜/冰西瓜）的缓存头像偏右下，右下角阳光弧形边框会压住脸。
-		// 以 81×53 原生卡面为基准把 avatar 左移 10px；实际卡槽缩放时等比换算，并限制不超过卡槽宽度的 1/5。
-		private const float CatapultAvatarShiftBase = 10f;
+		// 以 81×53 原生卡面为基准把 avatar 左移 15px；实际卡槽缩放时等比换算，并限制不超过卡槽宽度的 1/5。
+		private const float CatapultAvatarShiftBase = 15f;
 
 		/// <summary>投手类卡种（含模仿者）的头像左移像素数；其余卡种为 0。</summary>
 		internal static int GetAvatarShiftX(ModSeedPacketContext ctx, int theWidth, int theTileWidth)
