@@ -58,6 +58,12 @@ namespace Lawn.Modding
 		/// 如需更宽松或更紧凑的格子可显式指定该值（需自行保证最后一行不超出屏幕）。
 		/// </summary>
 		public int RowHeight = 0;
+		/// <summary>
+		/// 可选场上对象（植物/僵尸/子弹/小推车等）视觉缩放系数；0 = 自动按 RowHeight / 100 缩放，
+		/// 让对象与格子等比（例如 7 行 64 行高时自动缩为 0.64，避免植物比格子还大、压到下一行）。
+		/// 显式范围 0.4~1.5；逻辑坐标与碰撞半径仍按设计像素计算，不随本系数缩放。
+		/// </summary>
+		public float EntityScale = 0f;
 		public ModMapBackdrop Backdrop = ModMapBackdrop.Day;
 		/// <summary>
 		/// 按「行优先」排列的格子地形：索引 y * Columns + x。长度必须为 Columns * Rows。
@@ -91,6 +97,8 @@ namespace Lawn.Modding
 		public int Columns;
 		public int Rows;
 		public int RowHeight;
+		/// <summary>场上对象视觉缩放（默认 1；自定义地图按 RowHeight/100 自动或显式设定）。</summary>
+		public float EntityScale;
 		public bool IsRoof;
 		public bool HasPool;
 		public bool HasRoof;
@@ -203,6 +211,8 @@ namespace Lawn.Modding
 				throw new ArgumentException("BackgroundFrameIndex cannot be negative", "theDefinition");
 			if (theDefinition.RowHeight < 0 || theDefinition.RowHeight > 120)
 				throw new ArgumentException("RowHeight must be 0 (auto) or 30..120", "theDefinition");
+			if (theDefinition.EntityScale < 0f || (theDefinition.EntityScale > 0f && (theDefinition.EntityScale < 0.4f || theDefinition.EntityScale > 1.5f)))
+				throw new ArgumentException("EntityScale must be 0 (auto) or 0.4..1.5", "theDefinition");
 			string artId = (theDefinition.BackgroundArtId ?? string.Empty).Trim();
 			if (artId.Length > 0)
 			{
@@ -252,6 +262,9 @@ namespace Lawn.Modding
 				int availH = Math.Max(210, visibleDesignH - lawnYMin - 10 - maxDownSlope);
 				geometry.RowHeight = Math.Min(85, Math.Max(30, availH / theDefinition.Rows));
 			}
+			geometry.EntityScale = theDefinition.EntityScale > 0f
+				? theDefinition.EntityScale
+				: Math.Max(0.4f, Math.Min(1.5f, geometry.RowHeight / 100f));
 
 			string displayName = string.IsNullOrEmpty(theDefinition.Name) ? localId : theDefinition.Name;
 			Action<object> onReady = theDefinition.OnReady;
@@ -373,6 +386,26 @@ namespace Lawn.Modding
 			{
 				Entry entry;
 				return sMaps.TryGetValue(key, out entry) ? entry.Geometry.RowHeight : 0;
+			}
+		}
+
+		/// <summary>查询已应用自定义地图的场上对象视觉缩放（默认 1 = 原版尺寸）。</summary>
+		internal static float GetEntityScale(Board theBoard)
+		{
+			ModMapGeometry geo;
+			return TryGetGeometry(theBoard, out geo) ? geo.EntityScale : 1f;
+		}
+
+		/// <summary>查询地图定义对应的场上对象视觉缩放；未注册返回 1。</summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		public static float GetEntityScale(string mapId)
+		{
+			string key = NormalizeKey(mapId, CallerOwner(Assembly.GetCallingAssembly()));
+			if (key.Length == 0) return 1f;
+			lock (sLock)
+			{
+				Entry entry;
+				return sMaps.TryGetValue(key, out entry) ? entry.Geometry.EntityScale : 1f;
 			}
 		}
 

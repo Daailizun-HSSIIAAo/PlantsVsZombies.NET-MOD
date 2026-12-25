@@ -53,6 +53,8 @@ namespace Lawn.Modding
 		public string OwnerId = string.Empty;
 		public int ZOrder;
 		public Action<ModDrawContext> Draw;
+		/// <summary>是否允许在非关卡场景（如禅境花园）中绘制；默认 false。</summary>
+		public bool DrawInNonLevelScenes;
 		public bool IsActive { get; internal set; }
 	}
 
@@ -82,8 +84,14 @@ namespace Lawn.Modding
 		/// <summary>
 		/// 注册世界绘制回调，返回命名空间 Id（`owner:local`）。同 Id 重复注册会更新 z 与回调。
 		/// theZOrder 建议使用 ModWorldRenderLayer 常量（如 BeforePlants 让特效绘制在植物/僵尸等对象之前）。
+		/// theDrawInNonLevelScenes 默认 false：仅在关卡场景绘制；禅境花园等非关卡场景需要显示时显式设为 true。
 		/// </summary>
 		public static string Register(string theId, int theZOrder, Action<ModDrawContext> theDraw)
+		{
+			return Register(theId, theZOrder, theDraw, false);
+		}
+
+		public static string Register(string theId, int theZOrder, Action<ModDrawContext> theDraw, bool theDrawInNonLevelScenes)
 		{
 			if (string.IsNullOrWhiteSpace(theId)) throw new ArgumentException("World draw Id is required.", "theId");
 			if (theDraw == null) throw new ArgumentNullException("theDraw");
@@ -97,11 +105,12 @@ namespace Lawn.Modding
 				{
 					reg.ZOrder = theZOrder;
 					reg.Draw = theDraw;
+					reg.DrawInNonLevelScenes = theDrawInNonLevelScenes;
 					reg.IsActive = true;
 				}
 				else
 				{
-					reg = new ModWorldDrawRegistration { Id = theId.Trim(), NamespacedId = ns, OwnerId = owner, ZOrder = theZOrder, Draw = theDraw, IsActive = true };
+					reg = new ModWorldDrawRegistration { Id = theId.Trim(), NamespacedId = ns, OwnerId = owner, ZOrder = theZOrder, Draw = theDraw, DrawInNonLevelScenes = theDrawInNonLevelScenes, IsActive = true };
 					sDefs[ns] = reg;
 				}
 				sDirty = true;

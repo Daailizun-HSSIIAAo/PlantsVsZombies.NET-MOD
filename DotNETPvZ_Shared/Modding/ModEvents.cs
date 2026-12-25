@@ -77,6 +77,22 @@ namespace Lawn.Modding
 			remove { sUIDraw.Remove(value); }
 		}
 
+		/// <summary>仅在关卡场景派发的 UIDraw 订阅（drawInNonLevelScenes 默认 false）。</summary>
+		private static readonly ModOwnedEvent<EventHandler<ModDrawEventArgs>> sUIDrawLevelOnly = new ModOwnedEvent<EventHandler<ModDrawEventArgs>>();
+
+		/// <summary>
+		/// 带场景选项的 UIDraw 订阅：drawInNonLevelScenes 默认 false（仅关卡场景绘制；
+		/// 主菜单/禅境花园等非关卡场景要绘制时显式传 true）。取消订阅请用返回的 Action。
+		/// </summary>
+		public static Action SubscribeUIDraw(EventHandler<ModDrawEventArgs> theHandler, bool drawInNonLevelScenes = false)
+		{
+			if (theHandler == null) throw new ArgumentNullException("theHandler");
+			string owner = ModContext.ResolveSubscriberOwner();
+			ModOwnedEvent<EventHandler<ModDrawEventArgs>> bus = drawInNonLevelScenes ? sUIDraw : sUIDrawLevelOnly;
+			bus.Add(theHandler, owner);
+			return delegate { bus.Remove(theHandler); };
+		}
+
 		private static readonly ModOwnedEvent<EventHandler<ModsLoadedEventArgs>> sModsLoaded = new ModOwnedEvent<EventHandler<ModsLoadedEventArgs>>();
 		public static event EventHandler<ModsLoadedEventArgs> ModsLoaded
 		{
@@ -104,7 +120,7 @@ namespace Lawn.Modding
 		{
 			get
 			{
-				return sUpdateFrame.Count > 0 || sKeyPressed.Count > 0 || sUIDraw.Count > 0
+				return sUpdateFrame.Count > 0 || sKeyPressed.Count > 0 || sUIDraw.Count > 0 || sUIDrawLevelOnly.Count > 0
 					|| sModsLoaded.Count > 0 || sModUnloading.Count > 0 || sModReloaded.Count > 0;
 			}
 		}
@@ -144,6 +160,12 @@ namespace Lawn.Modding
 				KeyValuePair<Delegate, string>[] handler = sUIDraw.SnapshotOwnedDelegates();
 				if (handler.Length > 0)
 					SafeInvoke(handler, new ModDrawEventArgs { Graphics = theGraphics, GameTime = theGameTime });
+				if (ModUIApi.IsLevelScene())
+				{
+					handler = sUIDrawLevelOnly.SnapshotOwnedDelegates();
+					if (handler.Length > 0)
+						SafeInvoke(handler, new ModDrawEventArgs { Graphics = theGraphics, GameTime = theGameTime });
+				}
 				ModUIApi.DrawAll(theGraphics);
 				ModLevelFeatureApi.Draw(ModDebugApi.CurrentBoard as Board);
 			}
@@ -180,6 +202,7 @@ namespace Lawn.Modding
 			sUpdateFrame.RemoveByAssembly(theAssembly);
 			sKeyPressed.RemoveByAssembly(theAssembly);
 			sUIDraw.RemoveByAssembly(theAssembly);
+			sUIDrawLevelOnly.RemoveByAssembly(theAssembly);
 			sModsLoaded.RemoveByAssembly(theAssembly);
 			sModUnloading.RemoveByAssembly(theAssembly);
 			sModReloaded.RemoveByAssembly(theAssembly);
@@ -192,6 +215,7 @@ namespace Lawn.Modding
 			removed += sUpdateFrame.RemoveByOwner(theOwnerId);
 			removed += sKeyPressed.RemoveByOwner(theOwnerId);
 			removed += sUIDraw.RemoveByOwner(theOwnerId);
+			removed += sUIDrawLevelOnly.RemoveByOwner(theOwnerId);
 			removed += sModsLoaded.RemoveByOwner(theOwnerId);
 			removed += sModUnloading.RemoveByOwner(theOwnerId);
 			removed += sModReloaded.RemoveByOwner(theOwnerId);

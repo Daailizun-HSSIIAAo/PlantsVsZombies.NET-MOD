@@ -184,7 +184,7 @@ namespace Lawn.Modding
 			ModCustomWidget w = new ModCustomWidget
 			{
 				Id = string.IsNullOrEmpty(spec.Id) ? "mod_popup_menu" : "mod_popup_menu:" + spec.Id, Rect = new ModUIRect(0, 0, st.ScreenW, st.ScreenH), ZOrder = 6100,
-				Visible = true, Enabled = true, Focusable = true, ClipToPanel = false, AllowAboveModal = true, Tag = st, OnDraw = PopupDraw
+				Visible = true, Enabled = true, Focusable = true, ClipToPanel = false, AllowAboveModal = true, DrawInNonLevelScenes = true, Tag = st, OnDraw = PopupDraw
 			};
 			w.OnPointerMove = delegate(ModCustomWidget cw, ModUIPointerEvent e)
 			{

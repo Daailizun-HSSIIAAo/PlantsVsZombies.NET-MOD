@@ -129,6 +129,13 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 
 `Sexy.Graphics`/`Resources` 等为 internal，MOD 编译期不可见。覆盖层绘制请用 `Lawn.Modding.ModDrawApi`（仅 public 类型签名）：`FillRect` / `DrawRect` / `DrawText` / `ScreenWidth` / `ScreenHeight`。调用点须处于帧内（`UIDraw` 事件已保证）。
 
+**非关卡场景绘制选项（默认否）**：`ModUIApi.IsLevelScene()` 判定当前是否处于关卡场景（有棋盘且非禅境花园/智慧树/试玩/开场/水族馆）。以下三处绘制入口均提供 `DrawInNonLevelScenes` 选项，默认 `false`（仅关卡场景绘制与接收点击），需要跨场景显示的 MOD 显式设为 `true`：
+- 全局自定义控件 `ModCustomWidget.DrawInNonLevelScenes`（`ModUIApi.AddCustomWidget(new ModCustomWidget { ... })`）；
+- 世界绘制回调 `ModWorldRenderOrderApi.Register(id, zOrder, draw, drawInNonLevelScenes)`；
+- 覆盖层订阅 `ModEvents.SubscribeUIDraw(handler, drawInNonLevelScenes)`（返回退订 Action；旧 `ModEvents.UIDraw` 事件保持全场景兼容行为）。
+
+例如魔法版释放法术按钮为关卡内 HUD，默认不传给禅境花园等非关卡场景；`ModUIPopupMenu` 等跨场景浮层则显式开启该选项。
+
 ### MOD 面板体系（菜单 → 详情 两级界面，页面解耦）
 
 MOD 内容按**两级界面**组织：一级 **MOD 菜单**只负责分类列表；二级 **MOD 详情**呈现该 MOD 的信息、配置与功能。
@@ -573,7 +580,7 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 
 ## MOD 自定义地图 / 场景（ModMapRegistry）
 
-引擎公开 `Lawn.Modding.ModMapRegistry`：`Register(ModMapDefinition)` 注册可复用地图，声明 `Columns`(1–9)、`Rows`(1–6)、按行优先的 `Cells`（`Grass` / `Pool` / `Roof` / `Dirt` / `None`）、`Backdrop`（白天/黑夜/泳池/浓雾/屋顶/屋顶 Boss）与可选 `OnReady`。注册自动附带不进入普通列表的隐藏空白关卡，`Launch(id)` 即可从 MOD 菜单或代码进入；`GetMap` / `TryGetMap` / `GetMaps` / `TryGetAppliedMap` 查询，`Unregister` / `UnregisterByOwner` 及热重载按 owner 清理。可另配 `BackgroundArtId` + `BackgroundFrameIndex` 使用已注册 MOD 美术覆盖整幅原生场景背景，加载失败自动回退主题背景。该版是地形/场景扩展：不自动配置原版波次、选卡或胜负奖励，混合水陆行与每格贴图也不自动处理；完整字段、限制、兼容建议见 [docs/MOD_MAP_API.md](../docs/MOD_MAP_API.md)。可运行示例：[CustomMapDemo](Samples/CustomMapDemo/README.md)（9×6 草坪泳池与 7×5 窄屋顶）。
+引擎公开 `Lawn.Modding.ModMapRegistry`：`Register(ModMapDefinition)` 注册可复用地图，声明 `Columns`(1–12)、`Rows`(1–8)、按行优先的 `Cells`（`Grass` / `Pool` / `Roof` / `Dirt` / `None`）、`Backdrop`（白天/黑夜/泳池/浓雾/屋顶/屋顶 Boss）、可选 `RowHeight`(0=自动，30~120 设计像素，7 行以上按可见高度与坡度峰值自适应)、`EntityScale`(0=自动按 `RowHeight/100`，0.4~1.5 可显式指定，让植物/僵尸/子弹等场上对象与格子等比缩放)、`Slope`(每格垂直偏移)、`IsSandbox`(设为 false 启用选卡与波次调度) 与可选 `OnReady`，另有 `GetRowHeight(id)` / `GetEntityScale(id)` 查询实际生效值。注册自动附带不进入普通列表的隐藏空白关卡，`Launch(id)` 即可从 MOD 菜单或代码进入；`GetMap` / `TryGetMap` / `GetMaps` / `TryGetAppliedMap` 查询，`Unregister` / `UnregisterByOwner` 及热重载按 owner 清理。可另配 `BackgroundArtId` + `BackgroundFrameIndex` 使用已注册 MOD 美术覆盖整幅原生场景背景，加载失败自动回退主题背景。混合水陆行与每格贴图也不自动处理；完整字段、限制、兼容建议见 [docs/MOD_MAP_API.md](../docs/MOD_MAP_API.md)。可运行示例：[CustomMapDemo](Samples/CustomMapDemo/README.md)（9×6 草坪泳池与 7×5 窄屋顶）。
 
 ## MOD 种子包（卡片）背景样式（ModSeedPacketStyleRegistry）
 

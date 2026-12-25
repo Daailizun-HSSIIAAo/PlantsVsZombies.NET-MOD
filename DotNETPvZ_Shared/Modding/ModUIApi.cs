@@ -72,6 +72,32 @@ namespace Lawn.Modding
 	/// <summary>Overlay button/text-input/list facade. The most recently added visible widget is on top.</summary>
 	public static partial class ModUIApi
 	{
+		/// <summary>仅供无头自检覆写场景判定；正常游戏请保持 null。</summary>
+		public static bool? TestLevelSceneOverride;
+
+		/// <summary>
+		/// 当前是否处于「关卡场景」：存在棋盘且不是禅境花园/智慧树/试玩/开场/水族馆等非关卡模式。
+		/// 全局 MOD 绘制（自定义控件、世界绘制回调、UIDraw 订阅）默认仅在关卡场景生效，
+		/// 需要跨场景绘制时可显式把对应选项 DrawInNonLevelScenes 设为 true。
+		/// </summary>
+		public static bool IsLevelScene()
+		{
+			if (TestLevelSceneOverride.HasValue) return TestLevelSceneOverride.Value;
+			try
+			{
+				LawnApp app = GlobalStaticVars.gSexyAppBase as LawnApp;
+				if (app == null || app.mBoard == null) return false;
+				if (app.mGameScene == GameScenes.SCENE_MENU) return false;
+				GameMode mode = app.mGameMode;
+				return mode != GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN
+					&& mode != GameMode.GAMEMODE_TREE_OF_WISDOM
+					&& mode != GameMode.GAMEMODE_UPSELL
+					&& mode != GameMode.GAMEMODE_INTRO
+					&& mode != GameMode.GAMEMODE_CHALLENGE_ZOMBIQUARIUM;
+			}
+			catch { return false; }
+		}
+
 		private sealed class Entry
 		{
 			public int Handle; public string Owner; public bool Visible = true;

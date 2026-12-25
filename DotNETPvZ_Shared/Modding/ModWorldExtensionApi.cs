@@ -921,6 +921,7 @@ namespace Lawn.Modding
 			{
 				ModWorldDrawRegistration reg = regs[i];
 				if (reg == null || !reg.IsActive) continue;
+				if (!reg.DrawInNonLevelScenes && !ModUIApi.IsLevelScene()) continue;
 				theOut.Add(new WorldDrawEntry { Z = reg.ZOrder, LayerOrder = 0, Seq = seq++, Registration = reg });
 			}
 			// 插入排序：按 (Z, LayerOrder, 注册/生成顺序) 升序。

@@ -154,6 +154,25 @@ namespace Lawn.Modding
 					Expect(timeline.DurationMs == 200 && Math.Abs(timeline.Evaluate("alpha", 50) - 5f) < 0.001f && Math.Abs(timeline.Evaluate("alpha", 150) - 6.25f) < 0.001f && Math.Abs(timeline.Evaluate("alpha", 999) - 5f) < 0.001f, "multi-keyframe timeline evaluates per-key easing and clamps ends");
 					int[] tri = new[] { 0, 0, 40, 0, 0, 40 }; int[] star = new[] { 50, 0, 61, 35, 95, 35, 67, 57, 78, 92, 50, 70, 22, 92, 33, 57, 5, 35, 39, 35 };
 					Expect(ModUIPolygon.Contains(tri, 5, 5) && !ModUIPolygon.Contains(tri, 38, 38) && ModUIPolygon.Contains(star, 50, 40) && !ModUIPolygon.Contains(star, 5, 5) && ModUIPolygon.Spans(tri, 10, 0, 40).Count == 2 && ModUIPolygon.Spans(star, 50, 0, 95).Count >= 2, "arbitrary polygon contains and scanline spans for triangle/concave star clipping");
+					// 非关卡场景绘制选项（默认 false）：全局控件/UIDraw 订阅/世界绘制回调均默认仅在关卡场景生效。
+					int sceneClicks = 0, levelOnlyDraws = 0, alwaysDraws = 0;
+					bool nonLevelScene = !ModUIApi.IsLevelScene();
+					ModCustomWidget levelOnly = ModUIApi.AddCustomWidget(new ModCustomWidget { Id = "scene_level_only", Rect = new ModUIRect(2, 2, 20, 20), OnClick = delegate { sceneClicks++; } });
+					ModCustomWidget nonLevelAllowed = ModUIApi.AddCustomWidget(new ModCustomWidget { Id = "scene_always", Rect = new ModUIRect(30, 2, 20, 20), DrawInNonLevelScenes = true, OnClick = delegate { sceneClicks += 10; } });
+					Action unsubLevelOnly = ModEvents.SubscribeUIDraw(delegate { levelOnlyDraws++; });
+					Action unsubAlways = ModEvents.SubscribeUIDraw(delegate { alwaysDraws++; }, true);
+					ModEvents.RaiseUIDraw(null, null);
+					ModUIApi.HandlePointerDown(12f, 12f); ModUIApi.HandlePointerUp(12f, 12f);
+					ModUIApi.HandlePointerDown(40f, 12f); ModUIApi.HandlePointerUp(40f, 12f);
+					Expect(nonLevelScene && !levelOnly.DrawInNonLevelScenes && nonLevelAllowed.DrawInNonLevelScenes
+						&& levelOnlyDraws == 0 && alwaysDraws == 1 && sceneClicks == 10,
+						"non-level draw option defaults false for global widgets and UIDraw subscriptions, opt-in draws/clicks still work");
+					unsubLevelOnly(); unsubAlways();
+					ModUIApi.RemoveWidget(levelOnly.Handle); ModUIApi.RemoveWidget(nonLevelAllowed.Handle);
+					string worldDrawId = ModWorldRenderOrderApi.Register("scene_gate", 0, delegate { });
+					ModWorldDrawRegistration worldReg = null;
+					foreach (ModWorldDrawRegistration r in ModWorldRenderOrderApi.SnapshotActive()) if (r != null && r.NamespacedId == worldDrawId) worldReg = r;
+					Expect(worldReg != null && !worldReg.DrawInNonLevelScenes && ModWorldRenderOrderApi.Unregister(worldDrawId), "world draw registration defaults to level-scenes-only");
 				}
 			}
 			catch (Exception ex) { failed++; fails.Add("exception: " + ex.GetType().Name + ": " + ex.Message); }

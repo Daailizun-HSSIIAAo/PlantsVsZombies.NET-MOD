@@ -724,11 +724,19 @@ namespace Lawn
 					}
 				}
 			}
+			float entityScale = Lawn.Modding.ModMapRegistry.GetEntityScale(this);
+			bool entityScaleActive = Math.Abs(entityScale - 1f) > 0.001f;
 			for (int m = 0; m < num; m++)
 			{
 				RenderItem renderItem13 = this.aRenderList[m];
 				if (renderItem13.mRenderObjectType != (RenderObjectType)0)
 				{
+					// 自定义地图行高不同于原版时，场上对象按格高同比缩放，避免植物/僵尸比格子还高；
+					// 顶层 UI、背景、天气、淡出以及 MOD 世界绘制回调不参与缩放。
+					bool scaleEntity = entityScaleActive && Board.IsScalableEntityRender(renderItem13.mRenderObjectType);
+					if (scaleEntity) g.SetScale(entityScale, entityScale);
+					try
+					{
 					switch (renderItem13.mRenderObjectType)
 					{
 					case RenderObjectType.RENDER_ITEM_COIN:
@@ -861,7 +869,37 @@ namespace Lawn
 						Lawn.Modding.ModWorldRuntime.DrawRegistered(g, this, renderItem13.mModWorldDraw);
 						break;
 					}
+					}
+					finally { if (scaleEntity) g.SetScale(1f, 1f); }
 				}
+			}
+		}
+
+		private static bool IsScalableEntityRender(RenderObjectType theType)
+		{
+			switch (theType)
+			{
+				case RenderObjectType.RENDER_ITEM_COIN:
+				case RenderObjectType.RENDER_ITEM_PROJECTILE:
+				case RenderObjectType.RENDER_ITEM_PROJECTILE_SHADOW:
+				case RenderObjectType.RENDER_ITEM_ZOMBIE:
+				case RenderObjectType.RENDER_ITEM_ZOMBIE_SHADOW:
+				case RenderObjectType.RENDER_ITEM_ZOMBIE_BUNGEE_TARGET:
+				case RenderObjectType.RENDER_ITEM_PLANT:
+				case RenderObjectType.RENDER_ITEM_PLANT_OVERLAY:
+				case RenderObjectType.RENDER_ITEM_PLANT_MAGNET_ITEMS:
+				case RenderObjectType.RENDER_ITEM_CURSOR_PREVIEW:
+				case RenderObjectType.RENDER_ITEM_PARTICLE:
+				case RenderObjectType.RENDER_ITEM_REANIMATION:
+				case RenderObjectType.RENDER_ITEM_MOWER:
+				case RenderObjectType.RENDER_ITEM_BOSS_PART:
+				case RenderObjectType.RENDER_ITEM_GRID_ITEM:
+				case RenderObjectType.RENDER_ITEM_GRID_ITEM_OVERLAY:
+				case RenderObjectType.RENDER_ITEM_MOD_GRID_ITEM:
+				case RenderObjectType.RENDER_ITEM_MOD_COIN:
+					return true;
+				default:
+					return false;
 			}
 		}
 
