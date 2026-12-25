@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-生成「夜色山脊」地图背景图（9×7 黑夜，坡度沿列先增后减，仿原版夜景草坪画风）。
+生成「夜色山脊」地图背景图（9×7 黑夜，坡度沿列先增后减，仿原版夜景连续草坪）。
 
-思路：
-  · 底图使用原版夜景背景 background2.jpg，保留房屋、亮灯窗户、月亮、栅栏与街道；
-  · 将原版 9×5 草坪区域替换为 background1unsodded.jpg 的夜景调色土地（未铺草皮的地面），
-    避免旧 5 行草皮与新 7 行山脊草皮重叠；
-  · 从原版夜景草坪裁出草皮方块，按 9×7 行高 64 设计像素（51 背景像素）缩放，
-    再按 ModMapSlope 的逐列偏移（0→15→30→45→60→45→30→15→0）重新摆放成山脊台阶；
-  · 每块草皮带有向下垂的夜色土层截面、草叶锯齿边、月光高光与柔和投影。
+设计要点（与引擎落点一致）：
+  · 引擎把植物、僵尸、小推车锚定在 GridToPixelY = (行 * 行高 + LAWN_YMIN + 列偏移) 设计像素，
+    植物影子固定在锚点下方 +51 设计像素；原版草坪是一整片连续草地，只有淡格纹，
+    因此这里不再画每格独立的土墙/硬边框，而是按列把 7 行草皮连成一条连续坡地；
+  · 列间 12 背景像素的台阶只做深绿草崖与草叶过渡，不出现深色土墙；
+  · 行高 64 设计像素 = 51 背景像素（SCALE=0.8），逐行采样原版夜景草皮并缩放到 51px，
+    影子落在 +41 背景像素处，仍在草皮上。
 
 用法（仓库根目录）：
     python tools/gen_night_ridge_bg.py
@@ -35,8 +35,7 @@ ROW_HEIGHT_DESIGN = 64
 # 原版草坪在 background1/2.jpg 中的像素位置与尺寸（屏幕像素 = 设计像素 * 0.8）
 X0, Y0, CW, CH = 207, 64, 64, 80
 SCALE = 0.8
-CH7 = int(ROW_HEIGHT_DESIGN * SCALE)  # 44
-WALL_H = 20  # 夜色土层截面高度（像素）
+CH7 = int(ROW_HEIGHT_DESIGN * SCALE)  # 51
 
 
 def night_tint(src, r_mul=0.38, g_mul=0.40, b_mul=0.62, b_add=8, r_add=4):
@@ -57,53 +56,8 @@ def night_tint(src, r_mul=0.38, g_mul=0.40, b_mul=0.62, b_add=8, r_add=4):
 
 
 def build_night_ground(unsodded):
-    """取原版未铺草皮的泥土/石砖，夜景调色后作为山脊草皮下的地面。"""
+    """取原版未铺草皮的泥土/石砖，夜景调色后作为坡地四周的地面。"""
     return night_tint(unsodded, 0.34, 0.36, 0.60, 12, 5)
-
-
-def build_wall_texture(night_ground):
-    """夜色土层立面：顶部压暗（草皮阴影），向下渐亮并带冷紫月光。"""
-    src = night_ground.crop((352, 168, 352 + 160, 168 + 96))
-    tex = src.resize((CW, WALL_H * 2), Image.LANCZOS).crop((0, 0, CW, WALL_H))
-    wall = Image.new('RGBA', (CW, WALL_H))
-    for y in range(WALL_H):
-        t = y / float(WALL_H - 1)
-        shade = 0.48 + 0.44 * t
-        row = tex.crop((0, y, CW, y + 1)).convert('RGB')
-        row = Image.eval(row, lambda v, s=shade: min(255, int(v * s)))
-        wall.paste(row.convert('RGBA'), (0, y))
-    shadow = Image.new('RGBA', (CW, 3), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shadow)
-    sd.rectangle([0, 0, CW, 1], fill=(9, 6, 24, 175))
-    sd.rectangle([0, 2, CW, 2], fill=(9, 6, 24, 90))
-    wall.alpha_composite(shadow, (0, 0))
-    return wall
-
-
-def build_tile_mask():
-    """略微圆角的草皮块（圆角 2px）。"""
-    mask = Image.new('L', (CW, CH7), 255)
-    md = ImageDraw.Draw(mask)
-    for i in range(2):
-        for j in range(2):
-            a = 2 - max(i, j)
-            md.point((i, j), fill=max(0, 255 - a * 90))
-            md.point((CW - 1 - i, j), fill=max(0, 255 - a * 90))
-            md.point((i, CH7 - 1 - j), fill=max(0, 255 - a * 90))
-            md.point((CW - 1 - i, CH7 - 1 - j), fill=max(0, 255 - a * 90))
-    return mask
-
-
-def build_fringe(tile, rng):
-    """夜色草叶垂边：从草皮块底边取 5px，按随机锯齿覆盖到土层立面上沿。"""
-    fringe = Image.new('RGBA', (CW, 7), (0, 0, 0, 0))
-    src = tile.crop((0, CH7 - 5, CW, CH7)).convert('RGBA')
-    for x in range(CW):
-        depth = rng.choice([2, 3, 3, 4, 4, 5])
-        piece = src.crop((x, 0, x + 1, 5)).resize((1, depth))
-        piece = Image.eval(piece.convert('RGB'), lambda v: int(v * 0.70)).convert('RGBA')
-        fringe.paste(piece, (x, 0))
-    return fringe
 
 
 def render(out_path):
@@ -116,53 +70,68 @@ def render(out_path):
     canvas = bg.copy().convert('RGBA')
     ground_patch = night_ground.crop((X0 - 14, Y0 - 20, X0 + COLUMNS * CW + 14, Y0 + 5 * CH + 10))
     canvas.paste(ground_patch, (X0 - 14, Y0 - 20))
-    wall_tex = build_wall_texture(night_ground)
-    tile_mask = build_tile_mask()
+
+    # 2) 为每列准备一条 7 行连续的夜景草皮带：每格采样原版夜景草皮缩放到 51px，
+    #    行与行之间无缝衔接（无土墙、无硬边框，和原版连续草坪一致）。
     rng = random.Random(20261225)
+    strips = []
+    for c in range(COLUMNS):
+        strip = Image.new('RGB', (CW, ROWS * CH7))
+        for r in range(ROWS):
+            src_r = (r * 2 + c) % 5
+            # 裁掉原版每行自带的亮边/接缝，只取草皮内部纹理，保证 7 行连成一片
+            tile = bg.crop((X0 + c * CW, Y0 + src_r * CH + 8,
+                            X0 + (c + 1) * CW, Y0 + (src_r + 1) * CH - 6))
+            tile = tile.resize((CW, CH7), Image.LANCZOS)
+            # 原版式淡格纹：按 (行+列) 奇偶轻微明暗交替，不使用硬边框
+            shade = 0.94 if (r + c) % 2 == 0 else 1.03
+            tile = Image.eval(tile, lambda v, s=shade: min(255, int(v * s)))
+            strip.paste(tile, (0, r * CH7))
+        strips.append(strip)
 
-    cells = []
-    for r in range(ROWS):
-        for c in range(COLUMNS):
-            # 与引擎 (int)(designY * 0.8) 截断取整一致
-            y = Y0 + int(r * ROW_HEIGHT_DESIGN * SCALE) + int(NIGHT_COLUMN_OFFSETS[c] * SCALE)
-            x = X0 + c * CW
-            cells.append((r, c, x, y))
-
-    # 2) 柔和投影：压在每个草皮台阶的下方与右侧
+    # 3) 柔和投影：坡地底沿与右侧，让整片草皮有起伏厚度但不割裂格子
     shadow = Image.new('RGBA', (W * 2, H * 2), (0, 0, 0, 0))
     sd = ImageDraw.Draw(shadow)
-    for (r, c, x, y) in cells:
-        sd.rectangle([x * 2, (y + CH7 - 3) * 2, (x + CW + 4) * 2, (y + CH7 + 10) * 2], fill=(8, 4, 22, 135))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(6)).resize((W, H), Image.LANCZOS)
+    for c in range(COLUMNS):
+        off = int(NIGHT_COLUMN_OFFSETS[c] * SCALE)
+        x = X0 + c * CW
+        y = Y0 + off
+        sd.rectangle([x * 2, (y + ROWS * CH7 - 2) * 2,
+                      (x + CW + 2) * 2, (y + ROWS * CH7 + 7) * 2], fill=(6, 4, 18, 120))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(5)).resize((W, H), Image.LANCZOS)
     canvas = Image.alpha_composite(canvas, shadow)
 
-    # 3) 逐行由上到下绘制山脊草皮台阶（下层覆盖上层，形成叠瓦式梯田）
-    for (r, c, x, y) in cells:
-        # 3a. 夜色土层立面（位于草皮块下方）
-        wall = wall_tex.copy()
-        mask = Image.new('L', (CW, WALL_H), 255)
-        wm = ImageDraw.Draw(mask)
-        wm.polygon([(0, 0), (CW, 0), (CW - 3, WALL_H - 1), (3, WALL_H - 1)], fill=255)
-        canvas.paste(wall, (x, y + CH7 - 1), mask)
+    # 4) 逐列铺连续草皮带；列间抬升/下沉的高差用深绿草崖补齐，避免露出泥土断口
+    for c in range(COLUMNS):
+        off = int(NIGHT_COLUMN_OFFSETS[c] * SCALE)
+        x = X0 + c * CW
+        y = Y0 + off
+        # 4a. 与左列的高差：用暗绿草崖 + 草叶锯齿过渡，而不是深色土墙
+        if c > 0:
+            prev_off = int(NIGHT_COLUMN_OFFSETS[c - 1] * SCALE)
+            if off > prev_off:
+                riser_h = off - prev_off
+                riser = strips[c].crop((0, 0, CW, min(riser_h + 6, CH7)))
+                riser = Image.eval(riser.convert('RGB'), lambda v: int(v * 0.62)).convert('RGBA')
+                canvas.paste(riser, (x, y - riser_h), riser)
+        # 4b. 本列连续草皮（7 行一体，无横向缝隙）
+        canvas.paste(strips[c], (x, y))
 
-        # 3b. 原版夜景草皮块（源行错开取值，避免 7 行完全重复）
-        src_r = (r * 2 + c) % 5
-        src_c = c
-        tile = bg.crop((X0 + src_c * CW, Y0 + src_r * CH,
-                        X0 + (src_c + 1) * CW, Y0 + (src_r + 1) * CH))
-        tile = tile.resize((CW, CH7), Image.LANCZOS).convert('RGBA')
-        canvas.paste(tile, (x, y), tile_mask)
-
-        # 3c. 草叶垂边（盖住草皮块与土层的接缝）
-        fringe = build_fringe(tile, rng)
-        canvas.alpha_composite(fringe, (x, y + CH7 - 2))
-
-        # 3d. 顶边月光冷高光与侧边压暗，增加草皮块厚度感
-        d = ImageDraw.Draw(canvas, 'RGBA')
-        d.line([(x + 2, y), (x + CW - 3, y)], fill=(120, 182, 196, 46))
-        d.line([(x, y + 1), (x, y + CH7 - 2)], fill=(4, 10, 26, 85))
-        d.line([(x + CW - 1, y + 1), (x + CW - 1, y + CH7 - 2)], fill=(4, 10, 26, 100))
-        d.line([(x + 1, y + CH7 - 1), (x + CW - 2, y + CH7 - 1)], fill=(4, 8, 20, 125))
+    # 5) 极淡的坡地落影线：只在列分界给 1px 软压暗，保留原版连续草坪观感
+    d = ImageDraw.Draw(canvas, 'RGBA')
+    for c in range(1, COLUMNS):
+        off = int(NIGHT_COLUMN_OFFSETS[c] * SCALE)
+        x = X0 + c * CW
+        y = Y0 + off
+        d.line([(x - 1, y + 2), (x - 1, y + ROWS * CH7 - 2)], fill=(3, 12, 10, 42))
+    # 草皮上沿与下沿的柔和实线阴影（不画点状描边）
+    for c in range(COLUMNS):
+        off = int(NIGHT_COLUMN_OFFSETS[c] * SCALE)
+        x = X0 + c * CW
+        y = Y0 + off
+        d.line([(x + 1, y), (x + CW - 2, y)], fill=(42, 78, 70, 70))
+        d.line([(x + 1, y + ROWS * CH7 - 1), (x + CW - 2, y + ROWS * CH7 - 1)],
+               fill=(9, 20, 16, 80))
 
     out = canvas.convert('RGB')
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
