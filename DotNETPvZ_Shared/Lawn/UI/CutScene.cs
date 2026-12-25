@@ -640,7 +640,9 @@ namespace Lawn
 			}
 			if (!this.IsSurvivalRepick())
 			{
-				for (int i = 0; i < Constants.MAX_GRIDSIZEY; i++)
+				// MOD 自定义地图可扩展至 8 行：过场小推车滑入覆盖全部可种植行，
+				// 否则第 7/8 行的小推车已创建但永远 mVisible=false。
+				for (int i = 0; i < Constants.MOD_MAX_GRIDSIZEY && i < CutScene.TimeLawnMowerStart.Length; i++)
 				{
 					int num19 = CutScene.TimeLawnMowerStart[i] + this.mSodTime + this.mGraveStoneTime + this.mCrazyDaveTime;
 					int theTimeEnd2 = num19 + CutScene.TimeLawnMowerDuration;
@@ -2246,7 +2248,9 @@ namespace Lawn
 			CutScene.TimePanLeftEnd + 200,
 			CutScene.TimePanLeftEnd + 150,
 			CutScene.TimePanLeftEnd + 100,
-			CutScene.TimePanLeftEnd + 50
+			CutScene.TimePanLeftEnd + 50,
+			CutScene.TimePanLeftEnd + 50,
+			CutScene.TimePanLeftEnd + 0
 		};
 
 		

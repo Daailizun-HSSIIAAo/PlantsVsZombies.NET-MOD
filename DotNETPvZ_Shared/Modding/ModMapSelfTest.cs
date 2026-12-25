@@ -254,6 +254,8 @@ namespace Lawn.Modding
 					pendingField.SetValue(null, sevenHidden);
 					ModLevelRegistry.ApplyPendingLevel(board);
 					Expect(board.mPlantRow[6] == PlantRowType.PLANTROW_NORMAL && board.mPlantRow[7] == PlantRowType.PLANTROW_DIRT && board.mGridSquareType[0, 6] == GridSquareType.GRIDSQUARE_GRASS, "M39b 7-row map marks the 7th row playable for lawn mowers and leaves row 8 dirt");
+					Expect(CutScene.TimeLawnMowerStart.Length >= Constants.MOD_MAX_GRIDSIZEY && CutScene.TimeLawnMowerStart[6] > 0
+						&& CutScene.TimeLawnMowerStart[7] > 0, "M39c intro cutscene schedules lawn mower roll-in for rows 7 and 8");
 					ModMapRegistry.Unregister(sevenRows.Id);
 					activeField.SetValue(null, oldActive);
 
