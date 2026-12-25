@@ -1741,6 +1741,12 @@ namespace Sexy
 		
 		public static int MAX_GRIDSIZEY;
 
+		/// <summary>MOD 自定义地图允许的最大列数（原版 GRIDSIZEX=9 保持不变，仅扩展棋盘数组与自定义地图上限）。</summary>
+		public const int MOD_MAX_GRIDSIZEX = 12;
+
+		/// <summary>MOD 自定义地图允许的最大行数（原版 MAX_GRIDSIZEY=6 保持不变，仅扩展棋盘数组与自定义地图上限）。</summary>
+		public const int MOD_MAX_GRIDSIZEY = 8;
+
 		
 		public static int MORE_GAMES_ORIGIN_X;
 

@@ -86,7 +86,7 @@ namespace Lawn.Modding
 		public void SpawnZombie(int zombieType, int row, int col = -1)
 		{
 			Board b = AsBoard;
-			if (b == null || zombieType < 0 || zombieType >= (int)ZombieType.NUM_ZOMBIE_TYPES || row < 0 || row >= Sexy.Constants.MAX_GRIDSIZEY) return;
+			if (b == null || zombieType < 0 || zombieType >= (int)ZombieType.NUM_ZOMBIE_TYPES || row < 0 || row >= Sexy.Constants.MOD_MAX_GRIDSIZEY) return;
 			Zombie z = b.AddZombieInRow((ZombieType)zombieType, row, b.mCurrentWave);
 			if (z != null && col >= 0) z.mPosX = b.GridToPixelX(col, row);
 		}
@@ -95,7 +95,7 @@ namespace Lawn.Modding
 		public void PlacePlant(int seedType, int row, int col)
 		{
 			Board b = AsBoard;
-			if (b == null || seedType < 0 || seedType >= (int)SeedType.NUM_SEED_TYPES || row < 0 || row >= Sexy.Constants.MAX_GRIDSIZEY || col < 0 || col >= Sexy.Constants.GRIDSIZEX) return;
+			if (b == null || seedType < 0 || seedType >= (int)SeedType.NUM_SEED_TYPES || row < 0 || row >= Sexy.Constants.MOD_MAX_GRIDSIZEY || col < 0 || col >= Sexy.Constants.MOD_MAX_GRIDSIZEX) return;
 			b.AddPlant(col, row, (SeedType)seedType, SeedType.SEED_NONE);
 		}
 

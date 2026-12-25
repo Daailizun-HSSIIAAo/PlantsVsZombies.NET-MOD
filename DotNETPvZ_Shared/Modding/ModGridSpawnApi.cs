@@ -300,7 +300,9 @@ namespace Lawn.Modding
 		/// <summary>引擎内部：该行所有生效自定义属性是否都允许该宿主/原型生成。</summary>
 		internal static bool IsZombieAllowedByRowAttributes(Board theBoard, int theRow, ZombieType theHostType, int theArchetypeId)
 		{
-			if (theBoard == null || theRow < 0 || theRow >= Sexy.Constants.MAX_GRIDSIZEY) return false;
+			int maxRow = theBoard != null && theBoard.mPlantRow != null
+				? Math.Min(Sexy.Constants.MOD_MAX_GRIDSIZEY, theBoard.mPlantRow.Length) : 0;
+			if (theRow < 0 || theRow >= maxRow) return false;
 			List<KeyValuePair<ModGridAttributeDefinition, int>> values = new List<KeyValuePair<ModGridAttributeDefinition, int>>();
 			ModGridApi.CollectRowAttributeValues(theBoard, theRow, values);
 			for (int i = 0; i < values.Count; i++)
@@ -347,7 +349,9 @@ namespace Lawn.Modding
 		internal static bool HasAnySpawnRow(Board theBoard, ZombieType theHostType, int theArchetypeId)
 		{
 			if (theBoard == null) return false;
-			for (int row = 0; row < Sexy.Constants.MAX_GRIDSIZEY; row++)
+			int maxRow = theBoard.mPlantRow != null
+				? Math.Min(Sexy.Constants.MOD_MAX_GRIDSIZEY, theBoard.mPlantRow.Length) : 0;
+			for (int row = 0; row < maxRow; row++)
 				if (theBoard.RowCanHaveZombieType(row, theHostType, theArchetypeId)) return true;
 			return false;
 		}

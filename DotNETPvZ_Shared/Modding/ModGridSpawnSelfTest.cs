@@ -15,7 +15,7 @@ namespace Lawn.Modding
 		{
 			Board board = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
 			board.mApp = (LawnApp)FormatterServices.GetUninitializedObject(typeof(LawnApp));
-			board.mPlantRow = new PlantRowType[Sexy.Constants.MAX_GRIDSIZEY];
+			board.mPlantRow = new PlantRowType[Sexy.Constants.MOD_MAX_GRIDSIZEY];
 			for (int i = 0; i < board.mPlantRow.Length; i++) board.mPlantRow[i] = PlantRowType.PLANTROW_NORMAL;
 			board.mModGridCellAttributes = new Dictionary<int, int[,]>();
 			board.mModGridRowAttributes = new Dictionary<int, int[]>();
@@ -83,7 +83,7 @@ namespace Lawn.Modding
 				Expect(!lavaDenyDef.DefaultZombieSpawnAllowed && !ModGridSpawnApi.IsVanillaZombieAllowed("lava_deny", 1, ZombieType.ZOMBIE_NORMAL)
 					&& !ModGridSpawnApi.IsVanillaZombieAllowed("lava_deny", 1, ZombieType.ZOMBIE_SQUASH_HEAD),
 					"default-deny attribute rejects all zombies without registration (even intrinsic pool-capable normal)");
-				for (int r = 0; r < Sexy.Constants.MAX_GRIDSIZEY; r++) ModGridApi.SetRow(board, "lava_deny", r, 1);
+				for (int r = 0; r < board.mPlantRow.Length; r++) ModGridApi.SetRow(board, "lava_deny", r, 1);
 				Expect(!board.RowCanHaveZombieType(2, ZombieType.ZOMBIE_NORMAL) && !ModGridSpawnApi.HasAnySpawnRow(board, ZombieType.ZOMBIE_NORMAL, 0) && !ModGridSpawnApi.HasAnySpawnRow(board, ZombieType.ZOMBIE_DOOR, 0),
 					"default-deny attribute rows deny all natural spawn rows before any registration");
 				ModGridSpawnApi.AllowVanillaZombie("lava_deny", ZombieType.ZOMBIE_NORMAL, theAttributeValue: 1);
@@ -145,7 +145,7 @@ namespace Lawn.Modding
 				Expect(baseDef != null && baseDef.IsActive && childDef != null && childDef.IsActive && childDef.ParentNamespacedId == OwnerA + ":lava_walker", "custom and elite archetype fixtures registered");
 				// 此时 board row2 仍同时带 lava_allow 与 lava_deny（normal 在 lava_allow 被 wildcard deny）；清理属性后为默认禁止测试做准备。
 				ModGridApi.ClearBoardStorage(board);
-				for (int r = 0; r < Sexy.Constants.MAX_GRIDSIZEY; r++) ModGridApi.SetRow(board, "lava_deny", r, 1);
+				for (int r = 0; r < board.mPlantRow.Length; r++) ModGridApi.SetRow(board, "lava_deny", r, 1);
 				Expect(!ModGridSpawnApi.IsArchetypeAllowed("lava_deny", 1, baseId) && !ModGridSpawnApi.IsArchetypeAllowed("lava_deny", 1, childId)
 					&& !board.RowCanHaveZombieType(2, ZombieType.ZOMBIE_SQUASH_HEAD, baseId) && !ModGridSpawnApi.HasAnySpawnRow(board, ZombieType.ZOMBIE_SQUASH_HEAD, baseId),
 					"custom/elite archetypes default-denied on default-deny attribute rows");

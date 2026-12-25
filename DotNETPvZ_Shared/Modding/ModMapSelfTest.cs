@@ -113,9 +113,12 @@ namespace Lawn.Modding
 					Expect(Throws<ArgumentNullException>(delegate { ModMapRegistry.Register(null); }), "M01 null map rejected");
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "" }); }), "M02 empty map id rejected");
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 0 }); }), "M03 zero columns rejected");
-					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 10 }); }), "M04 columns > 9 rejected");
+					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = Constants.MOD_MAX_GRIDSIZEX + 1 }); }), "M04 columns > MOD_MAX_GRIDSIZEX rejected");
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Rows = 0 }); }), "M05 zero rows rejected");
-					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Rows = 7 }); }), "M06 rows > 6 rejected");
+					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Rows = Constants.MOD_MAX_GRIDSIZEY + 1 }); }), "M06 rows > MOD_MAX_GRIDSIZEY rejected");
+					ModMapDefinition wideTall = ModMapRegistry.Register(new ModMapDefinition { Id = "wide_tall", Columns = 10, Rows = 7, Backdrop = ModMapBackdrop.Night });
+					Expect(wideTall.IsActive && wideTall.Columns == 10 && wideTall.Rows == 7 && wideTall.Backdrop == ModMapBackdrop.Night, "M06b 10x7 night map is supported beyond vanilla 9x6");
+					ModMapRegistry.Unregister(wideTall.Id);
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 2, Rows = 2, Cells = new ModMapCellType[] { ModMapCellType.Grass } }); }), "M07 cells length mismatch rejected");
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 1, Rows = 1, Cells = new ModMapCellType[] { (ModMapCellType)99 } }); }), "M08 unknown cell type rejected");
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 1, Rows = 1, Backdrop = (ModMapBackdrop)99 }); }), "M09 unknown backdrop rejected");
@@ -147,7 +150,7 @@ namespace Lawn.Modding
 					Expect(hidden != null && hidden.BlankTemplate && hidden.SuppressZombieWaves && hidden.SkipSeedSelection && hidden.TemplateGameMode == 0 && CountHidden(levels, Ns + "mixed") == 1, "M18 registration creates one internal blank sandbox level");
 					Expect(Throws<ArgumentException>(delegate
 					{
-						ModMapRegistry.Register(new ModMapDefinition { Id = "mixed", Columns = 10, Rows = 1 });
+						ModMapRegistry.Register(new ModMapDefinition { Id = "mixed", Columns = Constants.MOD_MAX_GRIDSIZEX + 1, Rows = 1 });
 					}) && mixed.IsActive && ModMapRegistry.GetMap("mixed") == mixed, "M19 failed overwrite leaves the previous registration active");
 					Expect(!ModMapRegistry.TryGetAppliedMap(null, out registered) && !ModMapRegistry.TryGetAppliedMap(new object(), out registered), "M20 null/non-board query is safe and reports no map");
 
@@ -160,8 +163,8 @@ namespace Lawn.Modding
 					// ---- 3) 真实 ApplyPendingLevel 路径：地形、种植行、背景 ----
 					Board board = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
 					board.mApp = (LawnApp)FormatterServices.GetUninitializedObject(typeof(LawnApp));
-					board.mGridSquareType = new GridSquareType[Constants.GRIDSIZEX, Constants.MAX_GRIDSIZEY];
-					board.mPlantRow = new PlantRowType[Constants.MAX_GRIDSIZEY];
+					board.mGridSquareType = new GridSquareType[Constants.MOD_MAX_GRIDSIZEX, Constants.MOD_MAX_GRIDSIZEY];
+					board.mPlantRow = new PlantRowType[Constants.MOD_MAX_GRIDSIZEY];
 					ModLevelDefinition mixedHidden = FindHidden(levels, Ns + "mixed");
 					Expect(pendingField != null && activeField != null && mixedHidden != null, "M23 hidden level and level lifecycle fixture are available");
 					pendingField.SetValue(null, mixedHidden);
@@ -284,8 +287,8 @@ namespace Lawn.Modding
 					// 原版屋顶接入同一坡度模型（无自定义地图，直接原版屋顶关卡）。
 					Board vanillaRoof = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
 					vanillaRoof.mApp = (LawnApp)FormatterServices.GetUninitializedObject(typeof(LawnApp));
-					vanillaRoof.mGridSquareType = new GridSquareType[Constants.GRIDSIZEX, Constants.MAX_GRIDSIZEY];
-					vanillaRoof.mPlantRow = new PlantRowType[Constants.MAX_GRIDSIZEY];
+					vanillaRoof.mGridSquareType = new GridSquareType[Constants.MOD_MAX_GRIDSIZEX, Constants.MOD_MAX_GRIDSIZEY];
+					vanillaRoof.mPlantRow = new PlantRowType[Constants.MOD_MAX_GRIDSIZEY];
 					for (int gx = 0; gx < Constants.GRIDSIZEX; gx++)
 						for (int gy = 0; gy < Constants.MAX_GRIDSIZEY; gy++)
 							vanillaRoof.mGridSquareType[gx, gy] = GridSquareType.GRIDSQUARE_GRASS;

@@ -386,7 +386,7 @@ namespace Lawn.Modding
 		public static bool CanArchetypeSpawnInRow(object theBoard, int theArchetypeId, int theRow)
 		{
 			Board board = theBoard as Board;
-			if (board == null || theRow < 0 || theRow >= Sexy.Constants.MAX_GRIDSIZEY) return false;
+			if (board == null || theRow < 0 || theRow >= Sexy.Constants.MOD_MAX_GRIDSIZEY) return false;
 			ModZombieArchetypeDefinition def = ModContentRegistry.GetZombieArchetype(theArchetypeId);
 			if (def == null || !def.IsActive) return false;
 			int baseType = ModContentRegistry.GetZombieSpawnBaseType(theArchetypeId);

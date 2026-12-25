@@ -179,13 +179,13 @@ namespace Lawn
 			array3[5, 7] = SeedType.SEED_NONE;
 			array3[5, 8] = SeedType.SEED_NONE;
 			Challenge.gArtChallengeStarfruit = array3;
-			Challenge.MAX_PICKS = (Constants.GRIDSIZEX + 1) * Constants.MAX_GRIDSIZEY;
+			Challenge.MAX_PICKS = (Constants.MOD_MAX_GRIDSIZEX + 1) * Constants.MOD_MAX_GRIDSIZEY;
 			Challenge.aGridPickItemArray = new GridItem[Challenge.MAX_PICKS];
 			Challenge.aGridPicks = new TodWeightedArray[Challenge.MAX_PICKS];
 			Challenge.aSeedPickArray = new TodWeightedArray[20];
 			Challenge.aPotArray = new TodWeightedArray[54];
 			Challenge.aGridArray = new TodWeightedGridArray[54];
-			Challenge.aPicks = new TodWeightedGridArray[Constants.GRIDSIZEX * Constants.MAX_GRIDSIZEY];
+			Challenge.aPicks = new TodWeightedGridArray[Constants.MOD_MAX_GRIDSIZEX * Constants.MOD_MAX_GRIDSIZEY];
 			for (int i = 0; i < Challenge.aGridPickItemArray.Length; i++)
 			{
 				Challenge.aGridPickItemArray[i] = GridItem.GetNewGridItem();
@@ -245,9 +245,9 @@ namespace Lawn
 			{
 				this.mReanimCloud[i] = null;
 			}
-			for (int j = 0; j < Constants.GRIDSIZEX; j++)
+			for (int j = 0; j < Constants.MOD_MAX_GRIDSIZEX; j++)
 			{
-				for (int k = 0; k < Constants.MAX_GRIDSIZEY; k++)
+				for (int k = 0; k < Constants.MOD_MAX_GRIDSIZEY; k++)
 				{
 					this.mBeghouledEated[j, k] = false;
 				}
@@ -360,7 +360,7 @@ namespace Lawn
 			}
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_BOBSLED_BONANZA)
 			{
-				for (int i = 0; i < Constants.MAX_GRIDSIZEY; i++)
+				for (int i = 0; i < Constants.MOD_MAX_GRIDSIZEY; i++)
 				{
 					if (this.mBoard.mPlantRow[i] != PlantRowType.PLANTROW_POOL)
 					{
@@ -521,9 +521,9 @@ namespace Lawn
 		
 		public void LoadBeghouledBoardState(BeghouledBoardState theBoardState)
 		{
-			for (int i = 0; i < Constants.GRIDSIZEX; i++)
+			for (int i = 0; i < Constants.MOD_MAX_GRIDSIZEX; i++)
 			{
-				for (int j = 0; j < Constants.MAX_GRIDSIZEY; j++)
+				for (int j = 0; j < Constants.MOD_MAX_GRIDSIZEY; j++)
 				{
 					theBoardState.mSeedType[i, j] = SeedType.SEED_NONE;
 				}
@@ -618,7 +618,7 @@ namespace Lawn
 		
 		public SeedType BeghouledGetPlantAt(int x, int y, BeghouledBoardState theBoardState)
 		{
-			if (x < 0 || x >= Constants.GRIDSIZEX || y < 0 || y >= Constants.MAX_GRIDSIZEY)
+			if (x < 0 || x >= Constants.MOD_MAX_GRIDSIZEX || y < 0 || y >= Constants.MOD_MAX_GRIDSIZEY)
 			{
 				return SeedType.SEED_NONE;
 			}
@@ -1449,7 +1449,7 @@ namespace Lawn
 		
 		public bool BeghouledIsValidMove(int x1, int y1, int x2, int y2, BeghouledBoardState theBoardState)
 		{
-			if (x1 < 0 || x1 >= Constants.GRIDSIZEX || x2 < 0 || x2 >= Constants.GRIDSIZEX || y1 < 0 || y1 >= Constants.MAX_GRIDSIZEY || y2 < 0 || y2 >= Constants.MAX_GRIDSIZEY)
+			if (x1 < 0 || x1 >= Constants.MOD_MAX_GRIDSIZEX || x2 < 0 || x2 >= Constants.MOD_MAX_GRIDSIZEX || y1 < 0 || y1 >= Constants.MOD_MAX_GRIDSIZEY || y2 < 0 || y2 >= Constants.MOD_MAX_GRIDSIZEY)
 			{
 				return false;
 			}
@@ -2495,11 +2495,11 @@ namespace Lawn
 		
 		public void GraveDangerSpawnRandomGrave()
 		{
-			TodWeightedGridArray[] array = new TodWeightedGridArray[Constants.GRIDSIZEX * Constants.MAX_GRIDSIZEY];
+			TodWeightedGridArray[] array = new TodWeightedGridArray[Constants.MOD_MAX_GRIDSIZEX * Constants.MOD_MAX_GRIDSIZEY];
 			int num = 0;
-			for (int i = 4; i < Constants.GRIDSIZEX; i++)
+			for (int i = 4; i < Constants.MOD_MAX_GRIDSIZEX; i++)
 			{
-				for (int j = 0; j < Constants.MAX_GRIDSIZEY; j++)
+				for (int j = 0; j < Constants.MOD_MAX_GRIDSIZEY; j++)
 				{
 					if (this.mBoard.CanAddGraveStoneAt(i, j))
 					{
@@ -4901,9 +4901,9 @@ namespace Lawn
 		
 		public void SquirrelStart()
 		{
-			TodWeightedGridArray[] array = new TodWeightedGridArray[Constants.GRIDSIZEX * Constants.MAX_GRIDSIZEY];
+			TodWeightedGridArray[] array = new TodWeightedGridArray[Constants.MOD_MAX_GRIDSIZEX * Constants.MOD_MAX_GRIDSIZEY];
 			int num = 0;
-			for (int i = 0; i < Constants.GRIDSIZEX; i++)
+			for (int i = 0; i < Constants.MOD_MAX_GRIDSIZEX; i++)
 			{
 				for (int j = 0; j < 5; j++)
 				{
@@ -5434,9 +5434,9 @@ namespace Lawn
 			{
 				Challenge.aPicks[i].Reset();
 			}
-			for (int j = 3; j < Constants.GRIDSIZEX; j++)
+			for (int j = 3; j < Constants.MOD_MAX_GRIDSIZEX; j++)
 			{
-				for (int k = 0; k < Constants.MAX_GRIDSIZEY; k++)
+				for (int k = 0; k < Constants.MOD_MAX_GRIDSIZEY; k++)
 				{
 					if (this.mBoard.CanAddGraveStoneAt(j, k))
 					{
@@ -6019,7 +6019,7 @@ namespace Lawn
 		public int mBeghouledMouseDownY;
 
 		
-		public bool[,] mBeghouledEated = new bool[Constants.GRIDSIZEX, Constants.MAX_GRIDSIZEY];
+		public bool[,] mBeghouledEated = new bool[Constants.MOD_MAX_GRIDSIZEX, Constants.MOD_MAX_GRIDSIZEY];
 
 		
 		public bool[] mBeghouledPurcasedUpgrade = new bool[3];

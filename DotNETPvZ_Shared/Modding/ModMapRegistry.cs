@@ -48,9 +48,9 @@ namespace Lawn.Modding
 		/// <summary>注册前可填本地 Id；Register 返回后为 owner:local，可直接传给 Launch/RegisterEntry。</summary>
 		public string Id = string.Empty;
 		public string Name = string.Empty;
-		/// <summary>可玩列数，1~9（默认 9）。</summary>
+		/// <summary>可玩列数，1~12（默认 9；原版为 9，MOD 地图可扩展）。</summary>
 		public int Columns = 9;
-		/// <summary>可玩行数，1~6（默认 5）。</summary>
+		/// <summary>可玩行数，1~8（默认 5；原版为 5/6，MOD 地图可扩展）。</summary>
 		public int Rows = 5;
 		public ModMapBackdrop Backdrop = ModMapBackdrop.Day;
 		/// <summary>
@@ -144,11 +144,11 @@ namespace Lawn.Modding
 		// The native grid constants are assigned when the game initializes its
 		// resources. MOD entry points (and headless --mod-verify) can run before
 		// that, so validation must not depend on them having been initialized.
-		private static int MaxColumns { get { return Constants.GRIDSIZEX > 0 ? Constants.GRIDSIZEX : 9; } }
-		private static int MaxRows { get { return Constants.MAX_GRIDSIZEY > 0 ? Constants.MAX_GRIDSIZEY : 6; } }
+		private static int MaxColumns { get { return Constants.MOD_MAX_GRIDSIZEX; } }
+		private static int MaxRows { get { return Constants.MOD_MAX_GRIDSIZEY; } }
 
 		/// <summary>
-		/// 注册或覆盖一张地图。Columns 1~9、Rows 1~6；Cells 为 null（全草地）或恰好 Columns*Rows 个。
+		/// 注册或覆盖一张地图。Columns 1~12、Rows 1~8；Cells 为 null（全草地）或恰好 Columns*Rows 个。
 		/// 注册同时创建一个隐藏的自定义关卡供 Launch 启动（默认 IsSandbox = true 空白沙盒；false 为可玩关卡）。
 		/// 成功后返回同一定义，Id 已规范化为 owner:local。
 		/// </summary>
@@ -212,6 +212,12 @@ namespace Lawn.Modding
 			}
 			geometry.IsRoof = geometry.HasRoof || backdrop == ModMapBackdrop.Roof || backdrop == ModMapBackdrop.Boss;
 			geometry.RowHeight = (geometry.IsRoof || backdrop == ModMapBackdrop.Pool || backdrop == ModMapBackdrop.Fog || theDefinition.Rows == 6) ? 85 : 100;
+			// 7 行以上的自定义地图按可用高度自适应行高，避免最后一行落到屏幕外。
+			if (theDefinition.Rows > 6)
+			{
+				int availH = Constants.BOARD_HEIGHT > 0 ? Constants.BOARD_HEIGHT - Constants.LAWN_YMIN - 10 : 390;
+				geometry.RowHeight = Math.Min(85, Math.Max(30, availH / theDefinition.Rows));
+			}
 			bool explicitSlope;
 			int[] slopeOffsets = ModMapSlopeRuntime.BakeOffsets(theDefinition, geometry, out explicitSlope);
 			geometry.SlopeOffsets = slopeOffsets;
@@ -520,13 +526,17 @@ namespace Lawn.Modding
 		{
 			if (theBoard == null || theEntry == null) return;
 			ModMapGeometry geo = theEntry.Geometry;
-			// 先清空整个 9x6 原生网格，避免未使用的格子残留默认草地或上一次地图的内容。
-			for (int x = 0; x < MaxColumns; x++)
+			// 先清空整个扩展网格（受棋盘实际数组维度约束，兼容 headless 自检的较小假棋盘），
+			// 避免未使用的格子残留默认草地或上一次地图的内容。
+			int clearCols = theBoard.mGridSquareType != null ? Math.Min(MaxColumns, theBoard.mGridSquareType.GetLength(0)) : 0;
+			int clearRows = theBoard.mGridSquareType != null ? Math.Min(MaxRows, theBoard.mGridSquareType.GetLength(1)) : 0;
+			for (int x = 0; x < clearCols; x++)
 			{
-				for (int y = 0; y < MaxRows; y++)
+				for (int y = 0; y < clearRows; y++)
 					theBoard.mGridSquareType[x, y] = GridSquareType.GRIDSQUARE_NONE;
 			}
-			for (int y = 0; y < MaxRows; y++) theBoard.mPlantRow[y] = PlantRowType.PLANTROW_DIRT;
+			int rowArrayLen = theBoard.mPlantRow != null ? theBoard.mPlantRow.Length : 0;
+			for (int y = 0; y < Math.Min(MaxRows, rowArrayLen); y++) theBoard.mPlantRow[y] = PlantRowType.PLANTROW_DIRT;
 			for (int y = 0; y < geo.Rows; y++)
 			{
 				bool anyPlayable = false;

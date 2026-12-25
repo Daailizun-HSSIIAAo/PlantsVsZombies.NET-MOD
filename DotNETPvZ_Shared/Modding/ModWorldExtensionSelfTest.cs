@@ -26,6 +26,8 @@ namespace Lawn.Modding
 					Board board = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
 					board.mApp = (LawnApp)FormatterServices.GetUninitializedObject(typeof(LawnApp));
 					board.mModGridItems = new List<ModGridItem>(); board.mModCoins = new List<ModCoin>();
+					board.mGridSquareType = new GridSquareType[9, 6];
+					board.mPlantRow = new PlantRowType[6];
 					ModGridApi.ClearBoardStorage(board);
 					Expect(ModGridApi.SetCell(board, "lava", 2, 3, 7) && ModGridApi.GetCell(board, "lava", 2, 3) == 7 && ModGridApi.HasCell(board, "lava", 2, 3), "set/get/has cell custom attribute by local id");
 					Expect(ModGridApi.SetCell(board, lavaId, 2, 3, 999) && ModGridApi.GetCell(board, "lava", 2, 3) == 100 && !ModGridApi.SetCell(board, "lava", -1, 0) && !ModGridApi.SetCell(board, "lava", 9, 0), "cell attribute clamps to definition range and rejects out-of-board coordinates");

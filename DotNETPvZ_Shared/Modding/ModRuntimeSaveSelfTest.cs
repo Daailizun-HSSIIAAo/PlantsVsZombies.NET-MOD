@@ -47,8 +47,8 @@ namespace Lawn.Modding
 			b.mModGridItems = new List<ModGridItem>(); b.mModCoins = new List<ModCoin>();
 			b.mModGridCellAttributes = new Dictionary<int, int[,]>(); b.mModGridRowAttributes = new Dictionary<int, int[]>();
 			b.mApp = (LawnApp)FormatterServices.GetUninitializedObject(typeof(LawnApp));
-			b.mGridSquareType = new GridSquareType[Constants.GRIDSIZEX, Constants.MAX_GRIDSIZEY];
-			b.mPlantRow = new PlantRowType[Constants.MAX_GRIDSIZEY];
+			b.mGridSquareType = new GridSquareType[Constants.MOD_MAX_GRIDSIZEX, Constants.MOD_MAX_GRIDSIZEY];
+			b.mPlantRow = new PlantRowType[Constants.MOD_MAX_GRIDSIZEY];
 			return b;
 		}
 

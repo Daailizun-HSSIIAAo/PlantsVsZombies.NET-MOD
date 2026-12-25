@@ -62,8 +62,11 @@ namespace Lawn.Modding
 	/// <summary>任意命名格子/行属性的注册表与读写 API；属性值按棋盘部分存储，新关卡/重置棋盘自动清空。</summary>
 	public static class ModGridApi
 	{
-		private static int GridCols { get { return Constants.GRIDSIZEX > 0 ? Constants.GRIDSIZEX : 9; } }
-		private static int GridRows { get { return Constants.MAX_GRIDSIZEY > 0 ? Constants.MAX_GRIDSIZEY : 6; } }
+		private static int GridCols { get { return Constants.MOD_MAX_GRIDSIZEX; } }
+		private static int GridRows { get { return Constants.MOD_MAX_GRIDSIZEY; } }
+		// 按棋盘实际数组维度收紧上限，兼容原版 9x6 与 headless 自检的小棋盘，同时允许 MOD 扩展地图。
+		private static int Cols(Board theBoard) { return theBoard != null && theBoard.mGridSquareType != null ? Math.Min(GridCols, theBoard.mGridSquareType.GetLength(0)) : GridCols; }
+		private static int Rows(Board theBoard) { return theBoard != null && theBoard.mPlantRow != null ? Math.Min(GridRows, theBoard.mPlantRow.Length) : GridRows; }
 		private static readonly object sLock = new object();
 		private static readonly Dictionary<string, ModGridAttributeDefinition> sDefs = new Dictionary<string, ModGridAttributeDefinition>(StringComparer.OrdinalIgnoreCase);
 		private static int sNextNumericId = 1;
@@ -179,7 +182,7 @@ namespace Lawn.Modding
 		/// </summary>
 		internal static void CollectRowAttributeValues(Board theBoard, int theRow, List<KeyValuePair<ModGridAttributeDefinition, int>> theResults)
 		{
-			if (theBoard == null || theRow < 0 || theRow >= GridRows || theResults == null) return;
+			if (theBoard == null || theRow < 0 || theRow >= Rows(theBoard) || theResults == null) return;
 			lock (sLock)
 			{
 				foreach (ModGridAttributeDefinition def in sDefs.Values)
@@ -224,7 +227,7 @@ namespace Lawn.Modding
 		public static bool SetCell(object theBoard, string theAttributeId, int theGridX, int theGridY, int theValue = 1)
 		{
 			Board board = theBoard as Board;
-			if (board == null || theGridX < 0 || theGridX >= GridCols || theGridY < 0 || theGridY >= GridRows) return false;
+			if (board == null || theGridX < 0 || theGridX >= Cols(board) || theGridY < 0 || theGridY >= Rows(board)) return false;
 			ModGridAttributeDefinition def = Find(theAttributeId, Assembly.GetCallingAssembly());
 			if (def == null) return false;
 			int v = Math.Max(def.MinValue, Math.Min(def.MaxValue, theValue));
@@ -243,7 +246,7 @@ namespace Lawn.Modding
 			ModGridAttributeDefinition def = Find(theAttributeId, Assembly.GetCallingAssembly());
 			if (def == null) return false;
 			Board board = theBoard as Board;
-			if (board == null || theGridX < 0 || theGridX >= GridCols || theGridY < 0 || theGridY >= GridRows) return false;
+			if (board == null || theGridX < 0 || theGridX >= Cols(board) || theGridY < 0 || theGridY >= Rows(board)) return false;
 			lock (sLock)
 			{
 				int[,] cells;
@@ -257,7 +260,7 @@ namespace Lawn.Modding
 			ModGridAttributeDefinition def = Find(theAttributeId, Assembly.GetCallingAssembly());
 			if (def == null) return 0;
 			Board board = theBoard as Board;
-			if (board == null || theGridX < 0 || theGridX >= GridCols || theGridY < 0 || theGridY >= GridRows) return def.DefaultValue;
+			if (board == null || theGridX < 0 || theGridX >= Cols(board) || theGridY < 0 || theGridY >= Rows(board)) return def.DefaultValue;
 			lock (sLock)
 			{
 				int[,] cells;
@@ -272,7 +275,7 @@ namespace Lawn.Modding
 		public static bool SetRow(object theBoard, string theAttributeId, int theRow, int theValue = 1)
 		{
 			Board board = theBoard as Board;
-			if (board == null || theRow < 0 || theRow >= GridRows) return false;
+			if (board == null || theRow < 0 || theRow >= Rows(board)) return false;
 			ModGridAttributeDefinition def = Find(theAttributeId, Assembly.GetCallingAssembly());
 			if (def == null) return false;
 			int v = Math.Max(def.MinValue, Math.Min(def.MaxValue, theValue));
@@ -291,7 +294,7 @@ namespace Lawn.Modding
 			ModGridAttributeDefinition def = Find(theAttributeId, Assembly.GetCallingAssembly());
 			if (def == null) return 0;
 			Board board = theBoard as Board;
-			if (board == null || theRow < 0 || theRow >= GridRows) return def.DefaultValue;
+			if (board == null || theRow < 0 || theRow >= Rows(board)) return def.DefaultValue;
 			lock (sLock)
 			{
 				int[] rows;
@@ -312,9 +315,9 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				int[,] cells;
-				if (board.mModGridCellAttributes != null && board.mModGridCellAttributes.TryGetValue(def.NumericId, out cells) && cells != null && theGridX >= 0 && theGridX < GridCols && theGridY >= 0 && theGridY < GridRows && cells[theGridX, theGridY] != def.DefaultValue) return cells[theGridX, theGridY];
+				if (board.mModGridCellAttributes != null && board.mModGridCellAttributes.TryGetValue(def.NumericId, out cells) && cells != null && theGridX >= 0 && theGridX < Cols(board) && theGridY >= 0 && theGridY < Rows(board) && cells[theGridX, theGridY] != def.DefaultValue) return cells[theGridX, theGridY];
 				int[] rows;
-				if (board.mModGridRowAttributes != null && board.mModGridRowAttributes.TryGetValue(def.NumericId, out rows) && rows != null && theGridY >= 0 && theGridY < GridRows) return rows[theGridY];
+				if (board.mModGridRowAttributes != null && board.mModGridRowAttributes.TryGetValue(def.NumericId, out rows) && rows != null && theGridY >= 0 && theGridY < Rows(board)) return rows[theGridY];
 			}
 			return def.DefaultValue;
 		}
@@ -326,27 +329,27 @@ namespace Lawn.Modding
 		public static int GetNativeTerrain(object theBoard, int theGridX, int theGridY)
 		{
 			Board board = theBoard as Board;
-			if (board == null || board.mGridSquareType == null || theGridX < 0 || theGridX >= GridCols || theGridY < 0 || theGridY >= GridRows) return 0;
+			if (board == null || board.mGridSquareType == null || theGridX < 0 || theGridX >= Cols(board) || theGridY < 0 || theGridY >= Rows(board)) return 0;
 			return (int)board.mGridSquareType[theGridX, theGridY];
 		}
 		/// <summary>设置原版格子地形整数（0=None、1=Grass、2=Dirt、3=Pool、4=HighGround）；不改变背景图，可用资源包或自定义绘制表现。</summary>
 		public static bool SetNativeTerrain(object theBoard, int theGridX, int theGridY, int theTerrain)
 		{
 			Board board = theBoard as Board;
-			if (board == null || board.mGridSquareType == null || theGridX < 0 || theGridX >= GridCols || theGridY < 0 || theGridY >= GridRows || theTerrain < 0 || theTerrain > 4) return false;
+			if (board == null || board.mGridSquareType == null || theGridX < 0 || theGridX >= Cols(board) || theGridY < 0 || theGridY >= Rows(board) || theTerrain < 0 || theTerrain > 4) return false;
 			board.mGridSquareType[theGridX, theGridY] = (GridSquareType)theTerrain; return true;
 		}
 		/// <summary>原版行走/种植行类型整数：0=Dirt、1=Normal、2=Pool、3=HighGround。</summary>
 		public static int GetNativePlantRow(object theBoard, int theRow)
 		{
 			Board board = theBoard as Board;
-			return board != null && board.mPlantRow != null && theRow >= 0 && theRow < GridRows ? (int)board.mPlantRow[theRow] : 0;
+			return board != null && board.mPlantRow != null && theRow >= 0 && theRow < Rows(board) ? (int)board.mPlantRow[theRow] : 0;
 		}
 		/// <summary>设置原版行走/种植行类型整数（0=Dirt、1=Normal、2=Pool、3=HighGround）；用于空白模板自行设计水面行/高地行。</summary>
 		public static bool SetNativePlantRow(object theBoard, int theRow, int thePlantRow)
 		{
 			Board board = theBoard as Board;
-			if (board == null || board.mPlantRow == null || theRow < 0 || theRow >= GridRows || thePlantRow < 0 || thePlantRow > 3) return false;
+			if (board == null || board.mPlantRow == null || theRow < 0 || theRow >= Rows(board) || thePlantRow < 0 || thePlantRow > 3) return false;
 			board.mPlantRow[theRow] = (PlantRowType)thePlantRow; return true;
 		}
 
