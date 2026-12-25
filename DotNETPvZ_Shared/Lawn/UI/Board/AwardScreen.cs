@@ -931,6 +931,13 @@ namespace Lawn
 				this.mApp.ShowChallengeScreen(ChallengePage.CHALLENGE_PAGE_CHALLENGE);
 				return;
 			}
+			// 非冒险模式（快速游戏/自定义地图/空白模板）的奖励页主按钮文案是「主菜单」，
+			// 点击后应退回主界面，而不是强制开一局冒险模式第 1 关。
+			if (!this.mApp.IsAdventureMode())
+			{
+				this.ReturnFromAwardToDefaultScene();
+				return;
+			}
 			int level = this.mApp.mPlayerInfo.GetLevel();
 			if (level == 15)
 			{
@@ -1030,16 +1037,31 @@ namespace Lawn
 		
 		public void BackFromAlmanac()
 		{
-			this.mApp.KillAwardScreen();
-			this.mApp.PreNewGame(GameMode.GAMEMODE_ADVENTURE, false);
+			this.ReturnFromAwardToDefaultScene();
 		}
 
 		
 		public void BackFromStore()
 		{
 			this.mApp.KillDialog(Dialogs.DIALOG_STORE);
+			this.ReturnFromAwardToDefaultScene();
+		}
+
+		/// <summary>奖励页结束后的默认去向：冒险模式继续冒险，其余模式回主界面（快速游戏进入小游戏页）。</summary>
+		private void ReturnFromAwardToDefaultScene()
+		{
 			this.mApp.KillAwardScreen();
-			this.mApp.PreNewGame(GameMode.GAMEMODE_ADVENTURE, false);
+			if (this.mApp.IsAdventureMode())
+			{
+				this.mApp.PreNewGame(GameMode.GAMEMODE_ADVENTURE, false);
+				return;
+			}
+			if (this.mApp.IsQuickPlayMode())
+			{
+				this.mApp.ShowGameSelectorQuickPlay(false);
+				return;
+			}
+			this.mApp.ShowGameSelector();
 		}
 
 		
