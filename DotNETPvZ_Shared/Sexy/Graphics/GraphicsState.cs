@@ -96,6 +96,9 @@ namespace Sexy
 			this.mDrawMode = theState.mDrawMode;
 			this.mColorizeImages = theState.mColorizeImages;
 			this.WorldRotation = theState.WorldRotation;
+			this.mEntityScale = theState.mEntityScale;
+			this.mEntityAnchorX = theState.mEntityAnchorX;
+			this.mEntityAnchorY = theState.mEntityAnchorY;
 		}
 
 		
@@ -167,6 +170,14 @@ namespace Sexy
 
 		
 		public bool NeedToSetWorldRotation;
+
+		/// <summary>自定义地图场上对象视觉缩放（1 = 原尺寸）；围绕对象格位锚点同时缩放坐标与尺寸，
+		/// 使 DrawImage 与 Reanimation 矩阵对植物/僵尸等对象一致生效。</summary>
+		public float mEntityScale = 1f;
+
+		public int mEntityAnchorX;
+
+		public int mEntityAnchorY;
 
 		
 		public static GraphicsDeviceManager mGraphicsDeviceManager;

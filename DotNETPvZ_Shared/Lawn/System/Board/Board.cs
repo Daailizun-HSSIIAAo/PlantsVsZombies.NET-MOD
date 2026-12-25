@@ -734,7 +734,30 @@ namespace Lawn
 					// 自定义地图行高不同于原版时，场上对象按格高同比缩放，避免植物/僵尸比格子还高；
 					// 顶层 UI、背景、天气、淡出以及 MOD 世界绘制回调不参与缩放。
 					bool scaleEntity = entityScaleActive && Board.IsScalableEntityRender(renderItem13.mRenderObjectType);
-					if (scaleEntity) g.SetScale(entityScale, entityScale);
+					if (scaleEntity)
+					{
+						int anchorX = g.mTransX;
+						int anchorY = g.mTransY;
+						GameObject go = renderItem13.mGameObject;
+						if (go != null)
+						{
+							int ox = go.mPosScaled ? (int)(go.mX * Constants.S) : go.mX;
+							int oy = go.mPosScaled ? (int)(go.mY * Constants.S) : go.mY;
+							anchorX += ox;
+							anchorY += oy;
+						}
+						else if (renderItem13.mMower != null)
+						{
+							anchorX += (int)(renderItem13.mMower.mPosX * Constants.S);
+							anchorY += (int)(renderItem13.mMower.mPosY * Constants.S);
+						}
+						else if (renderItem13.mGridItem != null)
+						{
+							anchorX += (int)(this.GridToPixelX(renderItem13.mGridItem.mGridX, renderItem13.mGridItem.mGridY) * Constants.S);
+							anchorY += (int)(this.GridToPixelY(renderItem13.mGridItem.mGridX, renderItem13.mGridItem.mGridY) * Constants.S);
+						}
+						g.SetEntityScale(entityScale, anchorX, anchorY);
+					}
 					try
 					{
 					switch (renderItem13.mRenderObjectType)
@@ -870,7 +893,7 @@ namespace Lawn
 						break;
 					}
 					}
-					finally { if (scaleEntity) g.SetScale(1f, 1f); }
+					finally { if (scaleEntity) g.ResetEntityScale(); }
 				}
 			}
 		}
@@ -889,10 +912,7 @@ namespace Lawn
 				case RenderObjectType.RENDER_ITEM_PLANT_OVERLAY:
 				case RenderObjectType.RENDER_ITEM_PLANT_MAGNET_ITEMS:
 				case RenderObjectType.RENDER_ITEM_CURSOR_PREVIEW:
-				case RenderObjectType.RENDER_ITEM_PARTICLE:
-				case RenderObjectType.RENDER_ITEM_REANIMATION:
 				case RenderObjectType.RENDER_ITEM_MOWER:
-				case RenderObjectType.RENDER_ITEM_BOSS_PART:
 				case RenderObjectType.RENDER_ITEM_GRID_ITEM:
 				case RenderObjectType.RENDER_ITEM_GRID_ITEM_OVERLAY:
 				case RenderObjectType.RENDER_ITEM_MOD_GRID_ITEM:

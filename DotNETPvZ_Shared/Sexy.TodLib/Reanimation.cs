@@ -491,6 +491,18 @@ namespace Sexy.TodLib
                 M43 = 0f,
                 M44 = 1f
             };
+            // 自定义地图对象缩放：围绕对象格位锚点等比缩放骨骼矩阵（含部件相对位置与贴图尺寸），
+            // 弥补 Graphics.SetScale 只影响 DrawImage 目标矩形、不作用于 DrawImageTransformed 的缺口。
+            if (g.mEntityScale != 1f)
+            {
+                float s = g.mEntityScale;
+                Reanimation.tempMatrix.M11 *= s;
+                Reanimation.tempMatrix.M12 *= s;
+                Reanimation.tempMatrix.M21 *= s;
+                Reanimation.tempMatrix.M22 *= s;
+                Reanimation.tempMatrix.M41 = g.mEntityAnchorX + s * (Reanimation.tempMatrix.M41 - g.mEntityAnchorX);
+                Reanimation.tempMatrix.M42 = g.mEntityAnchorY + s * (Reanimation.tempMatrix.M42 - g.mEntityAnchorY);
+            }
             if (theTrackIndex == 9)
             {
                 int num13 = 0;
@@ -1438,7 +1450,7 @@ namespace Sexy.TodLib
         public void ReanimBltMatrix(Graphics g, Image theImage, ref Matrix theTransform, ref TRect theClipRect, SexyColor theColor, Graphics.DrawMode theDrawMode, TRect theSrcRect, bool isHardwareClipRequired)
         {
             ReanimationParams reanimationParams = ReanimatorXnaHelpers.gReanimationParamArray[(int)this.mReanimationType];
-            if (!GlobalStaticVars.gSexyAppBase.Is3DAccelerated() && TodCommon.TestBit((uint)reanimationParams.mReanimParamFlags, 1) && TodCommon.FloatApproxEqual(theTransform.M12, 0f) && TodCommon.FloatApproxEqual(theTransform.M21, 0f) && theTransform.M11 > 0f && theTransform.M22 > 0f && theColor == SexyColor.White)
+            if (g.mEntityScale == 1f && !GlobalStaticVars.gSexyAppBase.Is3DAccelerated() && TodCommon.TestBit((uint)reanimationParams.mReanimParamFlags, 1) && TodCommon.FloatApproxEqual(theTransform.M12, 0f) && TodCommon.FloatApproxEqual(theTransform.M21, 0f) && theTransform.M11 > 0f && theTransform.M22 > 0f && theColor == SexyColor.White)
             {
                 float m = theTransform.M11;
                 float m2 = theTransform.M22;

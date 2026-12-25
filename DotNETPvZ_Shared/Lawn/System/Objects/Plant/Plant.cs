@@ -642,13 +642,12 @@ namespace Lawn
                 {
                     num2 -= 20f;
                 }
-                float squishScale = Lawn.Modding.ModMapRegistry.GetEntityScale(this.mBoard);
-                g.SetScale(squishScale, 0.5f * squishScale, 0f, 0f);
+                g.SetScale(1f, 0.5f, 0f, 0f);
                 Image imageInAtlasById = AtlasResources.GetImageInAtlasById((int)(10300 + this.mSeedType));
                 g.SetColorizeImages(true);
                 g.SetColor(new Color(255, 255, 255, (int)(255f * Math.Min(1f, (float)this.mDisappearCountdown / 100f))));
                 Plant.DrawSeedType(g, this.mSeedType, this.mImitaterType, DrawVariation.VARIATION_NORMAL, num * Constants.S + (float)(imageInAtlasById.GetCelWidth() / 2) + (float)Constants.Plant_Squished_Offset.X, num2 * Constants.S + (float)imageInAtlasById.GetCelHeight() + (float)Constants.Plant_Squished_Offset.Y);
-                g.SetScale(squishScale, squishScale, 0f, 0f);
+                g.SetScale(1f, 1f, 0f, 0f);
                 g.SetColorizeImages(false);
                 return;
             }
@@ -4040,9 +4039,7 @@ namespace Lawn
                     return;
                 }
             }
-            // 自定义地图行高缩放时，影子相对格位锚点的偏移同步等比缩放，保持脚底贴地。
-            float entityScale = Lawn.Modding.ModMapRegistry.GetEntityScale(this.mBoard);
-            if (entityScale != 1f) { num2 *= entityScale; num3 *= entityScale; }
+            // 影子相对格位锚点的偏移由 Graphics.SetEntityScale 统一等比缩放，此处不再重复乘系数。
             if (num == 0)
             {
                 TodCommon.TodDrawImageCenterScaledF(g, AtlasResources.IMAGE_PLANTSHADOW, (theOffsetX + num2) * Constants.S, (theOffsetY + num3) * Constants.S, num4, num4);

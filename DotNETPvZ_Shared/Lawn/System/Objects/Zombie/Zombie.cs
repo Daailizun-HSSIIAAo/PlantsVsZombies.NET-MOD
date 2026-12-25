@@ -5659,17 +5659,15 @@ namespace Lawn
             {
                 g.HardwareClip();
             }
-            float entityScale = Lawn.Modding.ModMapRegistry.GetEntityScale(this.mBoard);
+            // 影子相对格位锚点的偏移由 Graphics.SetEntityScale 统一等比缩放，此处不再重复乘系数。
             if (this.mInPool)
             {
                 num3 += 67f;
-                if (entityScale != 1f) { num2 *= entityScale; num3 *= entityScale; }
                 TodCommon.TodDrawImageCenterScaledF(g, AtlasResources.IMAGE_WHITEWATER_SHADOW, num2 * Constants.S, num3 * Constants.S, num4, num4);
             }
             else
             {
                 num3 += 92f;
-                if (entityScale != 1f) { num2 *= entityScale; num3 *= entityScale; }
                 if (num == 0)
                 {
                     TodCommon.TodDrawImageCenterScaledF(g, AtlasResources.IMAGE_PLANTSHADOW, num2 * Constants.S, num3 * Constants.S, num4, num4);

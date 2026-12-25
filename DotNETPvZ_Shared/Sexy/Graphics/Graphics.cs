@@ -116,6 +116,9 @@ namespace Sexy
 			base.mColor = default(SexyColor);
 			this.mColorizeImages = false;
 			this.WorldRotation = 0f;
+			this.mEntityScale = 1f;
+			this.mEntityAnchorX = 0;
+			this.mEntityAnchorY = 0;
 			this.mDrawMode = Graphics.DrawMode.DRAWMODE_NORMAL;
 			this.mClipRect = new TRect(0, 0, base.mScreenWidth, base.mScreenHeight);
 		}
@@ -535,6 +538,23 @@ namespace Sexy
 			this.mScaleOrigY = theOrigY;
 		}
 
+		/// <summary>设置场上对象整体视觉缩放；theAnchorX/Y 为该对象格位锚点（含当前平移）。
+		/// 与 SetScale 不同，此缩放同时作用于 DrawImage 与 Reanimation 变换矩阵，并围绕锚点进行，
+		/// 保证对象脚底仍贴合格位、各部件与影子按比例缩放。</summary>
+		public void SetEntityScale(float theScale, int theAnchorX, int theAnchorY)
+		{
+			this.mEntityScale = theScale > 0f ? theScale : 1f;
+			this.mEntityAnchorX = theAnchorX;
+			this.mEntityAnchorY = theAnchorY;
+		}
+
+		public void ResetEntityScale()
+		{
+			this.mEntityScale = 1f;
+			this.mEntityAnchorX = 0;
+			this.mEntityAnchorY = 0;
+		}
+
 		
 		public void SetFastStretch(bool fastStretch)
 		{
@@ -687,6 +707,14 @@ namespace Sexy
 			destination.mY += (int)(this.mScaleOrigY * (float)destination.mHeight * ((1f - this.mScaleY) / 2f));
 			destination.mWidth = (int)((float)destination.mWidth * this.mScaleX);
 			destination.mHeight = (int)((float)destination.mHeight * this.mScaleY);
+			if (this.mEntityScale != 1f)
+			{
+				float s = this.mEntityScale;
+				destination.mX = this.mEntityAnchorX + (int)((destination.mX - this.mEntityAnchorX) * s);
+				destination.mY = this.mEntityAnchorY + (int)((destination.mY - this.mEntityAnchorY) * s);
+				destination.mWidth = (int)(destination.mWidth * s);
+				destination.mHeight = (int)(destination.mHeight * s);
+			}
 			Vector2 vector = new Vector2((float)destination.mWidth / (float)((source.mWidth != 0) ? source.mWidth : destination.mWidth), (float)destination.mHeight / (float)((source.mHeight != 0) ? source.mHeight : destination.mHeight));
 			if (vector.X == 0f)
 			{
@@ -1426,6 +1454,9 @@ namespace Sexy
 			this.mScaleY = 1f;
 			this.mScaleOrigX = 0f;
 			this.mScaleOrigY = 0f;
+			this.mEntityScale = 1f;
+			this.mEntityAnchorX = 0;
+			this.mEntityAnchorY = 0;
 			this.mFastStretch = false;
 			this.mWriteColoredString = false;
 			this.mLinearBlend = false;
