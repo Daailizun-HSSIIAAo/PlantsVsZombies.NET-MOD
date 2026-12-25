@@ -606,8 +606,11 @@ namespace ModPrepatch
             {
                 throw new InvalidOperationException("目标方法无方法体: " + Describe(targetMd));
             }
-            // 含 try/catch/finally/filter 的方法保守跳过：把 prologue 插到指令表索引0会让原 TryStart 落在保护区外，产生非法IL。
-            if (targetMd.Body.HasExceptionHandlers)
+            // 含 try/catch/finally/filter 的方法：prefix 只插在方法入口（指令表索引 0，
+            // 即所有异常处理区之前），Cecil 的 EH 边界是 Instruction 引用而非索引，
+            // 原 TryStart 保持不变，因此可安全注入；postfix 需逐 ret 插入，可能落在保护区内，
+            // 仍保守跳过以避免破坏 leave/try 边界。
+            if (targetMd.Body.HasExceptionHandlers && kind != "prefix")
             {
                 return false;
             }
@@ -742,7 +745,37 @@ namespace ModPrepatch
             {
                 targetMd.Body.Instructions.Insert(0, prologue[i]);
             }
+            ValidateExceptionHandlers(targetMd, prologue.Count);
             FixShortBranchOffsets(targetMd);
+        }
+
+        /// <summary>校验入口 prologue 没有侵入任何异常处理区，且所有 EH 边界仍有效且顺序正确。</summary>
+        private static void ValidateExceptionHandlers(MethodDefinition targetMd, int prologueLength)
+        {
+            Mono.Cecil.Cil.MethodBody body = targetMd.Body;
+            if (!body.HasExceptionHandlers) return;
+            Dictionary<Instruction, int> order = new Dictionary<Instruction, int>();
+            for (int i = 0; i < body.Instructions.Count; i++) order[body.Instructions[i]] = i;
+            foreach (ExceptionHandler eh in body.ExceptionHandlers)
+            {
+                if (eh.TryStart == null || !order.ContainsKey(eh.TryStart))
+                {
+                    throw new InvalidOperationException("异常处理区 TryStart 无效: " + Describe(targetMd));
+                }
+                int tryStart = order[eh.TryStart];
+                int tryEnd = eh.TryEnd != null && order.ContainsKey(eh.TryEnd) ? order[eh.TryEnd] : body.Instructions.Count;
+                int handlerStart = eh.HandlerStart != null && order.ContainsKey(eh.HandlerStart) ? order[eh.HandlerStart] : body.Instructions.Count;
+                int handlerEnd = eh.HandlerEnd != null && order.ContainsKey(eh.HandlerEnd) ? order[eh.HandlerEnd] : body.Instructions.Count;
+                int filterStart = eh.FilterStart != null && order.ContainsKey(eh.FilterStart) ? order[eh.FilterStart] : body.Instructions.Count;
+                if (tryStart < prologueLength || handlerStart < prologueLength || filterStart < prologueLength)
+                {
+                    throw new InvalidOperationException("入口 prologue 侵入异常处理区: " + Describe(targetMd));
+                }
+                if (tryStart >= tryEnd || handlerStart >= handlerEnd || (eh.FilterStart != null && filterStart >= tryStart))
+                {
+                    throw new InvalidOperationException("异常处理区边界顺序非法: " + Describe(targetMd));
+                }
+            }
         }
 
         private static void InjectPostfix(ModuleDefinition module, TypeDefinition bridgeType, MethodDefinition targetMd,

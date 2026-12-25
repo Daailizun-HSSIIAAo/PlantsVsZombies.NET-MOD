@@ -1,6 +1,8 @@
 // ============================================================================
 // 自定义地图 / 场景注册表
-// * 地图是一个隐藏的自定义关卡（BlankTemplate），OnReady 时替换棋盘的地形与背景；
+// * 地图是一个隐藏的自定义关卡（默认 BlankTemplate 空白沙盒），OnReady 时替换棋盘的地形与背景；
+// * IsSandbox = false 时该隐藏关卡改为可玩关卡（有选卡、有波次调度），仍由 OnReady 覆盖地形/坡度/背景；
+//   出怪池用 ModLevelSpawnApi.SetAllowedZombieTypes(地图 Id, ...) 显式设置；
 // * 用原生地形语义组合同一张地图：GRASS(普通草坪)、DIRT(不可种植)、POOL(水域)、
 //   ROOF(屋顶高台)，可自由指定列数(1~9)与行数(1~6)；
 // * Backdrop 选择场景主题（白天/黑夜/泳池/浓雾/屋顶/屋顶Boss），
@@ -68,6 +70,13 @@ namespace Lawn.Modding
 		public ModMapSlope Slope;
 		/// <summary>地形应用完成后的回调（参数为当前 Board，object）；回调在所属 MOD 的上下文中执行。</summary>
 		public Action<object> OnReady;
+		/// <summary>
+		/// 是否空白沙盒（默认 true：无选卡、无自然波次，仅作为场景底板）。
+		/// 设为 false 时地图成为可玩关卡：引擎内部复用白天 5 行模板提供选卡与波次调度，
+		/// 地形/坡度/背景仍由 OnReady 覆盖；每波具体怪物请用
+		/// <see cref="ModLevelSpawnApi.SetAllowedZombieTypes(string, int[], int)"/> 按本地图 Id 显式设置。
+		/// </summary>
+		public bool IsSandbox = true;
 		public bool IsActive { get; internal set; }
 	}
 
@@ -140,7 +149,8 @@ namespace Lawn.Modding
 
 		/// <summary>
 		/// 注册或覆盖一张地图。Columns 1~9、Rows 1~6；Cells 为 null（全草地）或恰好 Columns*Rows 个。
-		/// 注册同时创建一个隐藏的空白自定义关卡，供 Launch 启动。成功后返回同一定义，Id 已规范化为 owner:local。
+		/// 注册同时创建一个隐藏的自定义关卡供 Launch 启动（默认 IsSandbox = true 空白沙盒；false 为可玩关卡）。
+		/// 成功后返回同一定义，Id 已规范化为 owner:local。
 		/// </summary>
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		public static ModMapDefinition Register(ModMapDefinition theDefinition)
@@ -231,10 +241,13 @@ namespace Lawn.Modding
 			hidden.Name = displayName;
 			hidden.Description = "Custom map: " + displayName;
 			hidden.Category = ModLevelCategory.MiniGame;
-			hidden.TemplateGameMode = 0;
-			hidden.BlankTemplate = true;
-			hidden.SuppressZombieWaves = true;
-			hidden.SkipSeedSelection = true;
+			bool playable = !theDefinition.IsSandbox;
+			// 非沙盒地图统一复用白天 5 行 QuickPlay 模板作为选卡与波次调度框架；
+			// 出怪池由 MOD 通过 ModLevelSpawnApi.SetAllowedZombieTypes(map.Id, ...) 显式指定。
+			hidden.TemplateGameMode = playable ? (int)GameMode.GAMEMODE_QUICKPLAY_10 : 0;
+			hidden.BlankTemplate = !playable;
+			hidden.SuppressZombieWaves = !playable;
+			hidden.SkipSeedSelection = !playable;
 			hidden.OnReady = delegate(object theBoard)
 			{
 				Board board = theBoard as Board;
@@ -292,6 +305,17 @@ namespace Lawn.Modding
 			for (int i = 0; i < previousKeys.Count; i++) ModLevelRegistry.RemoveHiddenLevel(previousKeys[i], owner);
 			ModDiagnostics.Log("Map", "registered " + normalizedId + " (" + geometry.Columns + "x" + geometry.Rows + ", " + backdrop + ")");
 			return theDefinition;
+		}
+
+		/// <summary>查询全局规范 Id 对应的地图是否已注册且启用（供关卡启动流程在过场前识别自定义地图）。</summary>
+		internal static bool HasMap(string theNormalizedId)
+		{
+			if (string.IsNullOrEmpty(theNormalizedId)) return false;
+			lock (sLock)
+			{
+				Entry entry;
+				return sMaps.TryGetValue(theNormalizedId.Trim(), out entry) && entry != null && entry.Definition != null && entry.Definition.IsActive;
+			}
 		}
 
 		/// <summary>按 Id（本地 Id 会用调用方 MOD 补全）查询当前已注册地图；不存在返回 null。</summary>

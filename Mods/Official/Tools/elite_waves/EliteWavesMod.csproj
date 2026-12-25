@@ -1,18 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
   <PropertyGroup>
     <TargetFramework>netcoreapp3.1</TargetFramework>
-    <AssemblyName>AddAllMod</AssemblyName>
-    <RootNamespace>AddAll</RootNamespace>
+    <AssemblyName>EliteWavesMod</AssemblyName>
+    <RootNamespace>EliteWaves</RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
-
   <ItemGroup>
-    <!-- 官方外置 MOD「新增全集」：纯事件驱动 + 公共布局配置 API，不打 Harmony 补丁。 -->
-    <ProjectReference Include="..\..\..\DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj">
+    <ProjectReference Include="..\..\..\..\DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj">
       <Private>false</Private>
       <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
     </ProjectReference>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.1" ExcludeAssets="runtime" />
   </ItemGroup>
-
 </Project>

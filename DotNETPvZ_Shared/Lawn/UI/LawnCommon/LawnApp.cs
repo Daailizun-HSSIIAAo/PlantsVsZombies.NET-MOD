@@ -818,6 +818,12 @@ namespace Lawn
             this.mBoard.InitLevel();
             this.mBoardResult = BoardResult.BOARDRESULT_NONE;
             this.mGameScene = GameScenes.SCENE_LEVEL_INTRO;
+            // 沙盒 / 空白模板自定义关卡不走开场过场动画：直接进入可操作阶段。
+            if (Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate())
+            {
+                this.mBoard.mCutScene.SkipLevelIntro();
+                return;
+            }
             this.ShowSeedChooserScreen();
             this.mBoard.mCutScene.StartLevelIntro();
         }
@@ -2099,6 +2105,13 @@ namespace Lawn
             bool flag = this.mBoard.CheckForPostGameAchievements();
             flag = false;
             this.UpdatePlayerProfileForFinishingLevel();
+            // 钱袋 / 奖杯或其他 MOD 提交的奖励页：统一进入可翻页奖励界面，不被原版「跳过结算」分支吞掉。
+            if (Lawn.Modding.ModAwardRegistry.PendingCount > 0)
+            {
+                this.KillBoard();
+                this.ShowAwardScreen(AwardType.AWARD_FOR_LEVEL, flag);
+                return;
+            }
             if (this.IsAdventureMode())
             {
                 int mLevel = this.mBoard.mLevel;

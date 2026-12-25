@@ -1012,7 +1012,15 @@ namespace Lawn.Modding
 		/// </summary>
 		internal static bool DrawBackground(Graphics g, float x, float y, ModSeedPacketContext ctx)
 		{
-			if (g == null || ctx == null) return false;
+			return DrawBackground(g, x, y, ctx, 1f);
+		}
+
+		/// <summary>
+		/// 与 DrawBackground 相同，但允许额外缩放（用于通关掉落的最终种子包等居中缩放绘制的卡片）。
+		/// </summary>
+		internal static bool DrawBackground(Graphics g, float x, float y, ModSeedPacketContext ctx, float extraScale)
+		{
+			if (g == null || ctx == null || extraScale <= 0f || float.IsNaN(extraScale) || float.IsInfinity(extraScale)) return false;
 			Entry entry = ResolveEntry(ctx);
 			if (entry == null) return false;
 			// 没有可用头像配方（未知自定义视觉种子等）时回退原生卡面，避免缺头像或画错植物。
@@ -1026,7 +1034,7 @@ namespace Lawn.Modding
 			}
 			try
 			{
-				float gx = g.mScaleX, gy = g.mScaleY;
+				float gx = g.mScaleX * extraScale, gy = g.mScaleY * extraScale;
 				if (gx <= 0f || gy <= 0f || float.IsNaN(gx) || float.IsNaN(gy)) return false;
 				Image atlas = AtlasResources.IMAGE_SEEDPACKETS;
 				int tileW = ctx.Width, tileH = ctx.Height;
@@ -1086,6 +1094,43 @@ namespace Lawn.Modding
 				ModDiagnostics.Log("SeedPacketStyle", "background draw failed for " + entry.Definition.Id + ": " + ex.Message);
 				return false;
 			}
+		}
+
+		/// <summary>
+		/// 为通关后掉落在棋盘上、点击可进入奖励界面的最终种子包绘制自定义卡槽样式。
+		/// 位置与缩放对齐 TodCommon.TodDrawImageCenterScaledF；返回 false 时调用方回退原生图集。
+		/// </summary>
+		internal static bool DrawFinalSeedPacket(Graphics g, float posX, float posY, float scale, SeedType seedType, bool doTexelOffset)
+		{
+			if (g == null || scale <= 0f || float.IsNaN(scale) || float.IsInfinity(scale)) return false;
+			Image atlas = AtlasResources.IMAGE_SEEDPACKETS;
+			if (atlas == null) return false;
+			float tileW = atlas.GetCelWidth(), tileH = atlas.GetCelHeight();
+			if (tileW <= 0 || tileH <= 0) return false;
+			if (doTexelOffset) { tileW -= 1f; tileH -= 1f; }
+			float x, y, extraScale;
+			if (scale == 1f)
+			{
+				x = (int)posX;
+				y = (int)posY;
+				extraScale = 1f;
+			}
+			else
+			{
+				extraScale = scale;
+				x = posX - tileW * scale * 0.5f;
+				y = posY - tileH * scale * 0.5f;
+			}
+			SeedType visual = seedType;
+			if (visual == SeedType.SEED_LEFTPEATER) visual = SeedType.SEED_SPROUT;
+			try
+			{
+				if (ModContentRegistry.IsCustomPlant((int)visual))
+					visual = (SeedType)ModContentRegistry.GetVisualSeedType((int)visual);
+			}
+			catch { }
+			ModSeedPacketContext ctx = CreateContext(seedType, visual, SeedType.SEED_NONE, 0f, 255, true, false);
+			return DrawBackground(g, x, y, ctx, extraScale);
 		}
 		// ===================== 动画快照头像（用植物自身动画离线渲染卡面小图） =====================
 		// 原理：在逻辑帧（LawnApp.UpdateFrames → ProcessPendingSnapshots）里把植物主体重动画的一帧

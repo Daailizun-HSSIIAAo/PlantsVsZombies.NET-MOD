@@ -124,6 +124,21 @@ namespace Sexy
 		private protected static bool spritebatchBegan { get; set; }
 		// Read-only bridge for the MOD drawing facade, which temporarily owns the device batch.
 		internal static bool IsSpriteBatchBegan { get { return spritebatchBegan; } }
+		internal static bool HasPrimitiveBatchBegun { get { return primitiveBatch != null && primitiveBatch.HasBegun; } }
+
+		/// <summary>
+		/// Ends the currently open native batches without reopening a SpriteBatch or settling deferred
+		/// hardware clips. Used when the MOD queue must be submitted in the middle of a native frame.
+		/// </summary>
+		internal void EndOuterBatch()
+		{
+			if (Graphics.primitiveBatch.HasBegun) Graphics.primitiveBatch.End();
+			if (Graphics.spritebatchBegan)
+			{
+				Graphics.spriteBatch.End();
+				Graphics.spritebatchBegan = false;
+			}
+		}
 
 		public GraphicsDevice GraphicsDevice
 		{

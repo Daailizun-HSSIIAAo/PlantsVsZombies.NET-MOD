@@ -385,9 +385,7 @@ namespace Sexy
 		
 		public override void MouseMove(int x, int y)
 		{
-			CGPoint absPos = this.GetAbsPos();
-			x -= (int)absPos.x;
-			y -= (int)absPos.y;
+			// WidgetManager 统一传入控件本地坐标（已扣除 GetAbsPos），此处不再减 GetAbsPos。
 			y -= (int)Constants.InvertAndScale(4f);
 			int num = (this.mItemHeight != -1) ? this.mItemHeight : this.mFont.GetHeight();
 			int num2 = (int)((double)y / (double)num + this.mPosition);

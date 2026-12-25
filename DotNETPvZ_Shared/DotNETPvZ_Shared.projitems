@@ -67,6 +67,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModStatusEvents.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModWorldExtensionApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModNativeWorldApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAwardRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAwardSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModWorldExtensionSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModMapRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModMapSlope.cs" />

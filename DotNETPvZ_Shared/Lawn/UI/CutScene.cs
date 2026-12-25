@@ -287,6 +287,44 @@ namespace Lawn
 		}
 
 		
+		/// <summary>
+		/// 沙盒 / 空白模板自定义关卡跳过开场过场：不做镜头平移、不做割草机滑入等动画，
+		/// 直接把过场结束时本应布置好的状态（棋盘位置、种子栏、铲子、割草机、墓碑开关）摆好并进入战斗。
+		/// </summary>
+		public void SkipLevelIntro()
+		{
+			this.mPreloaded = true;
+			this.mPlacedZombies = true;
+			this.mCutsceneTime = 0;
+			this.mBoard.Move(Constants.Board_Offset_AspectRatio_Correction, 0);
+			this.mBoard.mMenuButton.mBtnNoDraw = false;
+			this.mBoard.mShowShovel = false;
+			if (!this.mApp.IsChallengeWithoutSeedBank())
+			{
+				this.mBoard.mSeedBank.Move(0, 0);
+				this.mBoard.mSeedBank.mCutSceneDarken = 128;
+			}
+			this.mBoard.mEnableGraveStones = true;
+			if (this.mBoard.mFogBlownCountDown > 0)
+			{
+				this.mBoard.mFogBlownCountDown = 0;
+				this.mBoard.mFogOffset = 0f;
+			}
+			this.mApp.mSoundSystem.StopFoley(FoleyType.FOLEY_DIGGER);
+			this.PlaceLawnItems();
+			// 正常流程里割草机由过场动画滑入到位且初值为不可见，跳过过场时直接摆到就位位置。
+			for (int i = 0; i < this.mBoard.mLawnMowers.Count; i++)
+			{
+				LawnMower lawnMower = this.mBoard.mLawnMowers[i];
+				lawnMower.mPosX = -21f + (float)Constants.BOARD_EXTRA_ROOM;
+				lawnMower.mPosY = this.mBoard.GetPosYBasedOnRow(lawnMower.mPosX + 40f, lawnMower.mRow) + 23f;
+				lawnMower.mVisible = true;
+			}
+			this.ShowShovel();
+			this.mApp.StartPlaying();
+		}
+
+		
 		public void CancelIntro()
 		{
 			this.PreloadResources();
@@ -1021,6 +1059,13 @@ namespace Lawn
 		
 		public void AddFlowerPots()
 		{
+			// 自定义地图的地形/背景已在 InitLevel 末尾提前应用；不要按原版屋顶规则自动铺花盆，
+			// 以免改变地图作者通过 OnReady 设计的初始场景。
+			Lawn.Modding.ModMapDefinition appliedMap;
+			if (Lawn.Modding.ModMapRegistry.TryGetAppliedMap(this.mBoard, out appliedMap))
+			{
+				return;
+			}
 			int num = 0;
 			if (this.mBoard.mLevel == 41)
 			{

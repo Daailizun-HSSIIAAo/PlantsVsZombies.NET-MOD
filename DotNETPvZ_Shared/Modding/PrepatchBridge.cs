@@ -21,14 +21,19 @@ namespace Lawn.Modding
 		/// <summary>prefix 入口：返回 false 表示补丁请求跳过原方法。</summary>
 		public static bool RunPrefix(string theAssemblyName, string theTypeName, string theMethodName, object[] theArgs)
 		{
-			MethodInfo method = ResolveMethod(theAssemblyName, theTypeName, theMethodName, theArgs);
-			if (method == null)
+			// 含 try/catch 的目标方法可能在保护区外（方法入口）调用本桥，
+			// 因此解析阶段也必须异常隔离，绝不能让反射异常逃逸出原方法。
+			try
 			{
-				// 补丁缺失（MOD 未推送/被删除）：保持原方法行为
-				return true;
+				MethodInfo method = ResolveMethod(theAssemblyName, theTypeName, theMethodName, theArgs);
+				if (method == null)
+				{
+					// 补丁缺失（MOD 未推送/被删除）：保持原方法行为
+					return true;
+				}
+				object result = method.Invoke(null, theArgs);
+				return result is bool flag ? flag : true;
 			}
-
-			try { object result = method.Invoke(null, theArgs); return result is bool flag ? flag : true; }
 			catch (Exception ex) { ModDiagnostics.Log("PrepatchBridge.Prefix", ex.GetType().Name + ": " + ex.Message); return true; }
 		}
 

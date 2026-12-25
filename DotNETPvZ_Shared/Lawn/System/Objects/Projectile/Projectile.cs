@@ -748,6 +748,8 @@ namespace Lawn
 			{
 				this.UpdateNormalMotion();
 			}
+			// 方案 B：把命中/高地/坡度判定统一放到本帧坐标提交之后；
+			// 原生 UpdateNormalMotion 不再提前用上一帧 mShadowY 判一次。
 			float posYBasedOnRow2 = this.mBoard.GetPosYBasedOnRow(this.mPosX, mRow);
 			float num = posYBasedOnRow2 - posYBasedOnRow;
 			if (this.mProjectileType == ProjectileType.PROJECTILE_COBBIG)
@@ -773,6 +775,13 @@ namespace Lawn
 			this.mShadowY += num;
 			this.mX = (int)this.mPosX;
 			this.mY = (int)(this.mPosY + this.mPosZ);
+			if (this.mMotionType != ProjectileMotion.MOTION_LOBBED)
+			{
+				this.CheckForCollision();
+				if (this.mDead) return;
+				this.CheckForHighGround();
+				if (this.mDead) return;
+			}
 			if (ModProjectileSlopeRules.ShouldHitSlope(this.mMotionType, this.mProjectileType, this.mShadowY - this.mPosY, Lawn.Modding.ModMapSlopeApi.HasSlope(this.mBoard), num))
 			{
 				this.DoImpact(null);
@@ -963,6 +972,10 @@ namespace Lawn
 			this.mPosX += this.mVelX;//3f * 
 			this.mPosY += this.mVelY;//3f * 
 			this.mPosZ += this.mVelZ;//3f * 
+			// 方案 B：碰撞矩形（GetProjectileRect）读取 mX/mY；在本帧位移完成后立即提交，
+			// 避免 FindCollisionTargetPlant / FindCollisionTarget 始终落后一帧造成半空错位命中。
+			this.mX = (int)this.mPosX;
+			this.mY = (int)(this.mPosY + this.mPosZ);
 			bool flag = this.mVelZ < 0f;
 			Lawn.Modding.ModProjectileDefinition customRisingLob = Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType) ? Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType) : null;
 			bool customLobRising = customRisingLob != null && customRisingLob.Lobbed;
@@ -970,6 +983,11 @@ namespace Lawn
 			{
 				return;
 			}
+			// 方案 B：保留 mPosZ -= num 的坡度耦合，但把落地/补命中阈值对齐到当前帧离地高度。
+			// mPosZ 以发射点 mPosY 为基准，僵尸投手从头部高处发射（mShadowY - mPosY 远大于平地基线 67）
+			// 时会在半空提前满足 mPosZ <= landing 而跳过碰撞检测；折算成相对影子地面线的高度后，
+			// 平地（mShadowY - mPosY == 67）与原版完全等价，斜坡/高发射点自动按坡面高度对齐。
+			float groundRelativeZ = ModProjectileSlopeRules.ComputeGroundRelativeZ(this.mPosZ, this.mShadowY - this.mPosY);
 			if (this.mProjectileAge > 20)
 			{
 				if (flag)
@@ -1011,7 +1029,7 @@ namespace Lawn
 				{
 					num += 40f;
 				}
-				if (this.mPosZ <= num)
+				if (groundRelativeZ <= num)
 				{
 					return;
 				}
@@ -1033,7 +1051,7 @@ namespace Lawn
 			{
 				num2 = -40f;
 			}
-			bool flag2 = this.mPosZ > num2;
+			bool flag2 = groundRelativeZ > num2;
 			if (zombie == null && plant == null && !flag2)
 			{
 				return;
@@ -1102,28 +1120,9 @@ namespace Lawn
 		
 		public void CheckForHighGround()
 		{
-			float relativeHeight = this.mShadowY - this.mPosY;
-			if ((this.mProjectileType == ProjectileType.PROJECTILE_PEA 
-				|| this.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA 
-				|| this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL 
-				|| this.mProjectileType == ProjectileType.PROJECTILE_SPIKE 
-				|| this.mProjectileType == ProjectileType.PROJECTILE_COBBIG) 
-				&&
-				relativeHeight < 28f)
-			{
-				this.DoImpact(null);
-				return;
-			}
-			if (this.mProjectileType == ProjectileType.PROJECTILE_PUFF && relativeHeight < 0f)
-			{
-				this.DoImpact(null);
-				return;
-			}
-			if (this.mProjectileType == ProjectileType.PROJECTILE_STAR && relativeHeight < 23f)
-			{
-				this.DoImpact(null);
-				return;
-			}
+			// 离地高度阈值（豌豆/寒冰/火球/刺/孢子/星星与僵尸/自定义直射弹）已统一交给
+			// UpdateMotion → ModProjectileSlopeRules.ShouldHitSlope 按当前帧 mShadowY - mPosY 判定；
+			// 这里只保留原版 GRIDSQUARE_HIGH_GROUND 高地格子的命中判定。
 			if (!this.CantHitHighGround())
 			{
 				return;
@@ -1430,8 +1429,7 @@ namespace Lawn
 				}
 				this.mPosY += this.mVelZ;//3f * 
 			}
-			this.CheckForCollision();
-			this.CheckForHighGround();
+			// 命中/高地判定已由 UpdateMotion 在本帧 mX/mY 与坡度补偿之后统一执行。
 		}
 
 		
@@ -1770,28 +1768,38 @@ namespace Lawn
 			return IsStraightSlopeFollower(theMotion) && theGroundDelta > 0f ? theGroundDelta : 0f;
 		}
 
-		/// <summary>原版 CheckForHighGround 已按各自阈值处理的子弹类型（不重复走通用坡度撞坡阈值）。</summary>
-		internal static bool HasLegacyHighGroundThreshold(ProjectileType theType)
+		/// <summary>影子线相对发射基线：平地 mShadowY = GridToPixelY + 67，子弹发射点贴地时 mShadowY - mPosY == 67。</summary>
+		internal const float FlatShadowRelativeHeight = 67f;
+
+		/// <summary>
+		/// 把以发射点为基准的 mPosZ 折算为「相对当前帧影子地面线」的高度（负数表示仍高于地面）：
+		/// 平地（relativeHeight == 67）时与 mPosZ 完全一致；从僵尸头部等高处发射时自动补偿发射高度差，
+		/// 使抛射弹落地/补命中阈值与坡面、目标高度对齐，不再在半空提前结束碰撞检测。
+		/// </summary>
+		internal static float ComputeGroundRelativeZ(float thePosZ, float theRelativeHeight)
 		{
-			return theType == ProjectileType.PROJECTILE_PEA
-				|| theType == ProjectileType.PROJECTILE_SNOWPEA
-				|| theType == ProjectileType.PROJECTILE_FIREBALL
-				|| theType == ProjectileType.PROJECTILE_SPIKE
-				|| theType == ProjectileType.PROJECTILE_COBBIG
-				|| theType == ProjectileType.PROJECTILE_PUFF
-				|| theType == ProjectileType.PROJECTILE_STAR;
+			return thePosZ + FlatShadowRelativeHeight - theRelativeHeight;
+		}
+
+		/// <summary>统一后的离地高度阈值（相对影子线）：原版孢子/星星沿用各自阈值，其余（含原版豌豆/寒冰/火球与僵尸/自定义直射弹）统一 28px。</summary>
+		internal static float GetHighGroundThreshold(ProjectileType theType)
+		{
+			if (theType == ProjectileType.PROJECTILE_PUFF) return 0f;
+			if (theType == ProjectileType.PROJECTILE_STAR) return 23f;
+			return StraightSlopeHitRelativeHeight;
 		}
 
 		/// <summary>
-		/// 通用直射子弹撞坡判定（覆盖僵尸豌豆、心灵控制豌豆与自定义直射子弹）：
-		/// 仅在存在坡度且本次前进方向地面抬升（groundDelta &lt; 0）且离地高度低于屋顶阈值时触发。
+		/// 统一直射子弹撞坡判定（覆盖原版豌豆/寒冰/火球、僵尸豌豆、心灵控制豌豆与自定义直射弹）：
+		/// 仅在存在坡度且本帧前进方向地面抬升（groundDelta &lt; 0）且当前帧离地高度低于对应阈值时触发。
+		/// 方案 B：原生类型不再于 UpdateNormalMotion 中提前用上一帧 mShadowY 重复判定，
+		/// 所有直射子弹共用同一当前帧阈值，消除左右/阵营之间的判定相位差。
 		/// </summary>
 		internal static bool ShouldHitSlope(ProjectileMotion theMotion, ProjectileType theType, float theRelativeHeight, bool theHasSlope, float theGroundDelta)
 		{
 			if (!theHasSlope || theGroundDelta >= 0f) return false;
 			if (!IsStraightSlopeFollower(theMotion)) return false;
-			if (HasLegacyHighGroundThreshold(theType)) return false;
-			return theRelativeHeight < StraightSlopeHitRelativeHeight;
+			return theRelativeHeight < GetHighGroundThreshold(theType);
 		}
 	}
 }

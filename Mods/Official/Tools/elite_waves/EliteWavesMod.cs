@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using System.Text;
 using Lawn;
 using Lawn.Modding;
@@ -26,17 +25,13 @@ namespace EliteWaves
 		private const string BudgetRatioId = "elite_waves.budget_ratio";
 		private const string EliteChanceId = "elite_waves.elite_chance";
 		private const string UnlimitedId = "elite_waves.unlimited";
-		private const string DemoElitesId = "elite_waves.demo_elites";
 		private const string StateKey = "elite_waves.system1_pending_v1";
 		private static readonly string[] sRatioLabels = new string[] { "1/10", "1/8", "1/5", "1/4", "1/3", "1/2", "1/1", "2/1" };
 		private static readonly int[] sRatioNum = new int[] { 1, 1, 1, 1, 1, 1, 1, 2 };
 		private static readonly int[] sRatioDen = new int[] { 10, 8, 5, 4, 3, 2, 1, 1 };
 		private static readonly string[] sChanceLabels = new string[] { "1/10", "1/8", "1/5", "1/4", "1/3", "1/2" };
 		private static readonly int[] sChanceDen = new int[] { 10, 8, 5, 4, 3, 2 };
-		private static readonly string[] sDemoIds = new string[] { "elite_waves.demo_cone", "elite_waves.demo_bucket" };
-
 		private static bool sLoaded;
-		private static bool sDemoRegistered;
 		private static EliteWavesConfig sConfig = new EliteWavesConfig();
 		private static readonly List<EliteWavesPoolEntry> sPool = new List<EliteWavesPoolEntry>();
 		private static object sBoard;
@@ -67,7 +62,6 @@ namespace EliteWaves
 			sCurrentPlan = null;
 			sRowPoints = new int[5];
 			sCurrentWave = -1;
-			sDemoRegistered = false;
 			sPoolRetryCooldown = 0;
 			sEliteBudgetCarry = 0.0;
 
@@ -75,8 +69,6 @@ namespace EliteWaves
 			ModConfigRegistry.RegisterChoice(BudgetRatioId, "系统1 精英预算倍率", sRatioLabels, 2, OnChoiceChanged);
 			ModConfigRegistry.RegisterChoice(EliteChanceId, "系统2 精英化概率", sChanceLabels, 2, OnChoiceChanged);
 			ModConfigRegistry.RegisterToggle(UnlimitedId, "无限制出精英怪", false, OnToggleChanged);
-			ModConfigItem demoItem = ModConfigRegistry.RegisterToggle(DemoElitesId, "内置演示精英", true, OnDemoToggleChanged);
-			if (demoItem.BoolValue) RegisterDemoElites();
 
 			ModEvents.LevelStarted += OnLevelStarted;
 			ModEvents.WaveStarted += OnWaveStarted;
@@ -107,7 +99,6 @@ namespace EliteWaves
 			sRowPoints = new int[5];
 			sCurrentWave = -1;
 			sLastSummary = "尚未进入关卡";
-			sDemoRegistered = false;
 			sLoaded = false;
 			sEliteBudgetCarry = 0.0;
 		}
@@ -145,79 +136,6 @@ namespace EliteWaves
 		private static void OnToggleChanged(bool value)
 		{
 			EliteWavesLog.Info("配置变更: " + UnlimitedId + "=" + (value ? "开" : "关"));
-		}
-
-		private static void OnDemoToggleChanged(bool value)
-		{
-			EliteWavesLog.Info("配置变更: " + DemoElitesId + "=" + (value ? "开" : "关"));
-			if (value) RegisterDemoElites();
-			else UnregisterDemoElites();
-			// 允许池缓存失效，本波/下一次出怪会重新解析
-			sPool.Clear();
-			if (sBoard != null && sEffective != EliteWavesEffective.Disabled)
-			{
-				ResolvePoolForBoard(ModSceneQuery.GameMode(sBoard), "演示精英开关变更");
-			}
-		}
-
-		private static void RegisterDemoElites()
-		{
-			if (sDemoRegistered) return;
-			try
-			{
-				using (ModContext.Activate(new ModOwner("elite_waves", "精英出怪编排", Assembly.GetExecutingAssembly())))
-				{
-					if (!ModContentRegistry.IsZombieArchetypeActive(ModContentRegistry.GetZombieArchetypeId("elite_waves.demo_cone")))
-					{
-						ModZombieArchetypeDefinition cone = new ModZombieArchetypeDefinition();
-						cone.Id = "elite_waves.demo_cone";
-						cone.Name = "演示精英·疾风路障";
-						cone.BaseZombieType = (int)ZombieType.ZOMBIE_TRAFFIC_CONE;
-						cone.ElitePoints = 1;
-						cone.HealthScale = 1.25f;
-						cone.BonusHealth = 10;
-						cone.SpeedScale = 1.15f;
-						cone.TintR = 255; cone.TintG = 205; cone.TintB = 120;
-						cone.Description = "elite_waves 内置演示精英：1 点，路障底子，生命 ×1.25+10、速度 ×1.15";
-						ModContentRegistry.RegisterZombieArchetype(cone);
-					}
-					if (!ModContentRegistry.IsZombieArchetypeActive(ModContentRegistry.GetZombieArchetypeId("elite_waves.demo_bucket")))
-					{
-						ModZombieArchetypeDefinition bucket = new ModZombieArchetypeDefinition();
-						bucket.Id = "elite_waves.demo_bucket";
-						bucket.Name = "演示精英·鎏金铁桶";
-						bucket.BaseZombieType = (int)ZombieType.ZOMBIE_PAIL;
-						bucket.ElitePoints = 2;
-						bucket.HealthScale = 1.35f;
-						bucket.BonusHealth = 25;
-						bucket.SpeedScale = 1.1f;
-						bucket.TintR = 255; bucket.TintG = 220; bucket.TintB = 110;
-						bucket.Description = "elite_waves 内置演示精英：2 点，铁桶底子，生命 ×1.35+25、速度 ×1.1";
-						ModContentRegistry.RegisterZombieArchetype(bucket);
-					}
-				}
-				sDemoRegistered = true;
-				EliteWavesLog.Info("内置演示精英已注册: elite_waves.demo_cone, elite_waves.demo_bucket");
-			}
-			catch (Exception ex)
-			{
-				EliteWavesLog.Error("注册演示精英失败: " + ex.Message);
-			}
-		}
-
-		private static void UnregisterDemoElites()
-		{
-			if (!sDemoRegistered) return;
-			try
-			{
-				for (int i = 0; i < sDemoIds.Length; i++) ModContentRegistry.UnregisterZombieArchetype(sDemoIds[i]);
-				sDemoRegistered = false;
-				EliteWavesLog.Info("内置演示精英已停用");
-			}
-			catch (Exception ex)
-			{
-				EliteWavesLog.Error("停用演示精英失败: " + ex.Message);
-			}
 		}
 
 		// ================= 有效系统与允许池 =================
@@ -344,8 +262,10 @@ namespace EliteWaves
 			{
 				ResolvePoolForBoard(ModSceneQuery.GameMode(sBoard), "WaveStarted 重试解析");
 			}
-			// 1) ModWaveApi 返回的该波僵尸点数已经乘过本关“僵尸点数倍率”；2) 先按系统1预算比例算出基础精英点数（保留小数）；3) 再乘本关“精英点数倍率”。
+			// 1) ModWaveApi 返回的该波僵尸点数已经过点数公式与绝对覆盖；2) 先按系统1预算比例算出基础精英点数（保留小数）；
+			// 3) 再乘本关“精英点数倍率”；4) 应用精英点数公式；若 SetWavePoints 为该波显式指定了精英点数，则最后直接覆盖。
 			int originalPoints = ModWaveApi.GetWaveZombiePoints(sBoard, wave);
+			int explicitElitePoints = ModWaveApi.GetWaveElitePoints(sBoard, wave);
 			int ratioIdx = GetBudgetRatioIndex();
 			float zMult, eliteMult, effectiveMult; string multOwner;
 			int gm = ModSceneQuery.GameMode(sBoard);
@@ -357,6 +277,16 @@ namespace EliteWaves
 			int budget = (int)Math.Floor(exactBudget + 1e-9);
 			sEliteBudgetCarry = exactBudget - budget;
 			if (sEliteBudgetCarry < 0.0) sEliteBudgetCarry = 0.0;
+			// 精英点数公式：对上面算出的本波精英预算做相对变换（可引用 x/wave/w/n/t），未注册公式时原样返回。
+			int budgetBeforeFormula = budget;
+			budget = ModLevelSpawnApi.ApplyWavePointsFormula(sBoard, wave, budget, true);
+			// 绝对覆盖（最后生效）：SetWavePoints 显式指定精英点数时直接取代公式结果，跳过比例/倍率与跨波小数余量。
+			if (explicitElitePoints >= 0)
+			{
+				rawElitePoints = explicitElitePoints;
+				budget = explicitElitePoints;
+				sEliteBudgetCarry = 0.0;
+			}
 			// 已被自定义波次预算选怪确定为具体 MOD 原型的槽位不参与原版精英再转化，避免浪费系统1精英预算/队列。
 			int[] plan = ModWaveApi.GetWaveVanillaZombiePlan(sBoard, wave);
 			bool unlimited = GetUnlimited();
@@ -375,7 +305,7 @@ namespace EliteWaves
 				if (i > 0) selectedText.Append(", ");
 				selectedText.Append(result.Selected[i].Id).Append("(").Append(result.Selected[i].ElitePoints).Append("点,base=").Append(result.Selected[i].BaseZombieType).Append(")");
 			}
-			sLastSummary = "wave=" + wave + " zombiePointsAfterMult=" + originalPoints + " zombieMult=" + zMult + " eliteMult=" + eliteMult + " rawElitePoints=" + rawElitePoints.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " ratio=" + sRatioLabels[ratioIdx] + " budget=" + budget + " carry=" + sEliteBudgetCarry.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " planCount=" + plan.Length + " selected=" + result.Selected.Count + " spent=" + result.Spent + " remaining=" + result.Remaining + " overdraw=" + result.Overdraw;
+			sLastSummary = "wave=" + wave + " zombiePointsAfterMult=" + originalPoints + " zombieMult=" + zMult + " eliteMult=" + eliteMult + " rawElitePoints=" + rawElitePoints.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " ratio=" + (explicitElitePoints >= 0 ? "explicit" : sRatioLabels[ratioIdx]) + " budget=" + budget + (budget != budgetBeforeFormula ? " budgetBeforeFormula=" + budgetBeforeFormula : "") + " carry=" + sEliteBudgetCarry.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " planCount=" + plan.Length + " selected=" + result.Selected.Count + " spent=" + result.Spent + " remaining=" + result.Remaining + " overdraw=" + result.Overdraw;
 			EliteWavesLog.Info("[系统1 选怪] " + sLastSummary);
 			EliteWavesLog.Info("[系统1 波次详情] wave=" + wave + " plan=[" + countText.ToString().Trim() + "] selected=[" + selectedText + "] unlimited=" + unlimited + " safetyAborted=" + result.SafetyAborted);
 			SaveStateToBoard();

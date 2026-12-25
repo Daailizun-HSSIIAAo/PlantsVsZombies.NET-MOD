@@ -30,6 +30,7 @@
 ### 1. 完整的外置 MOD 框架
 
 - **外置目录加载**：PC 为游戏执行目录 `Mods/<modId>/`；Android 为 `/sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/<modId>/`。
+- **Android APK 内置 MOD**：由 `tools/android_bundled_mods.txt` 指定的 MOD 与魔法版随 APK 打包，首启/APK 升级时自动解压到上述目录并加载，无需逐个推送；玩家仍可外置追加或替换 MOD，冲突时外置优先。
 - **两种 MOD 类型**
   - 事件型：仅订阅公开 `ModEvents`，PC/Android 通用，可运行时热重载；
   - 补丁型：PC 使用 Harmony；Android 无 `Reflection.Emit`，由构建期 Cecil 预补丁注入。
@@ -42,12 +43,12 @@
 
 ### 2. 官方开发者 API `add_all`（v2.2.0）与工具包 `add_all_kit`
 
-- **`Mods/Official/addAll`**：纯公开 API，不包含具体植物/数值/行为实现。
+- **`Mods/Official/API/addAll`**：纯公开 API，不包含具体植物/数值/行为实现。
   - 强类型句柄：`PlantHandle` / `ProjectileHandle` / `ZombieHandle` / `ContentInfo`
   - 流式构建器：`PlantBuilder` / `ProjectileBuilder` / `ZombieBuilder` / `FormBuilder`
   - 统一门面：`AddAll.Content`、`AddAll.Levels`、`AddAll.Scene`
   - API 版本与能力声明、`[AddAllRequiresApi]` 加载前预检
-- **`Mods/Official/addAllKit`**：编译期工具包（消费者复制 `AddAllKit.dll`）
+- **`Mods/Official/API/addAllKit`**：编译期工具包（消费者复制 `AddAllKit.dll`）
   - 日志轮转、配置绑定、JSON 作用域存储、生命周期清理、内容校验；
   - 行为配方：`PeriodicFire`、`SunProducer`、`Summoner`、`DamageCap`、`Deathrattle`、`PeriodicProjectile`、`ComposePlant`；
   - 数据驱动内容包 `AddAllKit.ContentPacks`。
@@ -147,7 +148,7 @@ dotnet build DotNETPvZ_GL_PC\DotNETPvZ_GL_PC.csproj -c Release
 pwsh -NoProfile -File tools\build_mod_samples.ps1
 ```
 
-脚本默认只构建并部署官方运行 MOD（`modmenu`、`add_all`、`elite_waves`、`head_tuner`、`cheat_debug`、`extra_levels`）到 PC/GL 输出目录；`Mods\Samples` 下的演示/示例源码仅保留在 GitHub 供参考，不进入游戏部署。开发自检时可加 `-IncludeSamples` 一并构建部署示例。脚本同时复制消费者需要的额外 DLL（如 `AddAllKit.dll`）与 JSON 数据包。
+脚本默认只构建并部署官方运行 MOD（`modmenu`、`add_all`、`elite_waves`、`head_tuner`、`cheat_debug`）到 PC/GL 输出目录；`Mods\Samples` 下的演示/示例源码（含 `ExtraLevels`）仅保留在 GitHub 供参考，不进入游戏部署。开发自检时可加 `-IncludeSamples` 一并构建部署示例。脚本同时复制消费者需要的额外 DLL（如 `AddAllKit.dll`）与 JSON 数据包。
 
 MOD 自检：
 
@@ -167,7 +168,7 @@ pwsh -NoProfile -File tools\build_android_patched.ps1 -Device <手机序列号>
 pwsh -NoProfile -File tools\build_android_patched.ps1
 ```
 
-管线步骤：构建示例 MOD → `ModPrepatch` 注入补丁型 MOD → `ModHooksGen` 注入全量动态 Hook → 重打包签名 APK → 安装到设备 → 推送 MOD。
+管线步骤：构建 MOD → 按 `tools/android_bundled_mods.txt` 收集内置 MOD 到 `DotNETPvZ_Android/Assets/Mods` → `ModPrepatch` 注入补丁型 MOD → `ModHooksGen` 注入全量动态 Hook → 重打包签名 APK → 安装到设备（内置 MOD 随包生效，加 `-IncludeSamples` 才额外推送示例）。
 
 产物：
 
@@ -245,17 +246,29 @@ public static class MyMod
 
 加载入口：`AddAllKit.ContentPacks.LoadFromFile(path, dryRun)` / `LoadFromString(json, dryRun)`。
 
-### 现有官方/示例 MOD
+### 现有官方 API / 官方工具 / 示例 MOD
+
+**官方 API**（`Mods/Official/API/`）：
 
 | MOD | 目录 | 说明 |
 |---|---|---|
-| `modMenu` | `Mods/Official/modMenu` | 游戏内 MOD 菜单（选项/暂停菜单入口，触屏可用） |
-| `add_all` | `Mods/Official/addAll` | 官方纯 API（v2.2.0），不包含具体内容 |
-| `add_all_kit` | `Mods/Official/addAllKit` | 编译期工具包/行为配方/数据包加载器 |
-| `extra_levels` | `Mods/Official/extraLevels` | 自定义关卡、原版入口扩展与自定义入口示例 |
-| `elite_waves` | `Mods/Official/elite_waves` | 精英怪出怪编排：系统1 按波次预算配平 / 系统2 随机概率，`config.json` 按关卡配置允许池 |
-| `head_tuner` | `Mods/Official/headTuner` | 动画部件可视化调节器：面板可拖动、按僵尸类型筛选部位并实时调偏移/旋转/缩放 |
-| `cheat_debug` | `Mods/Official/cheatDebug` | 作弊调试：一键通关/解锁/金币/清怪等 |
+| `add_all` | `Mods/Official/API/addAll` | 官方纯 API（v2.2.0），不包含具体内容 |
+| `add_all_kit` | `Mods/Official/API/addAllKit` | 编译期工具包/行为配方/数据包加载器 |
+
+**官方工具**（`Mods/Official/Tools/`）：
+
+| MOD | 目录 | 说明 |
+|---|---|---|
+| `modMenu` | `Mods/Official/Tools/modMenu` | 游戏内 MOD 菜单（选项/暂停菜单入口，触屏可用） |
+| `head_tuner` | `Mods/Official/Tools/headTuner` | 动画部件可视化调节器：面板可拖动、按僵尸类型筛选部位并实时调偏移/旋转/缩放 |
+| `elite_waves` | `Mods/Official/Tools/elite_waves` | 精英怪出怪编排：系统1 按波次预算配平 / 系统2 随机概率，`config.json` 按关卡配置允许池 |
+| `cheat_debug` | `Mods/Official/Tools/cheatDebug` | 作弊调试：一键通关/解锁/金币/清怪等 |
+
+**示例 MOD**（`Mods/Samples/`）：
+
+| MOD | 目录 | 说明 |
+|---|---|---|
+| `extra_levels` | `Mods/Samples/ExtraLevels` | 自定义关卡、原版入口翻页与自定义入口示例（依赖 `add_all`） |
 | `add_all_demo` | `Mods/Samples/AddAllDemo` | 新增植物/子弹/僵尸/多形态完整示例 |
 | `elite_forms` | `Mods/Samples/EliteFormsDemo` | 精英怪与多形态示例 |
 | `content_pack_demo` | `Mods/Samples/ContentPackDemo` | 纯 JSON 数据包示例 |
@@ -287,8 +300,10 @@ PlantsVsZombies.NET/
 │   ├── Sexy.TodLib/          动画、渲染、曲线等
 │   └── Modding/              MOD 加载器、事件、Hook、内容/关卡/状态/图鉴 API
 ├── Mods/
-│   ├── Official/             官方外置 MOD 源码
-│   ├── Samples/              示例与自检 MOD
+│   ├── Official/
+│   │   ├── API/              官方 API 与配套工具包
+│   │   └── Tools/            官方工具（modMenu、headTuner）
+│   ├── Samples/              示例与自检 MOD（含 ExtraLevels）
 │   └── README.md             MOD 使用/制作文档
 ├── docs/                      公开 API 与制作说明文档
 │   ├── ADD_ALL_API.md         AddAll API 介绍
@@ -325,7 +340,7 @@ PlantsVsZombies.NET/
 
 ## 验证与自检
 
-- `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；默认仅加载 **6 个官方运行 MOD**（`modmenu`、`add_all`、`elite_waves`、`head_tuner`、`cheat_debug`、`extra_levels`）。开发自检可用 `-IncludeSamples` 额外部署示例。
+- `LAWN.exe --mod-verify`：PC 加载与热重载自检，预期 `结果: PASS`；默认仅加载 **5 个官方运行 MOD**（`modmenu`、`add_all`、`elite_waves`、`head_tuner`、`cheat_debug`）。开发自检可用 `-IncludeSamples` 额外部署示例（含 `extra_levels`）。
 - `p0_selftest`：**108 项**断言，覆盖内容注册/句柄/构建器/生命周期/热重载清理、数据包校验、状态/子弹字段、图鉴条目、自定义入口等。
 - `--mod-verify` 内置「MOD 自定义存档自检」：**21 项**断言，覆盖存档段往返、全部实体类型、8 个 mMod* 字段还原、开放读取/写入隔离、64KB/256KB/1MB 上限、坏段降级、nextId 修复、卸载清理与 `LevelLoaded` 事件。
 - `--mod-verify` 内置「引擎服务契约自检」：覆盖 Typed 服务接口、委托操作、版本/优先级择优、Owner 覆盖与卸载清理。

@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- add_all_kit：独立工具包库（不进入 Default ALC、不修改纯 API）；随使用它的内容 MOD 一起加载/热重载。 -->
-    <ProjectReference Include="..\..\..\DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj">
+    <ProjectReference Include="..\..\..\..\DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj">
       <Private>false</Private>
       <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
     </ProjectReference>

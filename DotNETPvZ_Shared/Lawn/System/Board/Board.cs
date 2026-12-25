@@ -960,7 +960,14 @@ namespace Lawn
 			{
 				return false;
 			}
-			if (Lawn.Modding.ModLevelRegistry.IsCurrentLevelForceFrontLawn()) this.mBackground = BackgroundType.BACKGROUND_1_DAY;
+			// BlankTemplate 自定义地图也会命中 ForceFrontLawn：读档时保留存档中恢复的自定义地图背景，
+			// 只有真正未应用自定义地图的空白模板才强制回白天前院草坪。
+			Lawn.Modding.ModMapDefinition appliedMap;
+			if (Lawn.Modding.ModLevelRegistry.IsCurrentLevelForceFrontLawn()
+				&& !Lawn.Modding.ModMapRegistry.TryGetAppliedMap(this, out appliedMap))
+			{
+				this.mBackground = BackgroundType.BACKGROUND_1_DAY;
+			}
 			this.LoadBackgroundImages();
 			this.ResetFPSStats();
 			this.UpdateLayers();
@@ -1199,6 +1206,9 @@ namespace Lawn
 			if (!Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate()) this.mChallenge.InitLevel();
 			this.SetupRenderItems();
 			Board.needToSortRenderList = true;
+			// 自定义地图（含地形、背景与 OnReady 布置）必须在开场过场动画前应用：
+			// 否则 SCENE_LEVEL_INTRO 镜头平移时画的是模板默认的白天草坪，而不是自制地图。
+			Lawn.Modding.ModLevelRegistry.ApplyPendingMapEarly(this);
 		}
 
 		
@@ -1243,7 +1253,11 @@ namespace Lawn
 			this.mLevelFadeCount = 1000;
 			this.mApp.mLastLevelStats.Reset();
 			if (!Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate()) this.mChallenge.StartLevel();
-			Lawn.Modding.ModLevelRegistry.ApplyPendingLevel(this);
+			// 自定义地图已在 InitLevel 末尾提前应用，保留 CurrentLevelId 供波次/点数/精英规则使用；
+			// 其它自定义关卡与普通关卡仍在此消费/清理待启动关卡状态。
+			Lawn.Modding.ModMapDefinition appliedMap;
+			if (!Lawn.Modding.ModMapRegistry.TryGetAppliedMap(this, out appliedMap))
+				Lawn.Modding.ModLevelRegistry.ApplyPendingLevel(this);
 			if (this.mApp.IsSurvivalMode() && this.mChallenge.mSurvivalStage > 0)
 			{
 				string savedGameName = LawnCommon.GetSavedGameName(this.mApp.mGameMode, (int)this.mApp.mPlayerInfo.mId);
@@ -6288,6 +6302,12 @@ namespace Lawn
 			this.ResetWaveZombiePoints();
 			this.mModWaveArchetypes = new int[100, 50];
 			this.ApplyLevelAllowedZombieTypes();
+			// 空白模板没有原版 mZombieAllowed：未显式配置允许出怪表时保持全 false，
+			// 并严格按该表过滤预置僵尸，避免旗波自动塞入普通/旗帜僵尸。
+			if (Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate() && !this.mModZombieAllowedOverridden)
+			{
+				this.mModZombieAllowedOverridden = true;
+			}
 			this.ApplyLevelPointMultipliers();
 			if ((this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()) && this.mApp.IsWhackAZombieLevel())
 			{
@@ -6332,6 +6352,12 @@ namespace Lawn
 			else
 			{
 				this.mNumWaves = 40;
+			}
+			int configuredWaveCount; string waveCountOwner;
+			if (Lawn.Modding.ModLevelSpawnApi.TryGetWaveCountForBoard(this, out configuredWaveCount, out waveCountOwner))
+			{
+				this.mNumWaves = configuredWaveCount;
+				try { Lawn.Modding.ModDiagnostics.Log("Spawn", "level wave count override owner=" + waveCountOwner + " waves=" + configuredWaveCount); } catch { }
 			}
 			ZombiePicker zombiePicker = new ZombiePicker();
 			Board.ZombiePickerInit(zombiePicker);
@@ -6474,6 +6500,15 @@ namespace Lawn
 							this.PutZombieInWave(ZombieType.ZOMBIE_GARGANTUAR, i, zombiePicker);
 						}
 					}
+				}
+				// 点数公式：可引用 x（当前预算）、w/wave（波次）、wave1、n/waves（总波数）、t/progress，实现相对缩放和与波次挂钩的曲线。
+				zombiePicker.mZombiePoints = Lawn.Modding.ModLevelSpawnApi.ApplyWavePointsFormulaForBoard(this, i, zombiePicker.mZombiePoints, false);
+				// 绝对覆盖（最后生效，优先于点数公式）：显式指定该波僵尸点数时直接取代公式结果；精英点数由精英系统按波读取。
+				int waveZombiePoints, waveElitePoints;
+				if (Lawn.Modding.ModLevelSpawnApi.TryGetWavePointsForBoard(this, i, out waveZombiePoints, out waveElitePoints, out string wavePointsOwner) && waveZombiePoints >= 0)
+				{
+					zombiePicker.mZombiePoints = waveZombiePoints;
+					try { Lawn.Modding.ModDiagnostics.Log("Spawn", "level wave points override owner=" + wavePointsOwner + " wave=" + i + " zombiePoints=" + waveZombiePoints + " elitePoints=" + waveElitePoints); } catch { }
 				}
 				// 持久化随机挑选开始前的本波点数预算；后续 while 会把它消耗到 <=0。
 				this.StoreWaveZombiePoints(i, zombiePicker.mZombiePoints);
@@ -6697,7 +6732,13 @@ namespace Lawn
 				if (theWaveIndex == 19) for (int n = 0; n < 3; n++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
 				if (theWaveIndex == 29) for (int num3 = 0; num3 < 5; num3++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
 			}
-			return Math.Max(0, picker.mZombiePoints);
+			int points = Lawn.Modding.ModLevelSpawnApi.ApplyWavePointsFormulaForBoard(this, theWaveIndex, Math.Max(0, picker.mZombiePoints), false);
+			int waveZombiePoints, waveElitePoints; string wavePointsOwner;
+			if (Lawn.Modding.ModLevelSpawnApi.TryGetWavePointsForBoard(this, theWaveIndex, out waveZombiePoints, out waveElitePoints, out wavePointsOwner) && waveZombiePoints >= 0)
+			{
+				return waveZombiePoints;
+			}
+			return points;
 		}
 
 		private static void SimulateWavePickerPut(ZombiePicker thePicker, ZombieType theType)
@@ -7348,22 +7389,28 @@ namespace Lawn
 		public void InitZombieWaves()
 		{
 			Debug.ASSERT(true);
-			if (Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate())
+			if (Lawn.Modding.ModLevelRegistry.IsZombieWaveSpawningSuppressed(this))
 			{
-				// 空白关卡模板：不读取任何原版 InitZombieWavesForLevel / mChallenge.InitZombieWaves 关卡数据，不规划自然波次。
+				// 显式声明 SuppressZombieWaves 的沙盒关卡：不规划自然波次；空白模板本身不再禁用自然出怪。
 				this.mNumWaves = 0; this.mCurrentWave = 0; this.mTotalSpawnedWaves = 0;
 				for (int bw = 0; bw < this.mZombiesInWave.GetLength(0); bw++) for (int bs = 0; bs < this.mZombiesInWave.GetLength(1); bs++) this.mZombiesInWave[bw, bs] = ZombieType.ZOMBIE_INVALID;
 				this.mZombieCountDown = 60000; this.mZombieCountDownStart = this.mZombieCountDown; this.mZombieHealthToNextWave = -1; this.mZombieHealthWaveStart = 0;
 				return;
 			}
-			if (this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode())
+			bool blankTemplate = Lawn.Modding.ModLevelRegistry.IsCurrentLevelBlankTemplate();
+			if (!blankTemplate)
 			{
-				this.InitZombieWavesForLevel(this.mLevel);
+				if (this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode())
+				{
+					this.InitZombieWavesForLevel(this.mLevel);
+				}
+				else
+				{
+					this.mChallenge.InitZombieWaves();
+				}
 			}
-			else
-			{
-				this.mChallenge.InitZombieWaves();
-			}
+			// 空白模板跳过原版/挑战关卡数据（mZombieAllowed 保持全 false），但仍走 PickZombieWaves：
+			// 由 SetAllowedZombieTypes / SetWaveZombiePlan / SetWavePoints / SetWaveCount 驱动自然出怪。
 			this.PickZombieWaves();
 			Debug.ASSERT(this.IsZombieWaveDistributionOk());
 			this.mCurrentWave = 0;

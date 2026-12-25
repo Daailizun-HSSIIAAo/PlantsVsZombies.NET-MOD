@@ -557,7 +557,12 @@ namespace Lawn
 				}
 				if (this.mType == CoinType.COIN_FINAL_SEED_PACKET)
 				{
-					TodCommon.TodDrawImageCenterScaledF(g, AtlasResources.IMAGE_SEEDPACKETS, (float)((int)(this.mPosX * Constants.S)), (float)((int)(this.mPosY * Constants.S)), this.mScale, this.mScale, (int)Coin.LoadedSeedType, true);
+					float packetX = (float)((int)(this.mPosX * Constants.S));
+					float packetY = (float)((int)(this.mPosY * Constants.S));
+					if (!Lawn.Modding.ModSeedPacketStyleRegistry.DrawFinalSeedPacket(g, packetX, packetY, this.mScale, Coin.LoadedSeedType, true))
+					{
+						TodCommon.TodDrawImageCenterScaledF(g, AtlasResources.IMAGE_SEEDPACKETS, packetX, packetY, this.mScale, this.mScale, (int)Coin.LoadedSeedType, true);
+					}
 					return;
 				}
 				if (this.mType == CoinType.COIN_PRESENT_PLANT || this.mType == CoinType.COIN_AWARD_PRESENT)
@@ -678,6 +683,32 @@ namespace Lawn
 		}
 
 		
+		/// <summary>钱袋 / 奖杯被收集时提交到统一奖励界面，按特殊物品优先级展示并触发奖励界面。</summary>
+		private void SubmitAwardPage()
+		{
+			CoinType t = this.mType;
+			if (t != CoinType.COIN_AWARD_MONEY_BAG && t != CoinType.COIN_AWARD_BAG_DIAMOND && t != CoinType.COIN_TROPHY)
+				return;
+			string id = t == CoinType.COIN_TROPHY ? "builtin:coin_trophy" : (t == CoinType.COIN_AWARD_BAG_DIAMOND ? "builtin:coin_diamond_bag" : "builtin:coin_moneybag");
+			string title = t == CoinType.COIN_TROPHY ? "[GOT_TROPHY]" : (t == CoinType.COIN_AWARD_BAG_DIAMOND ? "钻石钱袋" : "钱袋");
+			string desc = t == CoinType.COIN_TROPHY ? "[CHALLENGE_UNLOCKED]" : (t == CoinType.COIN_AWARD_BAG_DIAMOND ? "获得了钻石奖励" : "获得了一袋金币");
+			Sexy.Image img = t == CoinType.COIN_TROPHY ? AtlasResources.IMAGE_TROPHY_HI_RES : AtlasResources.IMAGE_MONEYBAG_HI_RES;
+			int priority = t == CoinType.COIN_TROPHY ? 30 : 10;
+			Lawn.Modding.ModAwardRegistry.Submit(new Lawn.Modding.ModAwardSpec
+			{
+				Id = id, Title = title, Description = desc,
+				Category = Lawn.Modding.ModAwardCategory.SpecialItem, Priority = priority,
+				Draw = delegate(Lawn.Modding.ModDrawContext d, Lawn.Modding.ModUIRect r)
+				{
+					if (img == null) return;
+					Graphics g = d.mGraphics;
+					if (g == null) return;
+					int x = r.X + (r.Width - img.mWidth) / 2, y = r.Y + (r.Height - img.mHeight) / 2;
+					g.DrawImage(img, x, y);
+				}
+			});
+		}
+
 		public void Collect()
 		{
 			if (this.mDead)
@@ -687,6 +718,7 @@ namespace Lawn
 			this.mCollectX = this.mPosX;
 			this.mCollectY = this.mPosY;
 			this.mIsBeingCollected = true;
+			this.SubmitAwardPage();
 			bool flag = false;
 			if ((this.mApp.IsEndlessIZombie(this.mApp.mGameMode) || this.mApp.IsEndlessScaryPotter(this.mApp.mGameMode)) && this.IsLevelAward())
 			{

@@ -285,7 +285,7 @@ float a = tl.Evaluate("alpha", 90); tl.Sample(90, (track, value) => { });
 
 ## 自检与当前边界
 
-官方 `Mods/Official/headTuner` 动画部件调节器已迁移到本框架：使用保留式 `ModPanel`（背景、边框、层级、指针命中均由框架负责）、`ModUIWidgets.AddButton` 和 `ModIconList` 图标列表；旧版 `ModUIApi.AddList / AddButton / SetListItems` 与 `ModEvents.UIDraw` 手工面板已移除。移动面板调用 `ModPanel.Move`，列表选择、精度按钮与实时参数绘制仍保持原有功能。
+官方 `Mods/Official/Tools/headTuner` 动画部件调节器已迁移到本框架：使用保留式 `ModPanel`（背景、边框、层级、指针命中均由框架负责）、`ModUIWidgets.AddButton` 和 `ModIconList` 图标列表；旧版 `ModUIApi.AddList / AddButton / SetListItems` 与 `ModEvents.UIDraw` 手工面板已移除。移动面板调用 `ModPanel.Move`，列表选择、精度按钮与实时参数绘制仍保持原有功能。
 
 新增 `ModUISelfTest.Run` 已接入 `LAWN.exe --mod-verify`，覆盖：主题注册切换、面板位置/暂停状态、模态外部拦截、子控件随面板偏移、面板拖动与子控件交互、指针按下/移动捕获、拖拽状态与源 Payload、抬起结束不误触点击、单击/双击、右键、Tab 焦点、控件按键消费、两次 Esc（先失焦再关卡）、Checkbox、Slider、Dropdown、Progress/ImageBox/ScrollArea/Collapsible 注册与交互、Level 生命周期关闭与 Persistent 保留、键位优先级/消费/注销、Disabled 不触发、owner 批量清理释放拖拽、菜单子页注册/When/owner 回调、锚点计算和 HUD 查询、旧文本输入增强/IME/选区/多行滚动与旧对话框自定义样式；当前 **41 passed, 0 failed**。
 

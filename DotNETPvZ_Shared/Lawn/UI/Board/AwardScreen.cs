@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Microsoft.Xna.Framework;
 using Sexy;
 using Sexy.TodLib;
 
@@ -194,6 +195,10 @@ namespace Lawn
 				this.mMenuButton.mDisabled = true;
 				this.mContinueButton.SetLabel("[CONTINUE_BUTTON]");
 			}
+			else
+			{
+				this.BuildAwardPages();
+			}
 			if (this.IsPaperNote())
 			{
 				this.mApp.mMusic.StopAllMusic();
@@ -325,7 +330,11 @@ namespace Lawn
 			}
 			else if (this.mAwardType != AwardType.AWARD_ACHIEVEMENT_ONLY)
 			{
-				if (!this.mApp.IsAdventureMode())
+				if (this.mAwardPages != null && this.mAwardPages.Count > 0)
+				{
+					this.DrawAwardPages(g);
+				}
+				else if (!this.mApp.IsAdventureMode())
 				{
 					if (this.mApp.EarnedGoldTrophy())
 					{
@@ -501,6 +510,10 @@ namespace Lawn
 			{
 				return;
 			}
+			if (this.TryAwardPageArrow(x, y))
+			{
+				return;
+			}
 			if (this.mStartButton.IsMouseOver())
 			{
 				this.StartButtonPressed();
@@ -517,10 +530,40 @@ namespace Lawn
 		}
 
 		
+		private bool TryAwardPageArrow(int x, int y)
+		{
+			if (this.mAwardPages == null || this.mAwardPages.Count < 2) return false;
+			if (RectContains(AwardPrevArrowRect, x, y))
+			{
+				if (this.mAwardPageIndex > 0)
+				{
+					this.mAwardPageIndex--;
+					if (this.mApp != null) this.mApp.PlaySample(Resources.SOUND_TAP);
+				}
+				return true;
+			}
+			if (RectContains(AwardNextArrowRect, x, y))
+			{
+				if (this.mAwardPageIndex < this.mAwardPages.Count - 1)
+				{
+					this.mAwardPageIndex++;
+					if (this.mApp != null) this.mApp.PlaySample(Resources.SOUND_TAP);
+				}
+				return true;
+			}
+			return false;
+		}
+
 		public override void MouseDown(int x, int y, int theClickCount)
 		{
 			if (theClickCount != 1)
 			{
+				return;
+			}
+			if (this.mAwardPages != null && this.mAwardPages.Count > 1 &&
+				(RectContains(AwardPrevArrowRect, x, y) || RectContains(AwardNextArrowRect, x, y)))
+			{
+				if (this.mApp != null) this.mApp.PlaySample(Resources.SOUND_TAP);
 				return;
 			}
 			this.mStartButton.Update();
@@ -541,6 +584,235 @@ namespace Lawn
 		}
 
 		
+		// ================= 可翻页奖励界面（默认奖励 + MOD 注册奖励） =================
+		// 首页顺序：特殊物品 > 新植物 > 植物新形态 > 其他（同类按 Priority 降序）。
+		// 每页的绘制与文本描述都封装成 ModAwardPage，MOD 通过 ModAwardRegistry / ModAwardUnlockApi 加入。
+
+		private static Lawn.Modding.ModUIRect AwardPrevArrowRect
+		{
+			get { return new Lawn.Modding.ModUIRect(56, 188, 44, 70); }
+		}
+
+		private static Lawn.Modding.ModUIRect AwardNextArrowRect
+		{
+			get { return new Lawn.Modding.ModUIRect(700, 188, 44, 70); }
+		}
+
+		private static Lawn.Modding.ModUIRect AwardIconRect
+		{
+			get { return new Lawn.Modding.ModUIRect(Constants.AwardScreen_BrownRect.mX, Constants.AwardScreen_BrownRect.mY, Constants.AwardScreen_BrownRect.mWidth, Constants.AwardScreen_BrownRect.mHeight); }
+		}
+
+		private static bool RectContains(Lawn.Modding.ModUIRect r, int x, int y)
+		{
+			return x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height;
+		}
+
+		private static void DrawCenteredImage(Graphics g, Sexy.Image img, Lawn.Modding.ModUIRect r)
+		{
+			if (img == null) return;
+			int w = img.mWidth, h = img.mHeight;
+			if (w > r.Width) { h = h * r.Width / Math.Max(1, w); w = r.Width; }
+			if (h > r.Height) { w = w * r.Height / Math.Max(1, h); h = r.Height; }
+			g.DrawImage(img, r.X + (r.Width - w) / 2, r.Y + (r.Height - h) / 2, w, h);
+		}
+
+		private static Lawn.Modding.ModAwardPage MakeImagePage(string id, Lawn.Modding.ModAwardCategory cat, int priority,
+			string title, string awardName, string description, Sexy.Image img)
+		{
+			return new Lawn.Modding.ModAwardPage
+			{
+				Id = id, OwnerId = "engine", Title = title, Description = description,
+				Category = cat, Priority = priority,
+				Draw = delegate(Lawn.Modding.ModDrawContext d, Lawn.Modding.ModUIRect r)
+				{
+					DrawCenteredImage(d.mGraphics, img, r);
+				}
+			};
+		}
+
+		/// <summary>收集本次获胜的默认奖励页与 MOD 注册/提交的奖励页，并按首页优先级排序。</summary>
+		public void BuildAwardPages()
+		{
+			this.mAwardPages.Clear();
+			this.mAwardPageIndex = 0;
+			if (this.mShowingAchievements) return;
+			int level = this.mApp.mPlayerInfo.GetLevel();
+			Lawn.Modding.ModAwardPage[] modPages = Lawn.Modding.ModAwardRegistry.CollectPages();
+			HashSet<string> modIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			for (int i = 0; i < modPages.Length; i++)
+			{
+				this.mAwardPages.Add(modPages[i]);
+				modIds.Add(modPages[i].Id);
+			}
+			// 一次性提交在 AwardScreen 展示后消费，避免切回同一界面时重复出现。
+			Lawn.Modding.ModAwardRegistry.ClearPending();
+
+			bool adventure = this.mApp.IsAdventureMode();
+			bool hasCoinMoneyBag = modIds.Contains("builtin:coin_moneybag") || modIds.Contains("builtin:coin_diamond_bag");
+			bool hasCoinTrophy = modIds.Contains("builtin:coin_trophy");
+
+			// 1) 特殊物品：纸 note / 铲子 / 图鉴 / 车钥匙 / Taco / 浇水壶 / 钱袋 / 奖杯
+			if (adventure && (level == 10 || level == 20 || level == 30 || level == 40 || level == 50))
+			{
+				int noteIndex = level / 10;
+				GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kYahei);
+				Sexy.Image noteBg = noteIndex % 2 == 1 ? Resources.IMAGE_BACKGROUND1 : Resources.IMAGE_BACKGROUND2;
+				Sexy.Image noteText = noteIndex == 1 ? Resources.IMAGE_ZOMBIE_NOTE1 : (noteIndex == 2 ? Resources.IMAGE_ZOMBIE_NOTE2 : (noteIndex == 3 ? Resources.IMAGE_ZOMBIE_NOTE3 : (noteIndex == 4 ? Resources.IMAGE_ZOMBIE_NOTE4 : Resources.IMAGE_ZOMBIE_FINAL_NOTE)));
+				Rectangle noteBgPos = noteIndex == 1 ? Constants.AwardScreen_Note_1_Background : (noteIndex == 2 ? Constants.AwardScreen_Note_2_Background : (noteIndex == 3 ? Constants.AwardScreen_Note_3_Background : (noteIndex == 4 ? Constants.AwardScreen_Note_4_Background : Constants.AwardScreen_Note_Final_Background)));
+				Point notePaperPos = noteIndex == 1 ? Constants.AwardScreen_Note_1_Paper : (noteIndex == 2 ? Constants.AwardScreen_Note_2_Paper : (noteIndex == 3 ? Constants.AwardScreen_Note_3_Paper : (noteIndex == 4 ? Constants.AwardScreen_Note_4_Paper : Constants.AwardScreen_Note_Final_Paper)));
+				Point noteTextPos = noteIndex == 1 ? Constants.AwardScreen_Note_1_Text : (noteIndex == 2 ? Constants.AwardScreen_Note_2_Text : (noteIndex == 3 ? Constants.AwardScreen_Note_3_Text : (noteIndex == 4 ? Constants.AwardScreen_Note_4_Text : Constants.AwardScreen_Note_Final_Text)));
+				Lawn.Modding.ModAwardPage notePage = new Lawn.Modding.ModAwardPage
+				{
+					Id = "builtin:note_" + level, OwnerId = "engine", Title = "[FOUND_NOTE]", Description = "[FOUND_NOTE]",
+					Category = Lawn.Modding.ModAwardCategory.SpecialItem, Priority = 45,
+					FullScreenDraw = delegate(object gObj)
+					{
+						Graphics g = gObj as Graphics;
+						if (g == null) return;
+						g.DrawImage(noteBg, noteBgPos.X, noteBgPos.Y, noteBgPos.Width, noteBgPos.Height);
+						g.DrawImage(Resources.IMAGE_ZOMBIE_NOTE, notePaperPos.X, notePaperPos.Y);
+						g.DrawImage(noteText, noteTextPos.X, noteTextPos.Y);
+						GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kYahei);
+						TodCommon.TodDrawString(g, "[FOUND_NOTE]", Constants.AwardScreen_Note_Message.X - 32, Constants.AwardScreen_Note_Message.Y + 8, Resources.FONT_DWARVENTODCRAFT15, new SexyColor(255, 200, 0, 255), DrawStringJustification.DS_ALIGN_CENTER);
+					}
+				};
+				this.mAwardPages.Add(notePage);
+			}
+			else if (!adventure)
+			{
+				if (!hasCoinTrophy)
+				{
+					string desc = "[CHALLENGE_UNLOCKED]";
+					if (this.mApp.EarnedGoldTrophy()) desc = "[BEAT_GAME_MESSAGE2]";
+					else if (this.mApp.IsSurvivalMode()) desc = "[YOU_UNLOCKED_A_SURVIVAL]";
+					else if (this.mApp.IsScaryPotterLevel()) desc = "[UNLOCKED_VASEBREAKER_LEVEL]";
+					else if (this.mApp.IsPuzzleMode()) desc = "[UNLOCKED_I_ZOMBIE_LEVEL]";
+					this.mAwardPages.Add(MakeImagePage("builtin:trophy", Lawn.Modding.ModAwardCategory.SpecialItem, 30,
+						"[GOT_TROPHY]", "[TROPHY]", desc, AtlasResources.IMAGE_TROPHY_HI_RES));
+				}
+			}
+			else if (level == 5) this.mAwardPages.Add(MakeImagePage("builtin:shovel", Lawn.Modding.ModAwardCategory.SpecialItem, 40, "[GOT_SHOVEL]", "[SHOVEL]", "[SHOVEL_DESCRIPTION]", AtlasResources.IMAGE_SHOVEL_HI_RES));
+			else if (level == 15) this.mAwardPages.Add(MakeImagePage("builtin:almanac", Lawn.Modding.ModAwardCategory.SpecialItem, 40, "[FOUND_SUBURBAN_ALMANAC]", "[SUBURBAN_ALMANAC]", "[SUBURBAN_ALMANAC_DESCRIPTION]", AtlasResources.IMAGE_ALMANAC));
+			else if (level == 25) this.mAwardPages.Add(MakeImagePage("builtin:carkeys", Lawn.Modding.ModAwardCategory.SpecialItem, 40, "[FOUND_KEYS]", "[KEYS]", "[KEYS_DESCRIPTION]", AtlasResources.IMAGE_CARKEYS));
+			else if (level == 35) this.mAwardPages.Add(MakeImagePage("builtin:taco", Lawn.Modding.ModAwardCategory.SpecialItem, 40, "[FOUND_TACO]", "[TACO]", "[TACO_DESCRIPTION]", AtlasResources.IMAGE_TACO));
+			else if (level == 45) this.mAwardPages.Add(MakeImagePage("builtin:watering_can", Lawn.Modding.ModAwardCategory.SpecialItem, 40, "[FOUND_WATERING_CAN]", "[WATERING_CAN]", "[WATERING_CAN_DESCRIPTION]", AtlasResources.IMAGE_REANIM_ZENGARDEN_WATERINGCAN1));
+			else if (!hasCoinMoneyBag && (this.mApp.HasFinishedAdventure() || level == 50))
+			{
+				this.mAwardPages.Add(MakeImagePage("builtin:moneybag", Lawn.Modding.ModAwardCategory.SpecialItem, 10,
+					"[WIN_MESSAGE1]", "钱袋", "获得了一袋金币", AtlasResources.IMAGE_MONEYBAG_HI_RES));
+			}
+
+			// 2) 新植物（冒险模式首次获得该关植物）
+			if (adventure && level >= 1 && level <= 50 && level != 5 && level != 15 && level != 25 && level != 35 && level != 45
+				&& level != 10 && level != 20 && level != 30 && level != 40 && level != 50
+				&& !(level == 1 && this.mApp.HasFinishedAdventure()))
+			{
+				SeedType awardSeed = this.mApp.GetAwardSeedForLevel(level - 1);
+				if (awardSeed != SeedType.SEED_NONE)
+				{
+					int sx = Constants.AwardScreen_Seed_Pos.X, sy = Constants.AwardScreen_Seed_Pos.Y;
+					this.mAwardPages.Add(new Lawn.Modding.ModAwardPage
+					{
+						Id = "builtin:plant_" + (int)awardSeed, OwnerId = "engine",
+						Title = "[NEW_PLANT]", Description = this.mApp.IsTrialStageLocked() && awardSeed >= SeedType.SEED_SQUASH && awardSeed != SeedType.SEED_TANGLEKELP
+							? "[AVAILABLE_IN_FULL_VERSION]" : Plant.GetToolTip(awardSeed),
+						Category = Lawn.Modding.ModAwardCategory.NewPlant, Priority = 0,
+						Draw = delegate(Lawn.Modding.ModDrawContext d, Lawn.Modding.ModUIRect r)
+						{
+							SeedPacket.DrawSmallSeedPacket(d.mGraphics, (float)sx, (float)sy, awardSeed, SeedType.SEED_NONE, 0f, 255, true, false, true, true);
+						}
+					});
+				}
+			}
+
+			// 3) 新植物 / 植物新形态的解锁规则（注册者自定义或默认按关解锁）
+			Lawn.Modding.ModAwardUnlockSpec[] newlyUnlocked = Lawn.Modding.ModAwardUnlockApi.CollectNewlyUnlocked(this.mApp, level - 1, adventure);
+			for (int i = 0; i < newlyUnlocked.Length; i++)
+			{
+				Lawn.Modding.ModAwardUnlockSpec u = newlyUnlocked[i];
+				this.mAwardPages.Add(new Lawn.Modding.ModAwardPage
+				{
+					Id = u.NamespacedId, OwnerId = u.OwnerId, Title = u.Title, Description = u.Description,
+					Category = u.Category, Priority = u.Priority, Draw = u.Draw
+				});
+				try { if (u.OnUnlocked != null) u.OnUnlocked(this.mApp); } catch { }
+			}
+
+			Lawn.Modding.ModAwardRegistry.SortPages(this.mAwardPages);
+			if (this.mAwardPageIndex >= this.mAwardPages.Count) this.mAwardPageIndex = 0;
+		}
+
+		private void DrawAwardPages(Graphics g)
+		{
+			if (this.mAwardPages == null || this.mAwardPages.Count == 0) return;
+			if (this.mAwardPageIndex < 0) this.mAwardPageIndex = 0;
+			if (this.mAwardPageIndex >= this.mAwardPages.Count) this.mAwardPageIndex = this.mAwardPages.Count - 1;
+			Lawn.Modding.ModAwardPage page = this.mAwardPages[this.mAwardPageIndex];
+			if (page == null) return;
+
+			if (page.FullScreenDraw != null)
+			{
+				page.FullScreenDraw((object)g);
+			}
+			else
+			{
+				LawnCommon.DrawImageBox(g, new TRect(0, 0, this.mWidth, this.mHeight), AtlasResources.IMAGE_ALMANAC_ROUNDED_OUTLINE);
+				LawnCommon.DrawImageBox(g, Constants.AwardScreen_ClayTablet, AtlasResources.IMAGE_ALMANAC_CLAY_TABLET);
+				GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kYahei);
+				int localizedFontSize = GlobalStaticVars.mGlobalContent.GetLocalizedFontSize();
+				float localizedFontScale = GlobalStaticVars.mGlobalContent.GetLocalizedFontScale();
+				GlobalStaticVars.mGlobalContent.SetLocalizedFontSize(localizedFontSize + 2);
+				GlobalStaticVars.mGlobalContent.SetLocalizedFontScale(localizedFontScale + 0.25f);
+				string title = string.IsNullOrEmpty(page.Title) ? "[NEW_PLANT]" : page.Title;
+				TodCommon.TodDrawString(g, title, Constants.AwardScreen_TitlePos.X, Constants.AwardScreen_TitlePos.Y + 15, Resources.FONT_DWARVENTODCRAFT18, Constants.GreenFontColour, Constants.BOARD_WIDTH - 60, DrawStringJustification.DS_ALIGN_CENTER);
+				GlobalStaticVars.mGlobalContent.SetLocalizedFontSize(localizedFontSize);
+				GlobalStaticVars.mGlobalContent.SetLocalizedFontScale(localizedFontScale);
+
+				g.DrawImage(AtlasResources.IMAGE_ALMANAC_GROUNDDAY, Constants.AwardScreen_GroundDay_Pos.X, Constants.AwardScreen_GroundDay_Pos.Y);
+				LawnCommon.DrawImageBox(g, Constants.AwardScreen_BrownRect, AtlasResources.IMAGE_ALMANAC_BROWN_RECT, false);
+				Lawn.Modding.ModUIRect iconRect = AwardIconRect;
+				if (page.Draw != null)
+				{
+					Lawn.Modding.ModDrawContext dc = new Lawn.Modding.ModDrawContext(g, null, page.OwnerId, page);
+					try { page.Draw(dc, iconRect); } catch { }
+				}
+				GlobalStaticVars.mGlobalContent.SetLocalizeFont(Loc_Font.kArial);
+				TRect textRect = Constants.AwardScreen_BottomText_Rect_Text;
+				g.SetColorizeImages(true);
+				g.SetColor(new SexyColor(253, 186, 117));
+				LawnCommon.DrawImageBox(g, textRect, AtlasResources.IMAGE_ALMANAC_PAPER);
+				g.SetColorizeImages(false);
+				textRect.Inflate((int)Constants.InvertAndScale(-6f), (int)Constants.InvertAndScale(-6f));
+				textRect.mX -= 15;
+				TodStringFile.TodDrawStringWrapped(g, page.Description ?? string.Empty, textRect, Resources.FONT_BRIANNETOD16, new SexyColor(40, 50, 90), DrawStringJustification.DS_ALIGN_CENTER_VERTICAL_MIDDLE, true);
+			}
+
+			// 页码与翻页箭头
+			if (this.mAwardPages.Count > 1)
+			{
+				string counter = (this.mAwardPageIndex + 1) + " / " + this.mAwardPages.Count;
+				TodCommon.TodDrawString(g, counter, Constants.BOARD_WIDTH / 2, 364, Resources.FONT_DWARVENTODCRAFT15, new SexyColor(224, 187, 98), DrawStringJustification.DS_ALIGN_CENTER);
+				DrawAwardArrow(g, AwardPrevArrowRect, true, this.mAwardPageIndex > 0);
+				DrawAwardArrow(g, AwardNextArrowRect, false, this.mAwardPageIndex < this.mAwardPages.Count - 1);
+			}
+		}
+
+		private void DrawAwardArrow(Graphics g, Lawn.Modding.ModUIRect r, bool left, bool enabled)
+		{
+			int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+			int hw = r.Width / 2 - 8, hh = r.Height / 2 - 12;
+			SexyColor fill = enabled ? new SexyColor(224, 187, 98, 225) : new SexyColor(120, 110, 90, 110);
+			SexyColor stroke = enabled ? new SexyColor(90, 60, 30, 255) : new SexyColor(70, 65, 55, 140);
+			Lawn.Modding.ModUIPaint.RoundedRect(r, 10, fill);
+			Lawn.Modding.ModUIPaint.RoundedOutline(r, 10, stroke, 2);
+			int tipX = left ? cx - hw : cx + hw;
+			int baseX = left ? cx + hw : cx - hw;
+			g.SetColor(stroke);
+			g.DrawLine(tipX, cy, baseX, cy - hh);
+			g.DrawLine(tipX + (left ? 1 : -1), cy, baseX, cy + hh);
+		}
+
 		public void DrawAwardSeed(Graphics g)
 		{
 			int level = this.mApp.mPlayerInfo.GetLevel();
@@ -707,6 +979,7 @@ namespace Lawn
 				this.mContinueButton.mDisabled = true;
 				this.mContinueButton.mBtnNoDraw = true;
 				this.mShowingAchievements = false;
+				this.BuildAwardPages();
 				int level = this.mApp.mPlayerInfo.GetLevel();
 				if (level == 1 && this.mApp.HasFinishedAdventure())
 				{
@@ -834,6 +1107,11 @@ namespace Lawn
 
 		
 		public bool mShowingAchievements;
+
+		/// <summary>当前奖励界面的所有页（默认奖励 + MOD 注册/提交），按首页优先级排序。</summary>
+		public List<Lawn.Modding.ModAwardPage> mAwardPages = new List<Lawn.Modding.ModAwardPage>();
+
+		public int mAwardPageIndex;
 
 		
 		internal class AchievementScreenItem

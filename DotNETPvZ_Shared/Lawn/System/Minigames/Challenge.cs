@@ -277,13 +277,15 @@ namespace Lawn
 			}
 			if (this.mApp.mGameMode != GameMode.GAMEMODE_INTRO)
 			{
-				// 冒险模式与 QuickPlay 1..50 没有 gChallengeDefs 条目（其下标从 SURVIVAL_NORMAL_STAGE_1 起算），
-				// 原先只排除了 GAMEMODE_ADVENTURE，QuickPlay 模式进入 Challenge.Init 时会数组越界崩溃。
-				if (this.mApp.mGameMode == GameMode.GAMEMODE_ADVENTURE || this.mApp.IsQuickPlayMode())
+				// 冒险模式、QuickPlay 1..50 及 MOD 专用/自定义 GameMode（如 GAMEMODE_MOD_BLANK_TEMPLATE）
+				// 没有 gChallengeDefs 条目（其下标从 SURVIVAL_NORMAL_STAGE_1 起算），越界访问会让自定义关卡启动时崩溃。
+				int challengeDefIndex = this.mApp.mGameMode - GameMode.GAMEMODE_SURVIVAL_NORMAL_STAGE_1;
+				if (this.mApp.mGameMode == GameMode.GAMEMODE_ADVENTURE || this.mApp.IsQuickPlayMode()
+					|| challengeDefIndex < 0 || challengeDefIndex >= ChallengeScreen.gChallengeDefs.Length)
 				{
 					return;
 				}
-				this.mName = ChallengeScreen.gChallengeDefs[this.mApp.mGameMode - GameMode.GAMEMODE_SURVIVAL_NORMAL_STAGE_1].mChallengeName;
+				this.mName = ChallengeScreen.gChallengeDefs[challengeDefIndex].mChallengeName;
 			}
 		}
 

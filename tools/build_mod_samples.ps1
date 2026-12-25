@@ -17,8 +17,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
 $mods = @(
-    @{ Id = 'modmenu';            Proj = 'Mods\Official\modMenu\modMenu.csproj';            Dll = 'modMenu.dll' },
-    @{ Id = 'add_all';            Proj = 'Mods\Official\addAll\addAll.csproj';            Dll = 'AddAllMod.dll' },
+    @{ Id = 'modmenu';            Proj = 'Mods\Official\Tools\modMenu\modMenu.csproj';     Dll = 'modMenu.dll' },
+    @{ Id = 'add_all';            Proj = 'Mods\Official\API\addAll\addAll.csproj';         Dll = 'AddAllMod.dll' },
     @{ Id = 'sunflower_boost';   Proj = 'Mods\Samples\SunflowerBoost\SunflowerBoost.csproj';   Dll = 'SunflowerBoost.dll' },
     @{ Id = 'zombie_damage_log'; Proj = 'Mods\Samples\ZombieDamageLog\ZombieDamageLog.csproj'; Dll = 'ZombieDamageLog.dll' },
     @{ Id = 'prepatch_probe';    Proj = 'Mods\Samples\PrepatchProbe\PrepatchProbe.csproj';    Dll = 'PrepatchProbe.dll' },
@@ -27,10 +27,10 @@ $mods = @(
     @{ Id = 'add_all_demo';      Proj = 'Mods\Samples\AddAllDemo\AddAllDemoMod.csproj';      Dll = 'AddAllDemoMod.dll' },
     @{ Id = 'optional_api_demo'; Proj = 'Mods\Samples\OptionalApiDemo\OptionalApiDemoMod.csproj'; Dll = 'OptionalApiDemoMod.dll' },
     @{ Id = 'elite_forms';       Proj = 'Mods\Samples\EliteFormsDemo\EliteFormsMod.csproj';     Dll = 'EliteFormsMod.dll' },
-    @{ Id = 'elite_waves';       Proj = 'Mods\Official\elite_waves\EliteWavesMod.csproj';       Dll = 'EliteWavesMod.dll' },
-    @{ Id = 'head_tuner';        Proj = 'Mods\Official\headTuner\HeadTunerMod.csproj';        Dll = 'HeadTunerMod.dll' },
-    @{ Id = 'cheat_debug';       Proj = 'Mods\Official\cheatDebug\CheatDebugMod.csproj';       Dll = 'CheatDebugMod.dll' },
-    @{ Id = 'extra_levels';      Proj = 'Mods\Official\extraLevels\ExtraLevelsMod.csproj';    Dll = 'ExtraLevelsMod.dll' },
+    @{ Id = 'elite_waves';       Proj = 'Mods\Official\Tools\elite_waves\EliteWavesMod.csproj'; Dll = 'EliteWavesMod.dll' },
+    @{ Id = 'head_tuner';        Proj = 'Mods\Official\Tools\headTuner\HeadTunerMod.csproj';  Dll = 'HeadTunerMod.dll' },
+    @{ Id = 'cheat_debug';       Proj = 'Mods\Official\Tools\cheatDebug\CheatDebugMod.csproj'; Dll = 'CheatDebugMod.dll' },
+    @{ Id = 'extra_levels';      Proj = 'Mods\Samples\ExtraLevels\ExtraLevelsMod.csproj';     Dll = 'ExtraLevelsMod.dll' },
     @{ Id = 'p0_selftest';       Proj = 'Mods\Samples\AddAllP0SelfTest\P0SelfTestMod.csproj'; Dll = 'P0SelfTestMod.dll' },
     @{ Id = 'content_pack_demo'; Proj = 'Mods\Samples\ContentPackDemo\ContentPackDemo.csproj'; Dll = 'ContentPackDemoMod.dll' },
     @{ Id = 'plant_status_demo'; Proj = 'Mods\Samples\PlantStatusDemo\PlantStatusDemo.csproj'; Dll = 'PlantStatusDemo.dll' },
@@ -52,7 +52,7 @@ if (-not $targets) {
     $targets = @((Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1'))
 }
 
-$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','art_fx_demo','anim_track_demo','plant_zombie_plus','custom_world_demo','custom_map_demo','seed_packet_style_demo','spell_ui_demo')
+$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','art_fx_demo','anim_track_demo','plant_zombie_plus','custom_world_demo','custom_map_demo','seed_packet_style_demo','spell_ui_demo','extra_levels')
 if (-not $IncludeSamples) {
     foreach ($t in $targets) {
         foreach ($id in $sampleIds) {

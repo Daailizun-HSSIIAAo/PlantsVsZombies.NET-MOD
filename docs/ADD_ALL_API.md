@@ -2,9 +2,9 @@
 
 `add_all` 是 PvZ.NET MOD 版的官方公共开发者 API（当前 **v2.2.0**）。它只提供契约、句柄、构建器、委托适配器与薄门面，**不包含任何具体植物、僵尸、子弹、数值或玩法实现**；具体内容由各个 MOD 自己注册，行为工具与数据包加载由可选工具包 `add_all_kit` 提供。
 
-- API 源码：[addAll](../Mods/Official/addAll/)
-- 工具包：[addAllKit](../Mods/Official/addAllKit/)
-- 完整示例：[AddAllDemo](../Mods/Samples/AddAllDemo/)、[EliteFormsDemo](../Mods/Samples/EliteFormsDemo/)、[ContentPackDemo](../Mods/Samples/ContentPackDemo/)、[extraLevels](../Mods/Official/extraLevels/)
+- API 源码：[addAll](../Mods/Official/API/addAll/)
+- 工具包：[addAllKit](../Mods/Official/API/addAllKit/)
+- 完整示例：[AddAllDemo](../Mods/Samples/AddAllDemo/)、[EliteFormsDemo](../Mods/Samples/EliteFormsDemo/)、[ContentPackDemo](../Mods/Samples/ContentPackDemo/)、[extraLevels](../Mods/Samples/ExtraLevels/)
 - MOD 系统与清单说明：[Mods/README.md](../Mods/README.md)
 
 > 范围说明：音频门面、自定义美术/粒子/音效资源注册、MOD 重动画（原生管线与 `art/reanim/*.json` 配方）以及界面 API 均已实现。本文件只保留 add_all 的契约说明；这些横切门面的完整字段、语义、生命周期与示例统一见 [docs/ART_FX_AUDIO_API.md](ART_FX_AUDIO_API.md)。
@@ -28,7 +28,7 @@
 
 ### 引用工程与版本声明
 
-MOD 工程引用 `Mods/Official/addAll/addAll.csproj`（`Private=false`，编译期引用即可）。建议在入口文件声明最低 API 版本：
+MOD 工程引用 `Mods/Official/API/addAll/addAll.csproj`（`Private=false`，编译期引用即可）。建议在入口文件声明最低 API 版本：
 
 ```csharp
 using Lawn.Modding;
@@ -48,7 +48,7 @@ public static class MyMod
 
 `[AddAllRequiresApi]` 会在补丁/入口执行前预检；版本不满足时该 MOD 会被加载器拒绝，其它 MOD 不受影响。
 
-需要 `AddAllKit` 日志、配置、行为配方或数据包时，再引用 `Mods/Official/addAllKit/AddAllKit.csproj` 并设置 `Private=true`，构建脚本会把 `AddAllKit.dll` 随 MOD 目录一起部署。
+需要 `AddAllKit` 日志、配置、行为配方或数据包时，再引用 `Mods/Official/API/addAllKit/AddAllKit.csproj` 并设置 `Private=true`，构建脚本会把 `AddAllKit.dll` 随 MOD 目录一起部署。
 
 ---
 
@@ -300,7 +300,7 @@ AddAll.Levels.RegisterCustomEntry(
 - `Launch(id)`：直接启动已注册关卡；`All` / `Get(category)` / `IsAdventureCompleted(id)` / `Entries` 查询。
 - 入口与关卡归属真实 MOD，卸载时自动清理；菜单项位于「MOD 菜单」对应 MOD 页。
 
-完整示例见 [extraLevels](../Mods/Official/extraLevels/ExtraLevelsMod.cs)。
+完整示例见 [extraLevels](../Mods/Samples/ExtraLevels/ExtraLevelsMod.cs)。
 
 ---
 

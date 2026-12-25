@@ -53,7 +53,7 @@ adb install -r DotNETPvZ_Android\bin\Release\net10.0-android\net.mnjs.pvzcsharp.
 
 | 项 | 说明 |
 | --- | --- |
-| **MOD 系统** | 已启用：`Activity1.OnCreate` 先调用 `ModLoader.ConfigureAndroidModLoading(...)` 再调用 `ModLoader.LoadMods(...)`，从外部应用目录 `Mods/` 加载外置 MOD。事件型 MOD 直接可用；补丁型 MOD 走构建期 Cecil 预补丁（见 `tools\build_android_patched.ps1` 与根目录 README）。 |
+| **MOD 系统** | 已启用：`Activity1.OnCreate` 先把 APK `Assets/Mods/` 中的内置 MOD（官方 6 个 + 魔法版，清单见 `tools\android_bundled_mods.txt`）解压到应用外部目录 `Mods/`，再调用 `ModLoader.ConfigureAndroidModLoading(...)` 与 `ModLoader.LoadMods(...)` 统一加载。首启/APK 升级自动同步，保留 `mod_config.ini`，外置同 id MOD 优先；事件型 MOD 直接可用，补丁型 MOD 走构建期 Cecil 预补丁（见 `tools\build_android_patched.ps1` 与根目录 README）。 |
 | **输入法（IME）** | 已启用：`IMEHelper/` 内为适配 `net10.0-android` 的 vendored 源码（官方 NuGet 包仅支持旧 monoandroid9.0），点击输入框时弹出系统虚拟键盘并把提交文本回传游戏；MOD 文本控件同样接收 IME/软键盘提交。 |
 | **存档路径** | 共享代码使用 `AppDomain.CurrentDomain.BaseDirectory`，Android 上对应用私有目录，读写权限正常。 |
 | **真机验证** | 已在 MuMu 模拟器与 Android 16 实体手机验证完整管线构建、安装启动、MOD 加载、系统输入法弹出与主要 UI 修复；自行构建时如遇问题请附 `adb logcat`（`PVZ-MOD` / `PVZ-IME` / `DOTNET` 标签）。 |

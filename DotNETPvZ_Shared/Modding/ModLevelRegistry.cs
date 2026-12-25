@@ -55,7 +55,9 @@ namespace Lawn.Modding
 		public bool SkipSeedSelection;
 		/// <summary>
 		/// 空白关卡模板：true 时忽略 TemplateGameMode 的关卡数据，使用专用 GAMEMODE_MOD_BLANK_TEMPLATE：
-		/// 不初始化原版/挑战波次、不使用原版选卡，默认白天五夹普通草地，由 OnReady 与 ModGridApi/ModGridItemApi/ModCoinApi 自行设计场景。
+		/// 不初始化原版/挑战波次与选卡，默认白天五夹普通草地，由 OnReady 与 ModGridApi/ModGridItemApi/ModCoinApi 自行设计场景。
+		/// 空白模板同样支持自然出怪：用 ModLevelSpawnApi.SetAllowedZombieTypes / SetWaveZombiePlan(s) /
+		/// SetWavePoints / SetWaveCount 配置波数、每波僵尸点数与精英点数；仅当 SuppressZombieWaves=true 时完全禁怪。
 		/// 入口由开发者自行设计（例如 ModMenuRegistry 注册功能调用 ModLevelRegistry.LaunchCustomLevel）。
 		/// </summary>
 		public bool BlankTemplate;
@@ -405,7 +407,7 @@ namespace Lawn.Modding
 			return ids.ToArray();
 		}
 
-		/// <summary>当前自定义关卡是否声明 SuppressZombieWaves（空白草坪调试地图）。</summary>
+		/// <summary>当前自定义关卡是否显式声明 SuppressZombieWaves（纯沙盒禁怪）；BlankTemplate 本身不再天然禁怪。</summary>
 		internal static bool IsZombieWaveSpawningSuppressed(Board theBoard)
 		{
 			if (theBoard == null) return false;
@@ -416,7 +418,7 @@ namespace Lawn.Modding
 				for (int i = 0; i < sLevels.Count; i++)
 				{
 					ModLevelDefinition lv = sLevels[i];
-					if (lv != null && (lv.SuppressZombieWaves || lv.BlankTemplate) && string.Equals(lv.Id, id, StringComparison.OrdinalIgnoreCase)) return true;
+					if (lv != null && lv.SuppressZombieWaves && string.Equals(lv.Id, id, StringComparison.OrdinalIgnoreCase)) return true;
 				}
 			}
 			return false;
@@ -861,6 +863,16 @@ namespace Lawn.Modding
 				}
 			}
 			return options;
+		}
+
+		/// <summary>
+		/// 由 Board.InitLevel 调用：若待启动关卡是自定义地图，则在开场过场动画前应用地形/背景与 OnReady，
+		/// 避免 SCENE_LEVEL_INTRO 镜头平移时绘制模板默认的白天草坪。其它自定义关卡仍留在 StartLevel 应用。
+		/// </summary>
+		internal static void ApplyPendingMapEarly(Board theBoard)
+		{
+			ModLevelDefinition def = sPending;
+			if (def != null && ModMapRegistry.HasMap(def.Id)) ApplyPendingLevel(theBoard);
 		}
 
 		/// <summary>由 Board.StartLevel 在初始化完成后调用，执行当前自定义关卡的 OnReady 定制回调。</summary>

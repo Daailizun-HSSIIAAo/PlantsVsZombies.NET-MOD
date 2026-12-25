@@ -153,7 +153,7 @@ private static void OnLevelLoaded(object sender, ModBoardEventArgs e)
 - 中途存档再读档后，`LevelLoaded` 恢复队列和点数，**本波剩余的普通怪仍会按原计划转化为精英**。
 - 波次结束/关卡结束/卸载时清理本波待转化状态；系统2 本身无状态，无需存档。
 
-源码参考：[Mods/Official/elite_waves/EliteWavesMod.cs](../Mods/Official/elite_waves/EliteWavesMod.cs)。
+源码参考：[Mods/Official/Tools/elite_waves/EliteWavesMod.cs](../Mods/Official/Tools/elite_waves/EliteWavesMod.cs)。
 
 ---
 

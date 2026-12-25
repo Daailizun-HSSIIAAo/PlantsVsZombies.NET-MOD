@@ -13,17 +13,23 @@ namespace Lawn.Modding
 			string error = null;
 			try
 			{
-				// 自定义冒险 HUD 名称查询（QuickPlay 模板也需要显示注册名）
-				string name = ModLevelRegistry.GetLevelName("extra_levels.adv_snow_trial");
-				if (name == "冒险新篇：寒冰试炼" && ModLevelRegistry.GetLevelName("no.such.level") == null && ModLevelRegistry.GetLevelName(null) == null) passed++; else failed++;
-				// 自定义冒险主界面编号与原版一样逢十进一：6-1…6-10 → 7-1…7-10 → 8-1…
-				if (ModLevelRegistry.GetAdventureStageCode(1) == "6-1" && ModLevelRegistry.GetAdventureStageCode(10) == "6-10" && ModLevelRegistry.GetAdventureStageCode(11) == "7-1" && ModLevelRegistry.GetAdventureStageCode(12) == "7-2" && ModLevelRegistry.GetAdventureStageCode(20) == "7-10" && ModLevelRegistry.GetAdventureStageCode(21) == "8-1" && ModLevelRegistry.GetAdventureStageCode(40) == "9-10") passed++; else failed++;
-				// 僵尸原型着色字段：应用定义后设置，切换为纯白定义后清除（实际渲染由 Zombie.Draw 每帧相乘）
-				ModZombieArchetypeDefinition tinted = new ModZombieArchetypeDefinition { Id = "selftest.tint.zombie", Name = "着色测试", BaseZombieType = 0, HealthScale = 1f, SpeedScale = 1f, TintR = 100, TintG = 150, TintB = 200 };
-				ModZombieArchetypeDefinition plain = new ModZombieArchetypeDefinition { Id = "selftest.tint.plain", Name = "纯白测试", BaseZombieType = 0, HealthScale = 1f, SpeedScale = 1f };
-				int tintId, plainId;
 				using (ModContext.Activate(new ModOwner("ui_selftest", "UiSelfTest", typeof(ModUiContentSelfTest).Assembly)))
 				{
+					// 自定义冒险 HUD 名称查询（自检内自注册，不依赖任何外置示例 MOD）
+					ModLevelDefinition selftestLevel = new ModLevelDefinition();
+					selftestLevel.Id = "selftest.level.name";
+					selftestLevel.Name = "自检关卡名称";
+					selftestLevel.Category = ModLevelCategory.Adventure;
+					selftestLevel.AdventureTemplateLevel = 1;
+					ModLevelRegistry.Register(selftestLevel);
+					string name = ModLevelRegistry.GetLevelName("selftest.level.name");
+					if (name == "自检关卡名称" && ModLevelRegistry.GetLevelName("no.such.level") == null && ModLevelRegistry.GetLevelName(null) == null) passed++; else failed++;
+					// 自定义冒险主界面编号与原版一样逢十进一：6-1…6-10 → 7-1…7-10 → 8-1…
+					if (ModLevelRegistry.GetAdventureStageCode(1) == "6-1" && ModLevelRegistry.GetAdventureStageCode(10) == "6-10" && ModLevelRegistry.GetAdventureStageCode(11) == "7-1" && ModLevelRegistry.GetAdventureStageCode(12) == "7-2" && ModLevelRegistry.GetAdventureStageCode(20) == "7-10" && ModLevelRegistry.GetAdventureStageCode(21) == "8-1" && ModLevelRegistry.GetAdventureStageCode(40) == "9-10") passed++; else failed++;
+					// 僵尸原型着色字段：应用定义后设置，切换为纯白定义后清除（实际渲染由 Zombie.Draw 每帧相乘）
+					ModZombieArchetypeDefinition tinted = new ModZombieArchetypeDefinition { Id = "selftest.tint.zombie", Name = "着色测试", BaseZombieType = 0, HealthScale = 1f, SpeedScale = 1f, TintR = 100, TintG = 150, TintB = 200 };
+					ModZombieArchetypeDefinition plain = new ModZombieArchetypeDefinition { Id = "selftest.tint.plain", Name = "纯白测试", BaseZombieType = 0, HealthScale = 1f, SpeedScale = 1f };
+					int tintId, plainId;
 					tintId = ModContentRegistry.RegisterZombieArchetype(tinted);
 					plainId = ModContentRegistry.RegisterZombieArchetype(plain);
 					Zombie z = (Zombie)FormatterServices.GetUninitializedObject(typeof(Zombie));

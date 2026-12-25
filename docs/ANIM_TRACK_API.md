@@ -166,7 +166,7 @@ ModEntityAnimationApi.PlayAttachmentAnimation(zombie, "anim_head1", "anim_idle",
 
 **显眼部位高亮：** `ModAnimTrackApi.BeginPartHighlight(entity, partName, isAttachmentPart, SexyColor color)` / `EndPartHighlight(entity)`：快照所有主体轨道渲染组、轨道色与附件颜色，临时隐藏其它全部主体轨道，只保留选中附件挂点或单个身体轨道并以高饱和颜色（官方调节器用亮品红 `255,0,210`）着色约3秒后恢复；原生防具可视化维护在该期间暂停以免干扰隔离。`ModUIApi.SetListItems(handle, items, selectedIndex)` 支持原地更新列表内容并重置滚动，不销毁控件，避免触摸拖动被重建打断。
 
-官方独立工具 MOD **`head_tuner`（动画部件可视化调节器）** 使用以上 API：从 MOD 功能进入 `SuppressZombieWaves=true` 的空白草坪，提供僵尸类型列表、可调部位列表（`[附件]`整体附件 + `[身体]`主体每个轨道，选中黑色高亮约3秒）、精度0.01/0.05/0.1/1.00步进、中文左移/右移/上移/下移面板按钮，并可将参数输出到 `Mods/head_tuner/head_tuner_values.txt`；界面文字统一使用内置思源宋体（Noto Serif SC Regular，SIL OFL 1.1，许可全文 `art/fonts/OFL.txt`）。详见 [Mods/Official/headTuner/README.md](../Mods/Official/headTuner/README.md)。
+官方独立工具 MOD **`head_tuner`（动画部件可视化调节器）** 使用以上 API：从 MOD 功能进入 `SuppressZombieWaves=true` 的空白草坪，提供僵尸类型列表、可调部位列表（`[附件]`整体附件 + `[身体]`主体每个轨道，选中黑色高亮约3秒）、精度0.01/0.05/0.1/1.00步进、中文左移/右移/上移/下移面板按钮，并可将参数输出到 `Mods/head_tuner/head_tuner_values.txt`；界面文字统一使用内置思源宋体（Noto Serif SC Regular，SIL OFL 1.1，许可全文 `art/fonts/OFL.txt`）。详见 [Mods/Official/Tools/headTuner/README.md](../Mods/Official/Tools/headTuner/README.md)。
 
 ## 自定义子弹抛射（抛物线）与旋转动画
 

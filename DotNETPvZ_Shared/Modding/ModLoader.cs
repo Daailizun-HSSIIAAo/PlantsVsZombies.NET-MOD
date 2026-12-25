@@ -53,6 +53,8 @@ namespace Lawn.Modding
 		/// <summary>具体描述（mod.json "description"，可选）。</summary>
 		public string Description;
 		public string Assembly;
+		/// <summary>该 MOD 实际所在目录（供外置 MOD 读取自身随附的 JSON/art 等数据文件；Android 上 Assembly.Location 为空时尤其重要）。</summary>
+		public string Directory;
 		public int Order;
 		public bool Enabled = true;
 		public List<string> PatchClasses;
@@ -268,6 +270,12 @@ namespace Lawn.Modding
 
 		/// <summary>最近一次 LoadMods 使用的 MOD 根目录绝对路径（Android 为应用外部文件目录）。</summary>
 		public static string ModsDirectory { get; private set; }
+
+		/// <summary>按 mod.json 的 id 解析 MOD 实际目录（兼容本地化/别名目录，如 Mods/魔法版 → magic_edition）。外置 MOD 应优先用 OnModLoaded 传入的 ModInfo.Directory，本方法作为回退。</summary>
+		public static string GetModDirectory(string theModId)
+		{
+			return ModResourceGuard.ResolveModDirectory(theModId);
+		}
 
 		/// <summary>加载日志文件名（相对游戏执行目录）。</summary>
 		public const string LogFileName = "mods_log.txt";
@@ -1338,6 +1346,7 @@ namespace Lawn.Modding
 			info.Author = (string)root["author"];
 			info.Description = (string)root["description"];
 			info.Assembly = (string)root["assembly"];
+			info.Directory = Path.GetDirectoryName(thePath);
 			JToken order = root["order"];
 			info.Order = (order != null) ? order.Value<int>() : 0;
 			JToken enabled = root["enabled"];

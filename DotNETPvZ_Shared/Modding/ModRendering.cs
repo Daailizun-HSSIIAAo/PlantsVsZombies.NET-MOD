@@ -366,19 +366,19 @@ namespace Lawn.Modding
 			GraphicsDevice d = Device;
 			if (d == null || d.IsDisposed) { sCommands.Clear(); sFlushing = false; if (!sCollecting) { ReleaseParticleLeases(); DisposeRetiredTextures(); } return; }
 			EnsureResources(d);
-			// Graphics keeps its outer SpriteBatch open for the whole DrawGame. Flush it
-			// once, submit every queued MOD batch, then reopen it so later vanilla drawing
-			// (and the final EndFrame) keeps the original layering contract.
-			if (g != null && Graphics.IsSpriteBatchBegan)
-			{
-				try { g.EndFrame(); resumeOuter = true; } catch { resumeOuter = false; }
-			}
-			// Capture engine state AFTER ending the outer batch: EndFrame may settle a deferred
-			// hardware clip left by native widgets (e.g. modal dialog reanimation). Restoring the
-			// pre-EndFrame scissor/rasterizer here would resurrect a stale clip on the next frame.
+			// Capture native device state before ending the outer batches. EndOuterBatch only
+			// closes the native PrimitiveBatch/SpriteBatch; it does not settle deferred hardware
+			// clips nor reopen a SpriteBatch (which would throw while the outer batch is active).
 			RasterizerState oldRaster = d.RasterizerState;
 			BlendState oldBlend = d.BlendState;
 			Rectangle oldScissor = d.ScissorRectangle;
+			// Graphics keeps its outer SpriteBatch open for the whole DrawGame. End it once,
+			// submit every queued MOD batch, then reopen it so later vanilla drawing
+			// (and the final EndFrame) keeps the original layering contract.
+			if (g != null && (Graphics.IsSpriteBatchBegan || Graphics.HasPrimitiveBatchBegun))
+			{
+				try { g.EndOuterBatch(); resumeOuter = true; } catch { resumeOuter = false; }
+			}
 			try
 			{
 				int drawn;
@@ -395,7 +395,10 @@ namespace Lawn.Modding
 					d.BlendState = oldBlend;
 				}
 				catch { }
-				if (resumeOuter) { try { g.BeginFrame(); } catch { } }
+				if (resumeOuter)
+				{
+					try { g.BeginFrame(); d.BlendState = oldBlend; } catch { }
+				}
 				sCommands.Clear();
 				sFlushing = false;
 				if (!sCollecting) { ReleaseParticleLeases(); DisposeRetiredTextures(); }

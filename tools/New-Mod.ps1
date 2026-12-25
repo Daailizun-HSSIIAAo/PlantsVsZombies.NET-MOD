@@ -28,7 +28,7 @@ $depList = @($Depends | Where-Object { $_ } | ForEach-Object { '"' + $_ + '"' })
 $kitRef = ''
 if ($WithKit) {
 $kitRef = @"
-    <ProjectReference Include="$relRoot\Mods\Official\addAllKit\AddAllKit.csproj">
+    <ProjectReference Include="$relRoot\Mods\Official\API\addAllKit\AddAllKit.csproj">
       <Private>true</Private>
       <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
     </ProjectReference>
@@ -48,7 +48,7 @@ $csproj = @"
       <Private>false</Private>
       <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
     </ProjectReference>
-    <ProjectReference Include="$relRoot\Mods\Official\addAll\addAll.csproj">
+    <ProjectReference Include="$relRoot\Mods\Official\API\addAll\addAll.csproj">
       <Private>false</Private>
       <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
     </ProjectReference>

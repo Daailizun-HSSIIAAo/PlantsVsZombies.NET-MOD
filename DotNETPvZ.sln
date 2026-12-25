@@ -18,15 +18,19 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DotNETPvZ_DX_PC", "DotNETPv
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlantZombiePlus", "Mods\Samples\PlantZombiePlus\PlantZombiePlus.csproj", "{D0548EC7-823C-213E-BCD3-0441D8DBA489}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "addAll", "Mods\Official\addAll\addAll.csproj", "{6A1A4F0B-DA96-A123-8631-7667D5F229D1}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "addAll", "Mods\Official\API\addAll\addAll.csproj", "{6A1A4F0B-DA96-A123-8631-7667D5F229D1}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "modMenu", "Mods\Official\modMenu\modMenu.csproj", "{7E7F4F7B-9568-5A0A-888B-FBFC6BB2CB6F}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "modMenu", "Mods\Official\Tools\modMenu\modMenu.csproj", "{7E7F4F7B-9568-5A0A-888B-FBFC6BB2CB6F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AddAllKit", "Mods\Official\addAllKit\AddAllKit.csproj", "{DA98C866-4FCE-EE28-9347-E32F1E4113D5}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AddAllKit", "Mods\Official\API\addAllKit\AddAllKit.csproj", "{DA98C866-4FCE-EE28-9347-E32F1E4113D5}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HeadTunerMod", "Mods\Official\headTuner\HeadTunerMod.csproj", "{32F946ED-8870-718D-E0C2-8C06F7610156}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HeadTunerMod", "Mods\Official\Tools\headTuner\HeadTunerMod.csproj", "{32F946ED-8870-718D-E0C2-8C06F7610156}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MagicEdition", "Mods\魔法版\MagicEdition.csproj", "{7D0B702C-587F-43C7-AEFB-BB79269C855C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EliteWavesMod", "Mods\Official\Tools\elite_waves\EliteWavesMod.csproj", "{AB108928-C724-11D9-13C2-A40DD093CAEB}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WeirdSlopeMap", "Mods\LocalSamples\WeirdSlopeMap\WeirdSlopeMap.csproj", "{F7F9D491-A415-E820-465D-E647FA2766BF}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -72,6 +76,14 @@ Global
 		{7D0B702C-587F-43C7-AEFB-BB79269C855C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{7D0B702C-587F-43C7-AEFB-BB79269C855C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{7D0B702C-587F-43C7-AEFB-BB79269C855C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AB108928-C724-11D9-13C2-A40DD093CAEB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AB108928-C724-11D9-13C2-A40DD093CAEB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AB108928-C724-11D9-13C2-A40DD093CAEB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AB108928-C724-11D9-13C2-A40DD093CAEB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F7F9D491-A415-E820-465D-E647FA2766BF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F7F9D491-A415-E820-465D-E647FA2766BF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F7F9D491-A415-E820-465D-E647FA2766BF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F7F9D491-A415-E820-465D-E647FA2766BF}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -108,7 +108,7 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 实体类型（`Lawn.Board`/`Plant`/`Zombie`/`Projectile`/`Coin`）在游戏程序集内是 `internal`，
 因此事件参数里的实体引用以 `object` 暴露（与 `ModDrawEventArgs.Graphics` 同一约定）；枚举与坐标
 在派发时已快照为 `int`/`uint`，回调里可直接安全使用。需要读写实体字段时请用反射
-（参考 `ModSceneApi` / `ModVanillaObjectApi`，或 `Mods\Official\addAll\` 与示例 MOD）。所有事件共用同一 `SafeInvoke`：逐个订阅者
+（参考 `ModSceneApi` / `ModVanillaObjectApi`，或 `Mods\Official\API\addAll\` 与示例 MOD）。所有事件共用同一 `SafeInvoke`：逐个订阅者
 独立 try/catch，异常只计入 `ModEvents.IsolatedExceptionCount` 并写入 `mods_log.txt`，
 后续订阅者与游戏主循环不受影响；无订阅者时仅一次判空。`ModEvents.HasSubscribers` 可廉价判断。
 
@@ -138,7 +138,7 @@ Lawn.Modding.ModConfigRegistry.RegisterToggle("my_mod.flag", "我的开关", tru
 Lawn.Modding.ModConfigRegistry.RegisterChoice("my_mod.mode", "我的模式", new[] { "快", "慢" }, 0);
 ```
 
-官方 MOD **modMenu**（`Mods\Official\modMenu`，order=0 最先加载）负责注册官方菜单项与快捷键桥接；面板本体都在游戏侧。
+官方 MOD **modMenu**（`Mods\Official\Tools\modMenu`，order=0 最先加载）负责注册官方菜单项与快捷键桥接；面板本体都在游戏侧。
 
 **唯一入口按钮**（在游戏原版「选项/暂停菜单」`NewOptionsDialog` 中）：
 
@@ -464,7 +464,7 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 
 ## 深度解耦（外置官方 API / 真实依赖 / 共享契约）
 
-- **MOD 菜单 UI 全部位于外置 modMenu**：`ModPanelDialog.cs / ModMenuDialog.cs / ModDetailDialog.cs` 源代码已迁出 LAWN，位于 `Mods\Official\modMenu\`；LAWN 只保留注册表 `ModMenuRegistry` 与通用打开/关闭/详情回调 `OpenHandler/CloseHandler/OpenDetailHandler`，`NewOptionsDialog` 按钮仅发打开请求。通过 `InternalsVisibleTo("modMenu")` 复用原版 UI 内部原语，不向普通 MOD 暴露 internal 类型。不加载 modMenu 时，游戏没有面板类型、绘制与交互代码。
+- **MOD 菜单 UI 全部位于外置 modMenu**：`ModPanelDialog.cs / ModMenuDialog.cs / ModDetailDialog.cs` 源代码已迁出 LAWN，位于 `Mods\Official\Tools\modMenu\`；LAWN 只保留注册表 `ModMenuRegistry` 与通用打开/关闭/详情回调 `OpenHandler/CloseHandler/OpenDetailHandler`，`NewOptionsDialog` 按钮仅发打开请求。通过 `InternalsVisibleTo("modMenu")` 复用原版 UI 内部原语，不向普通 MOD 暴露 internal 类型。不加载 modMenu 时，游戏没有面板类型、绘制与交互代码。
 - **真实 MOD 依赖（mod.json）**：`dependencies: ["mod_id"]` 不再是只展示的元数据。`ModLoader.ResolveLoadOrder` 按依赖拓扑排序；缺失/禁用的依赖使依赖方直接失败并记录错误；循环依赖标记失败；依赖失败时下游不会加载。
 - **共享契约程序集**：mod.json `"shared": true` 的 MOD（官方 API）由 `AssemblyLoadContext.Default` 加载一次；依赖它的 MOD 在自己 ALC 中请求同名程序集时，按已允许的依赖白名单解析到默认上下文的**同一个 Assembly 实例**，公共类型身份一致。不声明依赖的 MOD 拿不到该共享程序集。
 - **外置官方 API MOD**：`Mods\Official\eliteFormsApi`（id `elite_forms_api`，`shared: true`）仅提供 `EliteZombieApi`（创建/注册精英原型）与 `PlantFormApi`（多形态注册/定义）两个薄门面；API 程序集不含任何具体精英/形态/数值/美术，也不含任何行为实现（无召唤、默认产阳光、自动射击等）。
@@ -489,18 +489,18 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 ### 关卡新增 API（ModLevelRegistry）
 - `Lawn.Modding.ModLevelRegistry.Register(ModLevelDefinition)`：`Id/Name/Category/TemplateGameMode/OnReady`；`Category` = `MiniGame / IZombie / Vasebreaker`，`TemplateGameMode` 复用对应原版模式规则，棋盘 `StartLevel` 完成后回调 `OnReady(object board)` 注入自定义内容（阳光、植物、僵尸等）。
 - 原版 `MiniGamesWidget` 已接入自定义关卡：原版解锁卡片之后追加自定义卡片；`SetEntryPageSize(category, n)` 可把对应原版选关入口配置为每页 n 张的翻页模式（`0` 保持原版横向滚动），绘制页码与上一页/下一页点击区，`GameSelector` 同步滚动区高度。
-- 官方 MOD `Mods\Official\extraLevels`（id `extra_levels`）：注册 3 个迷你游戏 + 2 个我是僵尸 + 2 个砸罐子自定义关卡，并把三类入口设为每页 6 张翻页；关卡定制全部在 MOD 内通过 `OnReady` + 公开 API 实现。
+- 示例 MOD `Mods\Samples\ExtraLevels`（id `extra_levels`）：注册 3 个迷你游戏 + 2 个我是僵尸 + 2 个砸罐子自定义关卡，并把三类入口设为每页 6 张翻页；关卡定制全部在 MOD 内通过 `OnReady` + 公开 API 实现。
 
 ### 作弊调试 API / 作弊模式开关
 - `ModDebugApi`：`IsCheatModeEnabled / SetCheatMode`（对应原版选项「作弊模式」`mPlayerInfo.mHasUsedCheatKeys`）、`GetCoins/SetCoins`、`GetSun/SetSun`、`WinLevel`、`KillAllZombies`、`UnlockAllShopItems`、`CurrentBoard`。
 - `ModMenuRegistry.RegisterItem(id,label,callback, scope, requiresCheatMode)` 与 `ModConfigRegistry.RegisterToggle/RegisterChoice(..., requiresCheatMode)` 增加可选开关：为 true 时按钮前缀显示 `(需作弊)`，执行/切换前校验作弊模式已勾选，否则拒绝并提示「需要先在原版选项中勾选作弊模式」。
-- 官方调试 MOD `Mods\Official\cheatDebug`（id `cheat_debug`）：功能含开启作弊模式、一键通关、清空全场僵尸、金币拉满、解锁全部商店物品与迷你游戏/解谜入口；配置含无限金币、无限阳光（开启时持续保持，均要求作弊模式）。
+- 官方调试 MOD `Mods\Official\Tools\cheatDebug`（id `cheat_debug`）：功能含开启作弊模式、一键通关、清空全场僵尸、金币拉满、解锁全部商店物品与迷你游戏/解谜入口；配置含无限金币、无限阳光（开启时持续保持，均要求作弊模式）。
 
 
 ## 最新开发者 API 与系统扩展
 
 ### add_all 官方开发者 API（纯契约）与 add_all_demo 示例内容
-- `Mods\Official\addAll`（id `add_all`，`shared=true`，`AddAllMod.dll`）合并原 `elite_forms_api`；只含 `PvZ.Modding.AddAll` 命名空间下的纯 API：`EliteZombieApi`、`PlantFormApi`、`AddAllContentApi`（植物/子弹/僵尸定义与注册快捷门面、`PlantBehaviour/ZombieBehaviour/ProjectileBehaviour` 委托适配器、统一植物伤害与受伤事件包装）。API 内不含任何具体棱彩射手/金辉阳光花/孢子投手等内容或行为实现。
+- `Mods\Official\API\addAll`（id `add_all`，`shared=true`，`AddAllMod.dll`）合并原 `elite_forms_api`；只含 `PvZ.Modding.AddAll` 命名空间下的纯 API：`EliteZombieApi`、`PlantFormApi`、`AddAllContentApi`（植物/子弹/僵尸定义与注册快捷门面、`PlantBehaviour/ZombieBehaviour/ProjectileBehaviour` 委托适配器、统一植物伤害与受伤事件包装）。API 内不含任何具体棱彩射手/金辉阳光花/孢子投手等内容或行为实现。
 - `Mods\Samples\AddAllDemo`（id `add_all_demo`，依赖 `add_all`）承载原 add_all 的全部具体内容：棱彩射手、金辉阳光花、棱彩弹、腐蚀孢子、孢子投手僵尸、周期召唤/射击行为、额外卡槽配置、对局统计日志；全部通过公开 API 注册，不依赖其它 MOD 的私有实现。
 - `Mods\Samples\EliteFormsDemo` 的 `dependencies` 与 ProjectReference 改为 `add_all`，使用 `PvZ.Modding.AddAll` API。
 - 构建脚本与部署目录已移除旧的 `elite_forms_api`；原 `Mods\Official\eliteFormsApi` 源目录已删除。
@@ -529,7 +529,7 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 
 - API 使用介绍：[ADD_ALL_API.md](../docs/ADD_ALL_API.md)。
 - `add_all`（`shared=true`，v2.1.0）仍是纯 API；新增：`AddAll.Content / AddAll.Levels / AddAll.Scene` 统一入口、`PlantHandle/ProjectileHandle/ZombieHandle` 类型化句柄、`PlantBuilder/ProjectileBuilder/ZombieBuilder/FormBuilder` 流式构建器（支持字符串 Id 互引）、引擎公开 Id 解析/查询/状态/摘要、完整委托适配器（含 ref 回调）、`AddAllApi.Version/Capabilities/EnsureApi` 与 `[assembly: AddAllRequiresApi(2,1)]` 加载前预检。
-- `Mods\Official\addAllKit`（`AddAllKit.dll`，独立非 shared 工具包，随使用它的内容 MOD 部署并热重载）：`AddAllKit.Log / Config / Storage / Lifecycle / Verify / Behaviors`。行为配方含 `PeriodicFire/SunProducer/Summoner/DamageCap/Deathrattle/PeriodicProjectile/Compose`；Storage 按 owner（可选按玩家）JSON 原子存储；Config 薄封装复用 `ModConfigRegistry`；Logger 自带轮转/异常隔离；Lifecycle 接入引擎 `ModCleanupRegistry`；Verify 校验自有内容定义/引用与 API 能力。
+- `Mods\Official\API\addAllKit`（`AddAllKit.dll`，独立非 shared 工具包，随使用它的内容 MOD 部署并热重载）：`AddAllKit.Log / Config / Storage / Lifecycle / Verify / Behaviors`。行为配方含 `PeriodicFire/SunProducer/Summoner/DamageCap/Deathrattle/PeriodicProjectile/Compose`；Storage 按 owner（可选按玩家）JSON 原子存储；Config 薄封装复用 `ModConfigRegistry`；Logger 自带轮转/异常隔离；Lifecycle 接入引擎 `ModCleanupRegistry`；Verify 校验自有内容定义/引用与 API 能力。
 - 所有权/生命周期：`ModContext` 在 OnModLoaded/OnModUnloading 压入作用域；门面/工具包保持真实调用方归属；内容注册记录 `OwnerId`，跨 owner 同 Id 直接拒绝；热重载按 owner 清空行为/委托与配置/菜单/关卡注册并软停用内容，数字 Id 保留供同 Id 重载复用；配置持久化文件保留。
 - 示例：`add_all_demo` 已迁移到构建器/配方/Kit（日志 `AddAllKit.Verify: PASS`）；`elite_forms` 依赖 add_all 并使用 API；`extra_levels` 迁移至 `AddAll.Levels` 并声明依赖 add_all；`Mods\Samples\AddAllP0SelfTest`（`p0_selftest`，order 30）每次加载/热重载执行 108 项 P0/P1/P2 契约断言且不留下常驻内容。
 - 脚手架：`pwsh -File tools\New-Mod.ps1 -Id my_mod -Name "我的模组" -WithKit` 生成可编译最小工程（csproj / mod.json / 带版本声明与 Lifecycle 骨架的入口 + 工具包引用/部署）。
@@ -575,7 +575,7 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 
 ## 精英出怪编排（elite_waves）
 
-独立官方玩法 MOD `Mods/Official/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 按每波原版僵尸点数预算与最低行贪心配平选怪（可弃置余额、可无限制超支），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，内容 MOD 也可在代码中调用 `EliteWavesApi.RegisterAllowed / RegisterRule / RegisterDefaultAllowed` 直接为自己的精英声明出怪关卡（Owner 隔离、热重载自动清理）；**自定义关卡还可在 `ModLevelDefinition.AllowedEliteIds` 或 `ModLevelRegistry.RegisterAllowedElites(levelId, ...)` 声明本关自己的精英白名单（替换精英自身规则/config/default，空列表=本关禁精英，`ClearAllowedElites` 恢复普通规则；`AddAll.Levels` 同步提供门面）**；任意 MOD 还可用 `ModLevelSpawnApi.SetZombieTypes / SetEliteTypes` 按关卡键覆盖普通出怪类型与精英允许池（最高优先级、Priority 与同优先级后注册胜出、可跨 MOD 修改自定义关卡、Owner 卸载自动清理），详见 [LEVEL_SPAWN_API.md](../docs/LEVEL_SPAWN_API.md)；MOD 菜单可切换系统、预算倍率（默认 1/5）、随机概率（默认 1/5）、无限制开关与内置演示精英；默认配置与完整说明见 [ELITE_WAVES.md](../docs/ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。
+独立官方玩法 MOD `Mods/Official/Tools/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 按每波原版僵尸点数预算与最低行贪心配平选怪（可弃置余额、可无限制超支），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，内容 MOD 也可在代码中调用 `EliteWavesApi.RegisterAllowed / RegisterRule / RegisterDefaultAllowed` 直接为自己的精英声明出怪关卡（Owner 隔离、热重载自动清理）；**自定义关卡还可在 `ModLevelDefinition.AllowedEliteIds` 或 `ModLevelRegistry.RegisterAllowedElites(levelId, ...)` 声明本关自己的精英白名单（替换精英自身规则/config/default，空列表=本关禁精英，`ClearAllowedElites` 恢复普通规则；`AddAll.Levels` 同步提供门面）**；任意 MOD 还可用 `ModLevelSpawnApi.SetZombieTypes / SetEliteTypes` 按关卡键覆盖普通出怪类型与精英允许池（最高优先级、Priority 与同优先级后注册胜出、可跨 MOD 修改自定义关卡、Owner 卸载自动清理），详见 [LEVEL_SPAWN_API.md](../docs/LEVEL_SPAWN_API.md)；MOD 菜单可切换系统、预算倍率（默认 1/5）、随机概率（默认 1/5）与无限制开关；默认配置与完整说明见 [ELITE_WAVES.md](../docs/ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。
 
 ## MOD 自定义数据存档（ModSaveApi）
 

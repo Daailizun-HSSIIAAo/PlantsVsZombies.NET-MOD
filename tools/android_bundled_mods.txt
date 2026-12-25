@@ -1,0 +1,10 @@
+# Bundled MOD list for Android APK (consumed by tools/build_android_patched.ps1).
+# Format: <source-key>=<bundled-directory-name>
+# Source key 'magic' maps to the localized PC output folder by Unicode code points
+# so this list stays pure ASCII on every PowerShell edition.
+modmenu=modmenu
+add_all=add_all
+elite_waves=elite_waves
+head_tuner=head_tuner
+cheat_debug=cheat_debug
+magic=magic_edition

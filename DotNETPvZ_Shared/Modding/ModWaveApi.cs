@@ -438,6 +438,18 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
+		/// 指定波次由 ModLevelSpawnApi.SetWavePoints 显式覆盖的精英点数预算；-1 表示未覆盖，走精英系统自身比例公式。
+		/// </summary>
+		public static int GetWaveElitePoints(object theBoard, int theWaveIndex)
+		{
+			Board board = theBoard as Board;
+			if (board == null || theWaveIndex < 0 || theWaveIndex >= board.mNumWaves || theWaveIndex >= 100) return -1;
+			int zombiePoints, elitePoints; string owner;
+			if (!ModLevelSpawnApi.TryGetWavePointsForBoard(board, theWaveIndex, out zombiePoints, out elitePoints, out owner)) return -1;
+			return elitePoints;
+		}
+
+		/// <summary>
 		/// 指定波次的计划怪类型名单快照（ZombieType 的 int，按槽位顺序，不含终止项）。
 		/// 自定义原型槽位返回其占位宿主基础类型；需要具体原型 Id 时使用 GetWaveArchetypePlan。
 		/// </summary>

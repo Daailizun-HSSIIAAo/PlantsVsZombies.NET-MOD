@@ -517,6 +517,16 @@ namespace Sexy
 			int x2;
 			int y2;
 			Widget widgetAt = this.GetWidgetAt(x, y, out x2, out y2);
+			// GetWidgetAtHelper 的 out 局部坐标在递归未命中分支会被清零（C# out 语义），
+			// 不能依赖 x2/y2；统一按控件绝对位置换算本地坐标，与 TouchDrag 的减 GetAbsPos 完全一致。
+			int localX = 0;
+			int localY = 0;
+			if (widgetAt != null)
+			{
+				TPoint absPos = widgetAt.GetAbsPos();
+				localX = x - absPos.mX;
+				localY = y - absPos.mY;
+			}
 			if (widgetAt != this.mOverWidget)
 			{
 				Widget widget = this.mOverWidget;
@@ -529,13 +539,15 @@ namespace Sexy
 				if (widgetAt != null)
 				{
 					this.MouseEnter(widgetAt);
-					widgetAt.MouseMove(x, y);
+					widgetAt.MouseMove(localX, localY);
 					return;
 				}
 			}
 			else if ((num != x || num2 != y) && widgetAt != null)
 			{
-				widgetAt.MouseMove(x2, y2);
+				// Widget.MouseMove 与 Widget.TouchMoved/MouseDrag 一致，统一接收控件本地坐标；
+				// 传管理器坐标会让 Board 等 mX != 0 的控件在悬停时把植物/铲子预览整体右移 Board.mX。
+				widgetAt.MouseMove(localX, localY);
 			}
 		}
 
@@ -581,34 +593,18 @@ namespace Sexy
 		{
 			// 桌面鼠标悬停：无按下/焦点时也先分发 MOD 控件 hover/离开与悬停音效；未消费时继续原版鼠标分发。
 			if (Lawn.Modding.ModUIApi.HandlePointerMove(x, y)) return true;
-			
 			this.mLastInputUpdateCnt = this.mUpdateCnt;
 			this.mMouseIn = true;
-			this.mLastMouseX = x;
-			this.mLastMouseY = y;
-			if (this.mFocusWidget != null)
+			// 统一通过 MousePosition 更新悬停控件并派发 MouseMove：此前这里仅在存在焦点控件时维护 mOverWidget，
+			// 且进入分支不调用目标控件的 MouseMove，导致列表高亮索引（ListWidget.mHiliteIdx 等）一直不更新，
+			// 鼠标移到列表项上点击时无法命中选中项（切换用户等列表交互时好时坏）。
+			this.MousePosition(x, y);
+			// MousePosition 已向悬停控件派发本地坐标；仅当焦点控件不是悬停控件时补发一次，
+			// 同样换算为焦点控件的本地坐标，保证悬停与按下两条路径坐标一致。
+			if (this.mFocusWidget != null && this.mFocusWidget != this.mOverWidget)
 			{
-				Widget widgetAt = this.GetWidgetAt(x, y);
-				TPoint tpoint = this.mFocusWidget.GetAbsPos();
-
-				CGPoint p = new CGPoint(x, y);
-				CGMaths.CGPointTranslate(ref p, -tpoint.mX, -tpoint.mY);
-				this.mFocusWidget.MouseMove((int)p.mX, (int)p.mY);
-				if (widgetAt != mOverWidget)
-				{
-					if (this.mOverWidget == null)
-					{
-						this.mOverWidget = widgetAt;
-						this.MouseEnter(this.mOverWidget);
-						return true;
-					}else
-					{
-						this.MouseLeave(mOverWidget);
-						this.mOverWidget = null;
-					
-					}
-				}
-				
+				TPoint absPos = this.mFocusWidget.GetAbsPos();
+				this.mFocusWidget.MouseMove(x - absPos.mX, y - absPos.mY);
 			}
 			return true;
 		}

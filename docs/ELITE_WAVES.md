@@ -4,10 +4,10 @@
 
 - **MOD Id**：`elite_waves`
 - **当前版本**：1.0.0
-- **源码**：[Mods/Official/elite_waves](../Mods/Official/elite_waves/)
-- **默认配置**：[config.json](../Mods/Official/elite_waves/config.json)
+- **源码**：[Mods/Official/Tools/elite_waves](../Mods/Official/Tools/elite_waves/)
+- **默认配置**：[config.json](../Mods/Official/Tools/elite_waves/config.json)
 
-> `elite_waves` 只负责**出怪编排**，不并入 `add_all`，也不向 `add_all` 添加任何 API。精英原型由内容 MOD（例如 `elite_forms`、`add_all` 兼容的原型注册）提供；同时内置了两个低点数演示精英方便独立试玩，可在 MOD 菜单关闭。
+> `elite_waves` 只负责**出怪编排**，不并入 `add_all`，也不向 `add_all` 添加任何 API，自身不注册任何精英原型。精英原型完全由内容 MOD（例如 `elite_forms`、`add_all` 兼容的原型注册）提供。
 
 > 内容 MOD 可以在自己的代码中直接声明精英出怪关卡，见下方「在代码中注册允许池」。
 
@@ -21,7 +21,7 @@
 
 适合想让精英出现得更有节奏、点数分布更均衡的玩法。
 
-- 每一波以该波原版僵尸点数预算为基准，乘上可选的倍率（默认 **1/5**，向下取整）作为本波精英点数预算。
+- 每一波以该波原版僵尸点数预算为基准，乘上可选的倍率（默认 **1/5**，向下取整）作为本波精英点数预算；若注册了 `ModLevelSpawnApi.SetPointsFormula` / `SetWavePointsFormula` 的精英点数公式，则先对该预算做一次相对变换（可引用 `x`、`wave`、`t` 等，日志中显示 `budgetBeforeFormula`）。若 `ModLevelSpawnApi.SetWavePoints` 为该波显式指定了精英点数，则最后直接使用该值作为本波预算（日志 `ratio=explicit`），覆盖公式结果并跳过比例/倍率与跨波小数余量。
 - 从本关允许且 `ZombieWeight > 0` 的精英池中抽选，只转化**本波计划里确实会出现的基础原型**，且转化数量不会超过该原型本波计划出怪数。
 - 系统 1 抽选为**按注册固定权重 `ZombieWeight` 加权随机**（在基础原型本波仍有可用名额的候选中加权；普通模式只在剩余精英预算可负担的候选中加权）。系统 1 不按精英点数做反比，仍按 `ElitePoints` 扣预算；`ZombieWeight <= 0` 的精英解析池时剔除、绝不参与。
 - 精英与普通僵尸在波次开始时按计划选出，僵尸出生时立即以精英形态出现。
@@ -54,7 +54,7 @@
 
 ## 关卡允许池 `config.json`
 
-放在 `Mods/elite_waves/config.json`。只有配置进允许池的精英才会出场；**演示精英只注册，不会自动加入允许池**。
+放在 `Mods/elite_waves/config.json`。默认配置为空允许池（`defaultAllowed: []`、`rules: []`），此时不会出精英；只有配置进允许池且已由内容 MOD 注册的精英才会出场。
 
 ```json
 {
@@ -62,24 +62,21 @@
   "rules": [
     {
       "adventure": [1, 2, 3, 4, 5],
-      "allowed": [
-        "elite_forms.elite_spore_lord",
-        "elite_forms.elite_runner_bucket",
-        "elite_waves.demo_cone",
-        "elite_waves.demo_bucket"
-      ]
+      "allowed": ["my_mod.elite_guardian", "my_mod.elite_runner"]
     },
     {
       "gamemode": ["GAMEMODE_SCARY_POTTER_1"],
-      "allowed": ["elite_waves.demo_bucket"]
+      "allowed": ["my_mod.elite_guardian"]
     },
     {
-      "customLevelId": "extra_levels.adv_snow_trial",
-      "allowed": ["elite_forms.elite_summoner"]
+      "customLevelId": "my_mod.adv_snow_trial",
+      "allowed": ["my_mod.elite_summoner"]
     }
   ]
 }
 ```
+
+上例中的 `my_mod.*` 仅为占位示例，需要替换为实际内容 MOD 注册的精英原型 Id。
 
 ### 规则匹配
 
@@ -148,7 +145,7 @@ bool declared = ModLevelRegistry.TryGetAllowedEliteIdsForLevel("my_mod.elite_tri
 - `allowed` 中尚未注册的 id 会被跳过并写入日志。
 - 原型未激活、或 `ElitePoints < 0` 的条目会被剔除并记日志。
 - `config.json` 不存在、不是合法 JSON、包含未知字段/错误类型/非法枚举名/未知 GameMode 等错误时，**整体按“无允许池”降级**（该关不出精英），错误写入日志，不会崩溃。
-- 如果你只安装了 `elite_waves` 而没有 `elite_forms`，仍可使用内置演示精英：把 `elite_waves.demo_cone` / `elite_waves.demo_bucket` 写入 `allowed` 或 `defaultAllowed` 即可。
+- 单独安装 `elite_waves` 而不安装任何内容 MOD 时，由于没有已注册的精英原型，关卡不会出精英；需先安装提供精英原型的内容 MOD 再配置允许池。
 - 修改配置后可在 MOD 菜单点击「重新加载精英配置文件」，或重启游戏生效；MOD 菜单也可查看当前关卡允许池与最近一波结果。
 
 ---
@@ -229,7 +226,6 @@ EliteWavesApi.RegisterDefaultAllowed("my_mod.elite_rookie");
 | 系统1 精英预算倍率 | `1/10`、`1/8`、`1/5`、`1/4`、`1/3`、`1/2`、`1/1`、`2/1` | `1/5` | 精英预算 = `floor(该波原版僵尸点数 × 倍率)` |
 | 系统2 精英化概率 | `1/10`、`1/8`、`1/5`、`1/4`、`1/3`、`1/2` | `1/5` | 每只僵尸成为精英的概率 |
 | 无限制出精英怪 | 开 / 关 | 关 | 仅系统1：超预算抽中的精英仍然入选并结束本波选怪 |
-| 内置演示精英 | 开 / 关 | 开 | 注册/停用 `elite_waves.demo_cone`（1点路障）、`elite_waves.demo_bucket`（2点铁桶） |
 
 倍率/概率档位修改后下一次选怪/下一只出怪即应用；系统切换在下一关生效。
 

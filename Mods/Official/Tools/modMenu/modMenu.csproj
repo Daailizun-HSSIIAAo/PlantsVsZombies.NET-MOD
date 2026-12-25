@@ -10,7 +10,7 @@
   <ItemGroup>
     <!-- 官方 MOD：纯事件驱动（不打 Harmony 补丁），仅引用游戏程序集取公共 API。
          Private=false：LAWN.dll 由游戏侧提供，不得混入 MOD 目录。 -->
-    <ProjectReference Include="..\..\..\DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj">
+    <ProjectReference Include="..\..\..\..\DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj">
       <Private>false</Private>
       <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
     </ProjectReference>

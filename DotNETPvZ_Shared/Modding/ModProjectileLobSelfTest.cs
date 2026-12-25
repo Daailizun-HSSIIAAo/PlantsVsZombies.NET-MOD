@@ -100,6 +100,10 @@ namespace Lawn.Modding
 				}
 				Expect(pz.mPosX < startX && pz.mPosZ < startPosZ && pz.mPosZ < -30f && pz.mVelZ > startVelZ && pz.mVelZ < 0f && Math.Abs(pz.mPosY - 180f) < 0.001f,
 					"first ticks rise in posZ forming arc while moving left toward target (not straight forward)");
+				pz.mX = -1000; pz.mY = -1000;
+				pz.UpdateLobMotion();
+				Expect(pz.mX == (int)pz.mPosX && pz.mY == (int)(pz.mPosY + pz.mPosZ),
+					"lob collision rect mX/mY is committed to current-frame position before target detection");
 
 				// 无目标：按 FallbackDistance 向左抛出；FromZombie=false 时向右寻找最近僵尸
 				board.mPlants.Clear();

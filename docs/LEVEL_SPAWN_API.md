@@ -7,7 +7,9 @@
   - 类型轮转覆盖：`SetZombieTypes` / `ClearZombieTypes`
   - **直接指定每波完整出怪列表（顺序/数量/重复次数）**：`SetWaveZombiePlan` / `SetWaveZombiePlans` / `ClearWaveZombiePlan` / `ClearWaveZombiePlans`
 - **精英怪类型（允许池）**：`SetEliteTypes` / `ClearEliteTypes`
-- `ClearLevelOverride` 同时移除本 MOD 对该关卡的全部覆盖（允许出怪表、普通类型、精英类型、精确波次列表）。
+- **逐波僵尸点数 / 精英点数与总波数**：`SetWavePoints` / `ClearWavePoints`、`SetWaveCount` / `ClearWaveCount`
+- **点数公式（相对变换与波次曲线）**：`SetPointsFormula` / `SetWavePointsFormula` / `ClearPointsFormula` / `ClearWavePointsFormula`
+- `ClearLevelOverride` 同时移除本 MOD 对该关卡的全部覆盖（允许出怪表、普通类型、精英类型、精确波次列表、逐波点数、点数公式、总波数）。
 
 三种普通出怪修改方式的区别：
 
@@ -223,6 +225,83 @@ ModLevelSpawnApi.TryGetWaveZombiePlanForContext(gameMode, level, customLevelId, 
 
 上下文匹配同样是 `自定义关卡 Id > pvz:adventure:<level> > pvz:mode:<GameMode>`。例如可以只给原版冒险第 5 关的第 2 波写精确列表，也可以给其他 MOD 的自定义关卡各波写完整列表。
 
+### 逐波设置僵尸点数与精英点数（SetWavePoints / SetWaveCount）
+
+```csharp
+// 单波：第 0 波僵尸点数 12、精英点数 3；-1 表示该分量不覆盖
+ModLevelSpawnApi.SetWavePoints("my_mod.custom_map", 0, 12, 3);
+ModLevelSpawnApi.SetWavePoints("my_mod.custom_map", 1, -1, 5); // 只覆盖精英点数
+
+// 批量：索引即波次（0 起始），长度即波数；数组可只给其中一个
+ModLevelSpawnApi.SetWavePoints(
+    "my_mod.custom_map",
+    new[] { 2, 4, 8, 16 },       // 各波僵尸点数
+    new[] { 0, 1, 2, 4 },        // 各波精英点数
+    priority: 10);
+
+// 空白模板等无原版波数定义的关卡可显式指定总波数（0..100）
+ModLevelSpawnApi.SetWaveCount("my_mod.custom_map", 10);
+
+// 清除
+bool one = ModLevelSpawnApi.ClearWavePoints("my_mod.custom_map", 0);
+int all = ModLevelSpawnApi.ClearWavePoints("my_mod.custom_map");
+bool count = ModLevelSpawnApi.ClearWaveCount("my_mod.custom_map");
+```
+
+规则：
+
+- **僵尸点数**：作为该波随机选怪的预算（等价于 `ModWaveApi.GetWaveZombiePoints` 的返回值），是最终生效的绝对覆盖，优先于点数公式、模式公式、旗波倍率与关卡点数倍率；在 `PickZombieWaves` 随机选怪前生效，因此 `SetAllowedZombieTypes` / `ModWaveApi.RegisterWavePlan` / 原版加权池都按这份预算抽怪。
+- **精英点数**：直接作为官方 `elite_waves` 系统1 该波的精英预算，是最终生效的绝对覆盖，**不经过**点数公式、系统1比例与关卡精英倍率换算，也不累积跨波小数余量；系统2 仍按概率规则执行。可用 `ModWaveApi.GetWaveElitePoints(board, wave)` 查询（未覆盖返回 -1）。
+- 两项独立：传 `-1` 表示保留引擎/精英系统原计算值，不能两项同时为 `-1`；`0` 是合法显式值（该波不刷普通怪 / 不出精英）。
+- 取值 `-1` 或 `0..100000`，波次索引 `0..99`，总波数 `0..100`；非法输入抛异常且不修改旧规则。
+- 同 Owner+关卡+波次再次调用覆盖旧值；不同 MOD 按 `Priority`、同优先级后注册胜出；批量设置会替换本 MOD 在该关卡的全部旧逐波点数覆盖。
+- 查询：`TryGetEffectiveWavePoints(levelKey, waveIndex, out zombiePoints, out elitePoints, out owner)`、`TryGetWavePointsForContext(...)`、`TryGetEffectiveWaveCount` / `TryGetWaveCountForContext`。
+- **空白模板自然出怪**：`ModLevelDefinition.BlankTemplate = true` 现在同样会走 `Board.PickZombieWaves` 规划自然波次，跳过原版/挑战关卡数据（`mZombieAllowed` 默认全 false，不自动塞旗波僵尸）；配合 `SetAllowedZombieTypes` + `SetWaveCount` + `SetWavePoints`（或 `SetWaveZombiePlans` / `ModWaveApi.RegisterWavePlan`）即可完整控制出怪。仅当 `SuppressZombieWaves = true` 时完全禁怪。选卡界面是否出现仍由 `SkipSeedSelection` / `BlankTemplate` 控制。
+
+### 点数公式：相对变换与波次曲线（SetPointsFormula / SetWavePointsFormula）
+
+不想为每一波写死绝对点数时，可用公式对**当前预算 x** 做相对变换，或直接让点数与波次挂钩：
+
+```csharp
+// 关卡级公式：所有波僵尸点数 ×4，精英点数 +2（可只填一个分量，另一个传 null）
+ModLevelSpawnApi.SetPointsFormula("my_mod.custom_map", "*=4", "+=2");
+
+// 与波次挂钩：第 w 波（0 起始）僵尸点数 = 10 + wave*3
+ModLevelSpawnApi.SetPointsFormula("my_mod.custom_map", "10 + wave*3", null);
+
+// 逐波覆盖关卡级：仅第 5 波使用自定义曲线
+ModLevelSpawnApi.SetWavePointsFormula("my_mod.custom_map", 5, "x*(1+wave*0.2)", "wave1*2");
+
+// 与 SetWavePoints 配合：公式先缩放原版预算，绝对覆盖最后生效
+// 例如第 0 波钉死为 10（不受 *=4 影响），其余波按 *=4 缩放
+ModLevelSpawnApi.SetPointsFormula("my_mod.custom_map", "*=4", null);
+ModLevelSpawnApi.SetWavePoints("my_mod.custom_map", 0, 10, -1);
+
+// 清除
+bool one = ModLevelSpawnApi.ClearWavePointsFormula("my_mod.custom_map", 5);
+bool all = ModLevelSpawnApi.ClearPointsFormula("my_mod.custom_map");
+
+// 直接求值 / 对当前点数应用（调试与 elite_waves 等 MOD 使用）
+int v = ModLevelSpawnApi.EvaluatePointsFormula("x*2+wave", 10, 3, 20); // 23
+int transformed = ModLevelSpawnApi.ApplyWavePointsFormula(board, 3, 10, false);
+```
+
+支持的写法：
+
+- 简写赋值：`*=4`、`+=10`、`-=2`、`/=2`、`%=3`，也接受 `zombiepoint *= 4`、`zombiePoints = wave*4`、`x*=4` 等前缀形式。
+- 表达式运算符：`+ - * / % ( )`，支持一元正负号；常量支持小数。
+- 变量：`x` / `p` / `zombiePoints` / `elitePoints`（当前点数）、`w` / `wave`（0 起始波次）、`wave1`（1 起始波次）、`n` / `waves`（总波数）、`t` / `progress`（进度 `w/(n-1)`，0..1）。
+- 函数：`min(a,b)`、`max(a,b)`、`clamp(a,lo,hi)`、`abs(a)`、`floor(a)`、`ceil(a)`、`round(a)`。
+- 结果四舍五入（AwayFromZero）到非负整数，溢出封顶 `int.MaxValue`，除零按 0 处理；公式长度上限 256、嵌套深度上限 16。纯算术解析，不执行 C# 代码、不使用反射/Emit。
+
+生效规则：
+
+- 在 `Board.PickZombieWaves` 与 `ComputeWaveZombiePoints`（以及 `elite_waves` 系统1 算出精英预算后）应用；因此 `ModWaveApi.GetWaveZombiePoints` 与真实选怪预算一致。
+- 应用顺序：**原版/模板公式 → 关卡点数倍率 → 旗波与模式倍率 → 点数公式 → `SetWavePoints` 绝对覆盖**；因此公式作用于计算出的预算，而显式绝对覆盖是最后一步、不会被公式再缩放。
+- 逐波公式（WaveIndex>=0）优先于关卡级公式（WaveIndex=-1）；同一级按 `Priority`、同优先级后注册胜出；上下文匹配顺序同第 1 节。
+- 查询：`TryGetEffectivePointsFormula(levelKey, waveIndex, out zombieFormula, out eliteFormula, out owner)`、`TryGetPointsFormulaForContext(...)`；`GetRules()` 快照中包含规范化后的公式字符串。
+- 与 `ModLevelRegistry.RegisterPointMultipliers` 的区别：后者是整关基础预算的常数倍率（早于旗波/模式倍率），公式则是作用于最终预算的通用算术变换，可按波次、进度或精英/僵尸分量分别定制。
+
 ## 3. 修改精英怪类型（允许池）
 
 ```csharp
@@ -236,7 +315,7 @@ ModLevelSpawnApi.SetEliteTypes("other_mod.elite_trial", new[]
 // 原版冒险第 12 关只允许某个精英
 ModLevelSpawnApi.SetEliteTypes(
     ModLevelSpawnApi.AdventureLevelKey(12),
-    new[] { "elite_waves.demo_bucket" });
+    new[] { "my_mod.elite_guardian" });
 
 // 空数组：本关禁止所有精英（覆盖关卡自身白名单/规则/config/default）
 ModLevelSpawnApi.SetEliteTypes("other_mod.elite_trial", new string[0]);
@@ -244,7 +323,7 @@ ModLevelSpawnApi.SetEliteTypes("other_mod.elite_trial", new string[0]);
 
 行为：
 
-- `EliteTypes` 是僵尸原型命名空间 Id 列表（例如 `elite_waves.demo_cone`、`my_mod.elite_guardian`）；不是普通 `ZombieType` 数值。
+- `EliteTypes` 是僵尸原型命名空间 Id 列表（例如 `my_mod.elite_guardian`、`my_mod.elite_runner`）；不是普通 `ZombieType` 数值。
 - 列表自动 Trim、不区分大小写去重、保存副本；空字符串 Id 抛 `ArgumentException` 且不修改旧规则。
 - 该列表是 `elite_waves` 的**最高优先级允许池**：只要某关卡生效了 `SetEliteTypes`（包括空数组），就替换关卡自身 `AllowedEliteIds`、精英自身 `EliteWavesApi.RegisterAllowed/RegisterRule`、`elite_waves/config.json` 与 `defaultAllowed`，不做并集。
 - 仍只决定“允许哪些精英”；具体是否出怪、何时出怪、选哪只仍由 `elite_waves` 的系统1/系统2与预算/概率规则决定。未注册、已停用、非精英或无有效点数的原型在解析池时照常跳过。
@@ -261,7 +340,9 @@ ModLevelSpawnApi.SetEliteTypes("other_mod.elite_trial", new string[0]);
 ```csharp
 ModLevelSpawnApi.ClearZombieTypes(levelKey);   // 返回是否移除了本 MOD 的普通类型覆盖
 ModLevelSpawnApi.ClearEliteTypes(levelKey);
-ModLevelSpawnApi.ClearLevelOverride(levelKey); // 同时清除两者
+ModLevelSpawnApi.ClearWavePoints(levelKey);    // 逐波点数（另有 ClearWavePoints(key, waveIndex)）
+ModLevelSpawnApi.ClearWaveCount(levelKey);     // 总波数
+ModLevelSpawnApi.ClearLevelOverride(levelKey); // 同时清除本 MOD 全部覆盖
 ```
 
 清除后自动由次高优先级的其它 MOD 贡献、或关卡/原版/精英自身规则接管。
@@ -292,7 +373,8 @@ bool hasE = ModLevelSpawnApi.TryGetEffectiveEliteTypes(levelKey, out eliteTypes,
 
 PC `LAWN.exe --mod-verify`：
 
-- 「关卡出怪/精英类型修改 API 自检」**40 passed**：关卡键/非法键、允许出怪表 bool 映射与空表禁用、字段独立、优先级与同优先级后注册胜出、去重/快照隔离、无效输入原子拒绝、空列表禁用、Clear 与 Owner 清理、上下文 `自定义Id > 冒险关号 > GameMode`、其他 MOD 覆盖自定义关卡精英白名单并恢复、普通波次计划确定性重写、精确每波列表顺序/重复数量/快照/优先级/批量设置/回退/清除等。
+- 「关卡出怪/精英类型修改 API 自检」**70 passed**：关卡键/非法键、允许出怪表 bool 映射与空表禁用、字段独立、优先级与同优先级后注册胜出、去重/快照隔离、无效输入原子拒绝、空列表禁用、Clear 与 Owner 清理、上下文 `自定义Id > 冒险关号 > GameMode`、其他 MOD 覆盖自定义关卡精英白名单并恢复、普通波次计划确定性重写、精确每波列表顺序/重复数量/快照/优先级/批量设置/回退/清除，逐波僵尸/精英点数与总波数覆盖、批量与上下文解析，以及点数公式简写/赋值语法/波次与进度变量/数学函数/非法公式拒绝/逐波优先/叠加与清理等。
+- 「自定义地图 API 自检」**68 passed**：含 M61/M61a 空白模板自然出怪与 `SuppressZombieWaves` 抑制语义。
 - 「自定义关卡精英白名单优先级自检」12 passed 与官方 `elite_waves` 自有自检保持通过。
 
 ## 7. 自定义原型预算选怪（ModWaveApi）

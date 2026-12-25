@@ -167,6 +167,11 @@ namespace Lawn.Modding
 					pendingField.SetValue(null, mixedHidden);
 					ModLevelRegistry.ApplyPendingLevel(board);
 					Expect(readyCalls == 1 && ReferenceEquals(readyBoard, board) && pendingField.GetValue(null) == null && ModLevelRegistry.CurrentLevelId == Ns + "mixed", "M24 ApplyPendingLevel runs OnReady once and clears pending state");
+					ModLevelDefinition plainCustom = new ModLevelDefinition { Id = Ns + "plain_custom", Name = "Plain", Category = ModLevelCategory.MiniGame };
+					pendingField.SetValue(null, plainCustom);
+					ModLevelRegistry.ApplyPendingMapEarly(board);
+					Expect(ReferenceEquals(pendingField.GetValue(null), plainCustom) && readyCalls == 1, "M24a ApplyPendingMapEarly leaves non-map custom levels pending for StartLevel");
+					pendingField.SetValue(null, mixedHidden);
 					ModMapDefinition applied;
 					Expect(ModMapRegistry.TryGetAppliedMap(board, out applied) && applied == mixed, "M25 board is associated with the applied map");
 					Expect(board.mGridSquareType[0, 0] == GridSquareType.GRIDSQUARE_GRASS && board.mGridSquareType[1, 0] == GridSquareType.GRIDSQUARE_DIRT && board.mGridSquareType[2, 0] == GridSquareType.GRIDSQUARE_POOL && board.mGridSquareType[4, 0] == GridSquareType.GRIDSQUARE_DIRT && board.mGridSquareType[6, 0] == GridSquareType.GRIDSQUARE_NONE, "M26 row-major terrain mapping: Grass/Dirt/Pool/None map to native grid square types");
@@ -202,6 +207,11 @@ namespace Lawn.Modding
 					int poolRow = board.GridToPixelY(0, 1);
 					Expect(roofTopGrass == Constants.LAWN_YMIN + 10 && roofCell == Constants.LAWN_YMIN + 20 && poolRow == Constants.LAWN_YMIN + 175, "M38 roof maps use 85px rows, native slope, and HighGround cell offset");
 					Expect(board.PixelToGridY(Constants.LAWN_XMIN + 4 * 80 + 5, Constants.LAWN_YMIN + 50) == 0 && board.PixelToGridY(Constants.LAWN_XMIN + 4 * 80 + 5, Constants.LAWN_YMIN + 120) == 1 && board.PixelToGridY(Constants.LAWN_XMIN + 5, Constants.LAWN_YMIN + 180) == 1, "M39 roof-aware vertical picking round-trips normal and sloped columns");
+					// 过场动画前应用（InitLevel 末尾）：自定义地图的地形与主题背景无需等到 StartLevel。
+					ModMapRegistry.ClearBoardState(board);
+					pendingField.SetValue(null, mixedHidden);
+					ModLevelRegistry.ApplyPendingMapEarly(board);
+					Expect(readyCalls == 2 && pendingField.GetValue(null) == null && ModMapRegistry.TryGetAppliedMap(board, out applied) && applied == mixed && board.mBackground == BackgroundType.BACKGROUND_2_NIGHT && board.mGridSquareType[2, 0] == GridSquareType.GRIDSQUARE_POOL, "M39a ApplyPendingMapEarly applies custom map terrain and backdrop before level intro");
 
 					// ---- 5b) 地图坡度（显式每格偏移 + 原版屋顶纳入同一模型） ----
 					ModMapSlope roofPreset = ModMapSlope.Roof();
@@ -329,7 +339,7 @@ namespace Lawn.Modding
 					bool roofPickBottom = ModNativeWorldApi.TryPickCell(vanillaRoof, vrx + vrw - 1, vry + vrh - 1, out pickRow, out pickCol) && pickRow == 1 && pickCol == 2;
 					Expect(roofPickCenter && roofPickTop && roofPickBottom, "M57 TryPickCell stays consistent with visible cell rect on vanilla roof despite legacy PixelToGridY bias");
 
-					// M58 直射子弹坡度规则：下坡跟随地面下降；上坡不抬升并沿用屋顶阈值撞坡消失（覆盖僵尸/自定义直射子弹）。
+					// M58 直射子弹坡度规则：下坡跟随地面下降；上坡不抬升并沿用屋顶阈值撞坡消失（原生/僵尸/自定义统一当前帧阈值）。
 					float gyLeft = ModMapSlopeApi.GetRowDesignY(board, 1, Constants.LAWN_XMIN + 80f);
 					float gyRight = ModMapSlopeApi.GetRowDesignY(board, 1, Constants.LAWN_XMIN + 160f);
 					float deltaRight = gyRight - gyLeft; // 该斜坡向右升高（Y 减小），向左下降（Y 增大）
@@ -341,12 +351,87 @@ namespace Lawn.Modding
 						&& ModProjectileSlopeRules.ComputeFollowDelta(ProjectileMotion.MOTION_LOBBED, deltaLeft) == 0f;
 					bool hitSlope = ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_BACKWARDS, ProjectileType.PROJECTILE_ZOMBIE_PEA, 10f, true, deltaRight)
 						&& ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_STRAIGHT, (ProjectileType)9000, 10f, true, deltaRight)
+						&& ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_STRAIGHT, ProjectileType.PROJECTILE_PEA, 10f, true, deltaRight)
+						&& ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_STRAIGHT, ProjectileType.PROJECTILE_SNOWPEA, 10f, true, deltaRight)
 						&& !ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_BACKWARDS, ProjectileType.PROJECTILE_ZOMBIE_PEA, 40f, true, deltaRight)
 						&& !ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_BACKWARDS, ProjectileType.PROJECTILE_ZOMBIE_PEA, 10f, false, deltaRight)
 						&& !ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_BACKWARDS, ProjectileType.PROJECTILE_ZOMBIE_PEA, 10f, true, deltaLeft)
-						&& !ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_STRAIGHT, ProjectileType.PROJECTILE_PEA, 10f, true, deltaRight);
+						&& !ModProjectileSlopeRules.ShouldHitSlope(ProjectileMotion.MOTION_STRAIGHT, ProjectileType.PROJECTILE_PEA, 40f, true, deltaRight);
 					Expect(deltaRight < 0f && deltaLeft > 0f && followDown && noFollowUp && hitSlope,
-						"M58 straight projectiles descend along downhill slope and vanish on uphill slope with roof threshold");
+						"M58 straight projectiles descend along downhill slope and vanish on uphill slope with unified current-frame threshold");
+
+					// M62 方案 B 阈值对齐：原生与僵尸/自定义直射弹共用 28px（孢子/星星沿用原版），
+					//     抛射弹落地阈值折算为相对当前帧影子地面线的高度：平地等价 mPosZ，高发射点自动补偿高度差。
+					bool unifiedThreshold = ModProjectileSlopeRules.GetHighGroundThreshold(ProjectileType.PROJECTILE_PEA) == 28f
+						&& ModProjectileSlopeRules.GetHighGroundThreshold(ProjectileType.PROJECTILE_SNOWPEA) == 28f
+						&& ModProjectileSlopeRules.GetHighGroundThreshold(ProjectileType.PROJECTILE_ZOMBIE_PEA) == 28f
+						&& ModProjectileSlopeRules.GetHighGroundThreshold((ProjectileType)9000) == 28f
+						&& ModProjectileSlopeRules.GetHighGroundThreshold(ProjectileType.PROJECTILE_PUFF) == 0f
+						&& ModProjectileSlopeRules.GetHighGroundThreshold(ProjectileType.PROJECTILE_STAR) == 23f;
+					bool lobThresholdAligned = ModProjectileSlopeRules.ComputeGroundRelativeZ(-25f, ModProjectileSlopeRules.FlatShadowRelativeHeight) == -25f
+						&& ModProjectileSlopeRules.ComputeGroundRelativeZ(-25f, ModProjectileSlopeRules.FlatShadowRelativeHeight + 100f) == -125f
+						&& ModProjectileSlopeRules.ComputeGroundRelativeZ(75f, ModProjectileSlopeRules.FlatShadowRelativeHeight + 100f) == -25f;
+					Expect(unifiedThreshold && lobThresholdAligned,
+						"M62 unified straight slope threshold and ground-relative lob landing threshold alignment");
+
+					// M59 非沙盒地图：IsSandbox = false 时隐藏关卡启用选卡与波次调度，且仍由 OnReady 覆盖地形。
+					ModMapDefinition playableMap = ModMapRegistry.Register(new ModMapDefinition
+					{
+						Id = "playable", Name = "可玩怪坡", Columns = 3, Rows = 2, IsSandbox = false,
+						OnReady = delegate(object theBoard) { readyCalls++; readyBoard = theBoard as Board; }
+					});
+					ModLevelDefinition playableHidden = FindHidden(levels, Ns + "playable");
+					Expect(playableMap.IsActive && playableHidden != null && playableHidden.Hidden
+						&& !playableHidden.BlankTemplate && !playableHidden.SuppressZombieWaves
+						&& !playableHidden.SkipSeedSelection
+						&& playableHidden.TemplateGameMode == (int)GameMode.GAMEMODE_QUICKPLAY_10,
+						"M59 playable template mode enables seed selection and natural waves on map hidden level");
+					int beforeReady = readyCalls;
+					pendingField.SetValue(null, playableHidden);
+					ModLevelRegistry.ApplyPendingMapEarly(board);
+					Expect(readyCalls == beforeReady + 1 && ReferenceEquals(readyBoard, board)
+						&& ModMapRegistry.TryGetAppliedMap(board, out applied) && applied == playableMap
+						&& pendingField.GetValue(null) == null,
+						"M59a playable map still applies terrain and OnReady before the intro cutscene");
+					Expect(ModLevelRegistry.CurrentLevelId == Ns + "playable"
+						&& !ModLevelRegistry.IsCurrentLevelBlankTemplate()
+						&& !ModLevelRegistry.IsCurrentLevelSkipSeedSelection()
+						&& !ModLevelRegistry.IsZombieWaveSpawningSuppressed(board),
+						"M59b playable map keeps level identity, seed selection and natural waves enabled");
+					int[] allowedTypes;
+					string ruleOwner;
+					ModLevelSpawnApi.SetAllowedZombieTypes(playableMap.Id, new int[] { (int)ZombieType.ZOMBIE_NORMAL, (int)ZombieType.ZOMBIE_TRAFFIC_CONE });
+					Expect(ModLevelSpawnApi.TryGetEffectiveAllowedZombieTypes(playableMap.Id, out allowedTypes, out ruleOwner)
+						&& allowedTypes != null && allowedTypes.Length == 2 && allowedTypes[0] == (int)ZombieType.ZOMBIE_NORMAL,
+						"M59c allowed zombie types can be set explicitly by map id");
+					ModLevelSpawnApi.ClearAllowedZombieTypes(playableMap.Id);
+
+					// M60 覆盖注册回退到默认沙盒时同步恢复沙盒标志。
+					ModMapDefinition sandboxAgain = ModMapRegistry.Register(new ModMapDefinition
+					{
+						Id = "playable", Columns = 3, Rows = 2
+					});
+					ModLevelDefinition sandboxHidden = FindHidden(levels, Ns + "playable");
+					Expect(sandboxAgain.IsActive && !playableMap.IsActive && sandboxHidden != null
+						&& ReferenceEquals(sandboxHidden, playableHidden)
+						&& sandboxHidden.BlankTemplate && sandboxHidden.SuppressZombieWaves
+						&& sandboxHidden.SkipSeedSelection && sandboxHidden.TemplateGameMode == 0,
+						"M60 re-registering with default sandbox restores blank sandbox flags");
+
+					// M61 空白模板本身不禁止自然波次，仅 SuppressZombieWaves=true 时抑制。
+					string prevLevelId = ModLevelRegistry.CurrentLevelId;
+					try
+					{
+						ModLevelDefinition blankNatural = ModLevelRegistry.Register(new ModLevelDefinition { Id = Ns + "blank_natural", Name = "空白自然出怪", Category = ModLevelCategory.MiniGame, BlankTemplate = true });
+						ModLevelDefinition blankSuppressed = ModLevelRegistry.Register(new ModLevelDefinition { Id = Ns + "blank_suppressed", Name = "空白禁怪", Category = ModLevelCategory.MiniGame, BlankTemplate = true, SuppressZombieWaves = true });
+						ModLevelRegistry.CurrentLevelId = blankNatural.Id;
+						Expect(ModLevelRegistry.IsCurrentLevelBlankTemplate() && !ModLevelRegistry.IsZombieWaveSpawningSuppressed(board),
+							"M61 blank template without SuppressZombieWaves allows natural wave spawning");
+						ModLevelRegistry.CurrentLevelId = blankSuppressed.Id;
+						Expect(ModLevelRegistry.IsCurrentLevelBlankTemplate() && ModLevelRegistry.IsZombieWaveSpawningSuppressed(board),
+							"M61a blank template with SuppressZombieWaves suppresses wave spawning");
+					}
+					finally { ModLevelRegistry.CurrentLevelId = prevLevelId; }
 
 					// ---- 6) 清理快捷键/热重载入口：按 owner 一次注销全部地图 ----
 					Expect(ModMapRegistry.UnregisterByOwner(Owner) >= 2 && !mixed.IsActive && !roof.IsActive && ModMapRegistry.GetMap("mixed") == null && ModMapRegistry.GetMap("roof_mix") == null && FindHidden(levels, Ns + "mixed") == null && FindHidden(levels, Ns + "roof_mix") == null, "M40 UnregisterByOwner removes every map and hidden level and deactivates definitions");

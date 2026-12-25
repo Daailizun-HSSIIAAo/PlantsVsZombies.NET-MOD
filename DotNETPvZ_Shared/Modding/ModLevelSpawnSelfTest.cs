@@ -248,6 +248,150 @@ namespace Lawn.Modding
 				bool allowedCtx = ModLevelSpawnApi.TryGetAllowedZombieTypesForContext((int)GameMode.GAMEMODE_ADVENTURE, 9, null, out int[] allowedCtxTypes, out string allowedCtxOwner);
 				Expect(allowedCtx && allowedCtxOwner == OwnerD && Join(allowedCtxTypes) == ((int)ZombieType.ZOMBIE_DIGGER).ToString(), "allowed table resolves by adventure/quickplay level context");
 
+				// ---- per-wave zombie points / elite points overrides ----
+				string pointsKey = "spawn_owner_a_selftest.points_stage";
+				ModLevelSpawnRule pointsRule;
+				using (ModContext.Activate(Owner(OwnerA))) pointsRule = ModLevelSpawnApi.SetWavePoints(pointsKey, 0, 12, 3, 0);
+				int zp, ep; string pointsOwner;
+				bool pOk = ModLevelSpawnApi.TryGetEffectiveWavePoints(pointsKey, 0, out zp, out ep, out pointsOwner);
+				Expect(pOk && pointsOwner == OwnerA && zp == 12 && ep == 3 && pointsRule.WaveIndex == 0
+					&& pointsRule.WaveZombiePoints == 12 && pointsRule.WaveElitePoints == 3 && pointsRule.WaveZombiePlan == null,
+					"SetWavePoints stores exact per-wave zombie and elite points independently");
+				Expect(!ModLevelSpawnApi.TryGetEffectiveWavePoints(pointsKey, 1, out zp, out ep, out pointsOwner), "unset wave has no points override");
+				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.SetWavePoints(pointsKey, 0, -1, 9, 0);
+				ModLevelSpawnApi.TryGetEffectiveWavePoints(pointsKey, 0, out zp, out ep, out pointsOwner);
+				Expect(pointsOwner == OwnerB && zp == -1 && ep == 9, "equal priority later registration wins and -1 leaves zombie points unoverridden");
+				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.SetWavePoints(pointsKey, 0, 30, 0, 5);
+				ModLevelSpawnApi.TryGetEffectiveWavePoints(pointsKey, 0, out zp, out ep, out pointsOwner);
+				Expect(pointsOwner == OwnerC && zp == 30 && ep == 0, "higher priority wins for per-wave points; zero is a valid explicit budget");
+				using (ModContext.Activate(Owner(OwnerC))) pointsRule = ModLevelSpawnApi.SetWavePoints(pointsKey, 0, 5, 7, 5);
+				ModLevelSpawnApi.TryGetEffectiveWavePoints(pointsKey, 0, out zp, out ep, out pointsOwner);
+				Expect(pointsOwner == OwnerC && zp == 5 && ep == 7 && pointsRule.WaveElitePoints == 7, "same owner/wave updates its points rule");
+				bool badPoints = false;
+				using (ModContext.Activate(Owner(OwnerA)))
+				{
+					try { ModLevelSpawnApi.SetWavePoints(pointsKey, 0, -1, -1); } catch (ArgumentException) { badPoints = true; }
+					try { ModLevelSpawnApi.SetWavePoints(pointsKey, 0, -2, 1); } catch (ArgumentOutOfRangeException) { badPoints = true; }
+					try { ModLevelSpawnApi.SetWavePoints(pointsKey, 100, 1, 1); } catch (ArgumentOutOfRangeException) { badPoints = true; }
+					try { ModLevelSpawnApi.SetWavePoints(pointsKey, new[] { 1, 2 }, new[] { 1 }); } catch (ArgumentException) { badPoints = true; }
+					try { ModLevelSpawnApi.SetWavePoints(pointsKey, new[] { 1, -1 }, new[] { -1, -1 }); } catch (ArgumentException) { badPoints = true; }
+				}
+				ModLevelSpawnApi.TryGetEffectiveWavePoints(pointsKey, 0, out zp, out ep, out pointsOwner);
+				Expect(badPoints && pointsOwner == OwnerC && zp == 5 && ep == 7, "invalid per-wave points rejected atomically");
+				using (ModContext.Activate(Owner(OwnerA)))
+				{
+					ModLevelSpawnRule[] batch = ModLevelSpawnApi.SetWavePoints(pointsKey, new[] { 2, -1, 8 }, new[] { -1, 4, 1 }, 1);
+					Expect(batch.Length == 3 && batch[0].WaveZombiePoints == 2 && batch[0].WaveElitePoints == -1
+						&& batch[1].WaveZombiePoints == -1 && batch[1].WaveElitePoints == 4 && batch[2].WaveIndex == 2,
+						"batch SetWavePoints supports independent -1 components per wave");
+				}
+				int zp1, ep1;
+				ModLevelSpawnApi.TryGetEffectiveWavePoints(pointsKey, 1, out zp1, out ep1, out pointsOwner);
+				Expect(pointsOwner == OwnerA && zp1 == -1 && ep1 == 4, "batch wave 1 elite-only override resolves");
+				bool clearedPoint = false;
+				using (ModContext.Activate(Owner(OwnerA))) clearedPoint = ModLevelSpawnApi.ClearWavePoints(pointsKey, 1);
+				Expect(clearedPoint && !ModLevelSpawnApi.TryGetEffectiveWavePoints(pointsKey, 1, out zp1, out ep1, out pointsOwner), "ClearWavePoints(level,wave) removes one wave only");
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.SetWavePoints(pointsKey, 7, 1, 1, 0);
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.ClearLevelOverride(pointsKey);
+				Expect(!ModLevelSpawnApi.TryGetEffectiveWavePoints(pointsKey, 7, out zp, out ep, out pointsOwner), "ClearLevelOverride removes per-wave points");
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.SetWavePoints(pointsKey, 8, 3, 2, 0);
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.ClearWavePoints(pointsKey);
+				Expect(!ModLevelSpawnApi.TryGetEffectiveWavePoints(pointsKey, 8, out zp, out ep, out pointsOwner), "ClearWavePoints(level) removes all waves of caller only");
+				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.SetWavePoints(advKey, 3, 10, 2, 0);
+				int czp, cep; string cOwner;
+				bool pointsCtx = ModLevelSpawnApi.TryGetWavePointsForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, null, 3, out czp, out cep, out cOwner);
+				Expect(pointsCtx && cOwner == OwnerB && czp == 10 && cep == 2, "per-wave points resolve by adventure/quickplay level context");
+
+				// ---- per-level wave count override ----
+				string countKey = "spawn_owner_a_selftest.wave_count_stage";
+				int wc; string wcOwner;
+				using (ModContext.Activate(Owner(OwnerA))) pointsRule = ModLevelSpawnApi.SetWaveCount(countKey, 12, 0);
+				Expect(ModLevelSpawnApi.TryGetEffectiveWaveCount(countKey, out wc, out wcOwner) && wc == 12 && wcOwner == OwnerA
+					&& pointsRule.WaveCount == 12 && pointsRule.WaveIndex == -1 && pointsRule.WaveZombiePoints == -1,
+					"SetWaveCount stores per-level wave count snapshot");
+				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.SetWaveCount(countKey, 0, 5);
+				Expect(ModLevelSpawnApi.TryGetEffectiveWaveCount(countKey, out wc, out wcOwner) && wc == 0 && wcOwner == OwnerC, "higher priority wave count wins; zero waves valid");
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.SetWaveCount(advKey, 8, 0);
+				bool countCtx = ModLevelSpawnApi.TryGetWaveCountForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, null, out wc, out wcOwner);
+				Expect(countCtx && wc == 8 && wcOwner == OwnerD, "wave count resolves by adventure/quickplay level context");
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.ClearLevelOverride(advKey);
+				using (ModContext.Activate(Owner(OwnerA))) ModLevelSpawnApi.SetWaveCount(countKey, 4, 0);
+				using (ModContext.Activate(Owner(OwnerA))) ModLevelSpawnApi.ClearWaveCount(countKey);
+				ModLevelSpawnApi.TryGetEffectiveWaveCount(countKey, out wc, out wcOwner);
+				Expect(wcOwner == OwnerC && wc == 0, "ClearWaveCount falls back to lower priority rule");
+				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.ClearLevelOverride(countKey);
+				Expect(!ModLevelSpawnApi.TryGetEffectiveWaveCount(countKey, out wc, out wcOwner), "ClearLevelOverride removes wave count");
+
+				// ---- points formula (relative transforms and wave-linked curves) ----
+				Expect(ModLevelSpawnApi.EvaluatePointsFormula("*=4", 3) == 12
+					&& ModLevelSpawnApi.EvaluatePointsFormula("x*4", 3) == 12
+					&& ModLevelSpawnApi.EvaluatePointsFormula("+=10", 3) == 13
+					&& ModLevelSpawnApi.EvaluatePointsFormula("zombiepoint = x*2+1", 3) == 7
+					&& ModLevelSpawnApi.EvaluatePointsFormula("x*0.5", 5) == 3
+					&& ModLevelSpawnApi.EvaluatePointsFormula("x-100", 5) == 0
+					&& ModLevelSpawnApi.EvaluatePointsFormula("x/0", 5) == 0,
+					"points formula evaluates shorthands, assignment syntax, rounding, clamp-to-zero and divide-by-zero");
+				Expect(ModLevelSpawnApi.EvaluatePointsFormula("x+wave*2+n", 5, 3, 20) == 31
+					&& ModLevelSpawnApi.EvaluatePointsFormula("x*(1+t)", 10, 4, 20) == 12
+					&& ModLevelSpawnApi.EvaluatePointsFormula("wave1*4", 0, 3, 20) == 16
+					&& ModLevelSpawnApi.EvaluatePointsFormula("clamp(x*2,5,9)", 8, 0, 20) == 9
+					&& ModLevelSpawnApi.EvaluatePointsFormula("max(10,x*2)+min(3,wave)", 6, 4, 20) == 15,
+					"points formula supports wave index, 1-based wave, total waves, progress and math functions");
+				bool badFormula = false;
+				try { ModLevelSpawnApi.EvaluatePointsFormula("x+", 1); } catch (ArgumentException) { badFormula = true; }
+				try { ModLevelSpawnApi.EvaluatePointsFormula("unknown_var*2", 1); } catch (ArgumentException) { badFormula = true; }
+				try { ModLevelSpawnApi.EvaluatePointsFormula("foo(1)", 1); } catch (ArgumentException) { badFormula = true; }
+				try { ModLevelSpawnApi.EvaluatePointsFormula(new string('x', 300), 1); } catch (ArgumentException) { badFormula = true; }
+				Expect(badFormula, "invalid/overlong points formulas are rejected safely");
+				string formulaKey = "spawn_owner_a_selftest.formula_stage";
+				string zf, ef, fOwner;
+				ModLevelSpawnRule formulaRule;
+				using (ModContext.Activate(Owner(OwnerA))) formulaRule = ModLevelSpawnApi.SetPointsFormula(formulaKey, "*=4", "+=2", 0);
+				Expect(ModLevelSpawnApi.TryGetEffectivePointsFormula(formulaKey, 3, out zf, out ef, out fOwner)
+					&& fOwner == OwnerA && zf == "(x*(4))" && ef == "(x+(2))"
+					&& formulaRule.ZombiePointsFormula == "(x*(4))" && formulaRule.ElitePointsFormula == "(x+(2))",
+					"SetPointsFormula stores normalized level-wide zombie/elite formulas");
+				Expect(ModLevelSpawnApi.ApplyWavePointsFormulaForContext((int)GameMode.GAMEMODE_ADVENTURE, 1, formulaKey, 0, 10, 3, false) == 12
+					&& ModLevelSpawnApi.ApplyWavePointsFormulaForContext((int)GameMode.GAMEMODE_ADVENTURE, 1, formulaKey, 0, 10, 3, true) == 5,
+					"level-wide formula transforms zombie and elite budgets independently");
+				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.SetPointsFormula(formulaKey, "*=2", null, 0);
+				Expect(ModLevelSpawnApi.TryGetEffectivePointsFormula(formulaKey, 3, out zf, out ef, out fOwner)
+					&& fOwner == OwnerB && zf == "(x*(2))" && ef == null,
+					"equal priority later formula wins per component; null leaves other component untouched");
+				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.SetWavePointsFormula(formulaKey, 2, "x+wave*3", null, 0);
+				Expect(ModLevelSpawnApi.TryGetEffectivePointsFormula(formulaKey, 2, out zf, out ef, out fOwner)
+					&& fOwner == OwnerC && zf == "x+wave*3" && ef == null,
+					"per-wave formula takes precedence over level-wide formula");
+				Expect(ModLevelSpawnApi.ApplyWavePointsFormulaForContext((int)GameMode.GAMEMODE_ADVENTURE, 1, formulaKey, 2, 10, 5, false) == 11
+					&& ModLevelSpawnApi.ApplyWavePointsFormulaForContext((int)GameMode.GAMEMODE_ADVENTURE, 1, formulaKey, 1, 10, 5, false) == 10,
+					"wave-linked formula applies on its wave while other waves use level-wide formula");
+				bool badFormulaReg = false;
+				using (ModContext.Activate(Owner(OwnerA)))
+				{
+					try { ModLevelSpawnApi.SetPointsFormula(formulaKey, null, null); } catch (ArgumentException) { badFormulaReg = true; }
+					try { ModLevelSpawnApi.SetPointsFormula(formulaKey, "*=2", "x*("); } catch (ArgumentException) { badFormulaReg = true; }
+					try { ModLevelSpawnApi.SetWavePointsFormula(formulaKey, 100, "*=2", null); } catch (ArgumentOutOfRangeException) { badFormulaReg = true; }
+				}
+				Expect(badFormulaReg && ModLevelSpawnApi.TryGetEffectivePointsFormula(formulaKey, 2, out zf, out ef, out fOwner) && fOwner == OwnerC,
+					"invalid formula registration rejected atomically");
+				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.ClearWavePointsFormula(formulaKey, 2);
+				Expect(ModLevelSpawnApi.TryGetEffectivePointsFormula(formulaKey, 2, out zf, out ef, out fOwner)
+					&& fOwner == OwnerB && zf == "(x*(2))", "ClearWavePointsFormula falls back to level-wide formula");
+				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.SetPointsFormula(advKey, "wave*4", null, 0);
+				Expect(ModLevelSpawnApi.ApplyWavePointsFormulaForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, null, 3, 10, 7, false) == 12
+					&& ModLevelSpawnApi.ApplyWavePointsFormulaForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, null, 0, 10, 7, false) == 0,
+					"wave-only zombiePoints formula resolves by adventure level context");
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.SetWavePoints(formulaKey, 4, 10, -1, 0);
+				Expect(ModLevelSpawnApi.ApplyWavePointsFormulaForContext((int)GameMode.GAMEMODE_ADVENTURE, 1, formulaKey, 4, 10, 10, false) == 20,
+					"formula transforms the supplied base budget; explicit SetWavePoints is applied last in the Board pipeline");
+				using (ModContext.Activate(Owner(OwnerA))) ModLevelSpawnApi.ClearPointsFormula(formulaKey);
+				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.ClearPointsFormula(advKey);
+				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.ClearPointsFormula(formulaKey);
+				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.ClearPointsFormula(formulaKey);
+				using (ModContext.Activate(Owner(OwnerD))) ModLevelSpawnApi.ClearLevelOverride(formulaKey);
+				Expect(!ModLevelSpawnApi.TryGetEffectivePointsFormula(formulaKey, 2, out zf, out ef, out fOwner),
+					"ClearPointsFormula / ClearLevelOverride remove formula registrations");
+
 				int removed = 0;
 				for (int i = 0; i < owners.Length; i++) removed += ModLevelSpawnApi.RemoveByOwner(owners[i]);
 				bool noneLeft = true;
@@ -261,7 +405,7 @@ namespace Lawn.Modding
 				for (int i = 0; i < owners.Length; i++) { try { ModLevelSpawnApi.RemoveByOwner(owners[i]); } catch { } try { ModLevelRegistry.UnregisterByOwner(owners[i]); } catch { } }
 				try { ModLevelRegistry.UnregisterByOwner(LevelOwner); } catch { }
 			}
-			theReport.AppendLine("关卡出怪/精英类型修改 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（关卡键 / 允许出怪表bool映射与空表禁用 / 普通类型与精英类型独立覆盖 / 精确每波出怪列表顺序数量与快照 / 精确列表优先于宽类型轮转 / 批量波次设置与清除 / 优先级与同优先级后注册胜出 / 归一化与无效输入原子拒绝 / Clear与Owner清理 / 上下文自定义ID>关号>模式 / 其他MOD覆盖自定义关卡精英白名单并可恢复）"));
+			theReport.AppendLine("关卡出怪/精英类型修改 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（关卡键 / 允许出怪表bool映射与空表禁用 / 普通类型与精英类型独立覆盖 / 精确每波出怪列表顺序数量与快照 / 精确列表优先于宽类型轮转 / 批量波次设置与清除 / 逐波僵尸点数与精英点数及总波数覆盖与上下文解析 / 点数公式相对变换与波次曲线 / 优先级与同优先级后注册胜出 / 归一化与无效输入原子拒绝 / Clear与Owner清理 / 上下文自定义ID>关号>模式 / 其他MOD覆盖自定义关卡精英白名单并可恢复）"));
 			return failed == 0;
 		}
 	}

@@ -9,7 +9,7 @@
 // 用法（其它 MOD 的 OnModLoaded 入口里）：
 //   Lawn.Modding.ModMenuRegistry.RegisterItem("my_mod", "我的功能开关", () => { ... });
 //
-// UI 实现：官方 MOD modMenu（Mods\Official\modMenu），F9 开关面板。
+// UI 实现：官方工具 MOD modMenu（Mods\Official\Tools\modMenu），F9 开关面板。
 // ============================================================================
 using System;
 using System.Collections.Generic;

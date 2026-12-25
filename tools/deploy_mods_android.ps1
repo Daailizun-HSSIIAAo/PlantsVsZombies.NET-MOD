@@ -13,10 +13,13 @@
 #   （游戏侧 Activity1 以 ExternalFilesDir 为 MOD 根目录，回落内部目录）
 #
 # 适用性：
+#   * 官方 MOD 与魔法版已随 APK 内置（清单见 tools\android_bundled_mods.txt），
+#     首启自动解压，本脚本自动跳过这些内置 MOD，避免同 id 重复拒载；
+#     本脚本用于推送示例 MOD 或自行替换/追加外置 MOD。
 #   * 事件型 MOD（如 modMenu）：本脚本热推送即可生效。
 #   * 补丁型 MOD（Harmony 补丁）：Android 经构建期 Cecil 预补丁注入 LAWN.dll（见
 #     tools\build_android_patched.ps1 与 Mods\README.md）；新增/修改补丁型 MOD 后
-#     必须重跑该管线，本脚本只负责把产物推送到设备。
+#     必须重跑该管线重出 APK，本脚本只负责把产物推送到设备。
 #   * adb push 直写应用目录在 Android 12+ 会因 fchown 被拒，脚本经 /data/local/tmp staging 中转。
 #
 # 部署后自动重启应用生效；加载日志见 logcat（tag: PVZ-MOD）与
@@ -38,11 +41,21 @@ if (-not (Test-Path $srcMods)) {
 }
 & $Adb -s $Device get-state | Out-Null
 
-$dirs = Get-ChildItem $srcMods -Directory
-if (-not $dirs) {
-    throw "MOD 产物目录为空：$srcMods"
+$manifestFile = Join-Path $root 'tools\android_bundled_mods.txt'
+$magicSource = [string][char]0x9B54 + [char]0x6CD5 + [char]0x7248
+$bundledSources = @()
+if (Test-Path $manifestFile) {
+    foreach ($line in Get-Content $manifestFile -Encoding UTF8) {
+        $t = $line.Trim()
+        if ($t.Length -eq 0 -or $t.StartsWith('#')) { continue }
+        $key = $t.Split('=')[0].Trim()
+        $bundledSources += $(if ($key -eq 'magic') { $magicSource } else { $key })
+    }
 }
-$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','anim_track_demo','plant_zombie_plus','custom_world_demo','spell_ui_demo')
+$dirs = Get-ChildItem $srcMods -Directory | Where-Object { $bundledSources -notcontains $_.Name }
+Write-Host "已排除 APK 内置 MOD 源目录：$($bundledSources -join ', ')" -ForegroundColor DarkGray
+if (-not $dirs) { Write-Host '没有需要外置推送的 MOD（内置 MOD 已随 APK）。' -ForegroundColor Yellow }
+$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','anim_track_demo','plant_zombie_plus','custom_world_demo','spell_ui_demo','extra_levels')
 if (-not $IncludeSamples) {
     # 默认只部署官方运行 MOD；清理设备上旧版本遗留的示例/演示 MOD（不影响玩家自行安装的其它 MOD）。
     foreach ($id in $sampleIds) { & $Adb -s $Device shell "rm -rf '$remoteRoot/$id'" | Out-Null }

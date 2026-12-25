@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -477,23 +478,30 @@ namespace Sexy
 			theHeight = 0;
 			try
 			{
-				GraphicsDeviceManager gdm = GraphicsState.mGraphicsDeviceManager;
-				if (gdm != null && gdm.GraphicsDevice != null)
+				// 输入（Mouse.GetState）与最终可见画面都以窗口客户区为准：
+				// 当请求的窗口分辨率超过显示器工作区时，Windows 会裁剪客户区而后台缓冲仍保持原尺寸，
+				// 此时必须以 ClientBounds 计算 ScreenScales，否则绘制与点击映射错位、按钮点不上。
+				GameWindow window = SexyAppBase.XnaGame != null ? SexyAppBase.XnaGame.Window : null;
+				if (window != null)
 				{
-					PresentationParameters pp = gdm.GraphicsDevice.PresentationParameters;
-					if (pp != null && pp.BackBufferWidth > 0 && pp.BackBufferHeight > 0)
-					{
-						theWidth = pp.BackBufferWidth;
-						theHeight = pp.BackBufferHeight;
-					}
-				}
-				if ((theWidth <= 0 || theHeight <= 0) && SexyAppBase.XnaGame != null && SexyAppBase.XnaGame.Window != null)
-				{
-					Rectangle bounds = SexyAppBase.XnaGame.Window.ClientBounds;
+					Rectangle bounds = window.ClientBounds;
 					if (bounds.Width > 0 && bounds.Height > 0)
 					{
 						theWidth = bounds.Width;
 						theHeight = bounds.Height;
+					}
+				}
+				if (theWidth <= 0 || theHeight <= 0)
+				{
+					GraphicsDeviceManager gdm = GraphicsState.mGraphicsDeviceManager;
+					if (gdm != null && gdm.GraphicsDevice != null)
+					{
+						PresentationParameters pp = gdm.GraphicsDevice.PresentationParameters;
+						if (pp != null && pp.BackBufferWidth > 0 && pp.BackBufferHeight > 0)
+						{
+							theWidth = pp.BackBufferWidth;
+							theHeight = pp.BackBufferHeight;
+						}
 					}
 				}
 			}
@@ -505,6 +513,58 @@ namespace Sexy
 				theWidth = Math.Max(1, sCurrent.Width);
 				theHeight = Math.Max(1, sCurrent.Height);
 			}
+		}
+
+		/// <summary>
+		/// 读取主显示器工作区尺寸（排除任务栏）；优先使用 WinForms Screen.WorkingArea，
+		/// 通过反射避免 GL 工程引入 WinForms 编译依赖，失败时回退到桌面分辨率。
+		/// </summary>
+		private static bool TryGetWorkAreaSize(out int theWidth, out int theHeight)
+		{
+			theWidth = 0;
+			theHeight = 0;
+#if !ANDROID
+			try
+			{
+				Type screenType = Type.GetType("System.Windows.Forms.Screen, System.Windows.Forms", false);
+				if (screenType != null)
+				{
+					PropertyInfo primaryProp = screenType.GetProperty("PrimaryScreen", BindingFlags.Public | BindingFlags.Static);
+					object primary = primaryProp != null ? primaryProp.GetValue(null, null) : null;
+					if (primary != null)
+					{
+						PropertyInfo workProp = screenType.GetProperty("WorkingArea", BindingFlags.Public | BindingFlags.Instance);
+						object work = workProp != null ? workProp.GetValue(primary, null) : null;
+						if (work != null)
+						{
+							PropertyInfo wProp = work.GetType().GetProperty("Width");
+							PropertyInfo hProp = work.GetType().GetProperty("Height");
+							if (wProp != null && hProp != null)
+							{
+								theWidth = (int)wProp.GetValue(work, null);
+								theHeight = (int)hProp.GetValue(work, null);
+								if (theWidth > 0 && theHeight > 0)
+								{
+									return true;
+								}
+							}
+						}
+					}
+				}
+			}
+			catch
+			{
+			}
+			int desktopWidth;
+			int desktopHeight;
+			if (TryGetDisplayResolution(out desktopWidth, out desktopHeight))
+			{
+				theWidth = desktopWidth;
+				theHeight = desktopHeight;
+				return true;
+			}
+#endif
+			return false;
 		}
 
 		private static void ApplyToDevice(DisplaySettings theSettings)
@@ -541,6 +601,22 @@ namespace Sexy
 				{
 					targetWidth = displayWidth;
 					targetHeight = displayHeight;
+				}
+			}
+			else
+			{
+				// 窗口化分辨率不得超过显示器工作区（扣除窗口边框/标题栏），否则 Windows 会裁剪窗口，
+				// 使后缓冲与客户区尺寸不一致，造成画面裁切与鼠标点击错位（表现为“切换设置后按钮点不上”）。
+				int workWidth;
+				int workHeight;
+				if (TryGetWorkAreaSize(out workWidth, out workHeight))
+				{
+					int borderX = theSettings.Borderless ? 0 : 32;
+					int borderY = theSettings.Borderless ? 0 : 64;
+					int maxWidth = Math.Max(DisplaySettings.MinWidth, workWidth - borderX);
+					int maxHeight = Math.Max(DisplaySettings.MinHeight, workHeight - borderY);
+					targetWidth = Math.Min(targetWidth, maxWidth);
+					targetHeight = Math.Min(targetHeight, maxHeight);
 				}
 			}
 			gdm.PreferredBackBufferWidth = targetWidth;
