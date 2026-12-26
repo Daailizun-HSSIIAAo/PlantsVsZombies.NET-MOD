@@ -40,6 +40,8 @@ namespace Lawn.Modding
 		public int Health { get { return this.mZombie != null ? this.mZombie.mBodyHealth : 0; } set { if (this.mZombie != null) this.mZombie.mBodyHealth = value; } }
 		public int MaxHealth { get { return this.mZombie != null ? this.mZombie.mBodyMaxHealth : 0; } }
 		public bool IsDead { get { return this.mZombie == null || this.mZombie.mDead; } }
+		/// <summary>是否为关卡预览（-2）或 UI 展示（-3）非实战僵尸（同 ModWaveApi.IsNonGameplayZombie）。</summary>
+		public bool IsNonGameplayZombie { get { return ModWaveApi.IsNonGameplayZombie(this.mZombie); } }
 		public int ArchetypeId { get { return this.mZombie != null ? this.mZombie.mModZombieDefId : 0; } }
 
 		/// <summary>统计棋盘上存活的指定僵尸原型数量（常用于限制召唤上限）。</summary>
@@ -59,15 +61,34 @@ namespace Lawn.Modding
 		/// <summary>在指定行/像素 X 生成指定原型的僵尸（真实加入棋盘）。</summary>
 		public object SpawnZombieAt(int theArchetypeId, int theRow, int thePixelX)
 		{
+			return SpawnZombieAt(theArchetypeId, theRow, thePixelX, ModZombieElitePolicy.MayBeElite);
+		}
+
+		/// <summary>在指定行/像素 X 生成指定原型的僵尸，并指定精英化策略。</summary>
+		public object SpawnZombieAt(int theArchetypeId, int theRow, int thePixelX, ModZombieElitePolicy theElitePolicy)
+		{
 			if (this.mZombie == null) return null;
-			return ModContentRegistry.SpawnZombieAt(this.mZombie.mBoard, theRow, thePixelX, theArchetypeId);
+			return ModContentRegistry.SpawnZombieAt(this.mZombie.mBoard, theRow, thePixelX, theArchetypeId, theElitePolicy);
 		}
 
 		/// <summary>在当前僵尸所在位置（同 X、同行）召唤一只指定原型的僵尸。</summary>
 		public object SpawnZombieAtSelf(int theArchetypeId)
 		{
+			return SpawnZombieAtSelf(theArchetypeId, ModZombieElitePolicy.MayBeElite);
+		}
+
+		/// <summary>在当前僵尸所在位置（同 X、同行）召唤一只指定原型的僵尸，并指定精英化策略。</summary>
+		public object SpawnZombieAtSelf(int theArchetypeId, ModZombieElitePolicy theElitePolicy)
+		{
 			if (this.mZombie == null) return null;
-			return ModContentRegistry.SpawnZombieAt(this.mZombie.mBoard, this.mZombie.mRow, (int)this.mZombie.mPosX, theArchetypeId);
+			return ModContentRegistry.SpawnZombieAt(this.mZombie.mBoard, this.mZombie.mRow, (int)this.mZombie.mPosX, theArchetypeId, theElitePolicy);
+		}
+
+		/// <summary>在指定行/像素 X 生成原版僵尸，并指定精英化策略。</summary>
+		public object SpawnVanillaZombieAt(int theZombieType, int theRow, int thePixelX, ModZombieElitePolicy theElitePolicy = ModZombieElitePolicy.MayBeElite)
+		{
+			if (this.mZombie == null) return null;
+			return ModContentRegistry.SpawnVanillaZombieAt(this.mZombie.mBoard, theRow, thePixelX, theZombieType, theElitePolicy);
 		}
 
 		/// <summary>本行左侧（朝向房子方向）是否有存活植物，常用于判断远程僵尸是否开火。</summary>
@@ -202,8 +223,21 @@ namespace Lawn.Modding
 		/// <summary>在棋盘任意行/像素 X 生成指定原型的僵尸。</summary>
 		public object SpawnZombieAt(int theArchetypeId, int theRow, int thePixelX)
 		{
+			return SpawnZombieAt(theArchetypeId, theRow, thePixelX, ModZombieElitePolicy.MayBeElite);
+		}
+
+		/// <summary>在棋盘指定行/像素 X 生成指定原型的僵尸，并指定精英化策略。</summary>
+		public object SpawnZombieAt(int theArchetypeId, int theRow, int thePixelX, ModZombieElitePolicy theElitePolicy)
+		{
 			if (this.mPlant == null) return null;
-			return ModContentRegistry.SpawnZombieAt(this.mPlant.mBoard, theRow, thePixelX, theArchetypeId);
+			return ModContentRegistry.SpawnZombieAt(this.mPlant.mBoard, theRow, thePixelX, theArchetypeId, theElitePolicy);
+		}
+
+		/// <summary>在棋盘指定行/像素 X 生成原版僵尸，并指定精英化策略。</summary>
+		public object SpawnVanillaZombieAt(int theZombieType, int theRow, int thePixelX, ModZombieElitePolicy theElitePolicy = ModZombieElitePolicy.MayBeElite)
+		{
+			if (this.mPlant == null) return null;
+			return ModContentRegistry.SpawnVanillaZombieAt(this.mPlant.mBoard, theRow, thePixelX, theZombieType, theElitePolicy);
 		}
 	}
 

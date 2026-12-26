@@ -45,6 +45,20 @@
 - 不允许出精英时保持普通，不消耗任何补偿。
 - 系统 1 启用时的动态僵尸回退也使用这一随机规则（日志标记 `系统2 命中/系统1动态怪`），不影响系统 1 预编排状态；纯系统 2 模式下所有 `AddZombieInRow` 出场僵尸仍全部参与。
 
+### 生成僵尸的精英化三态策略（`ModZombieElitePolicy`）
+
+宿主 `Lawn.Modding.ModSpawnApi` / `Board.AddZombieInRow` / `ModContentRegistry` 与 `ModLevelFlowContext` 的生成 API 支持为单次生成指定精英化策略，默认值为 `MayBeElite = 0`（保持既有行为）：
+
+| 策略值 | 含义 | `elite_waves` 行为 |
+|---|---|---|
+| `MayBeElite = 0` | 可能为精英 | 系统 1 按波次预算/待转化队列转换，系统 2 按 1/N 概率随机转换，与旧版一致 |
+| `MustBeElite = 1` | 必为精英 | 忽略 1/N 概率，直接由系统 2 池确定性强制抽选同基础原型/同根的可用精英（仍检查行可生成性与基础原型匹配），日志 `[强制精英] ... chance=forced`；若没有可用精英则保持普通并写告警 |
+| `MustNotBeElite = 2` | 必为非精英 | 跳过全部精英转化；系统 1 下若该预定槽位已排队精英，会丢弃对应队列项且不转换、不扣预算；仍执行 `PostSpawnHooks`（`ConvertedToElite=false`），日志 `[系统1 跳过精英/强制非精英]` |
+
+- 策略在 `ModSpawnApi.OnSpawning` 的 `ModZombieSpawningEventArgs.ElitePolicy` 中可见且可改写，最终值传入 `Board.AddZombieInRow` 并记录在 `Zombie` 上，`ZombieAdded` 事件参数 `ModZombieEventArgs.ElitePolicy` 可读取该值；僵尸回收 `Reset` 时恢复默认。
+- 我是僵尸模式等 `elite_waves` 整体禁用场景在策略处理前直接返回。
+- 预览/UI 僵尸跳过转化的规则仍保留：`MustNotBeElite` 时不做预览转化，`MayBeElite`/`MustBeElite` 按预览路径处理且不触发玩法 `PostSpawnHooks`。
+
 ### 适用范围
 
 - **我是僵尸（I, Zombie）**：完全禁用，不会精英化。
@@ -241,9 +255,10 @@ EliteWavesApi.RegisterDefaultAllowed("my_mod.elite_rookie");
 - 系统 1 每次转化：波次、原出怪类型、行号、目标精英与点数、五行当前点数；
 - 系统 1 弃置：下一波开始/关卡结束/MOD 卸载时尚未转化的剩余队列；
 - 系统 2 每次命中：原类型、行号、目标精英、基础原型与概率；
+- 三态策略日志：`[强制精英] ... chance=forced`、`[系统1 跳过精英/强制非精英]` 与无法强制精英时的告警；
 - 无效配置与转化失败告警。
 
-MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量上限、无限制超支、0 点精英、五行配平与偏斜弃置、系统2概率与权重、基底匹配、配置匹配/非法回退、有效系统解析、代码规则/全局兜底/按 Owner 清理，结果写入同一日志。
+MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量上限、无限制超支、0 点精英、五行配平与偏斜弃置、系统2概率与权重、强制精英无视 1/N 且保留基底/行限制、配置匹配/非法回退、有效系统解析、代码规则/全局兜底/按 Owner 清理等（26 passed），结果写入同一日志。
 
 ---
 
@@ -276,6 +291,12 @@ MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量
 
 `ModZombiePointContext` 字段：`Board`（`object` 棋盘引用）、`ArchetypeId`、`BaseZombieType`、`IsVanillaZombie`、`ZombieType`、`Wave`、`GameMode`、`Level`。
 精英身份分类始终按静态属性判定（不随动态点数在 0 上下跳动），`elite_waves` 在选池、选怪、转化与预告前会实时调用 `GetElitePoints` 刷新精英池点数，而非使用建池快照。
+
+### 1.1 关卡预览 / UI 展示僵尸的转化与隔离
+
+- `CutScene` 街头预告僵尸（`mFromWave = -2`）与 UI 展示僵尸（`mFromWave = -3`）均属于 `ModWaveApi.IsNonGameplayZombie`（详见 `LEVEL_SPAWN_API.md` 第 7 节）。
+- **预览转化是故意的（提供精英外观预览）**：`CutScene` 除了调用 `EliteWavesApi.PreviewEliteResolver` 预解析精英原型外，`OnZombieAdded` 对非实战预览/UI 僵尸也保留系统2 `ApplySystem2ToZombie` 随机转化分支；转化不消耗系统1待转化队列、行点数或精英预算。
+- **不触发玩法后处理**：非实战僵尸不执行 `RunPostSpawnHooks`（`RunPostSpawnHooks` 入口与 `EliteWavesPostSpawnHooks` 调用前均有 `ShouldRunPostSpawnHooks` 拦截），避免给预览怪挂上自动施法等战斗逻辑。预览结束时原版 `RemoveCutsceneZombies` 会对它们统一 `DieNoLoot`，订阅 `ZombieDied` 等事件的 MOD 应使用 `ModWaveApi.IsNonGameplayZombie`（或 `e.IsNonGameplayZombie`）过滤。
 
 ### 2. `elite_waves` 出怪后处理钩子（`EliteWaves.EliteWavesPostSpawnHooks`）
 

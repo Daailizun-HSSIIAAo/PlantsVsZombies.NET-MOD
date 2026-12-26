@@ -401,5 +401,41 @@ ModWaveApi.RegisterWavePlan(new ModWavePlanDefinition {
 - **默认权重与候选过滤**：每个注册原型新增 `ZombieWeight`（默认1000，AddAll `.ZombieWeight(n)`，查询 `ModContentRegistry.GetZombieWeight(id)` / `ModZombieView.ZombieWeight`）。`ModWaveZombieOption.Weight <= 0`（默认0）时使用原型注册的 `ZombieWeight`；显式正数可覆盖单条规则权重；有效权重<=0 的原型不进入随机原型池。候选项 `MinWave <= wave <= MaxWave(-1不限)` 且 `Cost <= 剩余预算`；按有效权重加权随机抽取，扣预算直到预算不足或槽位满50。原版候选权重仍取 `mPickWeight`，同样受 `mZombieAllowed`、`mFirstAllowedWave` 约束（若使用 `ModLevelSpawnApi.SetAllowedZombieTypes` 自定义覆盖表，则原版解锁波次限制不再生效）。
 - **出怪与独立精英升级**：`SpawnZombieWave` 遇到自定义计划槽位时调用 `AddZombieFromWaveArchetype`，在 `ZombieAdded` 广播前套用普通基础原型（含原生防具/动画/Behaviour）。`elite_waves` 使用独立精英点数预算与 `ElitePoints`（铁门1/铁桶2/铁门铁桶4）在出怪时把基础僵尸升级为精英；`GetWaveVanillaZombiePlan(board,wave)` 包含原版槽位与自定义基础原型槽位，仅跳过已经是精英形态的槽位，`elite_waves` 通过 `IsPreselectedEliteWaveZombie(zombie)` 防止预定精英被二次转化。`IsPreselectedCustomWaveZombie(zombie)` 可用于判断任意已规划自定义原型。
 - **查询与存档**：`GetWaveZombiePlan(board,wave)` 返回槽位宿主 `ZombieType`（自定义槽为占位基础类型）；`GetWaveArchetypePlan(board,wave)` 返回平行数组，0=原版槽位，正值=自定义普通基础原型数字 Id；`GetActiveWavePlanId(board)` 查询当前生效规则。自定义槽位计划以命名空间原型 Id 写入引擎 MOD 存档段，读档后自动恢复。
+
+### 僵尸来源与“非实战展示僵尸”判断（ModWaveApi）
+
+原版僵尸 `mFromWave` 除了正常波次索引（`>=0`）外还有几个特殊负值：`-1` 调试刷怪（真实参战）、`-2` 关卡预览（`CutScene` 街头预告 `ZOMBIE_WAVE_CUTSCENE`）、`-3` UI 展示（`ZOMBIE_WAVE_UI`）、`-4` 进屋胜利僵尸。MOD API 提供：
+
+| API | 说明 |
+| --- | --- |
+| `ModWaveApi.GetZombieFromWave(zombie)` | 返回原始 `mFromWave`；非僵尸对象返回 `int.MinValue` |
+| `ModWaveApi.IsCutscenePreviewZombie(zombie)` | 是否关卡预览僵尸（`mFromWave == -2`，常量 `ModWaveApi.FromWaveCutscenePreview`） |
+| `ModWaveApi.IsUiDisplayZombie(zombie)` | 是否 UI 展示僵尸（`mFromWave == -3`，常量 `ModWaveApi.FromWaveUi`） |
+| `ModWaveApi.IsNonGameplayZombie(zombie)` | 是否非关卡实战展示单位（`-2` 或 `-3`；**不含 `-1` 调试刷怪**，`null`/非僵尸返回 `false`） |
+
+便捷属性：`ModZombieEventArgs.IsNonGameplayZombie`、`ModZombieView.IsNonGameplayZombie`、`ModZombieContext.IsNonGameplayZombie`（内部均调 `ModWaveApi.IsNonGameplayZombie`）。
+
+**使用约定**：
+- 关卡预览怪 `AddZombieInRow(..., ZOMBIE_WAVE_CUTSCENE)` 同样会广播 `ZombieAdded`，同样可被 `Behaviour.OnSpawn`、原型转化等命中；**允许转化预览怪的原型/外观以提供出怪预览**（`elite_waves` 即有意保留预览怪转化）。
+- 预览结束时原版 `Board.RemoveCutsceneZombies` 会对所有 `mFromWave=-2` 僵尸调用 `DieNoLoot(false)`，这会派发 `ZombieDied` / 受伤与死亡回调。因此自动施法、法术绑定、亡语、派系能量、击杀统计等**玩法逻辑**（以及 `elite_waves` 的 `PostSpawnHooks`）应当先用 `ModWaveApi.IsNonGameplayZombie` 过滤，否则会在刚开局时误触发亡语召唤或虚增奖励。
 - **自动僵尸预览**：选卡界面右侧预告由 `CutScene.PlaceStreetZombies` 直接读取 `Board.mModWaveArchetypes` 实际计划槽位统计会出的自定义普通原型（不再把占位宿主重复算作原版僵尸），按与其它预告僵尸相同的比例放置并继续经 `EliteWavesApi.ResolvePreviewElite` 做系统2权重精英预览；无需再写 `ModLevelDefinition.PreviewZombieArchetypeIds` 或调用 `RegisterPreviewZombies`。旧的额外预览注册 API 保留兼容，但已由实际计划自动展示的 Id 不重复放置。
 - **清理**：`UnregisterWavePlan(id)` / `ClearWavePlansByOwner(owner)`；样例自检新增规则注册、基础花费、精英不携带僵尸点数、基础/精英默认权重及自动预览不依赖手动注册断言（示例自检 117 passed）。
+
+## 8. 生成僵尸的精英化三态策略
+
+`Lawn.Modding.ModZombieElitePolicy` 为单次僵尸生成指定精英化策略，默认值 `MayBeElite = 0` 保持旧行为：
+
+| 枚举值 | 含义 |
+|---|---|
+| `MayBeElite = 0` | 可能为精英：按当前 `elite_waves` 系统 1 预算队列或系统 2 概率决定 |
+| `MustBeElite = 1` | 必为精英：`elite_waves` 忽略概率，强制抽选同基础原型/同根且当前行可生成的精英；无可用精英时保持普通并告警 |
+| `MustNotBeElite = 2` | 必为非精英：跳过全部精英转化，系统 1 已排队精英项会被丢弃且不扣预算 |
+
+- **宿主原版生成入口**：`Board.AddZombieInRow(ZombieType, row, fromWave, ModZombieElitePolicy)`；三参数重载转发 `MayBeElite`。
+- **事件**：`ModSpawnApi.OnSpawning` 收到的 `ModZombieSpawningEventArgs.ElitePolicy` 可读可改，修改后的值生效；`ModLevelEventApi.ZombieAdded` 的 `ModZombieEventArgs.ElitePolicy` 返回该僵尸最终携带的策略值，`Zombie.Reset` 时恢复默认。
+- **公开生成 API**：
+  - `ModLevelFlowContext.SpawnZombie(..., ModZombieElitePolicy policy = MayBeElite)`
+  - `ModContentRegistry.SpawnZombie / SpawnZombieAt` 的策略重载
+  - `ModContentRegistry.SpawnVanillaZombieAt(board, row, pixelX, zombieType, policy = MayBeElite)` / `SpawnVanillaZombie(board, row, zombieType, policy = MayBeElite)`：直接生成原版僵尸（不套自定义原型）并指定策略
+  - `ModBehaviours` 的僵尸/植物上下文生成重载，以及 `SpawnVanillaZombieAt` 辅助方法
+- **`elite_waves` 语义**：`MustNotBeElite` 不转化但仍执行 `PostSpawnHooks`；`MustBeElite` 走系统 2 强制抽选（日志 `[强制精英] ... chance=forced`），同样执行 `PostSpawnHooks`；`MayBeElite` 保持系统 1/2 原有逻辑；禁用模式（如我是僵尸）在策略处理前返回。详情见 [ELITE_WAVES.md](ELITE_WAVES.md)。

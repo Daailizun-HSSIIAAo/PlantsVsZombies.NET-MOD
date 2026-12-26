@@ -173,6 +173,19 @@ namespace EliteWaves
 				bool rejected = EliteWavesSystem2.TryPickForType(pool, 0, 1, Seq(0.0), out none, delegate(EliteWavesPoolEntry e) { return false; });
 				return picked && chosen.ArchetypeId == 2 && !rejected && none == null;
 			});
+			Test("system2 forced elite pick ignores 1/N chance and still respects base/eligibility", delegate
+			{
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { Entry(1, 0, 1), Entry(2, 0, 2), Entry(3, 4, 1) };
+				EliteWavesPoolEntry forced;
+				bool picked = EliteWavesSystem2.TryPickForTypeForced(pool, 0, Seq(0.999999), out forced,
+					delegate(EliteWavesPoolEntry e) { return e.ArchetypeId == 2; }, 0);
+				EliteWavesPoolEntry wrong;
+				bool wrongBase = EliteWavesSystem2.TryPickForTypeForced(pool, 9, Seq(0.0), out wrong, null, 0);
+				EliteWavesPoolEntry rejected;
+				bool noneEligible = EliteWavesSystem2.TryPickForTypeForced(pool, 0, Seq(0.0), out rejected,
+					delegate(EliteWavesPoolEntry e) { return false; }, 0);
+				return picked && forced != null && forced.ArchetypeId == 2 && !wrongBase && wrong == null && !noneEligible && rejected == null;
+			});
 			Test("config matcher supports adventure/gamemode/custom AND and union", delegate
 			{
 				string json = "{\"defaultAllowed\":[\"d\"],\"rules\":[{\"adventure\":[1,2],\"allowed\":[\"a\",\"b\"]},{\"gamemode\":[\"GAMEMODE_SCARY_POTTER_1\"],\"allowed\":[\"b\",\"c\"]},{\"customLevelId\":\"my.level\",\"allowed\":[\"x\"]},{\"adventure\":[1],\"gamemode\":[\"GAMEMODE_ADVENTURE\"],\"allowed\":[\"both\"]}]}";
@@ -259,6 +272,22 @@ namespace EliteWaves
 				bool vanillaToCustomOnly = EliteWavesSystem2.CandidatesForBase(pool, 0, 0).TrueForAll(e => e.BaseArchetypeId == 0)
 					&& EliteWavesSystem2.CandidatesForBase(pool, 0, 101).TrueForAll(e => e.BaseArchetypeId == 101);
 				return hitVanilla && onVanilla.ArchetypeId == 12 && hitCustom && onCustom.ArchetypeId == 11 && vanillaToCustomOnly;
+			});
+			Test("cutscene preview (-2) and UI (-3) zombies use ModWaveApi and skip post-spawn hooks only", delegate
+			{
+				Type zt = typeof(ModContentRegistry).Assembly.GetType("Lawn.Zombie", false);
+				if (zt == null) return false;
+				var fld = zt.GetField("mFromWave", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+				if (fld == null) return false;
+				object cut = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(zt); fld.SetValue(cut, -2);
+				object ui = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(zt); fld.SetValue(ui, -3);
+				object real = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(zt); fld.SetValue(real, 0);
+				object debugZ = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(zt); fld.SetValue(debugZ, -1);
+				// 预览/UI 僵尸属于非实战（不跑 PostSpawnHooks），但不跳过精英转化（转化在 OnZombieAdded 预览分支执行）
+				return ModWaveApi.IsNonGameplayZombie(cut) && ModWaveApi.IsNonGameplayZombie(ui)
+					&& !ModWaveApi.IsNonGameplayZombie(real) && !ModWaveApi.IsNonGameplayZombie(debugZ)
+					&& !EliteWavesMod.ShouldRunPostSpawnHooks(cut) && !EliteWavesMod.ShouldRunPostSpawnHooks(ui)
+					&& EliteWavesMod.ShouldRunPostSpawnHooks(real) && EliteWavesMod.ShouldRunPostSpawnHooks(debugZ);
 			});
 			EliteWavesLog.Info("算法自检结果: " + (sFailed == 0 ? "PASS" : "FAIL") + " (" + sPassed + " passed, " + sFailed + " failed)");
 		}

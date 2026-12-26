@@ -112,6 +112,56 @@ namespace Lawn.Modding
 				bool declaredAfterRemove = ModLevelRegistry.TryGetAllowedEliteIdsForLevel(LevelId, out ids);
 				context = EliteWavesApi.GetAllowedIdsForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, LevelId, out matched);
 				Expect(removed == 1 && !declaredAfterRemove && matched && Join(context) == "elite_own_only", "owner unregister removes level allowlist; ordinary rules apply again");
+
+				// ModWaveApi 非实战僵尸（预览 -2 / UI -3）识别 API：调试刷怪 -1 与正常波次 0 不算非实战
+				Zombie cutZ = (Zombie)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(Zombie)); cutZ.mFromWave = -2;
+				Zombie uiZ = (Zombie)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(Zombie)); uiZ.mFromWave = -3;
+				Zombie dbgZ = (Zombie)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(Zombie)); dbgZ.mFromWave = -1;
+				Zombie normalZ = (Zombie)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(Zombie)); normalZ.mFromWave = 0;
+				Expect(ModWaveApi.IsNonGameplayZombie(cutZ) && ModWaveApi.IsCutscenePreviewZombie(cutZ) && !ModWaveApi.IsUiDisplayZombie(cutZ)
+					&& ModWaveApi.IsNonGameplayZombie(uiZ) && ModWaveApi.IsUiDisplayZombie(uiZ) && !ModWaveApi.IsCutscenePreviewZombie(uiZ)
+					&& !ModWaveApi.IsNonGameplayZombie(dbgZ) && !ModWaveApi.IsNonGameplayZombie(normalZ)
+					&& !ModWaveApi.IsNonGameplayZombie(null) && !ModWaveApi.IsNonGameplayZombie(new object())
+					&& ModWaveApi.GetZombieFromWave(cutZ) == -2 && ModWaveApi.GetZombieFromWave(dbgZ) == -1
+					&& ModWaveApi.GetZombieFromWave("not zombie") == int.MinValue
+					&& new ModZombieEventArgs { Zombie = cutZ }.IsNonGameplayZombie && !new ModZombieEventArgs { Zombie = dbgZ }.IsNonGameplayZombie,
+					"ModWaveApi non-gameplay zombie predicates (preview -2 / UI -3 true, debug -1 / normal 0 / null false)");
+
+				// 生成僵尸精英化三态策略：枚举值稳定，默认 MayBeElite，事件参数默认 MayBeElite 且可携带策略
+				Zombie policyZ = (Zombie)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(Zombie));
+				policyZ.mModElitePolicy = ModZombieElitePolicy.MustBeElite;
+				ModZombieSpawningEventArgs spawnArgs = new ModZombieSpawningEventArgs();
+				spawnArgs.ElitePolicy = ModZombieElitePolicy.MustNotBeElite;
+				Expect((int)ModZombieElitePolicy.MayBeElite == 0 && (int)ModZombieElitePolicy.MustBeElite == 1 && (int)ModZombieElitePolicy.MustNotBeElite == 2
+					&& new ModZombieSpawningEventArgs().ElitePolicy == ModZombieElitePolicy.MayBeElite
+					&& new ModZombieEventArgs().ElitePolicy == ModZombieElitePolicy.MayBeElite
+					&& spawnArgs.ElitePolicy == ModZombieElitePolicy.MustNotBeElite
+					&& policyZ.mModElitePolicy == ModZombieElitePolicy.MustBeElite,
+					"ModZombieElitePolicy tri-state enum and spawn event/zombie policy propagation defaults");
+				// OnSpawning 钩子可读取并改写策略，且修改会回传给 Board.AddZombieInRow
+				ModZombieElitePolicy raisedPolicy = ModZombieElitePolicy.MayBeElite;
+				int raisedType = -1, raisedRow = -1, raisedFromWave = -1;
+				IDisposable policySub = ModSpawnApi.OnSpawning(delegate(ModZombieSpawningEventArgs a)
+				{
+					raisedPolicy = a.ElitePolicy;
+					a.ElitePolicy = ModZombieElitePolicy.MustNotBeElite;
+					a.Row = 3;
+					a.ZombieType = (int)ZombieType.ZOMBIE_IMP;
+				});
+				bool cancelled = false;
+				try
+				{
+					ZombieType pType = ZombieType.ZOMBIE_NORMAL;
+					int pRow = 1, pFromWave = 7;
+					ModZombieElitePolicy pPolicy = ModZombieElitePolicy.MustBeElite;
+					cancelled = ModSpawnApi.RaiseBeforeSpawning(null, ref pType, ref pRow, ref pFromWave, ref pPolicy);
+					raisedType = (int)pType; raisedRow = pRow; raisedFromWave = pFromWave;
+					raisedPolicy = pPolicy;
+				}
+				finally { if (policySub != null) policySub.Dispose(); }
+				Expect(!cancelled && raisedType == (int)ZombieType.ZOMBIE_IMP && raisedRow == 3 && raisedFromWave == 7
+					&& raisedPolicy == ModZombieElitePolicy.MustNotBeElite,
+					"ModSpawnApi.RaiseBeforeSpawning passes initial ElitePolicy to OnSpawning and applies handler edits back");
 			}
 			catch (Exception ex) { failed++; fail = "exception: " + ex.GetType().Name + ": " + ex.Message; }
 			finally

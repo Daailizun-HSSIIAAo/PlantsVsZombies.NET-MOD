@@ -6360,11 +6360,17 @@ namespace Lawn
 		
 		public Zombie AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave)
 		{
+			return this.AddZombieInRow(theZombieType, theRow, theFromWave, Lawn.Modding.ModZombieElitePolicy.MayBeElite);
+		}
+
+		/// <summary>在指定行生成僵尸并指定精英化策略（必为精英 / 可能为精英 / 必为非精英）。</summary>
+		public Zombie AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave, Lawn.Modding.ModZombieElitePolicy theElitePolicy)
+		{
 			if (this.mZombies.Count >= this.mZombies.Capacity - 1)
 			{
 				return null;
 			}
-			if (Lawn.Modding.ModSpawnApi.RaiseBeforeSpawning(this, ref theZombieType, ref theRow, ref theFromWave))
+			if (Lawn.Modding.ModSpawnApi.RaiseBeforeSpawning(this, ref theZombieType, ref theRow, ref theFromWave, ref theElitePolicy))
 			{
 				return null;
 			}
@@ -6376,6 +6382,7 @@ namespace Lawn
 			Zombie newZombie = Zombie.GetNewZombie();
 			newZombie.ZombieInitialize(theRow, theZombieType, theVariant, null, theFromWave);
 			newZombie.mModFromInitialWavePlan = this.mModSpawningPredeterminedWave;
+			newZombie.mModElitePolicy = theElitePolicy;
 			this.AddToZombieList(newZombie);
 			if (theZombieType == ZombieType.ZOMBIE_BOBSLED && newZombie.IsOnBoard())
 			{
@@ -6412,6 +6419,7 @@ namespace Lawn
 			Zombie newZombie = Zombie.GetNewZombie();
 			newZombie.ZombieInitialize(theRow, (ZombieType)baseType, theVariant, null, theFromWave);
 			newZombie.mModFromInitialWavePlan = this.mModSpawningPredeterminedWave;
+			newZombie.mModElitePolicy = Lawn.Modding.ModZombieElitePolicy.MayBeElite;
 			this.AddToZombieList(newZombie);
 			Lawn.Modding.ModContentRegistry.ApplyZombieArchetype(newZombie, theArchetypeId);
 			newZombie.mModFromInitialWavePlan = this.mModSpawningPredeterminedWave;

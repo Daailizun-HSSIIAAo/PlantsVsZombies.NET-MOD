@@ -2278,11 +2278,17 @@ internal static bool TickPlant(Plant thePlant)
 		/// <summary>按原型 Id 在指定行生成一只僵尸（真实加入棋盘）。</summary>
 		public static object SpawnZombie(object theBoard, int theRow, int theArchetypeId)
 		{
+			return SpawnZombie(theBoard, theRow, theArchetypeId, ModZombieElitePolicy.MayBeElite);
+		}
+
+		/// <summary>按原型 Id 在指定行生成僵尸，并指定精英化策略。</summary>
+		public static object SpawnZombie(object theBoard, int theRow, int theArchetypeId, ModZombieElitePolicy theElitePolicy)
+		{
 			Board board = theBoard as Board;
 			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
 			if (board == null || def == null || !def.IsActive) return null;
 			int row = Math.Max(0, Math.Min(4, theRow));
-			Zombie zombie = board.AddZombieInRow((ZombieType)GetZombieSpawnBaseType(theArchetypeId), row, board.mCurrentWave);
+			Zombie zombie = board.AddZombieInRow((ZombieType)GetZombieSpawnBaseType(theArchetypeId), row, board.mCurrentWave, theElitePolicy);
 			// ZombieAdded 事件（精英系统2 / 系统1动态怪规则 / 其它 MOD 拦截）可能在 AddZombieInRow 内已把该实例转化为精英；
 			// 仅在仍未被转化时套用调用方指定的基础原型，避免把刚抽中的精英覆盖回普通僵尸。
 			if (zombie != null && zombie.mModZombieDefId <= 0)
@@ -2593,17 +2599,44 @@ internal static bool TickPlant(Plant thePlant)
 		/// <summary>在指定行 / 像素 X 生成僵尸原型（用于“原地/指定位置召唤”类机制）。</summary>
 		public static object SpawnZombieAt(object theBoard, int theRow, int thePixelX, int theArchetypeId)
 		{
+			return SpawnZombieAt(theBoard, theRow, thePixelX, theArchetypeId, ModZombieElitePolicy.MayBeElite);
+		}
+
+		/// <summary>在指定行 / 像素 X 生成僵尸原型，并指定精英化策略。</summary>
+		public static object SpawnZombieAt(object theBoard, int theRow, int thePixelX, int theArchetypeId, ModZombieElitePolicy theElitePolicy)
+		{
 			Board board = theBoard as Board;
 			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
 			if (board == null || def == null || !def.IsActive) return null;
 			int row = Math.Max(0, Math.Min(4, theRow));
-			Zombie z = board.AddZombieInRow((ZombieType)GetZombieSpawnBaseType(theArchetypeId), row, board.mCurrentWave);
+			Zombie z = board.AddZombieInRow((ZombieType)GetZombieSpawnBaseType(theArchetypeId), row, board.mCurrentWave, theElitePolicy);
 			if (z == null) return null;
 			float x = Math.Max(-100f, Math.Min(1000f, (float)thePixelX));
 			z.mPosX = x;
 			z.mX = (int)x;
 			if (z.mModZombieDefId <= 0) ApplyZombieArchetype(z, theArchetypeId);
 			return z;
+		}
+
+		/// <summary>在指定行 / 像素 X 生成原版僵尸（不套用自定义原型），并指定精英化策略。</summary>
+		public static object SpawnVanillaZombieAt(object theBoard, int theRow, int thePixelX, int theZombieType, ModZombieElitePolicy theElitePolicy = ModZombieElitePolicy.MayBeElite)
+		{
+			if (theZombieType < (int)ZombieType.ZOMBIE_NORMAL || theZombieType >= (int)ZombieType.NUM_ZOMBIE_TYPES) return null;
+			Board board = theBoard as Board;
+			if (board == null) return null;
+			int row = Math.Max(0, Math.Min(4, theRow));
+			Zombie z = board.AddZombieInRow((ZombieType)theZombieType, row, board.mCurrentWave, theElitePolicy);
+			if (z == null) return null;
+			float x = Math.Max(-100f, Math.Min(1000f, (float)thePixelX));
+			z.mPosX = x;
+			z.mX = (int)x;
+			return z;
+		}
+
+		/// <summary>在指定行生成原版僵尸，并指定精英化策略。</summary>
+		public static object SpawnVanillaZombie(object theBoard, int theRow, int theZombieType, ModZombieElitePolicy theElitePolicy = ModZombieElitePolicy.MayBeElite)
+		{
+			return SpawnVanillaZombieAt(theBoard, theRow, 0, theZombieType, theElitePolicy);
 		}
 
 		/// <summary>僵尸每 tick 驱动（仅已套用原型的僵尸执行）。</summary>

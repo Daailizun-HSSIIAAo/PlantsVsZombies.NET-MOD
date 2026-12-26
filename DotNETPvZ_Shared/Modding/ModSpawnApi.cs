@@ -9,12 +9,24 @@ using Sexy;
 
 namespace Lawn.Modding
 {
+	/// <summary>生成僵尸时的精英化策略：默认可随机精英化，也可强制必为精英或必为非精英。</summary>
+	public enum ModZombieElitePolicy
+	{
+		/// <summary>可能为精英（沿用当前精英系统规则）。</summary>
+		MayBeElite = 0,
+		/// <summary>必为精英（无视随机概率，必定尝试转换为同基础原型的可用精英）。</summary>
+		MustBeElite = 1,
+		/// <summary>必为非精英（不参与精英化，保持普通僵尸）。</summary>
+		MustNotBeElite = 2
+	}
+
 	public sealed class ModZombieSpawningEventArgs : EventArgs
 	{
 		public object Board;
 		public int Row { get; set; }
 		public int ZombieType { get; set; }
 		public int FromWave { get; set; }
+		public ModZombieElitePolicy ElitePolicy { get; set; }
 		public bool Cancelled { get; private set; }
 		public void Cancel() { this.Cancelled = true; }
 	}
@@ -56,12 +68,12 @@ namespace Lawn.Modding
 			lock (sLock) return sEntries.RemoveAll(e => string.Equals(e.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase));
 		}
 
-		internal static bool RaiseBeforeSpawning(Board theBoard, ref ZombieType theType, ref int theRow, ref int theFromWave)
+		internal static bool RaiseBeforeSpawning(Board theBoard, ref ZombieType theType, ref int theRow, ref int theFromWave, ref ModZombieElitePolicy theElitePolicy)
 		{
 			Entry[] arr;
 			lock (sLock) { if (sEntries.Count == 0) return false; arr = sEntries.ToArray(); }
 			ModZombieSpawningEventArgs args = new ModZombieSpawningEventArgs();
-			args.Board = theBoard; args.ZombieType = (int)theType; args.Row = theRow; args.FromWave = theFromWave;
+			args.Board = theBoard; args.ZombieType = (int)theType; args.Row = theRow; args.FromWave = theFromWave; args.ElitePolicy = theElitePolicy;
 			for (int i = 0; i < arr.Length; i++)
 			{
 				try { arr[i].Handler(args); }
@@ -70,7 +82,7 @@ namespace Lawn.Modding
 			}
 			if (args.Row < 0 || args.Row >= Constants.MOD_MAX_GRIDSIZEY) throw new InvalidOperationException("ModSpawnApi: 出怪行号越界 " + args.Row);
 			theType = (ZombieType)args.ZombieType;
-			theRow = args.Row; theFromWave = args.FromWave;
+			theRow = args.Row; theFromWave = args.FromWave; theElitePolicy = args.ElitePolicy;
 			return args.Cancelled;
 		}
 	}

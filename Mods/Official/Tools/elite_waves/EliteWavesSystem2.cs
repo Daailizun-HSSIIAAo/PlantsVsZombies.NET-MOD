@@ -78,6 +78,25 @@ namespace EliteWaves
 		public static bool TryPickForType(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, int theChanceDenominator, Func<double> nextUnit, out EliteWavesPoolEntry theChosen, Func<EliteWavesPoolEntry, bool> theEligible, int theBaseArchetypeId)
 		{
 			theChosen = null;
+			List<EliteWavesPoolEntry> candidates = CollectEligible(thePool, theBaseZombieType, theEligible, theBaseArchetypeId);
+			if (candidates.Count == 0) return false;
+			if (!RollElite(theChanceDenominator, nextUnit)) return false;
+			theChosen = PickWeighted(candidates, nextUnit);
+			return theChosen != null;
+		}
+
+		/// <summary>强制精英抽取：无视 1/N 概率，直接从与该基础原型一致的可用精英中按权重选 1 只。</summary>
+		public static bool TryPickForTypeForced(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, Func<double> nextUnit, out EliteWavesPoolEntry theChosen, Func<EliteWavesPoolEntry, bool> theEligible, int theBaseArchetypeId)
+		{
+			theChosen = null;
+			List<EliteWavesPoolEntry> candidates = CollectEligible(thePool, theBaseZombieType, theEligible, theBaseArchetypeId);
+			if (candidates.Count == 0) return false;
+			theChosen = PickWeighted(candidates, nextUnit);
+			return theChosen != null;
+		}
+
+		private static List<EliteWavesPoolEntry> CollectEligible(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, Func<EliteWavesPoolEntry, bool> theEligible, int theBaseArchetypeId)
+		{
 			List<EliteWavesPoolEntry> candidates = CandidatesForBase(thePool, theBaseZombieType, theBaseArchetypeId);
 			if (theEligible != null && candidates.Count > 0)
 			{
@@ -90,10 +109,7 @@ namespace EliteWaves
 				}
 				candidates = filtered;
 			}
-			if (candidates.Count == 0) return false;
-			if (!RollElite(theChanceDenominator, nextUnit)) return false;
-			theChosen = PickWeighted(candidates, nextUnit);
-			return theChosen != null;
+			return candidates;
 		}
 	}
 }

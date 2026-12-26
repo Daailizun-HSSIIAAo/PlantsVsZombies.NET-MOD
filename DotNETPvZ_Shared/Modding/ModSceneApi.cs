@@ -68,6 +68,8 @@ namespace Lawn.Modding
 			}
 		}
 		public bool IsElite { get { return this.ArchetypeId > 0; } }
+		/// <summary>是否为关卡预览（-2）或 UI 展示（-3）非实战僵尸（同 ModWaveApi.IsNonGameplayZombie）。</summary>
+		public bool IsNonGameplayZombie { get { return ModWaveApi.IsNonGameplayZombie(this.mZombie); } }
 		public int ElitePoints { get { if (this.ArchetypeId <= 0) return 0; ModZombieArchetypeDefinition d = ModContentRegistry.GetZombieArchetype(this.ArchetypeId); return d != null ? d.ElitePoints : 0; } }
 		/// <summary>该原型的僵尸点数（普通基础原型的出怪预算消耗；精英形态返回0，只使用独立的 ElitePoints）。</summary>
 		public int ZombiePoints { get { return this.ArchetypeId > 0 ? ModContentRegistry.GetZombiePoints(this.ArchetypeId) : 0; } }

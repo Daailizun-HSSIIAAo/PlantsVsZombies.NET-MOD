@@ -530,5 +530,34 @@ namespace Lawn.Modding
 			ModZombieArchetypeDefinition def = ModContentRegistry.GetZombieArchetype(z.mModZombieDefId);
 			return def != null && (def.ElitePoints > 0 || ModContentRegistry.GetZombieParentArchetypeId(z.mModZombieDefId) >= 0);
 		}
+
+		/// <summary>原版 GameConstants.ZOMBIE_WAVE_CUTSCENE：关卡预览（CutScene 街头预告）僵尸的 mFromWave 值。</summary>
+		public const int FromWaveCutscenePreview = -2;
+		/// <summary>原版 GameConstants.ZOMBIE_WAVE_UI：UI 展示僵尸的 mFromWave 值。</summary>
+		public const int FromWaveUi = -3;
+
+		/// <summary>获取僵尸的原始 mFromWave 来源标记（&gt;=0 波次索引，-1 调试刷怪，-2 关卡预览，-3 UI 展示，-4 进屋胜利僵尸）；非僵尸对象返回 int.MinValue。</summary>
+		public static int GetZombieFromWave(object theZombie)
+		{
+			Zombie z = theZombie as Zombie;
+			return z != null ? z.mFromWave : int.MinValue;
+		}
+
+		/// <summary>该僵尸是否为关卡开始前的街头预告/选卡预览僵尸（CutScene，mFromWave=-2）。</summary>
+		public static bool IsCutscenePreviewZombie(object theZombie) { return GetZombieFromWave(theZombie) == FromWaveCutscenePreview; }
+
+		/// <summary>该僵尸是否为界面展示僵尸（UI 展示，mFromWave=-3）。</summary>
+		public static bool IsUiDisplayZombie(object theZombie) { return GetZombieFromWave(theZombie) == FromWaveUi; }
+
+		/// <summary>
+		/// 该僵尸是否为非关卡实战的展示单位（关卡预览 -2 或 UI 展示 -3；不含 -1 调试刷怪，null/非僵尸返回 false）。
+		/// 注意：预览怪允许被 MOD 转化原型/外观以提供出怪预览；但玩法逻辑（自动施法、法术绑定、亡语、派系能量、击杀统计、ZombieDied 计数等）应过滤这类单位——
+		/// 原版在预览结束时 RemoveCutsceneZombies 会对它们统一 DieNoLoot，不过滤会误触发死亡召唤/奖励。
+		/// </summary>
+		public static bool IsNonGameplayZombie(object theZombie)
+		{
+			int wave = GetZombieFromWave(theZombie);
+			return wave == FromWaveCutscenePreview || wave == FromWaveUi;
+		}
 	}
 }

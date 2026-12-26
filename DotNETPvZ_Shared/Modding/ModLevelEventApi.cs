@@ -83,11 +83,11 @@ namespace Lawn.Modding
 		internal Board AsBoard { get { return Board as Board; } }
 
 		/// <summary>在当前关卡生成僵尸；col &gt;= 0 时覆盖出生 X。</summary>
-		public void SpawnZombie(int zombieType, int row, int col = -1)
+		public void SpawnZombie(int zombieType, int row, int col = -1, ModZombieElitePolicy elitePolicy = ModZombieElitePolicy.MayBeElite)
 		{
 			Board b = AsBoard;
 			if (b == null || zombieType < 0 || zombieType >= (int)ZombieType.NUM_ZOMBIE_TYPES || row < 0 || row >= Sexy.Constants.MOD_MAX_GRIDSIZEY) return;
-			Zombie z = b.AddZombieInRow((ZombieType)zombieType, row, b.mCurrentWave);
+			Zombie z = b.AddZombieInRow((ZombieType)zombieType, row, b.mCurrentWave, elitePolicy);
 			if (z != null && col >= 0) z.mPosX = b.GridToPixelX(col, row);
 		}
 
@@ -150,6 +150,10 @@ namespace Lawn.Modding
 		public object Zombie;
 		public int ZombieType;
 		public int Row;
+		/// <summary>Elite policy used when this zombie was spawned (default MayBeElite).</summary>
+		public ModZombieElitePolicy ElitePolicy;
+		/// <summary>是否为关卡预览（-2）或 UI 展示（-3）非实战僵尸（同 ModWaveApi.IsNonGameplayZombie）。</summary>
+		public bool IsNonGameplayZombie { get { return ModWaveApi.IsNonGameplayZombie(this.Zombie); } }
 	}
 
 	public class ModZombieDamagedEventArgs : ModZombieEventArgs
@@ -480,7 +484,16 @@ namespace Lawn.Modding
 			};
 			Func<ModLevelFlowContext, ModZombieEventArgs> zombieArgs = delegate(ModLevelFlowContext c)
 			{
-				return new ModZombieEventArgs { Board = c.Board, Level = c.Level, Zombie = c.Target, ZombieType = c.IntA, Row = c.IntB };
+				Zombie z = c.Target as Zombie;
+				return new ModZombieEventArgs
+				{
+					Board = c.Board,
+					Level = c.Level,
+					Zombie = c.Target,
+					ZombieType = c.IntA,
+					Row = c.IntB,
+					ElitePolicy = z != null ? z.mModElitePolicy : ModZombieElitePolicy.MayBeElite
+				};
 			};
 			Func<ModLevelFlowContext, ModProjectileEventArgs> projArgs = delegate(ModLevelFlowContext c)
 			{
@@ -744,7 +757,12 @@ namespace Lawn.Modding
 			args.Board = theBoard;
 			args.Zombie = theZombie;
 			if (theBoard != null) args.Level = theBoard.mLevel;
-			if (theZombie != null) { args.ZombieType = (int)theZombie.mZombieType; args.Row = theZombie.mRow; }
+			if (theZombie != null)
+			{
+				args.ZombieType = (int)theZombie.mZombieType;
+				args.Row = theZombie.mRow;
+				args.ElitePolicy = theZombie.mModElitePolicy;
+			}
 			return args;
 		}
 

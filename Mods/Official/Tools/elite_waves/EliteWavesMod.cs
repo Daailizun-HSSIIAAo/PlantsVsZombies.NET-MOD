@@ -323,12 +323,49 @@ namespace EliteWaves
 		{
 			if (sBoard == null || e == null || e.Zombie == null || e.Board == null || !object.ReferenceEquals(e.Board, sBoard)) return;
 			if (sEffective == EliteWavesEffective.Disabled) return;
+			// 关卡预览（CutScene 街头预告，mFromWave=-2）与 UI 展示僵尸（mFromWave=-3）：
+			// 转化是故意的——仍按系统2概率/规则转化为精英以提供出怪外观预览；
+			// 但不消耗系统1队列/预算，也不跑 PostSpawnHooks（不挂自动施法等玩法逻辑，RunPostSpawnHooks 内亦有兜底拦截）。
+			ModZombieElitePolicy elitePolicy = e.ElitePolicy;
+			if (ModWaveApi.IsNonGameplayZombie(e.Zombie))
+			{
+				if (elitePolicy == ModZombieElitePolicy.MustNotBeElite) return;
+				ApplySystem2ToZombie(e, "[系统2 命中/预览转化]", "[系统2/预览转化]");
+				return;
+			}
 			int initialArchetypeId = ModContentRegistry.GetArchetypeIdOfZombie(e.Zombie);
 			// 波次规划阶段已经选定具体 MOD 原型（基础新僵尸或预定精英形态）：不再由精英系统重复转化。
 			if (ModWaveApi.IsPreselectedEliteWaveZombie(e.Zombie))
 			{
 				int kind = sEffective == EliteWavesEffective.System1 ? 1 : 2;
 				RunPostSpawnHooks(e, kind, initialArchetypeId, initialArchetypeId, initialArchetypeId > 0);
+				return;
+			}
+			if (elitePolicy == ModZombieElitePolicy.MustNotBeElite)
+			{
+				bool predetermined = ModWaveApi.IsPredeterminedWaveSpawn(e.Zombie);
+				int kind = (sEffective == EliteWavesEffective.System1 && predetermined) ? 1 : 2;
+				if (kind == 1 && sCurrentPlan != null)
+				{
+					// 系统1 已为这个预定槽位排队了精英，但调用方明确要求非精英：消耗掉对应队列项，避免后续僵尸错配。
+					RefreshPoolDynamicPoints();
+					int discardKey = SlotKeyOfZombie(initialArchetypeId, e.ZombieType);
+					EliteWavesPoolEntry discarded;
+					if (EliteWavesSystem1.TryTakeForRow(sCurrentPlan.Pending, discardKey, e.Row, sRowPoints, out discarded,
+						delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); }))
+					{
+						EliteWavesLog.Info("[系统1 跳过精英/强制非精英] wave=" + sCurrentWave + " " + ((ZombieType)e.ZombieType) + " row=" + e.Row + " 丢弃预定精英 " + (discarded != null ? discarded.Id : "?"));
+						SaveStateToBoard();
+					}
+				}
+				RunPostSpawnHooks(e, kind, initialArchetypeId, initialArchetypeId, false);
+				return;
+			}
+			if (elitePolicy == ModZombieElitePolicy.MustBeElite)
+			{
+				bool forced = ApplySystem2ToZombie(e, "[强制精英]", "[强制精英]");
+				int forcedFinalId = forced ? ModContentRegistry.GetArchetypeIdOfZombie(e.Zombie) : 0;
+				RunPostSpawnHooks(e, 2, initialArchetypeId, forcedFinalId, forced);
 				return;
 			}
 			if (sEffective == EliteWavesEffective.System2)
@@ -417,9 +454,13 @@ namespace EliteWaves
 			}
 		}
 
+		/// <summary>是否允许触发精英后处理钩子：关卡预览（-2）/ UI 展示（-3）僵尸只允许转化外观，不触发玩法后处理。</summary>
+		internal static bool ShouldRunPostSpawnHooks(object zombie) { return !ModWaveApi.IsNonGameplayZombie(zombie); }
+
 		private static void RunPostSpawnHooks(ModZombieEventArgs e, int theSystemKind, int theInitialArchetypeId, int theFinalArchetypeId, bool theConverted)
 		{
 			if (EliteWavesPostSpawnHooks.Count == 0) return;
+			if (e == null || !ShouldRunPostSpawnHooks(e.Zombie)) return;
 			EliteWavesPostSpawnContext ctx = new EliteWavesPostSpawnContext
 			{
 				Board = e.Board,
@@ -446,6 +487,7 @@ namespace EliteWaves
 		/// <summary>系统2随机规则：1/N 概率并按基础原型从允许池加权选择；系统2整关与系统1下未预定的动态僵尸共用。返回是否成功转化为精英。</summary>
 		private static bool ApplySystem2ToZombie(ModZombieEventArgs e, string theHitPrefix, string theWarnPrefix)
 		{
+			if (e != null && e.ElitePolicy == ModZombieElitePolicy.MustNotBeElite) return false;
 			if (sPool.Count == 0)
 			{
 				if (sPoolRetryCooldown > 0) { sPoolRetryCooldown--; return false; }
@@ -458,12 +500,25 @@ namespace EliteWaves
 			EliteWavesPoolEntry chosen;
 			int zombieArchetypeId = ModContentRegistry.GetArchetypeIdOfZombie(e.Zombie);
 			int baseArchetypeId = zombieArchetypeId > 0 ? EliteWavesConfig.GetRootCustomArchetypeId(zombieArchetypeId) : 0;
-			if (!EliteWavesSystem2.TryPickForType(sPool, e.ZombieType, denominator, NextUnit, out chosen,
-				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); }, baseArchetypeId)) return false;
+			bool forcedPick = e.ElitePolicy == ModZombieElitePolicy.MustBeElite;
+			bool picked = forcedPick
+				? EliteWavesSystem2.TryPickForTypeForced(sPool, e.ZombieType, NextUnit, out chosen,
+					delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); }, baseArchetypeId)
+				: EliteWavesSystem2.TryPickForType(sPool, e.ZombieType, denominator, NextUnit, out chosen,
+					delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); }, baseArchetypeId);
+			if (!picked)
+			{
+				if (forcedPick)
+				{
+					EliteWavesLog.Warn(theWarnPrefix + " 无法强制精英（无匹配基础原型的可用精英），保持普通: type=" + ((ZombieType)e.ZombieType) + " row=" + e.Row);
+				}
+				return false;
+			}
 			bool ok = ModContentRegistry.TransformZombie(e.Zombie, chosen.ArchetypeId, true, false);
 			if (ok)
 			{
-				string msg = theHitPrefix + " " + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + chosen.Id + "(" + chosen.ElitePoints + "点,base=" + chosen.BaseZombieType + ", chance=1/" + denominator + ")";
+				string chanceText = forcedPick ? "forced" : ("1/" + denominator);
+				string msg = theHitPrefix + " " + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + chosen.Id + "(" + chosen.ElitePoints + "点,base=" + chosen.BaseZombieType + ", chance=" + chanceText + ")";
 				sLastSummary = msg;
 				EliteWavesLog.Info(msg);
 			}

@@ -161,6 +161,7 @@ namespace Lawn
             this.mModStatusTintR = 255;
             this.mModStatusTintG = 255;
             this.mModStatusTintB = 255;
+            this.mModElitePolicy = Lawn.Modding.ModZombieElitePolicy.MayBeElite;
             this.mGroundTrackIndex = -1;
             this.mHasArm = true;
             this.mHasHead = true;
@@ -11231,6 +11232,7 @@ namespace Lawn
         public int mModProjectileType;
         /// <summary>瞬态：该僵尸是否由 SpawnZombieWave 按关卡开始时生成的 mZombiesInWave 计划出场（召唤/墓碑/空投/动态追加等为 false；不存档，读档后的既有僵尸不参与重新转化）。</summary>
         public bool mModFromInitialWavePlan;
+        public Lawn.Modding.ModZombieElitePolicy mModElitePolicy;
         /// <summary>精英/自定义原型持久着色（由 ModContentRegistry.ApplyZombieArchetype 设置；Zombie.Draw 每帧与基础颜色相乘，不再被原版每帧重写的 mColorOverride 覆盖）。</summary>
         public bool mModHasTint;
         public int mModTintR = 255;

@@ -4,7 +4,8 @@
 // MOD 在 OnModLoaded 中登记可调配置项，游戏侧「MOD 菜单」会把它归属到对应 MOD 的专属页面中：
 //   * Toggle 开关：点击按钮在 开/关 间切换；
 //   * Choice 选择：点击按钮在预设选项间循环切换。
-// 每次变更立即调用 MOD 提供的回调并持久化到 Mods/<modId>/mod_config.ini，
+// 每次变更立即调用 MOD 提供的回调并持久化到该 MOD 实际目录的 mod_config.ini
+// （通常为 Mods/<modId>/mod_config.ini；若目录名是本地化别名如 Mods/魔法版，则写入实际目录而非新建 Mods/<modId> 幻影目录），
 // 下次启动/重新加载时 RegisterXxx 返回已保存的值；热重载不会丢失当前配置。
 // ============================================================================
 using System;
@@ -224,6 +225,17 @@ namespace Lawn.Modding
 
 		private static string OwnerFilePath(string theOwnerId)
 		{
+			// 优先写入 MOD 实际安装目录（兼容 Mods/魔法版 -> magic_edition 这类别名/本地化目录），
+			// 避免在 Mods/<ownerId> 新建只含 mod_config.ini 的目录后被 ModLoader 当成损坏 MOD 扫描报错。
+			if (!string.IsNullOrEmpty(theOwnerId))
+			{
+				try
+				{
+					string actualDir = ModLoader.GetModDirectory(theOwnerId);
+					if (!string.IsNullOrEmpty(actualDir)) return Path.Combine(actualDir, "mod_config.ini");
+				}
+				catch { }
+			}
 			string root = ModLoader.ModsDirectory;
 			if (string.IsNullOrEmpty(root)) root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods");
 			string safe = string.IsNullOrEmpty(theOwnerId) ? "unknown" : theOwnerId;

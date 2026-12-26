@@ -204,7 +204,7 @@ ModConfigItem slots = ModConfigRegistry.RegisterChoice("add_all.extra_seed_slots
 sExtraSeedSlots = slots.IntValue;
 ```
 
-- 点击 Toggle/Choice 按钮即切换并立即触发回调；值持久化到 `Mods\<modId>\mod_config.ini`，下次启动或热重载后自动沿用；
+- 点击 Toggle/Choice 按钮即切换并立即触发回调；值持久化到该 MOD 实际目录下的 `mod_config.ini`（通常即 `Mods\<modId>\mod_config.ini`；若 MOD 目录是本地化别名如 `Mods\魔法版`，则经 `ModLoader.GetModDirectory` 写入实际目录，不会另建 `Mods\<modId>` 目录），下次启动或热重载后自动沿用；
 - 当前已接入的配置：
   - `add_all_demo`：`自动生成孢子僵尸`（开/关，实时控制新僵尸原型的定时生成）；`额外卡槽数`（任意非负整数，写入 `ModLayoutConfig.ExtraSeedSlots`，新棋盘生效；配置键沿用 `add_all.*` 兼容旧配置）；
   - `elite_forms`：`原版豌豆多形态`（开/关，实时切换原版豌豆射手是否启用三形态，关闭后回到原版豌豆逻辑）；`形态着色高亮`（开/关，关闭后形态显示原版白色）；
@@ -390,7 +390,8 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 | `RegisterProjectile(ModProjectileDefinition)` | 注册新子弹，返回自定义 ProjectileType 数值（>=200）；支持伤害、视觉基线、植物/僵尸阵营、冰冻减速、着色 |
 | `RegisterZombieArchetype(ModZombieArchetypeDefinition)` | 注册僵尸原型/精英怪，返回原型 Id；支持基础原版僵尸、精英点数、生命/速度修正、远程子弹与间隔、着色 |
 | `RegisterPlantForms(seedType, params ModPlantFormDefinition[])` | 为植物登记多形态（同一 SeedType 多套数值与机制） |
-| `SpawnZombie(board, row, archetypeId)` / `ApplyZombieArchetype(zombie, id)` | 生成/套用僵尸原型（可从事件参数里的 Board 对象调用） |
+| `SpawnZombie(board, row, archetypeId[, elitePolicy])` / `SpawnZombieAt(board, row, x, archetypeId[, elitePolicy])` / `ApplyZombieArchetype(zombie, id)` | 生成/套用僵尸原型（可从事件参数里的 Board 对象调用）；`elitePolicy` 取 `ModZombieElitePolicy`（`MayBeElite`/`MustBeElite`/`MustNotBeElite`） |
+| `SpawnVanillaZombieAt(board, row, x, zombieType[, elitePolicy])` / `SpawnVanillaZombie(board, row, zombieType[, elitePolicy])` | 直接生成原版 `ZombieType`（不套自定义原型）并指定精英化策略 |
 | `GetZombieArchetypes()` / `GetPlantDefinition` / `GetProjectileDefinition` | 查询已注册内容 |
 
 引擎集成点：`Plant.GetPlantDefinition`/`DrawSeedType`、`LawnApp.HasSeedType`、选卡界面/种子包（按视觉基线绘制）、
@@ -602,3 +603,5 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 
 - 多形态新增 `ModPlantFormPoolDefinition` 与 `ModContentRegistry.RegisterPlantFormPool`：`LoadoutForms` 限定选卡主形态池，`SeedBankChildren` 将每个主形态映射到关卡内卡槽可选的次形态池，`ClickGroups` 定义各次形态的点击分支循环组；未配置仍为旧版全形态扁平循环。详见 [PLANT_FORM_SWITCHING.md](../docs/PLANT_FORM_SWITCHING.md)。
 - 精英出怪系统1仅处理 `SpawnZombieWave` 按关卡初始 `mZombiesInWave` 计划直接出场的僵尸；关卡中动态出现的未预定僵尸（召唤、墓碑、空投、额外生成等）自动改用系统2随机规则，不消耗系统1待转化队列与行点数；新增 `ModWaveApi.IsPredeterminedWaveSpawn` 查询标记。
+- 非实战展示僵尸识别已入 MOD API：`ModWaveApi.IsNonGameplayZombie`（`mFromWave=-2` 关卡预览 / `-3` UI 展示，不含 `-1` 调试刷怪），另有 `GetZombieFromWave` / `IsCutscenePreviewZombie` / `IsUiDisplayZombie` 与 `ModZombieEventArgs`/`ModZombieView`/`ModZombieContext.IsNonGameplayZombie` 便捷属性。`elite_waves` 有意保留预览怪的系统2精英转化以展示精英外观（不消耗系统1队列/预算），但不触发 `PostSpawnHooks`；玩法型监听（自动施法/亡语/能量/击杀统计）应先用该 API 过滤，避免预览清场 `DieNoLoot` 时误触发。详见 `docs/LEVEL_SPAWN_API.md` 第 7 节。
+- 生成僵尸三态精英策略：`ModZombieElitePolicy`（`MayBeElite=0`/`MustBeElite=1`/`MustNotBeElite=2`）已贯通 `Board.AddZombieInRow`、`ModSpawnApi.OnSpawning` 事件参数、`ModContentRegistry.SpawnZombie/SpawnZombieAt/SpawnVanillaZombieAt/SpawnVanillaZombie`、`ModLevelFlowContext.SpawnZombie` 与 `ModBehaviours` 上下文生成 API；`elite_waves` 对 `MustBeElite` 忽略 1/N 强制抽选匹配精英（无可用则告警保持普通），对 `MustNotBeElite` 跳过转化并丢弃系统1对应待转化队列项，`MayBeElite` 保持原行为。详见 `docs/LEVEL_SPAWN_API.md` 第 8 节与 `docs/ELITE_WAVES.md`。
