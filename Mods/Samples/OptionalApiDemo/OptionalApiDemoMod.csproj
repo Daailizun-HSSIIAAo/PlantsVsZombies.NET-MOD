@@ -11,7 +11,7 @@
       <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
     </ProjectReference>
     <!-- 可选 API：编译期引用 add_all，但 mod.json 不声明为必选依赖；未安装时不会进入桥接方法 -->
-    <ProjectReference Include="..\..\Official\addAll\addAll.csproj">
+    <ProjectReference Include="..\..\Official\API\addAll\addAll.csproj">
       <Private>false</Private>
       <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
     </ProjectReference>
