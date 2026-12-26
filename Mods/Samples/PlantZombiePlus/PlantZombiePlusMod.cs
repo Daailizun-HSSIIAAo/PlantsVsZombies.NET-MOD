@@ -179,9 +179,10 @@ namespace PlantZombiePlus
 					RegisterElite(plant, "door_bucket", "·铁门铁桶", "手持铁门与铁桶", 4, 255, 255, 255);
 				}
 
-				// ---------- 5) 现有精英出怪 API：通过全局兜底允许，供无规则命中的自定义关卡/模式出现；具体关卡可由其它 MOD 用 EliteWavesApi.RegisterAllowed 或 ModLevelSpawnApi.SetEliteTypes 编排 ----------
+				// ---------- 5) 精英出怪范围：不做全关卡兜底注册（不调用 RegisterDefaultAllowed），只允许在本 MOD 小游戏「植物僵尸3」出现 ----------
+				// 关卡自身 AllowedEliteIds 已是最高优先级的关卡白名单；这里再用 customLevelIds 规则显式限定代码规则也只命中植物僵尸3。
 				string[] eliteArray = sEliteIds.ToArray();
-				EliteWavesApi.RegisterDefaultAllowed(eliteArray);
+				EliteWavesApi.RegisterRule("plant_zombie_plus.mini3_plant_zombie_elites", eliteArray, customLevelIds: new[] { MiniGame3LevelId });
 
 				// ---------- 6) 新增小游戏「植物僵尸3」：植物僵尸加强主题；僵尸点数×4、精英点数×4（精英总点数倍率=16） ----------
 				ModLevelRegistry.Register(new ModLevelDefinition
@@ -371,6 +372,25 @@ namespace PlantZombiePlus
 				bool waveRuleRegistered = false;
 				foreach (string planId in ModWaveApi.GetRegisteredWavePlanIds()) if (string.Equals(planId, ModId + ":mini3_point_budget", StringComparison.OrdinalIgnoreCase)) { waveRuleRegistered = true; break; }
 				check(waveRuleRegistered, "植物僵尸3 point-budget custom wave plan registered");
+				string[] defaultAllowed = EliteWavesApi.GetDefaultAllowedIds();
+				bool noneInDefaults = true;
+				foreach (string id in sEliteIds) if (Array.IndexOf(defaultAllowed, id) >= 0) { noneInDefaults = false; break; }
+				bool ruleScoped = false;
+				foreach (EliteWaveSpawnRule r in EliteWavesApi.GetRules())
+				{
+					if (r == null || r.OwnerId != ModId || r.Id != "plant_zombie_plus.mini3_plant_zombie_elites") continue;
+					ruleScoped = r.CustomLevelIds != null && r.CustomLevelIds.Length == 1 && r.CustomLevelIds[0] == MiniGame3LevelId
+						&& (r.Adventure == null || r.Adventure.Length == 0) && (r.GameModes == null || r.GameModes.Length == 0);
+				}
+				bool advRuleMatched;
+				string[] advAllowed = EliteWavesApi.GetAllowedIdsForContext((int)GameMode.GAMEMODE_ADVENTURE, 1, null, out advRuleMatched);
+				bool noneInAdventure = true;
+				foreach (string id in advAllowed) if (Array.IndexOf(sEliteIds.ToArray(), id) >= 0) { noneInAdventure = false; break; }
+				bool pz2RuleMatched;
+				string[] pz2Allowed = EliteWavesApi.GetAllowedIdsForContext((int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2, 1, null, out pz2RuleMatched);
+				bool noneInVanillaPz2 = true;
+				foreach (string id in pz2Allowed) if (Array.IndexOf(sEliteIds.ToArray(), id) >= 0) { noneInVanillaPz2 = false; break; }
+				check(noneInDefaults && ruleScoped && noneInAdventure && noneInVanillaPz2, "36 plant zombie elites NOT registered globally; allowed only in level 植物僵尸3 (not adventure or vanilla 植物僵尸2)");
 				int costSnow = ModWaveApi.GetCustomZombieWaveCost(sSpawnIds["new.snow_pea"]);
 				int costWinter = ModWaveApi.GetCustomZombieWaveCost(sSpawnIds["new.winter_melon_pult"]);
 				int costSnowDoor = ModWaveApi.GetCustomZombieWaveCost(sSpawnIds["elite.snow_pea.door"]);

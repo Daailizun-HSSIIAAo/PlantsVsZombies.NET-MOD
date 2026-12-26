@@ -23,6 +23,7 @@
 
 - 每一波以该波原版僵尸点数预算为基准，乘上可选的倍率（默认 **1/5**，向下取整）作为本波精英点数预算；若注册了 `ModLevelSpawnApi.SetPointsFormula` / `SetWavePointsFormula` 的精英点数公式，则先对该预算做一次相对变换（可引用 `x`、`wave`、`t` 等，日志中显示 `budgetBeforeFormula`）。若 `ModLevelSpawnApi.SetWavePoints` 为该波显式指定了精英点数，则最后直接使用该值作为本波预算（日志 `ratio=explicit`），覆盖公式结果并跳过比例/倍率与跨波小数余量。
 - 从本关允许且 `ZombieWeight > 0` 的精英池中抽选，只转化**本波计划里确实会出现的基础原型**，且转化数量不会超过该原型本波计划出怪数。
+- **按父基础原型身份匹配（不仅看动画底模 ZombieType）**：无 `ParentArchetypeId` 的精英只从对应原版 `ZombieType` 槽位转化；声明了 `ParentArchetypeId` 的子精英（例如挂在 `new.snow_pea` 下的植物僵尸精英，即使身体底模是普通僵尸 `base=0`）只从其父链根自定义原型自身的槽位/实例转化，绝不占用或转化普通原版僵尸槽位；反过来原版精英也不会把自定义基础原型僵尸转成普通原版精英。选卡预告回调只传原版类型，因此只匹配无自定义父原型的精英。
 - 系统 1 抽选为**按注册固定权重 `ZombieWeight` 加权随机**（在基础原型本波仍有可用名额的候选中加权；普通模式只在剩余精英预算可负担的候选中加权）。系统 1 不按精英点数做反比，仍按 `ElitePoints` 扣预算；`ZombieWeight <= 0` 的精英解析池时剔除、绝不参与。
 - 精英与普通僵尸在波次开始时按计划选出，僵尸出生时立即以精英形态出现。
 - **不改变本波僵尸总数与出怪节奏**。
@@ -38,7 +39,7 @@
 - 没有点数预算。
 - 凡是通过 `AddZombieInRow` 出场的僵尸都会参与判定，包括波次出怪、墓碑升起、蹦极、空投、小游戏特殊出怪以及各种召唤物。
 - 每只僵尸按 **1/N** 概率尝试精英化（默认 **1/5**）。
-- 命中后只从**基础原型与该僵尸一致**的允许精英中抽选。
+- 命中后只从**基础原型与该僵尸一致**的允许精英中抽选（自定义原型僵尸只匹配其父链根自定义原型相同的子精英；纯原版僵尸只匹配无自定义父原型的精英）。
 - 精英原型注册字段 `ZombieWeight` 为固定默认权重（默认 1000）：解析允许池时 `ZombieWeight <= 0` 的精英会被剔除，不进入精英池。
 - 系统2命中后抽选权重为 `ZombieWeight / ElitePoints`：例如固定权重均为1000时，1点权重1000、2点500、4点250；可用不同 `ZombieWeight` 调整不同精英的稀有度。0 点精英按分母1处理（权重=ZombieWeight）。
 - 不允许出精英时保持普通，不消耗任何补偿。
@@ -251,7 +252,7 @@ MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量
 任何通过 `ModContentRegistry.RegisterZombieArchetype` 注册且 `IsActive` 的僵尸原型都可以进入允许池，只要：
 
 - `ElitePoints >= 0`；
-- `BaseZombieType` 填写对应原版 `ZombieType` 的整数值（系统2必须与该次出怪类型一致；系统1要求本波计划中存在该类型）。
+- `BaseZombieType` 填写对应原版 `ZombieType` 的整数值；实际转化匹配除有效基础 `ZombieType` 一致外，还要求自定义根父原型一致（无父原型精英 ↔ 原版僵尸；有自定义父原型精英 ↔ 该自定义父原型僵尸）。
 
 转化使用 `ModContentRegistry.TransformZombie(zombie, archetypeId, preserveHealthPercent: true, clearStatuses: false)`，会保留位置/行号、映射生命百分比、重新着色并触发精英原型的 `OnSpawn` 及其行为逻辑。精英的周期攻击、召唤、受伤封顶、死亡效果等完全由原型定义/内容 MOD 的行为决定。
 

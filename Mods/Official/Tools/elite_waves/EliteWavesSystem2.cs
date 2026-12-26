@@ -45,25 +45,40 @@ namespace EliteWaves
 
 		public static List<EliteWavesPoolEntry> CandidatesForBase(List<EliteWavesPoolEntry> thePool, int theBaseZombieType)
 		{
+			return CandidatesForBase(thePool, theBaseZombieType, 0);
+		}
+
+		public static List<EliteWavesPoolEntry> CandidatesForBase(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, int theBaseArchetypeId)
+		{
 			List<EliteWavesPoolEntry> list = new List<EliteWavesPoolEntry>();
 			if (thePool == null) return list;
 			for (int i = 0; i < thePool.Count; i++)
 			{
-				if (thePool[i].BaseZombieType == theBaseZombieType) list.Add(thePool[i]);
+				if (thePool[i].BaseZombieType == theBaseZombieType && thePool[i].BaseArchetypeId == theBaseArchetypeId) list.Add(thePool[i]);
 			}
 			return list;
 		}
 
 		public static bool TryPickForType(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, int theChanceDenominator, Func<double> nextUnit, out EliteWavesPoolEntry theChosen)
 		{
-			return TryPickForType(thePool, theBaseZombieType, theChanceDenominator, nextUnit, out theChosen, null);
+			return TryPickForType(thePool, theBaseZombieType, theChanceDenominator, nextUnit, out theChosen, null, 0);
+		}
+
+		public static bool TryPickForType(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, int theChanceDenominator, Func<double> nextUnit, out EliteWavesPoolEntry theChosen, int theBaseArchetypeId)
+		{
+			return TryPickForType(thePool, theBaseZombieType, theChanceDenominator, nextUnit, out theChosen, null, theBaseArchetypeId);
 		}
 
 		/// <summary>可选 theEligible 过滤（例如按实际出怪行过滤仅支持水路/陆地生成的精英原型）；先过滤再掷概率，无可用候选时不消耗随机数。</summary>
 		public static bool TryPickForType(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, int theChanceDenominator, Func<double> nextUnit, out EliteWavesPoolEntry theChosen, Func<EliteWavesPoolEntry, bool> theEligible)
 		{
+			return TryPickForType(thePool, theBaseZombieType, theChanceDenominator, nextUnit, out theChosen, theEligible, 0);
+		}
+
+		public static bool TryPickForType(List<EliteWavesPoolEntry> thePool, int theBaseZombieType, int theChanceDenominator, Func<double> nextUnit, out EliteWavesPoolEntry theChosen, Func<EliteWavesPoolEntry, bool> theEligible, int theBaseArchetypeId)
+		{
 			theChosen = null;
-			List<EliteWavesPoolEntry> candidates = CandidatesForBase(thePool, theBaseZombieType);
+			List<EliteWavesPoolEntry> candidates = CandidatesForBase(thePool, theBaseZombieType, theBaseArchetypeId);
 			if (theEligible != null && candidates.Count > 0)
 			{
 				List<EliteWavesPoolEntry> filtered = new List<EliteWavesPoolEntry>(candidates.Count);

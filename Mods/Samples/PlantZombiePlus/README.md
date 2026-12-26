@@ -104,9 +104,9 @@ Mods/plant_zombie_plus/assets/pvz/reanim/zombie.reanim
 
 西瓜投手僵尸与冰西瓜投手僵尸落地造成80点主目标伤害，并以命中植物为中心对称溅射：同排左右相邻植物及上下相邻行一定水平范围内的存活植物立即受到26点伤害；冰西瓜的溅射同时立即施加 `pvz:core.plant_chill` 半速+冰蓝染色状态（主目标与所有溅射目标一致，不分前后方向）。
 
-### 3. 精英可出怪
+### 3. 精英可出怪范围（仅限「植物僵尸3」）
 
-通过公开 `EliteWavesApi.RegisterDefaultAllowed(eliteIds)` 把这些精英加入全局兜底允许池；具体冒险关/自定义关卡可由 `elite_waves/config.json`、`EliteWavesApi.RegisterAllowed/RegisterRule` 或 `ModLevelSpawnApi.SetEliteTypes(levelKey, ...)` 配置。示例不强制写入冒险规则，避免覆盖/污染其它 MOD 的按关卡出怪编排。
+**不做全关卡兜底注册**：不调用 `EliteWavesApi.RegisterDefaultAllowed`，36 个植物僵尸精英不会进入全局默认允许池，不会自然出现在冒险关、原版「植物僵尸 / 植物僵尸2」或其它未显式指定它们的关卡。只允许在本 MOD 小游戏 **「植物僵尸3」**（`plant_zombie_plus.plant_zombies_3`）出现：关卡 `ModLevelDefinition.AllowedEliteIds` 与 `EliteWavesApi.RegisterRule(..., customLevelIds: new[] { MiniGame3LevelId })` 双重限定到该关卡。其它关卡若由关卡作者显式使用 `EliteWavesApi.RegisterAllowed` / `ModLevelSpawnApi.SetEliteTypes` 加入，属于外部显式编排；MOD 菜单里的手动召唤按钮仍可随时召唤（手动调试召唤不属于自然出怪）。
 
 ### 4. 图鉴行为
 
@@ -118,7 +118,7 @@ Mods/plant_zombie_plus/assets/pvz/reanim/zombie.reanim
 
 ### 5. MOD 菜单演示
 
-加载后 MOD 菜单提供六个新僵尸的召唤入口，以及“寒冰射手僵尸·铁门/铁桶/铁门铁桶”的三种精英召唤入口（进入关卡后可用）。菜单主界面还提供 **“进入小游戏：植物僵尸3”** 启动入口。日志写入 `Mods/plant_zombie_plus/plant_zombie_plus_log.txt`，包含示例自检结果（PASS 117 passed）与注册摘要。
+加载后 MOD 菜单提供六个新僵尸的召唤入口，以及“寒冰射手僵尸·铁门/铁桶/铁门铁桶”的三种精英召唤入口（进入关卡后可用）。菜单主界面还提供 **“进入小游戏：植物僵尸3”** 启动入口。日志写入 `Mods/plant_zombie_plus/plant_zombie_plus_log.txt`，包含示例自检结果（PASS 118 passed）与注册摘要。
 
 ### 6. 新增小游戏「植物僵尸3」
 

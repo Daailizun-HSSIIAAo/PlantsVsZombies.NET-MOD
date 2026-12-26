@@ -103,7 +103,7 @@ int lord = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefi
 
 - `ParentArchetypeId` 可写本地名（同 Owner）或完整 `ownerId:localId`；引擎写入 `ParentNamespacedId`。
 - 允许任意注册顺序：子级可先于父级注册；父级尚未加载/缺失时该父子关系暂不生效，子级有效基础类型安全回退到自己的 `BaseZombieType`。
-- `GetZombieEffectiveBaseType(id)`：沿父链找到最终根原型的原版基础 `ZombieType`；`SpawnZombie` / `SpawnZombieAt` 与 `elite_waves` 允许池解析均使用该有效基础类型，因此子精英可与根原型一起被系统1/系统2编排。
+- `GetZombieEffectiveBaseType(id)`：沿父链找到最终根原型的原版基础 `ZombieType`；`SpawnZombie` / `SpawnZombieAt` 与 `elite_waves` 允许池解析均使用该有效基础类型。注意 `elite_waves` 系统1/系统2转化还会额外校验“自定义根父原型 Id”一致：挂在自定义原型下的子精英只升级该自定义原型自身的僵尸，不会吃掉底模相同（如 `base=0`）的原版普通僵尸槽位。
 - `GetZombieParentArchetypeId(id)`、`GetZombieChildArchetypeIds(parentId)`、`IsZombieArchetypeDescendantOf(id, ancestorId)` 提供父级、直接子级、后代查询。
 - 自引用与循环父链（A 父 B、B 父 A、或多跳循环）在注册时抛 `InvalidOperationException`，失败的注册完整回滚。
 - 继承规则：**最终基础类型沿父链取根原型；Behaviour 自身为空时沿父链继承最近父级 Behaviour；数值（生命/速度/精英点数/着色/子弹等）默认由子级显式定义，不做自动叠乘或隐式复制**。

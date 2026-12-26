@@ -319,6 +319,33 @@ namespace Lawn.Modding
 							&& costScaled.mX + costScaled.mWidth <= cardW + 1
 							&& costScaled.mY + costScaled.mHeight <= cardH + 1,
 							"S33 sun cost tab and number scale together with the card (offset, size, inside card bounds)");
+
+						// S34 冷却暗化遮罩与卡面经过 Graphics.DrawImage 最终缩放后完全重合（回归：FillRect 预乘 uiScale 导致 scale² 双重缩小）。
+						bool cooldownMatches = true;
+						float[] scales = { 1f, scale10, 0.6f };
+						float[] darks = { 0.15f, 0.5f, 0.83f, 1f };
+						foreach (float s in scales)
+						{
+							// 与 Graphics.PrepareRectsForClipping 在 SetScale(s, s, 0, 0) 下的计算一致
+							int cardScreenW = (int)(Constants.SMALL_SEEDPACKET_WIDTH * s);
+							foreach (float p in darks)
+							{
+								TRect logical = SeedPacket.ComputeCooldownLogicalRect(3f, 11f, p);
+								int screenX = logical.mX; // mTransX 同为卡面与遮罩的偏移，且 mScaleOrig=0 时坐标不再缩放
+								int screenY = logical.mY;
+								int screenW = (int)(logical.mWidth * s);
+								int screenH = (int)(logical.mHeight * s);
+								int expectedH = (int)(Constants.SMALL_SEEDPACKET_HEIGHT * p * s);
+								if (screenX != 3 || screenY != 11 || screenW != cardScreenW) cooldownMatches = false;
+								if (Math.Abs(screenH - expectedH) > (int)Math.Ceiling(2f * s) + 1) cooldownMatches = false;
+								if (screenW > (int)(Constants.SMALL_SEEDPACKET_WIDTH * s)) cooldownMatches = false;
+							}
+						}
+						// 旧错误写法（预乘 s 再交给 DrawImage）在 s<1 时宽度必然小于卡面，确保本测试能抓住该回归
+						TRect buggyLogical = SeedPacket.ComputeCooldownLogicalRect(0f, 0f, 0.5f);
+						int buggyDoubleScaledW = (int)((int)Math.Round(buggyLogical.mWidth * scale10) * scale10);
+						Expect(cooldownMatches && scale10 < 1f && buggyDoubleScaledW < (int)(Constants.SMALL_SEEDPACKET_WIDTH * scale10),
+							"S34 cooldown overlay FillRect args scale once through DrawImage to overlap card exactly (no s^2 shrink)");
 					}
 					finally
 					{
@@ -339,7 +366,7 @@ namespace Lawn.Modding
 				try { ModSeedPacketStyleRegistry.UnregisterByOwner(Owner); } catch { }
 			}
 
-			theReport.AppendLine("种子包背景样式 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " [" + string.Join(", ", fails.ToArray()) + "]" : "（注册校验/归属/上下文/卡种与谓词/优先级/快照/异常隔离/覆盖与清理/特殊种子分类与头像合成配方/投手头像左移/每页 10 槽缩放布局与右下角阳光区同步缩放；实际 Graphics 绘制需运行中游戏）"));
+			theReport.AppendLine("种子包背景样式 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " [" + string.Join(", ", fails.ToArray()) + "]" : "（注册校验/归属/上下文/卡种与谓词/优先级/快照/异常隔离/覆盖与清理/特殊种子分类与头像合成配方/投手头像左移/每页 10 槽缩放布局、右下角阳光区同步缩放与冷却遮罩单次缩放对齐；实际 Graphics 绘制需运行中游戏）"));
 			return failed == 0;
 		}
 	}

@@ -228,6 +228,38 @@ namespace EliteWaves
 					&& Array.IndexOf(defaults, "fallback_a") >= 0 && Array.IndexOf(defaults, "fallback_b") >= 0
 					&& threw && removed == 4 && Array.IndexOf(after, "fallback_a") < 0 && Array.IndexOf(after, "fallback_b") < 0 && ruleGone;
 			});
+			Test("custom-parent elites never consume vanilla base slots sharing the same base ZombieType (system1)", delegate
+			{
+				// 模拟 elite.snow_pea.door：ParentArchetypeId=new.snow_pea(id=101)，底模 BaseZombieType=0，ElitePoints=1
+				EliteWavesPoolEntry childElite = Entry(11, 0, 1);
+				childElite.BaseArchetypeId = 101;
+				EliteWavesPoolEntry vanillaElite = Entry(12, 0, 1);
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { childElite, vanillaElite };
+				// 只有原版普通僵尸槽位（键 0）时：子精英绝不可入选
+				EliteWavesWavePlan onlyVanilla = EliteWavesSystem1.PlanWave(new List<EliteWavesPoolEntry> { childElite }, new int[] { 0, 0, 0 }, 99, false, Seq(0.0));
+				// 混合槽位：普通槽键 0 两只，自定义 new.snow_pea 槽键 -101 两只
+				EliteWavesWavePlan mixed = EliteWavesSystem1.PlanWave(pool, new int[] { 0, -101, 0, -101 }, 99, false, Seq(0.0, 0.5, 0.0, 0.5));
+				bool separated = mixed.Pending.ContainsKey(0) && mixed.Pending.ContainsKey(-101)
+					&& mixed.Pending[0].Count == 2 && mixed.Pending[-101].Count == 2;
+				EliteWavesPoolEntry takenVanilla, takenCustom;
+				bool tv = EliteWavesSystem1.TryTakeForRow(mixed.Pending, 0, 0, new int[5], out takenVanilla);
+				bool tc = EliteWavesSystem1.TryTakeForRow(mixed.Pending, -101, 0, new int[5], out takenCustom);
+				return onlyVanilla.Selected.Count == 0 && onlyVanilla.Spent == 0 && separated && tv && tc
+					&& takenVanilla.ArchetypeId == 12 && takenCustom.ArchetypeId == 11;
+			});
+			Test("system2 matches elites by custom root archetype identity, not just body ZombieType", delegate
+			{
+				EliteWavesPoolEntry childElite = Entry(11, 0, 1);
+				childElite.BaseArchetypeId = 101;
+				EliteWavesPoolEntry vanillaElite = Entry(12, 0, 1);
+				List<EliteWavesPoolEntry> pool = new List<EliteWavesPoolEntry> { childElite, vanillaElite };
+				EliteWavesPoolEntry onVanilla, onCustom;
+				bool hitVanilla = EliteWavesSystem2.TryPickForType(pool, 0, 1, Seq(0.0), out onVanilla, 0);
+				bool hitCustom = EliteWavesSystem2.TryPickForType(pool, 0, 1, Seq(0.0), out onCustom, 101);
+				bool vanillaToCustomOnly = EliteWavesSystem2.CandidatesForBase(pool, 0, 0).TrueForAll(e => e.BaseArchetypeId == 0)
+					&& EliteWavesSystem2.CandidatesForBase(pool, 0, 101).TrueForAll(e => e.BaseArchetypeId == 101);
+				return hitVanilla && onVanilla.ArchetypeId == 12 && hitCustom && onCustom.ArchetypeId == 11 && vanillaToCustomOnly;
+			});
 			EliteWavesLog.Info("算法自检结果: " + (sFailed == 0 ? "PASS" : "FAIL") + " (" + sPassed + " passed, " + sFailed + " failed)");
 		}
 

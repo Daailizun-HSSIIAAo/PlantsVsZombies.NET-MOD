@@ -13,6 +13,9 @@ namespace EliteWaves
 		public string Id;
 		public int ArchetypeId;
 		public int BaseZombieType;
+		/// <summary>自定义根基础原型数字 Id（仅当该精英沿 ParentArchetypeId 挂在某个自定义原型下时 &gt;0；纯原版底模精英为 0）。
+		/// 用于区分“挂在 new.snow_pea 下的精英（底模普通僵尸）”与“普通僵尸自身的精英”，防止按底模 base=0 互相串槽转化。</summary>
+		public int BaseArchetypeId;
 		/// <summary>原型自身注册的原始精英点数（未乘关卡倍率）。</summary>
 		public int BaseElitePoints;
 		/// <summary>精英原型自身花费的点数（原版 1/2/4 点制，不乘任何关卡倍率；关卡倍率作用于系统1的精英点数预算）。</summary>
@@ -269,6 +272,7 @@ namespace EliteWaves
 				e.Id = def.Id;
 				e.ArchetypeId = archetypeId;
 				e.BaseZombieType = ModContentRegistry.GetZombieEffectiveBaseType(archetypeId);
+				e.BaseArchetypeId = GetEliteBaseArchetypeId(archetypeId);
 				e.BaseElitePoints = def.ElitePoints;
 				// 花费保持原型原始点数；关卡僵尸点数/精英点数倍率仅放大“精英点数预算”，不抬高单个精英的价格。
 				e.ElitePoints = def.ElitePoints;
@@ -276,6 +280,28 @@ namespace EliteWaves
 				pool.Add(e);
 			}
 			return pool;
+		}
+
+		/// <summary>沿 ParentArchetypeId 走到最顶层自定义原型数字 Id；无父级或自身就是根时返回自身（输入 &lt;=0 返回 0）。</summary>
+		public static int GetRootCustomArchetypeId(int archetypeId)
+		{
+			if (archetypeId <= 0) return 0;
+			int cur = archetypeId;
+			for (int i = 0; i < 32; i++)
+			{
+				int p = ModContentRegistry.GetZombieParentArchetypeId(cur);
+				if (p < 0) return cur;
+				cur = p;
+			}
+			return cur;
+		}
+
+		/// <summary>精英对应的“父基础原型”：无自定义父原型时返回 0（表示从原版 ZombieType 槽位转化）；有自定义父原型时返回其父链根自定义原型 Id。</summary>
+		public static int GetEliteBaseArchetypeId(int eliteArchetypeId)
+		{
+			if (eliteArchetypeId <= 0) return 0;
+			if (ModContentRegistry.GetZombieParentArchetypeId(eliteArchetypeId) < 0) return 0;
+			return GetRootCustomArchetypeId(eliteArchetypeId);
 		}
 
 		public static bool IsIZombieMode(int theGameMode)

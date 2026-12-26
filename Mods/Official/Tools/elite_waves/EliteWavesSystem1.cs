@@ -26,6 +26,14 @@ namespace EliteWaves
 		/// 系统1不按精英点数反比加权（那是系统2规则），但仍按 ElitePoints 扣精英预算。
 		/// 普通模式只从剩余预算可负担的合格候选中加权抽取；无限制模式从全部合格候选加权抽取，抽到超预算者即超支并停止。
 		/// </summary>
+		/// <summary>槽位/队列键：无自定义父原型的精英（及原版槽位）用原版 ZombieType（>=0）；挂在自定义基础原型下的精英与自定义槽位用 -BaseArchetypeId 区分，避免共用普通僵尸底模 base 时串槽。</summary>
+		public static int EntrySlotKey(EliteWavesPoolEntry theEntry)
+		{
+			if (theEntry == null) return 0;
+			return theEntry.BaseArchetypeId > 0 ? -theEntry.BaseArchetypeId : theEntry.BaseZombieType;
+		}
+
+		/// <summary>thePlan 元素为槽位键（原版 ZombieType >=0，或自定义基础原型的 -archetypeId）。</summary>
 		public static EliteWavesWavePlan PlanWave(List<EliteWavesPoolEntry> thePool, int[] thePlan, int theBudget, bool theUnlimited, Func<double> nextUnit)
 		{
 			EliteWavesWavePlan result = new EliteWavesWavePlan();
@@ -52,9 +60,10 @@ namespace EliteWaves
 				{
 					EliteWavesPoolEntry e = thePool[i];
 					if (e == null || e.Weight <= 0) continue;
+					int slotKey = EntrySlotKey(e);
 					int total, selected;
-					countByBase.TryGetValue(e.BaseZombieType, out total);
-					selectedByBase.TryGetValue(e.BaseZombieType, out selected);
+					countByBase.TryGetValue(slotKey, out total);
+					selectedByBase.TryGetValue(slotKey, out selected);
 					if (total <= 0 || selected >= total) continue;
 					if (!theUnlimited && e.ElitePoints > remaining) continue;
 					totalWeight += e.Weight;
@@ -69,9 +78,10 @@ namespace EliteWaves
 				{
 					EliteWavesPoolEntry e = thePool[i];
 					if (e == null || e.Weight <= 0) continue;
+					int slotKey = EntrySlotKey(e);
 					int total, selected;
-					countByBase.TryGetValue(e.BaseZombieType, out total);
-					selectedByBase.TryGetValue(e.BaseZombieType, out selected);
+					countByBase.TryGetValue(slotKey, out total);
+					selectedByBase.TryGetValue(slotKey, out selected);
 					if (total <= 0 || selected >= total) continue;
 					if (!theUnlimited && e.ElitePoints > remaining) continue;
 					fallback = e;
@@ -80,20 +90,20 @@ namespace EliteWaves
 				}
 				if (chosen == null) chosen = fallback;
 				if (chosen == null) break;
-				int baseCount, already;
-				countByBase.TryGetValue(chosen.BaseZombieType, out baseCount);
-				selectedByBase.TryGetValue(chosen.BaseZombieType, out already);
+				int chosenKey = EntrySlotKey(chosen);
+				int already;
+				selectedByBase.TryGetValue(chosenKey, out already);
 				if (chosen.ElitePoints <= remaining)
 				{
 					remaining -= chosen.ElitePoints;
 					spent += chosen.ElitePoints;
-					selectedByBase[chosen.BaseZombieType] = already + 1;
+					selectedByBase[chosenKey] = already + 1;
 					Enqueue(result, chosen);
 					continue;
 				}
 				// 仅无限制模式可能选到超预算者：记录超支，不扣 remaining，立即停止。
 				spent += chosen.ElitePoints;
-				selectedByBase[chosen.BaseZombieType] = already + 1;
+				selectedByBase[chosenKey] = already + 1;
 				Enqueue(result, chosen);
 				result.Overdraw = true;
 				break;
@@ -107,10 +117,11 @@ namespace EliteWaves
 		private static void Enqueue(EliteWavesWavePlan theResult, EliteWavesPoolEntry theEntry)
 		{
 			Queue<EliteWavesPoolEntry> q;
-			if (!theResult.Pending.TryGetValue(theEntry.BaseZombieType, out q))
+			int key = EntrySlotKey(theEntry);
+			if (!theResult.Pending.TryGetValue(key, out q))
 			{
 				q = new Queue<EliteWavesPoolEntry>();
-				theResult.Pending[theEntry.BaseZombieType] = q;
+				theResult.Pending[key] = q;
 			}
 			q.Enqueue(theEntry);
 			theResult.Selected.Add(theEntry);

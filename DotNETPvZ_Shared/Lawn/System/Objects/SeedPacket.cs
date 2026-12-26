@@ -257,6 +257,17 @@ namespace Lawn
 				Math.Max(1, (int)Math.Round(22f * costUy * sy)));
 		}
 
+		/// <summary>
+		/// 冷却暗化遮罩传给 FillRect 的逻辑矩形（未乘 g.mScaleX/Y）。Graphics.FillRect 内部调用 DrawImage，
+		/// 会在 PrepareRectsForClipping 中再乘一次 mScaleX/mScaleY，故调用方严禁预先乘 uiScale，否则遮罩按 scale² 缩小。
+		/// </summary>
+		internal static TRect ComputeCooldownLogicalRect(float x, float y, float thePercentDark)
+		{
+			float p = Math.Max(0f, Math.Min(1f, thePercentDark));
+			int h = TodCommon.FloatRoundToInt((float)Constants.SMALL_SEEDPACKET_HEIGHT * p) + 2;
+			return new TRect((int)x, (int)y, Constants.SMALL_SEEDPACKET_WIDTH, h);
+		}
+
 		public static void DrawSmallSeedPacket(Graphics g, float x, float y, SeedType theSeedType, SeedType theImitaterType, float thePercentDark, int theGrayness, bool theDrawCost, bool theUseCurrentCost, bool theDrawBackground, bool theDrawCostBackground, int theFormIndex = 0)
 		{
 			float uiScaleX = g.mScaleX > 0f ? g.mScaleX : 1f;
@@ -325,9 +336,8 @@ namespace Lawn
 					if (theSeedType == SeedType.SEED_IMITATER)
 					{
 						g.SetColor(new SexyColor(0, 255, 0, 128));
-						g.FillRect((int)x, (int)y,
-							Math.Max(1, (int)Math.Round(Constants.SMALL_SEEDPACKET_WIDTH * uiScaleX)),
-							Math.Max(1, (int)Math.Round(Constants.SMALL_SEEDPACKET_HEIGHT * uiScaleY)));
+						// FillRect 内部走 DrawImage，宽高会自动乘 g.mScaleX/Y；传未缩放的逻辑尺寸，避免二次缩放。
+						g.FillRect((int)x, (int)y, Constants.SMALL_SEEDPACKET_WIDTH, Constants.SMALL_SEEDPACKET_HEIGHT);
 					}
 				}
 			}
@@ -358,10 +368,12 @@ namespace Lawn
 			}
 			if (thePercentDark > 0f)
 			{
-				int theHeight = TodCommon.FloatRoundToInt((float)Constants.SMALL_SEEDPACKET_HEIGHT * thePercentDark * uiScaleY) + 2;
+				// 冷却暗化遮罩：FillRect -> DrawImage 会在 PrepareRectsForClipping 中把宽高乘一次 g.mScaleX/Y，
+				// 而坐标 x/y（mScaleOrigX/Y=0 时）不乘缩放。因此这里必须传未缩放的逻辑宽高，由 Graphics 统一缩放一次，
+				// 与卡面 DrawImageCel / 自定义皮肤的 destW/destH 完全重合。
+				TRect cd = ComputeCooldownLogicalRect(x, y, thePercentDark);
 				g.SetColor(new SexyColor(0, 0, 0, 150));
-				g.FillRect((int)x, (int)y,
-					Math.Max(1, (int)Math.Round(Constants.SMALL_SEEDPACKET_WIDTH * uiScaleX)), theHeight);
+				g.FillRect(cd.mX, cd.mY, cd.mWidth, cd.mHeight);
 			}
 			if (theDrawCost)
 			{

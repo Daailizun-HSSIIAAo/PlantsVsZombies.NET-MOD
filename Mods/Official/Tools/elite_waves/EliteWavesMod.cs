@@ -215,8 +215,9 @@ namespace EliteWaves
 			RefreshPoolDynamicPoints();
 			int denominator = GetEliteChanceDenominator();
 			EliteWavesPoolEntry chosen;
+			// 预告回调只传原版 ZombieType：仅匹配无自定义父原型的精英，避免植物头精英等子精英替换到原版预览僵尸身上。
 			if (!EliteWavesSystem2.TryPickForType(sPool, theZombieType, denominator, NextUnit, out chosen,
-				delegate(EliteWavesPoolEntry e) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(theBoard, e.ArchetypeId, theGridY); }) || chosen == null) return 0;
+				delegate(EliteWavesPoolEntry e) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(theBoard, e.ArchetypeId, theGridY); }, 0) || chosen == null) return 0;
 			EliteWavesLog.Info("[选卡预告 系统2] base=" + ((ZombieType)theZombieType) + " grid=" + theGridX + "," + theGridY + " -> " + chosen.Id + "(" + chosen.ElitePoints + "点, chance=1/" + denominator + ")");
 			return chosen.ArchetypeId;
 		}
@@ -292,7 +293,8 @@ namespace EliteWaves
 				sEliteBudgetCarry = 0.0;
 			}
 			// 已被自定义波次预算选怪确定为具体 MOD 原型的槽位不参与原版精英再转化，避免浪费系统1精英预算/队列。
-			int[] plan = ModWaveApi.GetWaveVanillaZombiePlan(sBoard, wave);
+			// 自定义基础原型槽位用 -根原型数字Id 作为独立槽位键，只接受其自身子精英升级；原版槽位仍用 ZombieType。
+			int[] plan = GetWaveUpgradeSlotKeys(sBoard, wave);
 			bool unlimited = GetUnlimited();
 			RefreshPoolDynamicPoints();
 			EliteWavesWavePlan result = EliteWavesSystem1.PlanWave(sPool, plan, budget, unlimited, NextUnit);
@@ -344,11 +346,12 @@ namespace EliteWaves
 				RunPostSpawnHooks(e, 2, initialArchetypeId, finalId, ok);
 				return;
 			}
-			// 系统1：ZombieAdded 内同帧转化，按实际出怪类型匹配队首并贪心填入最低行
+			// 系统1：ZombieAdded 内同帧转化，按实际出怪的槽位身份（原版类型或自定义根原型）匹配队首并贪心填入最低行
 			if (sCurrentPlan == null) { RunPostSpawnHooks(e, 1, initialArchetypeId, 0, false); return; }
 			RefreshPoolDynamicPoints();
 			EliteWavesPoolEntry entry;
-			if (!EliteWavesSystem1.TryTakeForRow(sCurrentPlan.Pending, e.ZombieType, e.Row, sRowPoints, out entry,
+			int slotKey = SlotKeyOfZombie(initialArchetypeId, e.ZombieType);
+			if (!EliteWavesSystem1.TryTakeForRow(sCurrentPlan.Pending, slotKey, e.Row, sRowPoints, out entry,
 				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); }))
 			{
 				// 未排到精英转化的普通波次僵尸：仍触发系统1后处理钩子（若外部配置抽取，消耗当前波剩余预算）。
@@ -370,6 +373,36 @@ namespace EliteWaves
 			}
 			RunPostSpawnHooks(e, 1, initialArchetypeId, converted ? entry.ArchetypeId : 0, converted);
 			SaveStateToBoard();
+		}
+
+		/// <summary>该僵尸在系统1队列中对应的槽位键：自定义原型僵尸按其根自定义原型 Id 取负数键，原版僵尸按 ZombieType。</summary>
+		private static int SlotKeyOfZombie(int theInitialArchetypeId, int theZombieType)
+		{
+			if (theInitialArchetypeId <= 0) return theZombieType;
+			return -EliteWavesConfig.GetRootCustomArchetypeId(theInitialArchetypeId);
+		}
+
+		/// <summary>生成与 GetWaveVanillaZombiePlan 同语义但保留自定义基础原型身份的槽位键数组。</summary>
+		private static int[] GetWaveUpgradeSlotKeys(object theBoard, int theWaveIndex)
+		{
+			int[] zPlan = ModWaveApi.GetWaveZombiePlan(theBoard, theWaveIndex);
+			int[] aPlan = ModWaveApi.GetWaveArchetypePlan(theBoard, theWaveIndex);
+			List<int> keys = new List<int>();
+			for (int i = 0; i < zPlan.Length; i++)
+			{
+				int archId = i < aPlan.Length ? aPlan[i] : 0;
+				if (archId > 0)
+				{
+					ModZombieArchetypeDefinition cd = ModContentRegistry.GetZombieArchetype(archId);
+					if (cd != null && (cd.ElitePoints > 0 || ModContentRegistry.GetZombieParentArchetypeId(archId) >= 0)) continue;
+					keys.Add(-EliteWavesConfig.GetRootCustomArchetypeId(archId));
+				}
+				else
+				{
+					keys.Add(zPlan[i]);
+				}
+			}
+			return keys.ToArray();
 		}
 
 		/// <summary>每次使用前把精英池的点数刷新为动态点数（原型 ElitePointsProvider 实时生效），避免建池快照过期。</summary>
@@ -423,8 +456,10 @@ namespace EliteWaves
 			RefreshPoolDynamicPoints();
 			int denominator = GetEliteChanceDenominator();
 			EliteWavesPoolEntry chosen;
+			int zombieArchetypeId = ModContentRegistry.GetArchetypeIdOfZombie(e.Zombie);
+			int baseArchetypeId = zombieArchetypeId > 0 ? EliteWavesConfig.GetRootCustomArchetypeId(zombieArchetypeId) : 0;
 			if (!EliteWavesSystem2.TryPickForType(sPool, e.ZombieType, denominator, NextUnit, out chosen,
-				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); })) return false;
+				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); }, baseArchetypeId)) return false;
 			bool ok = ModContentRegistry.TransformZombie(e.Zombie, chosen.ArchetypeId, true, false);
 			if (ok)
 			{
@@ -543,7 +578,6 @@ namespace EliteWaves
 				{
 					foreach (JToken groupToken in pending)
 					{
-						int baseType = (int)(groupToken["base"] ?? 0);
 						JArray items = groupToken["items"] as JArray;
 						if (items == null) continue;
 						Queue<EliteWavesPoolEntry> queue = new Queue<EliteWavesPoolEntry>();
@@ -559,10 +593,22 @@ namespace EliteWaves
 								continue;
 							}
 							EliteWavesPoolEntry entry = new EliteWavesPoolEntry();
-							entry.Id = def.Id; entry.ArchetypeId = archetypeId; entry.BaseZombieType = ModContentRegistry.GetZombieEffectiveBaseType(archetypeId); entry.ElitePoints = def.ElitePoints;
+							entry.Id = def.Id; entry.ArchetypeId = archetypeId; entry.BaseZombieType = ModContentRegistry.GetZombieEffectiveBaseType(archetypeId);
+							entry.BaseArchetypeId = EliteWavesConfig.GetEliteBaseArchetypeId(archetypeId);
+							entry.ElitePoints = def.ElitePoints; entry.BaseElitePoints = def.ElitePoints; entry.Weight = def.ZombieWeight;
 							queue.Enqueue(entry); plan.Selected.Add(entry); restoredCount++;
 						}
-						if (queue.Count > 0) plan.Pending[baseType] = queue;
+						// 按条目当前真实的槽位键重新归组（兼容修复前旧存档中挂错队列的条目），避免把子精英排到原版槽位键下。
+						if (queue.Count > 0)
+						{
+							foreach (EliteWavesPoolEntry entry in queue)
+							{
+								int sk = EliteWavesSystem1.EntrySlotKey(entry);
+								Queue<EliteWavesPoolEntry> target;
+								if (!plan.Pending.TryGetValue(sk, out target)) { target = new Queue<EliteWavesPoolEntry>(); plan.Pending[sk] = target; }
+								target.Enqueue(entry);
+							}
+						}
 					}
 				}
 				plan.PoolPointsBudget = root["poolBudget"] != null ? (int)root["poolBudget"] : 0;
