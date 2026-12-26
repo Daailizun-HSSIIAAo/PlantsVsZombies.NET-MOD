@@ -119,7 +119,8 @@ ModAwardRegistry.Submit(new ModAwardSpec
 ```
 
 释放法术按钮的视觉改由 `ModWorldRenderOrderApi.Register(..., ModWorldRenderLayer.BeforePlants, ...)`
-绘制，位于植物/僵尸之前；点击控件保持透明命中区，尺寸 `88x34`、贴近右下角 `(sw - 94, sh - 44)`。
+绘制，位于植物/僵尸之前；点击控件保持透明命中区，固定尺寸 `104x34`、贴近右下角 `(sw - 110, sh - 40)`
+（距右约 6px、距下约 6px），不随钱袋显隐移动；仅在游戏内且未打开法术书/未进入选点/无原生 UI 遮挡时显示。
 
 ## 5. 自检
 

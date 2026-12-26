@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using Sexy;
 using Sexy.TodLib;
 
@@ -95,6 +96,22 @@ namespace Lawn
 		
 		public override void Dispose()
 		{
+			// 加载进度条上生成的幼苗与僵尸头重动画属于标题画面，且以非 attachment 方式登记在
+			// EffectSystem 中。标题画面卸载时必须一并销毁，否则 Board 会把它们当作普通重动画
+			// 持续绘制在关卡里（表现为地面上始终存在的白色小花）。
+			if (this.mApp != null && this.mApp.mEffectSystem != null && this.mApp.mEffectSystem.mReanimationHolder != null)
+			{
+				List<Reanimation> reanimations = this.mApp.mEffectSystem.mReanimationHolder.mReanimations;
+				for (int i = reanimations.Count - 1; i >= 0; i--)
+				{
+					Reanimation reanim = reanimations[i];
+					if (reanim != null && (reanim.mReanimationType == ReanimationType.REANIM_LOADBAR_SPROUT
+						|| reanim.mReanimationType == ReanimationType.REANIM_LOADBAR_ZOMBIEHEAD))
+					{
+						reanim.ReanimationDie();
+					}
+				}
+			}
 			if (Main.LOW_MEMORY_DEVICE)
 			{
 				this.mApp.mResourceManager.DeleteResources("Init");

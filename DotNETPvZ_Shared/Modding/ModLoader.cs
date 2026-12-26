@@ -920,6 +920,8 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "状态定义", delegate { ModStatusRegistry.UnregisterStatusesByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "生成回调", delegate { ModSpawnApi.RemoveHandlersByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "图鉴", delegate { ModAlmanacRegistry.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "奖励注册/提交", delegate { ModAwardRegistry.ClearByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "解锁规则", delegate { ModAwardUnlockApi.ClearByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "存档内存", delegate { ModSavePersistence.PurgeOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "服务", delegate { ModServiceRegistry.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "清理回调", delegate { ModCleanupRegistry.RunOwnerCleanup(theOwnerId, theLog); });

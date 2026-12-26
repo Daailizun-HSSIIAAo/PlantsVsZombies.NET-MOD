@@ -800,7 +800,10 @@ namespace Lawn.Modding
 				? (GameMode)((int)GameMode.GAMEMODE_QUICKPLAY_1 + Math.Max(1, Math.Min(50, def.AdventureTemplateLevel)) - 1)
 				: (GameMode)def.TemplateGameMode;
 			if (def.BlankTemplate) launchMode = GameMode.GAMEMODE_MOD_BLANK_TEMPLATE;
-			app.PreNewGame(launchMode, true);
+			// 自定义关卡复用原版 QuickPlay 模板模式，但该模式的存档属于完全无关的原版关卡：
+			// 若允许 TryLoadGame，会弹出「继续之前保存的游戏?」，并恢复旧关卡的植物/小推车/传送带，
+			// 与随后注入的自定义地图地形错位。自定义关卡每次都必须从干净的新局开始。
+			app.PreNewGame(launchMode, false);
 			return true;
 		}
 

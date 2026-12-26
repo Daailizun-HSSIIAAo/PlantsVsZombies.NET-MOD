@@ -1240,6 +1240,64 @@ namespace Lawn.Modding
 			return sForms.TryGetValue(theSeedType, out forms) && forms != null ? (ModPlantFormDefinition[])forms.Clone() : new ModPlantFormDefinition[0];
 		}
 
+		/// <summary>指定形态当前是否可用（未绑定解锁规则的形态默认可用；绑定后按解锁规则判定）。</summary>
+		public static bool IsPlantFormAvailable(int theSeedType, int theFormIndex)
+		{
+			return ModAwardUnlockApi.IsPlantFormUnlocked(theSeedType, theFormIndex, Sexy.GlobalStaticVars.gLawnApp);
+		}
+
+		/// <summary>从 theStart 起环形查找首个可用形态索引；无可用时回退到合法的 theStart（越界为 0）。</summary>
+		private static int FirstAvailableFormIndex(int theSeedType, ModPlantFormDefinition[] theForms, int theStart = 0)
+		{
+			if (theForms == null || theForms.Length == 0) return 0;
+			int start = (theStart >= 0 && theStart < theForms.Length) ? theStart : 0;
+			for (int i = 0; i < theForms.Length; i++)
+			{
+				int idx = (start + i) % theForms.Length;
+				if (theForms[idx] != null && IsPlantFormAvailable(theSeedType, idx)) return idx;
+			}
+			return start;
+		}
+
+		/// <summary>按给定顺序过滤出合法且当前可用的形态索引。</summary>
+		private static List<int> FilterAvailableFormIndices(int theSeedType, int[] theCandidates, ModPlantFormDefinition[] theForms)
+		{
+			List<int> list = new List<int>();
+			if (theCandidates == null) return list;
+			for (int i = 0; i < theCandidates.Length; i++)
+			{
+				int idx = theCandidates[i];
+				if (theForms == null || idx < 0 || idx >= theForms.Length || theForms[idx] == null) continue;
+				if (!IsPlantFormAvailable(theSeedType, idx)) continue;
+				if (!list.Contains(idx)) list.Add(idx);
+			}
+			return list;
+		}
+
+		private static bool HasMultipleAvailableForms(int theSeedType, ModPlantFormDefinition[] theForms)
+		{
+			if (theForms == null || theForms.Length <= 1) return false;
+			int available = 0;
+			for (int i = 0; i < theForms.Length; i++)
+			{
+				if (theForms[i] != null && IsPlantFormAvailable(theSeedType, i) && ++available > 1) return true;
+			}
+			return false;
+		}
+
+		internal static int GetNextAvailableFormIndex(int theSeedType, int theCurrentFormIndex)
+		{
+			ModPlantFormDefinition[] forms;
+			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length == 0) return theCurrentFormIndex;
+			int cur = (theCurrentFormIndex >= 0 && theCurrentFormIndex < forms.Length) ? theCurrentFormIndex : 0;
+			for (int step = 1; step <= forms.Length; step++)
+			{
+				int idx = (cur + step) % forms.Length;
+				if (forms[idx] != null && IsPlantFormAvailable(theSeedType, idx)) return idx;
+			}
+			return cur;
+		}
+
 		// ================= P1-11：形态查询与直接设置 =================
 
 		public static int GetFormCount(object thePlant) { Plant p = thePlant as Plant; return p != null ? GetFormCount((int)p.mSeedType) : 0; }
@@ -1286,6 +1344,7 @@ namespace Lawn.Modding
 			ModPlantFormDefinition oldForm = forms[oldIndex];
 			ModPlantFormDefinition target = forms[theIndex];
 			if (target == null) return false;
+			if (!IsPlantFormAvailable((int)p.mSeedType, theIndex)) return false;
 			if (paySun && target.SwitchSunCost > 0)
 			{
 				if (!p.mBoard.TakeSunMoney(target.SwitchSunCost)) return false;
@@ -1593,12 +1652,18 @@ namespace Lawn.Modding
 			if (!IsPlantFormsEnabled((int)thePlant.mSeedType)) return;
 			ModPlantFormDefinition[] forms;
 			if (!sForms.TryGetValue((int)thePlant.mSeedType, out forms) || forms == null || forms.Length == 0) return;
-			// 选卡带入形态：仅在植物首次初始化时消费一次 EntryForm；默认 0，越界/未选择回退首形态。
+			// 选卡带入形态：仅在植物首次初始化时消费一次 EntryForm；默认 0，越界/未选择/未解锁回退首个可用形态。
 			int initialForm = 0;
 			if (thePlant.mModEntryFormIndex >= 0 && thePlant.mModEntryFormIndex < forms.Length) initialForm = thePlant.mModEntryFormIndex;
+			if (!IsPlantFormAvailable((int)thePlant.mSeedType, initialForm)) initialForm = FirstAvailableFormIndex((int)thePlant.mSeedType, forms, 0);
 			thePlant.mModEntryFormIndex = -1;
 			ModPlantFormDefinition form = forms[initialForm];
-			if (form == null) { form = forms[0]; initialForm = 0; }
+			if (form == null)
+			{
+				int fallback = FirstAvailableFormIndex((int)thePlant.mSeedType, forms, 0);
+				if (fallback >= 0 && fallback < forms.Length && forms[fallback] != null) { initialForm = fallback; form = forms[fallback]; }
+				else { form = forms[0]; initialForm = 0; }
+			}
 			thePlant.mModFormIndex = initialForm;
 			thePlant.mModFormSwitchCooldown = 0;
 			thePlant.mModFormSunCounter = form.SunProduction > 0 ? TodCommon.RandRangeInt(Math.Min(300, Math.Max(1, form.SunInterval / 2)), Math.Max(1, form.SunInterval / 2)) : 0;
@@ -1665,7 +1730,7 @@ internal static bool TickPlant(Plant thePlant)
 			if (p == null || sForms.Count == 0) return false;
 			if (!IsPlantFormsEnabled((int)p.mSeedType)) return false;
 			ModPlantFormDefinition[] forms;
-			return sForms.TryGetValue((int)p.mSeedType, out forms) && forms != null && forms.Length > 1;
+			return sForms.TryGetValue((int)p.mSeedType, out forms) && HasMultipleAvailableForms((int)p.mSeedType, forms);
 		}
 
 		/// <summary>指定 SeedType 是否注册了多个可选形态（选卡长按按 Seed 查询，无需植物实例）。</summary>
@@ -1673,25 +1738,33 @@ internal static bool TickPlant(Plant thePlant)
 		{
 			if (sForms.Count == 0 || !IsPlantFormsEnabled(theSeedType)) return false;
 			ModPlantFormDefinition[] forms;
-			return sForms.TryGetValue(theSeedType, out forms) && forms != null && forms.Length > 1;
+			return sForms.TryGetValue(theSeedType, out forms) && HasMultipleAvailableForms(theSeedType, forms);
 		}
 
 		/// <summary>选卡阶段循环切换要带入的形态索引；不修改 ChosenSeed/SeedPacket，仅返回下一个合法索引。</summary>
 		public static int CycleLoadoutEntryForm(int theSeedType, int theCurrentFormIndex)
 		{
 			ModPlantFormDefinition[] forms;
-			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length <= 1) return 0;
-			int cur = theCurrentFormIndex;
-			if (cur < 0 || cur >= forms.Length) cur = 0;
+			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length == 0) return 0;
+			int cur = (theCurrentFormIndex >= 0 && theCurrentFormIndex < forms.Length) ? theCurrentFormIndex : 0;
 			ModPlantFormPoolDefinition pool;
 			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
 			if (pool != null && pool.LoadoutForms != null && pool.LoadoutForms.Length > 0)
 			{
-				int pos = Array.IndexOf(pool.LoadoutForms, cur);
-				return pool.LoadoutForms[(pos + 1) % pool.LoadoutForms.Length];
+				List<int> loadout = FilterAvailableFormIndices(theSeedType, pool.LoadoutForms, forms);
+				if (loadout.Count > 0)
+				{
+					int pos = loadout.IndexOf(cur);
+					return loadout[(pos + 1) % loadout.Count];
+				}
 			}
-			// 未配置 FormPool 的旧行为：Loadout 阶段按整个形态数组顺序循环，不检查冷却/阳光。
-			return (cur + 1) % forms.Length;
+			// 未配置 FormPool（或池内形态全部未解锁）时：沿整个形态数组顺序循环，只切到当前可用形态。
+			for (int step = 1; step <= forms.Length; step++)
+			{
+				int idx = (cur + step) % forms.Length;
+				if (forms[idx] != null && IsPlantFormAvailable(theSeedType, idx)) return idx;
+			}
+			return cur;
 		}
 
 		private static bool PoolContains(int[] theList, int theValue)
@@ -1709,43 +1782,64 @@ internal static bool TickPlant(Plant thePlant)
 			int cur = (theConfiguredFormIndex >= 0 && theConfiguredFormIndex < forms.Length) ? theConfiguredFormIndex : 0;
 			ModPlantFormPoolDefinition pool;
 			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
-			if (pool == null || pool.SeedBankChildren == null || pool.SeedBankChildren.Count == 0) return cur;
-			int[] kids;
-			if (pool.SeedBankChildren.TryGetValue(cur, out kids) && kids != null && kids.Length > 0)
+			if (pool != null && pool.SeedBankChildren != null && pool.SeedBankChildren.Count > 0)
 			{
-				if (kids[0] >= 0 && kids[0] < forms.Length) return kids[0];
+				int[] kids;
+				if (pool.SeedBankChildren.TryGetValue(cur, out kids) && kids != null && kids.Length > 0)
+				{
+					for (int i = 0; i < kids.Length; i++)
+					{
+						int idx = kids[i];
+						if (idx >= 0 && idx < forms.Length && forms[idx] != null && IsPlantFormAvailable(theSeedType, idx)) return idx;
+					}
+					return FirstAvailableFormIndex(theSeedType, forms, cur);
+				}
 			}
-			return cur;
+			return IsPlantFormAvailable(theSeedType, cur) ? cur : FirstAvailableFormIndex(theSeedType, forms, cur);
 		}
 
 		/// <summary>关卡内卡槽长按循环池：配置 SeedBankChildren 后，只在当前主形态对应的次形态列表中循环；未配置保持旧版整个形态数组循环。</summary>
 		public static int CycleSeedBankEntryForm(int theSeedType, int theCurrentConfiguredIndex)
 		{
 			ModPlantFormDefinition[] forms;
-			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length <= 1) return theCurrentConfiguredIndex;
-			int cur = theCurrentConfiguredIndex;
-			if (cur < 0 || cur >= forms.Length) cur = 0;
+			if (!IsPlantFormsEnabled(theSeedType) || !sForms.TryGetValue(theSeedType, out forms) || forms == null || forms.Length == 0) return theCurrentConfiguredIndex;
+			int cur = (theCurrentConfiguredIndex >= 0 && theCurrentConfiguredIndex < forms.Length) ? theCurrentConfiguredIndex : 0;
 			ModPlantFormPoolDefinition pool;
 			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
 			if (pool == null || pool.SeedBankChildren == null || pool.SeedBankChildren.Count == 0)
 			{
-				return (cur + 1) % forms.Length;
+				for (int step = 1; step <= forms.Length; step++)
+				{
+					int idx = (cur + step) % forms.Length;
+					if (forms[idx] != null && IsPlantFormAvailable(theSeedType, idx)) return idx;
+				}
+				return cur;
 			}
 			int[] kids;
 			if (pool.SeedBankChildren.TryGetValue(cur, out kids) && kids != null && kids.Length > 0)
 			{
-				// 配置值还是主形态时，卡槽实际显示/将种下 kids[0]；首次长按切到下一个次形态。
-				if (kids.Length <= 1) return kids[0];
-				return kids[1];
+				// 配置值还是主形态时，卡槽实际显示/将种下首个可用次形态；首次长按切到下一个可用次形态。
+				List<int> availableKids = FilterAvailableFormIndices(theSeedType, kids, forms);
+				if (availableKids.Count == 0) return FirstAvailableFormIndex(theSeedType, forms, cur);
+				if (availableKids.Count == 1) return availableKids[0];
+				return availableKids[1];
 			}
 			foreach (KeyValuePair<int, int[]> kv in pool.SeedBankChildren)
 			{
 				int[] list = kv.Value;
 				if (list == null || list.Length == 0) continue;
-				int pos = Array.IndexOf(list, cur);
-				if (pos >= 0) return list[(pos + 1) % list.Length];
+				if (Array.IndexOf(list, cur) < 0) continue;
+				List<int> availableList = FilterAvailableFormIndices(theSeedType, list, forms);
+				if (availableList.Count == 0)
+				{
+					// 当前次形态列表内没有可用形态：退回首个可用形态（避免锁死在未解锁形态）。
+					return FirstAvailableFormIndex(theSeedType, forms, cur);
+				}
+				int pos = availableList.IndexOf(cur);
+				if (pos >= 0) return availableList[(pos + 1) % availableList.Count];
+				return availableList[0];
 			}
-			return cur;
+			return IsPlantFormAvailable(theSeedType, cur) ? cur : FirstAvailableFormIndex(theSeedType, forms, cur);
 		}
 
 		/// <summary>从运行期/次形态索引反查选卡 Loadout 主形态（用于生存模式重新选卡与卡槽锚点推断）。</summary>
@@ -1774,15 +1868,25 @@ internal static bool TickPlant(Plant thePlant)
 			int cur = (theCurrentFormIndex >= 0 && theCurrentFormIndex < forms.Length) ? theCurrentFormIndex : 0;
 			ModPlantFormPoolDefinition pool;
 			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
-			if (pool == null || pool.ClickGroups == null || pool.ClickGroups.Length == 0) return forms.Length > 1 ? (cur + 1) % forms.Length : cur;
+			if (pool == null || pool.ClickGroups == null || pool.ClickGroups.Length == 0) return GetNextAvailableFormIndex(theSeedType, cur);
 			for (int g = 0; g < pool.ClickGroups.Length; g++)
 			{
 				int[] group = pool.ClickGroups[g];
 				if (group == null || group.Length == 0) continue;
-				int pos = Array.IndexOf(group, cur);
-				if (pos >= 0) return group[(pos + 1) % group.Length];
+				if (Array.IndexOf(group, cur) < 0) continue;
+				List<int> availableGroup = FilterAvailableFormIndices(theSeedType, group, forms);
+				if (availableGroup.Count == 0) return FirstAvailableFormIndex(theSeedType, forms, cur);
+				int pos = availableGroup.IndexOf(cur);
+				if (pos >= 0) return availableGroup[(pos + 1) % availableGroup.Count];
+				return availableGroup[0];
 			}
 			return cur;
+		}
+
+		/// <summary>沿整个形态数组顺序查找下一个可用形态（不应用 FormPool 分支分组）。</summary>
+		public static int GetNextFormIndex(int theSeedType, int theCurrentFormIndex)
+		{
+			return GetNextAvailableFormIndex(theSeedType, theCurrentFormIndex);
 		}
 
 		/// <summary>官方长按植物切换的下一形态；沿用 ClickGroups 循环组配置语义。</summary>
@@ -1801,10 +1905,16 @@ internal static bool TickPlant(Plant thePlant)
 			lock (sLock) sFormPools.TryGetValue(theSeedType, out pool);
 			if (pool != null && pool.LoadoutForms != null && pool.LoadoutForms.Length > 0)
 			{
-				int pos = Array.IndexOf(pool.LoadoutForms, cur);
+				List<int> loadout = FilterAvailableFormIndices(theSeedType, pool.LoadoutForms, forms);
+				int pos = loadout.IndexOf(cur);
 				if (pos >= 0) return pos + 1;
 			}
-			return cur + 1;
+			int ordinal = 0;
+			for (int i = 0; i <= cur && i < forms.Length; i++)
+			{
+				if (forms[i] != null && IsPlantFormAvailable(theSeedType, i)) ordinal++;
+			}
+			return Math.Max(1, ordinal);
 		}
 
 		/// <summary>关卡内卡槽显示的形态序号：按该主形态对应次形态列表中的顺序从 1 开始，不直接使用注册索引。</summary>
@@ -1821,11 +1931,17 @@ internal static bool TickPlant(Plant thePlant)
 				{
 					int[] list = kv.Value;
 					if (list == null) continue;
-					int pos = Array.IndexOf(list, effective);
+					List<int> availableList = FilterAvailableFormIndices(theSeedType, list, forms);
+					int pos = availableList.IndexOf(effective);
 					if (pos >= 0) return pos + 1;
 				}
 			}
-			return effective + 1;
+			int ordinal = 0;
+			for (int i = 0; i <= effective && i < forms.Length; i++)
+			{
+				if (forms[i] != null && IsPlantFormAvailable(theSeedType, i)) ordinal++;
+			}
+			return Math.Max(1, ordinal);
 		}
 
 		public static string GetPlantFormName(int theSeedType, int theFormIndex)
@@ -1858,7 +1974,7 @@ internal static bool TickPlant(Plant thePlant)
 			int newIndex = GetLongPressNextFormIndex((int)thePlant.mSeedType, oldIndex);
 			if (newIndex == oldIndex) return true; // FormPool 配置当前形态不在任何循环组：消费长按但不切换
 			ModPlantFormSwitchOutcome outcome = SwitchFormCore(thePlant, newIndex, ModPlantFormSwitch.TriggerPlantLongPress, false, true, true, true);
-			if (outcome == ModPlantFormSwitchOutcome.Cooldown || outcome == ModPlantFormSwitchOutcome.InsufficientSun || outcome == ModPlantFormSwitchOutcome.Rejected)
+			if (outcome == ModPlantFormSwitchOutcome.Cooldown || outcome == ModPlantFormSwitchOutcome.InsufficientSun || outcome == ModPlantFormSwitchOutcome.Rejected || outcome == ModPlantFormSwitchOutcome.Locked)
 			{
 				if (thePlant.mApp != null) thePlant.mApp.PlaySample(Resources.SOUND_BUZZER);
 			}
@@ -1882,10 +1998,11 @@ internal static bool TickPlant(Plant thePlant)
 			int oldIndex = thePlant.mModFormIndex;
 			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
 			if (oldIndex == theNewIndex) return ModPlantFormSwitchOutcome.SameForm;
-			if (!theBypassCooldown && thePlant.mModFormSwitchCooldown > 0) return ModPlantFormSwitchOutcome.Cooldown;
 			ModPlantFormDefinition oldForm = forms[oldIndex];
 			ModPlantFormDefinition target = forms[theNewIndex];
 			if (target == null) return ModPlantFormSwitchOutcome.InvalidTargetIndex;
+			if (!IsPlantFormAvailable((int)thePlant.mSeedType, theNewIndex)) return ModPlantFormSwitchOutcome.Locked;
+			if (!theBypassCooldown && thePlant.mModFormSwitchCooldown > 0) return ModPlantFormSwitchOutcome.Cooldown;
 			if (thePaySun && target.SwitchSunCost > 0)
 			{
 				if (!thePlant.mBoard.TakeSunMoney(target.SwitchSunCost)) return ModPlantFormSwitchOutcome.InsufficientSun;

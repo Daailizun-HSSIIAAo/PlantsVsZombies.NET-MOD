@@ -736,6 +736,8 @@ namespace Lawn
 					Id = u.NamespacedId, OwnerId = u.OwnerId, Title = u.Title, Description = u.Description,
 					Category = u.Category, Priority = u.Priority, Draw = u.Draw
 				});
+				// 标记已展示：后续结算不再重复收集/触发 OnUnlocked。
+				Lawn.Modding.ModAwardUnlockApi.MarkShown(u);
 				try { if (u.OnUnlocked != null) u.OnUnlocked(this.mApp); } catch { }
 			}
 

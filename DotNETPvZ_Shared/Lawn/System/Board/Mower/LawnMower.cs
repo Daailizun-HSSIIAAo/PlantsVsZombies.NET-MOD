@@ -54,6 +54,7 @@ namespace Lawn
 			this.mAltitude = 0f;
 			this.mMowerHeight = MowerHeight.MOWER_HEIGHT_LAND;
 			this.mLastPortalX = 0;
+			this.mRollingAnimFrozen = false;
 		}
 
 		/// <summary>MOD 持久化数据存储：owner → key → value（虽不继承 GameObject，也统一支持 ModSaveApi；池化回收时清空）。</summary>
@@ -123,20 +124,43 @@ namespace Lawn
 			}
 			Lawn.Modding.ModLevelFlowContext mowerCtx = Lawn.Modding.ModLevelEventApi.RaiseLawnMowerTriggered(this.mBoard, this.mRow);
 			if (mowerCtx != null && mowerCtx.Canceled) return;
+			// Board.Update 仍会推进 EffectSystem 中的重动画，但非游玩阶段 LawnMower.Update 不推进坐标；
+			// 触发时若不在可移动阶段必须冻结滚动动画，否则会出现「实际坐标没变、画面却原地抖动」。
+			this.mRollingAnimFrozen = !this.CanMoveNow();
 			Reanimation reanimation = this.mApp.ReanimationGet(this.mReanimID);
+			if (reanimation != null)
+			{
+				reanimation.mAnimRate = this.mRollingAnimFrozen ? 0f : (this.mMowerType == LawnMowerType.LAWNMOWER_POOL ? 35f : 70f);
+			}
 			if (this.mMowerType == LawnMowerType.LAWNMOWER_POOL)
 			{
-				reanimation.mAnimRate = 35f;
 				this.mApp.PlayFoley(FoleyType.FOLEY_POOL_CLEANER);
 			}
 			else
 			{
-				reanimation.mAnimRate = 70f;
 				this.mApp.PlayFoley(FoleyType.FOLEY_LAWNMOWER);
 			}
 			this.mBoard.mWaveRowGotLawnMowered[this.mRow] = this.mBoard.mCurrentWave;
 			this.mBoard.mTriggeredLawnMowers++;
 			this.mMowerState = LawnMowerState.MOWER_TRIGGERED;
+		}
+
+		private bool CanMoveNow()
+		{
+			return this.mApp != null && this.mBoard != null && this.mBoard.mCutScene != null
+				&& (this.mApp.mGameScene == GameScenes.SCENE_PLAYING || this.mBoard.mCutScene.ShouldRunUpsellBoard());
+		}
+
+		private void SetRollingAnimFrozen(bool theFrozen)
+		{
+			if (this.mRollingAnimFrozen == theFrozen) return;
+			this.mRollingAnimFrozen = theFrozen;
+			if (this.mMowerState != LawnMowerState.MOWER_TRIGGERED) return;
+			Reanimation reanimation = this.mApp.ReanimationGet(this.mReanimID);
+			if (reanimation != null)
+			{
+				reanimation.mAnimRate = theFrozen ? 0f : (this.mMowerType == LawnMowerType.LAWNMOWER_POOL ? 35f : 70f);
+			}
 		}
 
 		
@@ -155,13 +179,16 @@ namespace Lawn
 			{
 				this.mRollingInCounter += 1;
 				this.mPosX = TodCommon.TodAnimateCurveFloat(0, 100, this.mRollingInCounter, -160f, -21f, TodCurves.CURVE_EASE_IN_OUT) + (float)Constants.BOARD_EXTRA_ROOM;
+				this.mPosY = this.mBoard.GetPosYBasedOnRow(this.mPosX + 40f, this.mRow) + 23f;
 				if (this.mRollingInCounter >= 100)
 				{
 					this.mMowerState = LawnMowerState.MOWER_READY;
 				}
 				return;
 			}
-			if (this.mApp.mGameScene != GameScenes.SCENE_PLAYING && !this.mBoard.mCutScene.ShouldRunUpsellBoard())
+			bool canMove = this.CanMoveNow();
+			this.SetRollingAnimFrozen(!canMove);
+			if (!canMove)
 			{
 				return;
 			}
@@ -453,6 +480,7 @@ namespace Lawn
 		{
 			this.mApp = GlobalStaticVars.gLawnApp;
 			this.mBoard = this.mApp.mBoard;
+			this.SetRollingAnimFrozen(!this.CanMoveNow());
 		}
 
 		
@@ -562,6 +590,9 @@ namespace Lawn
 
 		
 		public int mLastPortalX;
+
+		/// <summary>非游玩阶段冻结滚动重动画（mPosX/mPosY 不推进时避免动画原地抖动）。</summary>
+		private bool mRollingAnimFrozen;
 
 		
 		private static Stack<LawnMower> unusedObjects = new Stack<LawnMower>();

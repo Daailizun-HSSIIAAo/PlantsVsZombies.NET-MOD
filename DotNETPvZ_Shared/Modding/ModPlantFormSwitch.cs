@@ -12,7 +12,9 @@ namespace Lawn.Modding
 		SameForm = 4,
 		Cooldown = 5,
 		InsufficientSun = 6,
-		Rejected = 7
+		Rejected = 7,
+		/// <summary>目标形态尚未解锁（由 ModAwardUnlockApi 绑定形态解锁规则）。</summary>
+		Locked = 8
 	}
 
 	/// <summary>
@@ -68,7 +70,9 @@ namespace Lawn.Modding
 			if (p == null || forms == null || forms.Length == 0) return ModPlantFormSwitchOutcome.InvalidCarrier;
 			int oldIndex = p.mModFormIndex;
 			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
-			return RequestSwitch(p, (oldIndex + 1) % forms.Length, theTriggerId, theBypassCooldown, thePaySun, true, false);
+			int next = ModContentRegistry.GetNextAvailableFormIndex((int)p.mSeedType, oldIndex);
+			if (next == oldIndex && forms.Length > 1) return ModPlantFormSwitchOutcome.Locked;
+			return RequestSwitch(p, next, theTriggerId, theBypassCooldown, thePaySun, true, false);
 		}
 
 		public static int GetCurrentFormIndex(object thePlant)

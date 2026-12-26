@@ -495,6 +495,16 @@ namespace Lawn
 		
 		public void DrawGameObjects(Graphics g)
 		{
+			// aRenderList 每帧在原数组上收集并原地按 z 排序，下一帧复用这些槽位前必须清空旧实体引用；
+			// 否则上一帧排到该槽位的植物/僵尸/预览等旧 mGameObject 会被误当作当前对象的缩放锚点。
+			if (this.aRenderList != null)
+			{
+				for (int i = 0; i < this.aRenderList.Length; i++)
+				{
+					RenderItem stale = this.aRenderList[i];
+					if (stale != null) stale.ClearPayload();
+				}
+			}
 			int num = 0;
 			bool flag = this.mChallenge.IsStormyNightPitchBlack();
 			if (!flag)
@@ -738,23 +748,48 @@ namespace Lawn
 					{
 						int anchorX = g.mTransX;
 						int anchorY = g.mTransY;
-						GameObject go = renderItem13.mGameObject;
-						if (go != null)
+						// 按渲染条目类型取锚点，避免不同对象共用同一槽位时字段残留导致锚点串用。
+						switch (renderItem13.mRenderObjectType)
 						{
-							int ox = go.mPosScaled ? (int)(go.mX * Constants.S) : go.mX;
-							int oy = go.mPosScaled ? (int)(go.mY * Constants.S) : go.mY;
-							anchorX += ox;
-							anchorY += oy;
-						}
-						else if (renderItem13.mMower != null)
-						{
-							anchorX += (int)(renderItem13.mMower.mPosX * Constants.S);
-							anchorY += (int)(renderItem13.mMower.mPosY * Constants.S);
-						}
-						else if (renderItem13.mGridItem != null)
-						{
-							anchorX += (int)(this.GridToPixelX(renderItem13.mGridItem.mGridX, renderItem13.mGridItem.mGridY) * Constants.S);
-							anchorY += (int)(this.GridToPixelY(renderItem13.mGridItem.mGridX, renderItem13.mGridItem.mGridY) * Constants.S);
+						case RenderObjectType.RENDER_ITEM_MOWER:
+							if (renderItem13.mMower != null)
+							{
+								anchorX += (int)(renderItem13.mMower.mPosX * Constants.S);
+								anchorY += (int)(renderItem13.mMower.mPosY * Constants.S);
+							}
+							break;
+						case RenderObjectType.RENDER_ITEM_GRID_ITEM:
+						case RenderObjectType.RENDER_ITEM_GRID_ITEM_OVERLAY:
+							if (renderItem13.mGridItem != null)
+							{
+								anchorX += (int)(this.GridToPixelX(renderItem13.mGridItem.mGridX, renderItem13.mGridItem.mGridY) * Constants.S);
+								anchorY += (int)(this.GridToPixelY(renderItem13.mGridItem.mGridX, renderItem13.mGridItem.mGridY) * Constants.S);
+							}
+							break;
+						case RenderObjectType.RENDER_ITEM_MOD_GRID_ITEM:
+							if (renderItem13.mModGridItem != null)
+							{
+								anchorX += (int)(renderItem13.mModGridItem.X * Constants.S);
+								anchorY += (int)(renderItem13.mModGridItem.Y * Constants.S);
+							}
+							break;
+						case RenderObjectType.RENDER_ITEM_MOD_COIN:
+							if (renderItem13.mModCoin != null)
+							{
+								anchorX += (int)(renderItem13.mModCoin.X * Constants.S);
+								anchorY += (int)(renderItem13.mModCoin.Y * Constants.S);
+							}
+							break;
+						default:
+							GameObject go = renderItem13.mGameObject;
+							if (go != null)
+							{
+								int ox = go.mPosScaled ? (int)(go.mX * Constants.S) : go.mX;
+								int oy = go.mPosScaled ? (int)(go.mY * Constants.S) : go.mY;
+								anchorX += ox;
+								anchorY += oy;
+							}
+							break;
 						}
 						g.SetEntityScale(entityScale, anchorX, anchorY);
 					}

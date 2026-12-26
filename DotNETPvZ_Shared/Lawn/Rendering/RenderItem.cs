@@ -34,6 +34,27 @@ namespace Lawn
 			RenderItem.unusedObjects.Push(this);
 		}
 
+		/// <summary>
+		/// 渲染列表槽位每帧会被原地排序后复用：写入新条目前清空所有实体引用，
+		/// 避免旧条目的 mGameObject / mMower / mGridItem 等残留影响缩放锚点或绘制。
+		/// </summary>
+		internal void ClearPayload()
+		{
+			this.mGameObject = null;
+			this.mPlant = null;
+			this.mZombie = null;
+			this.mCoin = null;
+			this.mProjectile = null;
+			this.mCursorPreview = null;
+			this.mParticleSytem = null;
+			this.mReanimation = null;
+			this.mGridItem = null;
+			this.mMower = null;
+			this.mModGridItem = null;
+			this.mModCoin = null;
+			this.mModWorldDraw = null;
+		}
+
 		
 		private RenderItem()
 		{

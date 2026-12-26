@@ -654,6 +654,8 @@ namespace Lawn
 							lawnMower.mVisible = true;
 							int num20 = this.CalcPosition(num19, theTimeEnd2, -80, -21) + Constants.BOARD_EXTRA_ROOM;
 							lawnMower.mPosX = (float)num20;
+							// 自定义坡地小推车滑入时同步贴合当前列坡面，避免悬空/漂移。
+							lawnMower.mPosY = this.mBoard.GetPosYBasedOnRow(lawnMower.mPosX + 40f, lawnMower.mRow) + 23f;
 						}
 					}
 				}

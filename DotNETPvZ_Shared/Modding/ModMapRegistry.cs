@@ -59,8 +59,9 @@ namespace Lawn.Modding
 		/// </summary>
 		public int RowHeight = 0;
 		/// <summary>
-		/// 可选场上对象（植物/僵尸/子弹/小推车等）视觉缩放系数；0 = 自动按 RowHeight / 100 缩放，
-		/// 让对象与格子等比（例如 7 行 64 行高时自动缩为 0.64，避免植物比格子还大、压到下一行）。
+		/// 可选场上对象（植物/僵尸/子弹/小推车等）视觉缩放系数；0 = 自动按 RowHeight / 80 缩放（上限 1），
+		/// 以原版对象尺寸（约 80 设计像素高，适配 85 行高的原版 6 行/屋顶关）为基准，
+		/// 避免 7 行以上按 100 基准缩得过小（64 行高时自动为 0.80，而非 0.64）。
 		/// 显式范围 0.4~1.5；逻辑坐标与碰撞半径仍按设计像素计算，不随本系数缩放。
 		/// </summary>
 		public float EntityScale = 0f;
@@ -97,7 +98,7 @@ namespace Lawn.Modding
 		public int Columns;
 		public int Rows;
 		public int RowHeight;
-		/// <summary>场上对象视觉缩放（默认 1；自定义地图按 RowHeight/100 自动或显式设定）。</summary>
+		/// <summary>场上对象视觉缩放（默认 1；自定义地图按 AutoEntityScale 自动或显式设定）。</summary>
 		public float EntityScale;
 		public bool IsRoof;
 		public bool HasPool;
@@ -264,7 +265,7 @@ namespace Lawn.Modding
 			}
 			geometry.EntityScale = theDefinition.EntityScale > 0f
 				? theDefinition.EntityScale
-				: Math.Max(0.4f, Math.Min(1.5f, geometry.RowHeight / 100f));
+				: AutoEntityScale(geometry.RowHeight);
 
 			string displayName = string.IsNullOrEmpty(theDefinition.Name) ? localId : theDefinition.Name;
 			Action<object> onReady = theDefinition.OnReady;
@@ -285,9 +286,10 @@ namespace Lawn.Modding
 			hidden.Description = "Custom map: " + displayName;
 			hidden.Category = ModLevelCategory.MiniGame;
 			bool playable = !theDefinition.IsSandbox;
-			// 非沙盒地图统一复用白天 5 行 QuickPlay 模板作为选卡与波次调度框架；
-			// 出怪池由 MOD 通过 ModLevelSpawnApi.SetAllowedZombieTypes(map.Id, ...) 显式指定。
-			hidden.TemplateGameMode = playable ? (int)GameMode.GAMEMODE_QUICKPLAY_10 : 0;
+			// 非沙盒地图统一复用白天 5 行普通 QuickPlay 模板（第 3 关）作为选卡与波次调度框架；
+			// 不能用 QUICKPLAY_10（第 10 关小 Boss）：它会强制启用传送带卡槽（无选卡、传送带在竖屏布局左缘出屏）
+			// 并把出怪点数 ×3。出怪池由 MOD 通过 ModLevelSpawnApi.SetAllowedZombieTypes(map.Id, ...) 显式指定。
+			hidden.TemplateGameMode = playable ? (int)GameMode.GAMEMODE_QUICKPLAY_3 : 0;
 			hidden.BlankTemplate = !playable;
 			hidden.SuppressZombieWaves = !playable;
 			hidden.SkipSeedSelection = !playable;
@@ -387,6 +389,12 @@ namespace Lawn.Modding
 				Entry entry;
 				return sMaps.TryGetValue(key, out entry) ? entry.Geometry.RowHeight : 0;
 			}
+		}
+
+		/// <summary>按行高推导默认对象视觉缩放：以原版对象约 80 设计像素为基准，行高 ≥80 时保持原版尺寸。</summary>
+		internal static float AutoEntityScale(int theRowHeight)
+		{
+			return Math.Max(0.4f, Math.Min(1f, theRowHeight / 80f));
 		}
 
 		/// <summary>查询已应用自定义地图的场上对象视觉缩放（默认 1 = 原版尺寸）。</summary>
@@ -626,11 +634,9 @@ namespace Lawn.Modding
 				else theBoard.mPlantRow[y] = PlantRowType.PLANTROW_NORMAL;
 			}
 			theBoard.mBackground = ToBackground(theEntry.Backdrop);
-			// 若地图应用晚于过场放置小推车（例如热重载/延迟切换），按新地形补齐缺失行的小推车（幂等去重）。
-			if (theBoard.mCutScene != null && theBoard.mCutScene.mPlacedLawnItems)
-			{
-				theBoard.InitLawnMowers();
-			}
+			// 先登记当前棋盘对应的地图几何，再创建/刷新小推车：
+			// LawnMowerInitialize 会通过 GetPosYBasedOnRow 读取行高与坡度，若晚于登记，
+			// 小推车会按模板默认 85 行高定位，与自定义地图格位（如 7 行 64 行高）错位。
 			ActiveState state = new ActiveState();
 			state.Entry = theEntry;
 			lock (sLock)
@@ -638,11 +644,31 @@ namespace Lawn.Modding
 				sActive.Remove(theBoard);
 				sActive.Add(theBoard, state);
 			}
+			// 若地图应用晚于过场放置小推车（例如热重载/延迟切换），按新地形补齐缺失行的小推车（幂等去重），
+			// 并刷新已存在小推车的行坡面 Y，避免旧行高/旧坡度残留。
+			if (theBoard.mCutScene != null && theBoard.mCutScene.mPlacedLawnItems)
+			{
+				theBoard.InitLawnMowers();
+				RefreshLawnMowerPositions(theBoard);
+			}
 			// OnReady 晚于 InitLevel，背景主题已在该阶段选过；切换主题后重新载入背景图集资源。
 			if (theBoard.mApp != null)
 			{
 				try { theBoard.LoadBackgroundImages(); }
 				catch (Exception ex) { ModDiagnostics.Log("Map", "LoadBackgroundImages failed for " + theEntry.Definition.Id + ": " + ex.Message); }
+			}
+		}
+
+		/// <summary>地图地形/坡度变更后重新贴合小推车的行坡面高度与渲染层级。</summary>
+		private static void RefreshLawnMowerPositions(Board theBoard)
+		{
+			if (theBoard == null || theBoard.mLawnMowers == null) return;
+			for (int i = 0; i < theBoard.mLawnMowers.Count; i++)
+			{
+				LawnMower mower = theBoard.mLawnMowers[i];
+				if (mower == null) continue;
+				mower.mRenderOrder = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_LAWN_MOWER, mower.mRow, 0);
+				mower.mPosY = theBoard.GetPosYBasedOnRow(mower.mPosX + 40f, mower.mRow) + 23f;
 			}
 		}
 

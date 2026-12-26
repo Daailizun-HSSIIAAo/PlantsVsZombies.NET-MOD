@@ -2382,7 +2382,8 @@ namespace Lawn
         {
             if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)theSeedType))
             {
-                return Lawn.Modding.ModContentRegistry.IsPlantAlwaysAvailable((int)theSeedType);
+                if (Lawn.Modding.ModContentRegistry.IsPlantAlwaysAvailable((int)theSeedType)) return true;
+                return Lawn.Modding.ModAwardUnlockApi.IsPlantUnlocked((int)theSeedType, this);
             }
             if (theSeedType == SeedType.SEED_GATLINGPEA)
             {

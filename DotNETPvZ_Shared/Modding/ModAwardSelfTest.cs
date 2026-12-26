@@ -40,6 +40,13 @@ namespace Lawn.Modding
 					pages[0].Draw(null, default(ModUIRect));
 					if (drew) passed++; else failed++;
 
+					// 同一 Id 的一次性提交去重（不产生重复页）。
+					int pendingBeforeDedupe = ModAwardRegistry.PendingCount;
+					ModAwardRegistry.Submit(new ModAwardSpec { Id = "other_low", Title = "其他低优先", Description = "一次性描述", Category = ModAwardCategory.Other, Priority = 1, Draw = draw });
+					ModAwardPage[] dedupedPages = ModAwardRegistry.CollectPages();
+					int dupCount = 0; for (int i = 0; i < dedupedPages.Length; i++) if (dedupedPages[i].Id == idOtherLow) dupCount++;
+					if (dedupedPages.Length == 5 && dupCount == 1 && ModAwardRegistry.PendingCount == pendingBeforeDedupe) passed++; else failed++;
+
 					// 一次性提交展示后消费，常驻注册保留；IsAvailable=false 的不出现。
 					int pendingBefore = ModAwardRegistry.PendingCount;
 					ModAwardRegistry.ClearPending();
@@ -75,6 +82,86 @@ namespace Lawn.Modding
 					bool customNewly = Array.FindIndex(newly, delegate(ModAwardUnlockSpec s) { return s.NamespacedId == customUnlock; }) >= 0;
 					if (ModAwardUnlockApi.IsUnlocked(unlockByLevel, app) && byLevelNewly && customNewly) passed++; else failed++;
 					if (!customFired) passed++; else failed++; // CollectNewlyUnlocked 只收集，不执行回调；回调由 AwardScreen 触发
+					// 已展示的解锁项不再重复收集（展示一次后调用 MarkShown）。
+					for (int i = 0; i < newly.Length; i++) ModAwardUnlockApi.MarkShown(newly[i]);
+					ModAwardUnlockSpec[] repeatNewly = ModAwardUnlockApi.CollectNewlyUnlocked(app, 3, true);
+					if (repeatNewly.Length == 0) passed++; else failed++;
+
+					// 植物 / 形态绑定解锁：AlwaysAvailable=false 的植物与绑定形态默认锁定；
+					// 通过 UnlockPlantByLevel / UnlockPlantFormByLevel / 自定义 IsUnlocked 解锁后放行。
+					step = "unlock_bind";
+					int gateSeed = ModContentRegistry.RegisterPlant(new ModPlantDefinition { Id = "gate_plant", Name = "解锁测试植物", AlwaysAvailable = false });
+					ModContentRegistry.RegisterPlantForms(gateSeed,
+						new ModPlantFormDefinition { Id = "base", Name = "基础" },
+						new ModPlantFormDefinition { Id = "frost", Name = "霜" },
+						new ModPlantFormDefinition { Id = "flame", Name = "焰" });
+					ModPlantDefinition gateDef = ModContentRegistry.GetPlantDefinition(gateSeed);
+					string gatePlantId = gateDef != null ? gateDef.NamespacedId : string.Empty;
+					info.SetLevel(3);
+					Sexy.SexyAppBase oldAppBase = Sexy.GlobalStaticVars.gSexyAppBase;
+					try
+					{
+						Sexy.GlobalStaticVars.gSexyAppBase = app;
+						bool plantLockedBefore = gateSeed >= 0 && !app.HasSeedType((SeedType)gateSeed);
+						// 未绑定解锁规则的形态保持原有默认可用行为；绑定后才受解锁条件控制。
+						bool formDefaultOpenBeforeBinding = ModContentRegistry.IsPlantFormAvailable(gateSeed, 1) && ModContentRegistry.IsPlantFormAvailable(gateSeed, 0);
+						ModAwardUnlockApi.UnlockPlantByLevel("gate_plant_rule", "gate_plant", 3, "解锁植物", "通过第 3 关解锁", draw);
+						ModAwardUnlockApi.UnlockPlantFormByLevel("gate_frost_rule", "frost", 3, "解锁霜形态", "通过第 3 关解锁", draw);
+						bool flameUnlocked = false;
+						ModAwardUnlockApi.Register(new ModAwardUnlockSpec
+						{
+							Id = "gate_flame_rule", Category = ModAwardCategory.NewPlantForm, FormId = "flame",
+							Title = "解锁焰形态", Description = "自定义条件", Draw = draw,
+							IsUnlocked = delegate(object a) { return a == app && flameUnlocked; }
+						});
+						bool stillLockedAtLevel3 = !app.HasSeedType((SeedType)gateSeed) && !ModContentRegistry.IsPlantFormAvailable(gateSeed, 1);
+						bool formLockedAfterBinding = !ModContentRegistry.IsPlantFormAvailable(gateSeed, 1);
+						info.SetLevel(4);
+						bool unlockedAtLevel4 = app.HasSeedType((SeedType)gateSeed) && ModContentRegistry.IsPlantFormAvailable(gateSeed, 1) && !ModContentRegistry.IsPlantFormAvailable(gateSeed, 2);
+						bool cycleSkipsLocked = ModContentRegistry.HasMultiplePlantFormsForSeed(gateSeed)
+							&& ModContentRegistry.CycleLoadoutEntryForm(gateSeed, 0) == 1
+							&& ModContentRegistry.CycleLoadoutEntryForm(gateSeed, 1) == 0
+							&& ModContentRegistry.GetNextFormIndex(gateSeed, 0) == 1
+							&& ModContentRegistry.GetNextFormIndex(gateSeed, 1) == 0;
+						Plant gatePlant = (Plant)FormatterServices.GetUninitializedObject(typeof(Plant));
+						gatePlant.mSeedType = (SeedType)gateSeed;
+						gatePlant.mBoard = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
+						gatePlant.mModFormIndex = 0;
+						bool lockedSwitch = ModPlantFormSwitch.RequestSwitch(gatePlant, 2, "award_selftest") == ModPlantFormSwitchOutcome.Locked
+							&& !ModContentRegistry.SetForm(gatePlant, 2, true, false);
+						bool flameStillLocked = !ModContentRegistry.IsPlantFormAvailable(gateSeed, 2);
+						flameUnlocked = true;
+						bool flameNowOpen = ModContentRegistry.IsPlantFormAvailable(gateSeed, 2)
+							&& ModContentRegistry.HasMultiplePlantFormsForSeed(gateSeed)
+							&& ModContentRegistry.CycleLoadoutEntryForm(gateSeed, 1) == 2
+							&& ModContentRegistry.CycleLoadoutEntryForm(gateSeed, 2) == 0;
+						ModAwardUnlockSpec[] gateSpecs = ModAwardUnlockApi.GetRegistered();
+						bool helperMetaOk = Array.Exists(gateSpecs, delegate(ModAwardUnlockSpec s) { return s.NamespacedId == "award_selftest:gate_plant_rule" && s.PlantId == "gate_plant" && s.Category == ModAwardCategory.NewPlant; })
+							&& Array.Exists(gateSpecs, delegate(ModAwardUnlockSpec s) { return s.NamespacedId == "award_selftest:gate_frost_rule" && s.FormId == "frost" && s.Category == ModAwardCategory.NewPlantForm; });
+						if (plantLockedBefore && formDefaultOpenBeforeBinding && formLockedAfterBinding && stillLockedAtLevel3 && unlockedAtLevel4 && cycleSkipsLocked && lockedSwitch && flameStillLocked && flameNowOpen && helperMetaOk) passed++; else failed++;
+					}
+					finally
+					{
+						Sexy.GlobalStaticVars.gSexyAppBase = oldAppBase;
+					}
+
+					// Owner 卸载清理：奖励注册/提交/解锁规则都按 Owner 移除，且不影响其他 Owner。
+					step = "unlock_cleanup";
+					int pendingCleanupBefore = ModAwardRegistry.PendingCount;
+					using (ModContext.Activate(new ModOwner("award_cleanup_owner", "AwardCleanup", typeof(ModAwardSelfTest).Assembly)))
+					{
+						ModAwardRegistry.Register(new ModAwardSpec { Id = "cleanup_award", Title = "清理", Description = "清理测试", Draw = draw });
+						ModAwardRegistry.Submit(new ModAwardSpec { Id = "cleanup_pending", Title = "清理", Description = "清理测试", Draw = draw });
+						ModAwardUnlockApi.UnlockByLevel("cleanup_unlock", 1, "清理", "清理测试", draw);
+					}
+					bool cleanupRegistered = Array.Exists(ModAwardRegistry.GetRegisteredIds(), delegate(string id) { return id == "award_cleanup_owner:cleanup_award"; })
+						&& Array.Exists(ModAwardUnlockApi.GetRegistered(), delegate(ModAwardUnlockSpec s) { return s.OwnerId == "award_cleanup_owner"; });
+					ModLoader.CleanupOwnerRuntime("award_cleanup_owner", null, null);
+					bool cleanupRemoved = !Array.Exists(ModAwardRegistry.GetRegisteredIds(), delegate(string id) { return id.StartsWith("award_cleanup_owner:", StringComparison.OrdinalIgnoreCase); })
+						&& !Array.Exists(ModAwardUnlockApi.GetRegistered(), delegate(ModAwardUnlockSpec s) { return string.Equals(s.OwnerId, "award_cleanup_owner", StringComparison.OrdinalIgnoreCase); })
+						&& ModAwardRegistry.PendingCount == pendingCleanupBefore
+						&& Array.Exists(ModAwardRegistry.GetRegisteredIds(), delegate(string id) { return id == idForm; });
+					if (cleanupRegistered && cleanupRemoved) passed++; else failed++;
 
 					// 奖励界面翻页箭头命中与索引切换（不依赖 Graphics 上下文）。
 					step = "award_arrows";
@@ -92,6 +179,7 @@ namespace Lawn.Modding
 
 					ModAwardRegistry.ClearByOwner("award_selftest");
 					ModAwardUnlockApi.ClearByOwner("award_selftest");
+					ModContentRegistry.UnregisterByOwner("award_selftest");
 					ModAwardRegistry.ClearPending();
 				}
 			}

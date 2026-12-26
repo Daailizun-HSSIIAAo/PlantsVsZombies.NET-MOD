@@ -124,7 +124,13 @@ namespace Lawn.Modding
 			string ns = NormalizeId(theSpec.Id, owner);
 			lock (sLock)
 			{
-				sPending.Add(CopySpec(theSpec, ns, owner));
+				ModAwardSpec copy = CopySpec(theSpec, ns, owner);
+				// 同一 Id 的一次性提交去重（覆盖旧内容），避免重复结算/重复回调时重复展示同一页。
+				for (int i = 0; i < sPending.Count; i++)
+				{
+					if (string.Equals(sPending[i].NamespacedId, ns, StringComparison.OrdinalIgnoreCase)) { sPending[i] = copy; return ns; }
+				}
+				sPending.Add(copy);
 				return ns;
 			}
 		}
@@ -265,6 +271,10 @@ namespace Lawn.Modding
 		public int UnlockAfterLevel = -1;
 		/// <summary>可选：仅在该 GameMode 下按关解锁。</summary>
 		public GameMode? UnlockAfterMode;
+		/// <summary>可选：绑定的自定义植物 Id（如 "my_plant"，自动按注册者 owner 补前缀）。绑定后该植物受此规则可用性控制。</summary>
+		public string PlantId = string.Empty;
+		/// <summary>可选：绑定的植物形态 Id（如 "my_form"，自动按注册者 owner 补前缀）。绑定后该形态在可用前不可选/不可切换。</summary>
+		public string FormId = string.Empty;
 		public string NamespacedId = string.Empty;
 		public string OwnerId = string.Empty;
 	}
@@ -278,6 +288,8 @@ namespace Lawn.Modding
 	{
 		private static readonly object sLock = new object();
 		private static readonly List<ModAwardUnlockSpec> sSpecs = new List<ModAwardUnlockSpec>();
+		// 已展示过的解锁项（按 Owner 分组），保证同一解锁条件只展示/触发一次 OnUnlocked。
+		private static readonly Dictionary<string, HashSet<string>> sShownByOwner = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
 		private static string ResolveOwner(Assembly theCaller)
 		{
@@ -291,6 +303,33 @@ namespace Lawn.Modding
 			string s = theInput.Trim();
 			if (s.IndexOf(':') >= 0) return s;
 			return string.IsNullOrEmpty(theOwner) ? s : theOwner + ":" + s;
+		}
+
+		private static bool IsShown(ModAwardUnlockSpec theSpec)
+		{
+			if (theSpec == null || string.IsNullOrEmpty(theSpec.OwnerId)) return false;
+			lock (sLock)
+			{
+				HashSet<string> set;
+				return sShownByOwner.TryGetValue(theSpec.OwnerId, out set) && set != null && set.Contains(theSpec.NamespacedId);
+			}
+		}
+
+		internal static void MarkShown(ModAwardUnlockSpec theSpec)
+		{
+			if (theSpec == null || string.IsNullOrEmpty(theSpec.OwnerId) || string.IsNullOrEmpty(theSpec.NamespacedId)) return;
+			lock (sLock)
+			{
+				HashSet<string> set;
+				if (!sShownByOwner.TryGetValue(theSpec.OwnerId, out set) || set == null) { set = new HashSet<string>(StringComparer.OrdinalIgnoreCase); sShownByOwner[theSpec.OwnerId] = set; }
+				set.Add(theSpec.NamespacedId);
+			}
+		}
+
+		private static void RemoveShown(string theNamespacedId)
+		{
+			if (string.IsNullOrEmpty(theNamespacedId)) return;
+			foreach (HashSet<string> set in sShownByOwner.Values) if (set != null) set.Remove(theNamespacedId);
 		}
 
 		/// <summary>注册一条完全自定义的解锁规则。</summary>
@@ -310,8 +349,10 @@ namespace Lawn.Modding
 					Title = theSpec.Title ?? string.Empty,
 					Description = theSpec.Description ?? string.Empty, Priority = theSpec.Priority, Draw = theSpec.Draw,
 					IsUnlocked = theSpec.IsUnlocked, OnUnlocked = theSpec.OnUnlocked,
-					UnlockAfterLevel = theSpec.UnlockAfterLevel, UnlockAfterMode = theSpec.UnlockAfterMode
+					UnlockAfterLevel = theSpec.UnlockAfterLevel, UnlockAfterMode = theSpec.UnlockAfterMode,
+					PlantId = (theSpec.PlantId ?? string.Empty).Trim(), FormId = (theSpec.FormId ?? string.Empty).Trim()
 				};
+				RemoveShown(ns);
 				for (int i = 0; i < sSpecs.Count; i++)
 				{
 					if (string.Equals(sSpecs[i].NamespacedId, ns, StringComparison.OrdinalIgnoreCase)) { sSpecs[i] = copy; return ns; }
@@ -343,6 +384,50 @@ namespace Lawn.Modding
 			});
 		}
 
+		/// <summary>默认便捷方法：绑定自定义植物并通过冒险第 theLevel 关后解锁。</summary>
+		public static string UnlockPlantByLevel(string theId, string thePlantId, int theLevel, string theTitle, string theDescription,
+			Action<ModDrawContext, ModUIRect> theDraw = null, ModAwardCategory theCategory = ModAwardCategory.NewPlant, int thePriority = 0)
+		{
+			return Register(new ModAwardUnlockSpec
+			{
+				Id = theId, Category = theCategory, Title = theTitle, Description = theDescription,
+				Draw = theDraw, Priority = thePriority, UnlockAfterLevel = theLevel, PlantId = thePlantId
+			});
+		}
+
+		/// <summary>默认便捷方法：绑定自定义植物并在指定模式通过第 theLevel 关后解锁。</summary>
+		public static string UnlockPlantByLevel(string theId, string thePlantId, GameMode theMode, int theLevel, string theTitle, string theDescription,
+			Action<ModDrawContext, ModUIRect> theDraw = null, ModAwardCategory theCategory = ModAwardCategory.NewPlant, int thePriority = 0)
+		{
+			return Register(new ModAwardUnlockSpec
+			{
+				Id = theId, Category = theCategory, Title = theTitle, Description = theDescription,
+				Draw = theDraw, Priority = thePriority, UnlockAfterLevel = theLevel, UnlockAfterMode = theMode, PlantId = thePlantId
+			});
+		}
+
+		/// <summary>默认便捷方法：绑定植物形态并通过冒险第 theLevel 关后解锁。</summary>
+		public static string UnlockPlantFormByLevel(string theId, string theFormId, int theLevel, string theTitle, string theDescription,
+			Action<ModDrawContext, ModUIRect> theDraw = null, ModAwardCategory theCategory = ModAwardCategory.NewPlantForm, int thePriority = 0)
+		{
+			return Register(new ModAwardUnlockSpec
+			{
+				Id = theId, Category = theCategory, Title = theTitle, Description = theDescription,
+				Draw = theDraw, Priority = thePriority, UnlockAfterLevel = theLevel, FormId = theFormId
+			});
+		}
+
+		/// <summary>默认便捷方法：绑定植物形态并在指定模式通过第 theLevel 关后解锁。</summary>
+		public static string UnlockPlantFormByLevel(string theId, string theFormId, GameMode theMode, int theLevel, string theTitle, string theDescription,
+			Action<ModDrawContext, ModUIRect> theDraw = null, ModAwardCategory theCategory = ModAwardCategory.NewPlantForm, int thePriority = 0)
+		{
+			return Register(new ModAwardUnlockSpec
+			{
+				Id = theId, Category = theCategory, Title = theTitle, Description = theDescription,
+				Draw = theDraw, Priority = thePriority, UnlockAfterLevel = theLevel, UnlockAfterMode = theMode, FormId = theFormId
+			});
+		}
+
 		public static bool Unregister(string theId)
 		{
 			string ns = NormalizeId(theId, ResolveOwner(Assembly.GetCallingAssembly()));
@@ -351,7 +436,7 @@ namespace Lawn.Modding
 			{
 				for (int i = sSpecs.Count - 1; i >= 0; i--)
 				{
-					if (string.Equals(sSpecs[i].NamespacedId, ns, StringComparison.OrdinalIgnoreCase)) { sSpecs.RemoveAt(i); return true; }
+					if (string.Equals(sSpecs[i].NamespacedId, ns, StringComparison.OrdinalIgnoreCase)) { sSpecs.RemoveAt(i); RemoveShown(ns); return true; }
 				}
 				return false;
 			}
@@ -367,6 +452,7 @@ namespace Lawn.Modding
 				{
 					if (string.Equals(sSpecs[i].OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) { sSpecs.RemoveAt(i); n++; }
 				}
+				sShownByOwner.Remove(theOwnerId);
 				return n;
 			}
 		}
@@ -400,7 +486,53 @@ namespace Lawn.Modding
 			return false;
 		}
 
-		/// <summary>收集在第 theJustFinishedLevel 关获胜时新解锁、应在奖励界面展示的条目。</summary>
+		/// <summary>植物是否被绑定解锁规则放行：无绑定且未标记 AlwaysAvailable 时返回 false（与旧版一致）。</summary>
+		internal static bool IsPlantUnlocked(int theSeedType, LawnApp theApp)
+		{
+			ModPlantDefinition def = ModContentRegistry.GetPlantDefinition(theSeedType);
+			if (def == null) return false;
+			string plantNs = string.IsNullOrEmpty(def.NamespacedId) ? NormalizeId(def.Id, def.OwnerId) : def.NamespacedId;
+			if (string.IsNullOrEmpty(plantNs)) return false;
+			ModAwardUnlockSpec[] all = GetRegistered();
+			for (int i = 0; i < all.Length; i++)
+			{
+				ModAwardUnlockSpec s = all[i];
+				if (string.IsNullOrWhiteSpace(s.PlantId)) continue;
+				if (!string.Equals(NormalizeId(s.PlantId, s.OwnerId), plantNs, StringComparison.OrdinalIgnoreCase)) continue;
+				if (Evaluate(s, theApp)) return true;
+			}
+			return false;
+		}
+
+		public static bool IsPlantUnlocked(int theSeedType, object theApp)
+		{
+			return IsPlantUnlocked(theSeedType, theApp as LawnApp);
+		}
+
+		/// <summary>形态是否可用：未绑定任何解锁规则的形态默认可用；有绑定规则时任一规则解锁即放行。</summary>
+		internal static bool IsPlantFormUnlocked(int theSeedType, int theFormIndex, LawnApp theApp)
+		{
+			string formNs = ModContentRegistry.GetPlantFormId(theSeedType, theFormIndex);
+			if (string.IsNullOrEmpty(formNs)) return true;
+			ModAwardUnlockSpec[] all = GetRegistered();
+			bool bound = false;
+			for (int i = 0; i < all.Length; i++)
+			{
+				ModAwardUnlockSpec s = all[i];
+				if (string.IsNullOrWhiteSpace(s.FormId)) continue;
+				if (!string.Equals(NormalizeId(s.FormId, s.OwnerId), formNs, StringComparison.OrdinalIgnoreCase)) continue;
+				bound = true;
+				if (Evaluate(s, theApp)) return true;
+			}
+			return !bound;
+		}
+
+		public static bool IsPlantFormUnlocked(int theSeedType, int theFormIndex, object theApp)
+		{
+			return IsPlantFormUnlocked(theSeedType, theFormIndex, theApp as LawnApp);
+		}
+
+		/// <summary>收集在第 theJustFinishedLevel 关获胜时新解锁、应在奖励界面展示的条目（已展示过的不再重复返回）。</summary>
 		internal static ModAwardUnlockSpec[] CollectNewlyUnlocked(LawnApp theApp, int theJustFinishedLevel, bool theIsAdventure)
 		{
 			ModAwardUnlockSpec[] all = GetRegistered();
@@ -415,6 +547,7 @@ namespace Lawn.Modding
 					if (!theIsAdventure || s.UnlockAfterLevel != theJustFinishedLevel) continue;
 					if (s.UnlockAfterMode.HasValue && theApp.mGameMode != s.UnlockAfterMode.Value) continue;
 				}
+				if (IsShown(s)) continue;
 				result.Add(s);
 			}
 			return result.ToArray();

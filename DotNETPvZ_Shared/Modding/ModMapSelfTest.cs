@@ -126,7 +126,7 @@ namespace Lawn.Modding
 					for (int ry = 0; ry < 7; ry++) for (int rx = 0; rx < 9; rx++) ridgeOffsets[ry * 9 + rx] = ridgeCols[rx];
 					ModMapDefinition ridgeAuto = ModMapRegistry.Register(new ModMapDefinition { Id = "ridge_auto", Columns = 9, Rows = 7, Backdrop = ModMapBackdrop.Night, Slope = new ModMapSlope(ridgeOffsets) });
 					Expect(ModMapRegistry.GetRowHeight(ridgeAuto.Id) == 64, "M06d 7-row sloped map auto row height accounts for visible design height and max downward slope");
-					Expect(Math.Abs(ModMapRegistry.GetEntityScale(ridgeAuto.Id) - 0.64f) < 0.001f, "M06f entity scale auto-follows row height (64/100)");
+					Expect(Math.Abs(ModMapRegistry.GetEntityScale(ridgeAuto.Id) - 0.8f) < 0.001f, "M06f entity scale auto-follows row height (64/80, capped at 1)");
 					ModMapRegistry.Unregister(ridgeAuto.Id);
 					// 真实 MOD 在分辨率常量载入前注册地图：LAWN_YMIN=0 曾把行高算成 75，
 					// 使格位/小推车逐行下移、最后一行落到屏幕外；冷启动必须与载入后一致。
@@ -149,12 +149,12 @@ namespace Lawn.Modding
 					}
 					ModMapDefinition ridgeManual = ModMapRegistry.Register(new ModMapDefinition { Id = "ridge_manual", Columns = 9, Rows = 7, RowHeight = 72 });
 					Expect(ModMapRegistry.GetRowHeight(ridgeManual.Id) == 72, "M06e explicit RowHeight override is honored");
-					Expect(Math.Abs(ModMapRegistry.GetEntityScale(ridgeManual.Id) - 0.72f) < 0.001f, "M06f2 explicit row height also updates auto entity scale (72/100)");
+					Expect(Math.Abs(ModMapRegistry.GetEntityScale(ridgeManual.Id) - 0.9f) < 0.001f, "M06f2 explicit row height also updates auto entity scale (72/80)");
 					ModMapRegistry.Unregister(ridgeManual.Id);
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 2, Rows = 2, EntityScale = 0.2f }); })
 						&& Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 2, Rows = 2, EntityScale = 2f }); }), "M06g EntityScale outside 0.4..1.5 rejected");
-					ModMapDefinition ridgeScaleOverride = ModMapRegistry.Register(new ModMapDefinition { Id = "ridge_scale", Columns = 9, Rows = 7, RowHeight = 64, EntityScale = 0.8f });
-					Expect(Math.Abs(ModMapRegistry.GetEntityScale(ridgeScaleOverride.Id) - 0.8f) < 0.001f, "M06h explicit EntityScale override is honored");
+					ModMapDefinition ridgeScaleOverride = ModMapRegistry.Register(new ModMapDefinition { Id = "ridge_scale", Columns = 9, Rows = 7, RowHeight = 64, EntityScale = 0.9f });
+					Expect(Math.Abs(ModMapRegistry.GetEntityScale(ridgeScaleOverride.Id) - 0.9f) < 0.001f, "M06h explicit EntityScale override is honored");
 					ModMapRegistry.Unregister(ridgeScaleOverride.Id);
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 2, Rows = 2, Cells = new ModMapCellType[] { ModMapCellType.Grass } }); }), "M07 cells length mismatch rejected");
 					Expect(Throws<ArgumentException>(delegate { ModMapRegistry.Register(new ModMapDefinition { Id = "bad", Columns = 1, Rows = 1, Cells = new ModMapCellType[] { (ModMapCellType)99 } }); }), "M08 unknown cell type rejected");
@@ -261,7 +261,7 @@ namespace Lawn.Modding
 					pendingField.SetValue(null, sevenHidden);
 					ModLevelRegistry.ApplyPendingLevel(board);
 					Expect(board.mPlantRow[6] == PlantRowType.PLANTROW_NORMAL && board.mPlantRow[7] == PlantRowType.PLANTROW_DIRT && board.mGridSquareType[0, 6] == GridSquareType.GRIDSQUARE_GRASS, "M39b 7-row map marks the 7th row playable for lawn mowers and leaves row 8 dirt");
-					Expect(Math.Abs(ModMapRegistry.GetEntityScale(board) - ModMapRegistry.GetRowHeight(sevenRows.Id) / 100f) < 0.001f, "M39d applied custom map exposes row-height-proportional entity scale");
+					Expect(Math.Abs(ModMapRegistry.GetEntityScale(board) - Math.Min(1f, ModMapRegistry.GetRowHeight(sevenRows.Id) / 80f)) < 0.001f, "M39d applied custom map exposes row-height-proportional entity scale");
 					Expect(CutScene.TimeLawnMowerStart.Length >= Constants.MOD_MAX_GRIDSIZEY && CutScene.TimeLawnMowerStart[6] > 0
 						&& CutScene.TimeLawnMowerStart[7] > 0, "M39c intro cutscene schedules lawn mower roll-in for rows 7 and 8");
 					ModMapRegistry.Unregister(sevenRows.Id);
@@ -438,8 +438,8 @@ namespace Lawn.Modding
 					Expect(playableMap.IsActive && playableHidden != null && playableHidden.Hidden
 						&& !playableHidden.BlankTemplate && !playableHidden.SuppressZombieWaves
 						&& !playableHidden.SkipSeedSelection
-						&& playableHidden.TemplateGameMode == (int)GameMode.GAMEMODE_QUICKPLAY_10,
-						"M59 playable template mode enables seed selection and natural waves on map hidden level");
+						&& playableHidden.TemplateGameMode == (int)GameMode.GAMEMODE_QUICKPLAY_3,
+						"M59 playable template mode enables seed selection and natural waves without conveyor belt on map hidden level");
 					int beforeReady = readyCalls;
 					pendingField.SetValue(null, playableHidden);
 					ModLevelRegistry.ApplyPendingMapEarly(board);
