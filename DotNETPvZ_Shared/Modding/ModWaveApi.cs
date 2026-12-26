@@ -222,7 +222,9 @@ namespace Lawn.Modding
 						ZombieDefinition zd = Zombie.GetZombieDefinition(zt);
 						if (zd == null || zd.mZombieValue <= 0 || zd.mPickWeight <= 0) continue;
 						int minWave = theBoard.mModZombieAllowedOverridden ? 0 : Math.Max(0, zd.mFirstAllowedWave - 1);
-						theCandidates.Add(new WaveCandidate { IsCustom = false, VanillaType = zt, Cost = zd.mZombieValue, Weight = zd.mPickWeight, MinWave = minWave, MaxWave = -1 });
+						int vanillaCost = ModContentRegistry.GetVanillaZombiePoints(zt, theBoard, theBoard != null ? theBoard.mCurrentWave : -1, zd.mZombieValue);
+						if (vanillaCost <= 0) continue;
+						theCandidates.Add(new WaveCandidate { IsCustom = false, VanillaType = zt, Cost = vanillaCost, Weight = zd.mPickWeight, MinWave = minWave, MaxWave = -1 });
 					}
 					catch { }
 				}

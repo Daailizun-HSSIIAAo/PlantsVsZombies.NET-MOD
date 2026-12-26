@@ -256,3 +256,40 @@ MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量
 转化使用 `ModContentRegistry.TransformZombie(zombie, archetypeId, preserveHealthPercent: true, clearStatuses: false)`，会保留位置/行号、映射生命百分比、重新着色并触发精英原型的 `OnSpawn` 及其行为逻辑。精英的周期攻击、召唤、受伤封顶、死亡效果等完全由原型定义/内容 MOD 的行为决定。
 
 需要编写新的精英内容 MOD 时，可参考 [AddAll API 介绍](ADD_ALL_API.md) 与 [EliteFormsDemo](../Mods/Samples/EliteFormsDemo/EliteFormsMod.cs)。
+
+---
+
+## 动态僵尸/精英点数与出怪后处理钩子（外部模组扩展）
+
+### 1. 动态点数 API（宿主 `Lawn.Modding.ModContentRegistry`）
+
+| API | 说明 |
+|---|---|
+| `ModZombieArchetypeDefinition.ZombiePointsProvider` | `Func<ModZombiePointContext, int>`：自定义普通僵尸原型动态点数；返回 `>=0` 覆盖静态 `ZombiePoints`，返回负数或抛异常回退静态值 |
+| `ModZombieArchetypeDefinition.ElitePointsProvider` | `Func<ModZombiePointContext, int>`：原型/精英动态精英点数；返回 `>=0` 覆盖静态 `ElitePoints`，不影响精英身份分类 |
+| `GetZombiePoints(int id, object board, int wave)` / `GetElitePoints(int id, object board, int wave)` | 按当前棋盘/波次实时解析原型点数（精英身份的 `GetZombiePoints` 恒为 0） |
+| `RegisterVanillaZombiePointsProvider(ZombieType type, Func<ModZombiePointContext,int> cb, int priority = 0)` | 动态覆盖原版 `mZombieValue`：按 `priority` 降序、后注册优先逐个求值；回调返回负数或抛异常则顺延下一条，全部未采用时回退静态 `mZombieValue`。返回 token |
+| `UnregisterVanillaZombiePointsProvider(int token)` / `ClearVanillaZombiePointsProvidersByOwner(string)` | 注销单个或按 MOD 归属清理（`ModContentRegistry.UnregisterByOwner` 也会自动清理该 Owner 的原版点数回调） |
+| `GetVanillaZombiePoints(ZombieType t, object board, int wave[, int fallback])` | 查询原版类型当前生效点数；原生 `Board` 出怪选怪与预算扣减、`CutScene`、`ModWaveApi` 均已改走该方法 |
+| `GetArchetypeIdOfZombie(object zombie)` | 返回僵尸实例当前绑定的自定义原型数字 Id（纯原版为 0） |
+
+`ModZombiePointContext` 字段：`Board`（`object` 棋盘引用）、`ArchetypeId`、`BaseZombieType`、`IsVanillaZombie`、`ZombieType`、`Wave`、`GameMode`、`Level`。
+精英身份分类始终按静态属性判定（不随动态点数在 0 上下跳动），`elite_waves` 在选池、选怪、转化与预告前会实时调用 `GetElitePoints` 刷新精英池点数，而非使用建池快照。
+
+### 2. `elite_waves` 出怪后处理钩子（`EliteWaves.EliteWavesPostSpawnHooks`）
+
+供外部模组（如魔法版 `MagicLib` 的僵尸抽法术子模块）在 `elite_waves` 完成本只怪的转化后做**仅作用于该僵尸实例**的强化，无需编译期引用 `EliteWavesMod.dll`（可反射调用 `Register`）：
+
+```csharp
+IDisposable handle = EliteWavesPostSpawnHooks.Register(ctxObj => {
+    // ctxObj 为 EliteWavesPostSpawnContext；返回要扣的本波精英预算点数（仅系统1生效，系统2忽略返回值）
+    return 0;
+});
+// handle.Dispose() 即注销
+```
+
+`EliteWavesPostSpawnContext` 属性：`Board`、`Zombie`、`Row`、`Wave`、`SystemKind`（`1`=系统1波次怪，`2`=系统2出怪及系统1下的非预定动态怪）、`ConvertedToElite`、`BaseZombieType`、`InitialArchetypeId`、`FinalArchetypeId`、`RemainingBudget`。
+
+- **预算真扣与持久化**：系统 1 维护独立的「本波剩余精英预算池」（`sWaveEliteBudgetRemaining`），初值为该波总精英预算 `PoolPointsBudget`（避免 `PlanWave` 预留精英后剩余零头恒近 0）。实际转化精英按 `ElitePoints` 从中扣除，钩子返回的正整数费用也从中真扣，后续同波出怪看到的 `RemainingBudget` 随之减少；该值随棋盘存档保存/恢复。预算扣费**不会**混入 `sRowPoints`（不影响五行精英均衡配平）。
+- **系统 2 特例**：`SystemKind == 2` 时 `elite_waves` 忽略钩子返回扣费（供外部模组按「不考虑精英点数、直接临时抽取」处理）。
+- 多个回调按注册 token 升序依次调用，单个回调异常隔离记 `elite_waves_log.txt` 警告，不影响出怪主流程。

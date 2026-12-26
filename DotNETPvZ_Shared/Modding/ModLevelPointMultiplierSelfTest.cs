@@ -85,6 +85,37 @@ namespace Lawn.Modding
 				ModLevelRegistry.UnregisterByOwner(OwnerA);
 				ModLevelRegistry.TryGetEffectivePointMultipliersForContext((int)GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2, 1, levelKey, out z, out e, out eff, out owner);
 				Expect(z == 1f && e == 1f && eff == 1f && owner == null, "UnregisterByOwner removes level and its point multiplier entry");
+
+				// 动态僵尸点数/精英点数与原版 mZombieValue 覆盖自检
+				using (ModContext.Activate(Own(OwnerA)))
+				{
+					ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition { Id = "dynamic_z", Name = "动态点数僵尸", BaseZombieType = 0, ElitePoints = 0, ZombiePoints = 2 });
+				}
+				int dzId = ModContentRegistry.GetZombieArchetypeId(OwnerA + ":dynamic_z");
+				ModZombieArchetypeDefinition dzDef = ModContentRegistry.GetZombieArchetype(dzId);
+				dzDef.ZombiePointsProvider = delegate(ModZombiePointContext c) { return c.Wave >= 5 ? 6 : 3; };
+				Expect(ModContentRegistry.GetZombiePoints(dzId, null, 2) == 3 && ModContentRegistry.GetZombiePoints(dzId, null, 8) == 6 && ModContentRegistry.GetZombiePoints(dzId) == 3, "ZombiePointsProvider dynamically overrides static ZombiePoints by context/wave");
+				dzDef.ZombiePointsProvider = delegate(ModZombiePointContext c) { return -1; };
+				Expect(ModContentRegistry.GetZombiePoints(dzId) == 2, "negative provider result falls back to static ZombiePoints");
+
+				using (ModContext.Activate(Own(OwnerA)))
+				{
+					ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition { Id = "dynamic_e", Name = "动态精英点数", BaseZombieType = 0, ElitePoints = 2, ZombiePoints = 4, ParentArchetypeId = "dynamic_z" });
+				}
+				int deId = ModContentRegistry.GetZombieArchetypeId(OwnerA + ":dynamic_e");
+				ModZombieArchetypeDefinition deDef = ModContentRegistry.GetZombieArchetype(deId);
+				deDef.ElitePointsProvider = delegate(ModZombiePointContext c) { return c.Wave + 10; };
+				Expect(ModContentRegistry.GetElitePoints(deId, null, 3) == 13 && ModContentRegistry.GetElitePoints(deId, null, 0) == 10 && ModContentRegistry.GetZombiePoints(deId, null, 3) == 0, "ElitePointsProvider changes elite cost dynamically while elite identity/ZombiePoints=0 stays fixed");
+
+				ZombieDefinition normalZd = Zombie.GetZombieDefinition(ZombieType.ZOMBIE_NORMAL);
+				int staticNormal = normalZd != null ? normalZd.mZombieValue : 1;
+				int t1 = ModContentRegistry.RegisterVanillaZombiePointsProvider(ZombieType.ZOMBIE_NORMAL, delegate(ModZombiePointContext c) { return 7; }, 0);
+				int t2 = ModContentRegistry.RegisterVanillaZombiePointsProvider(ZombieType.ZOMBIE_NORMAL, delegate(ModZombiePointContext c) { return c.Wave + 20; }, 5);
+				Expect(ModContentRegistry.GetVanillaZombiePoints(ZombieType.ZOMBIE_NORMAL, null, 1) == 21, "vanilla mZombieValue provider priority higher wins (wave+20=21)");
+				ModContentRegistry.UnregisterVanillaZombiePointsProvider(t2);
+				Expect(ModContentRegistry.GetVanillaZombiePoints(ZombieType.ZOMBIE_NORMAL, null, 1) == 7, "unregister higher provider falls back to lower provider (7)");
+				ModContentRegistry.UnregisterVanillaZombiePointsProvider(t1);
+				Expect(ModContentRegistry.GetVanillaZombiePoints(ZombieType.ZOMBIE_NORMAL, null, 1) == staticNormal, "unregister all vanilla providers restores static mZombieValue");
 			}
 			catch (Exception ex) { failed++; fail = "exception: " + ex.GetType().Name + ": " + ex.Message; }
 			finally
@@ -92,8 +123,10 @@ namespace Lawn.Modding
 				try { ModLevelRegistry.UnregisterByOwner(OwnerA); } catch { }
 				try { ModLevelRegistry.UnregisterByOwner(OwnerB); } catch { }
 				try { ModLevelRegistry.UnregisterByOwner(OwnerC); } catch { }
+				try { ModContentRegistry.ClearAllVanillaZombiePointsProviders(); } catch { }
+				try { ModContentRegistry.UnregisterByOwner(OwnerA); } catch { }
 			}
-			theReport.AppendLine("关卡点数倍率注册 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（自定义关卡字段与注册项 / 跨MOD覆盖 / Priority与后注册 / 原始精英倍率与总倍率=僵尸×精英 / 四舍五入缩放 / 非法值原子拒绝 / Clear回退 / 冒险关号键 / GameMode键 / customId>关号>模式 / 默认1倍 / 0倍率 / Owner清理）"));
+			theReport.AppendLine("关卡点数倍率注册 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（自定义关卡字段与注册项 / 跨MOD覆盖 / Priority与后注册 / 原始精英倍率与总倍率=僵尸×精英 / 四舍五入缩放 / 非法值原子拒绝 / Clear回退 / 冒险关号键 / GameMode键 / customId>关号>模式 / 默认1倍 / 0倍率 / Owner清理 / 原型与原版mZombieValue动态点数）"));
 			return failed == 0;
 		}
 	}

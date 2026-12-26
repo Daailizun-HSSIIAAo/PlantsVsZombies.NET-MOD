@@ -248,6 +248,25 @@ namespace Lawn.Modding
 		Hide = 2
 	}
 
+	/// <summary>动态僵尸点数 / 精英点数回调上下文。</summary>
+	public sealed class ModZombiePointContext
+	{
+		/// <summary>当前棋盘对象（无棋盘上下文查询时为 null）。</summary>
+		public object Board;
+		/// <summary>自定义原型数字 Id（纯原版僵尸覆盖回调中为 -1）。</summary>
+		public int ArchetypeId = -1;
+		/// <summary>基础原版 ZombieType int 值。</summary>
+		public int BaseZombieType;
+		/// <summary>本次是否为原版僵尸类型（ZombieType）直接查询。</summary>
+		public bool IsVanillaZombie;
+		/// <summary>原版僵尸类型（IsVanillaZombie=false 或原型有基础类型时仍有参考意义）。</summary>
+		public ZombieType ZombieType;
+		/// <summary>当前波次（Board.mCurrentWave；无上下文时为 -1）。</summary>
+		public int Wave = -1;
+		public GameMode GameMode;
+		public int Level;
+	}
+
 	/// <summary>自定义僵尸原型 / 精英怪定义。</summary>
 	public sealed class ModZombieArchetypeDefinition
 	{
@@ -263,13 +282,18 @@ namespace Lawn.Modding
 		public string ParentArchetypeId = string.Empty;
 		/// <summary>注册阶段由引擎解析的父原型命名空间 Id（owner:local）；父级未加载时保留引用但不生效，加载后可自动解析。</summary>
 		public string ParentNamespacedId = string.Empty;
-		/// <summary>精英点数：模仿原版“精英点数/威胁值”的注册元数据，供后续出现机制按点数编排。</summary>
+		/// <summary>精英点数：模仿原版“精英点数/威胁值”的注册元数据，供后续出现机制按点数编排。若设置 <see cref="ElitePointsProvider"/>，动态回调优先于此静态值。</summary>
 		public int ElitePoints = 1;
 		/// <summary>
 		/// 僵尸点数（仅普通基础原型的出怪预算消耗）：普通新僵尸应显式填写正整数，例如普通僵尸=1、路障=2、铁桶=4。
 		/// 精英形态不参与僵尸点数（保持 0 或被忽略），其升级消耗只由 ElitePoints 表示，两种点数互不重复计算。
+		/// 若设置 <see cref="ZombiePointsProvider"/>，动态回调优先于此静态值。
 		/// </summary>
 		public int ZombiePoints = 1;
+		/// <summary>可选：动态僵尸点数回调（按关卡/波次/棋盘上下文实时返回点数）。返回 ≥0 时覆盖 ZombiePoints；返回负数或抛异常时回退静态值。</summary>
+		public Func<ModZombiePointContext, int> ZombiePointsProvider;
+		/// <summary>可选：动态精英点数回调（不影响是否为精英的分类，仅改变本次消耗/结算的精英点数）。返回 ≥0 时覆盖 ElitePoints；返回负数或抛异常时回退静态值。</summary>
+		public Func<ModZombiePointContext, int> ElitePointsProvider;
 		/// <summary>
 		/// 默认权重：普通基础原型用于 ModWaveApi 波次选怪候选项（ModWaveZombieOption.Weight&lt;=0 时取此值），例如普通4000/路障4000/铁桶3000。
 		/// 精英形态用于精英怪池筛选与系统2权重（ZombieWeight / ElitePoints）；&lt;=0 表示该原型不进入对应随机池。
@@ -1031,29 +1055,180 @@ namespace Lawn.Modding
 
 		/// <summary>
 		/// 解析基础原型的僵尸点数：精英形态（ElitePoints&gt;0 或有父级）返回 0，绝不继承/重复基础僵尸点数。
-		/// 普通基础原型优先自身 ZombiePoints；未指定时回退到原版基础 ZombieType 的 mZombieValue（仍无效则 1）。
+		/// 优先执行动态 ZombiePointsProvider，其次静态 ZombiePoints；未指定时回退到基础原版 ZombieType 的动态点数（含原版 mZombieValue 覆盖回调），仍无效则 1。
 		/// </summary>
 		public static int GetZombiePoints(int theArchetypeId)
 		{
+			return GetZombiePoints(theArchetypeId, null, -1);
+		}
+
+		/// <summary>返回僵尸实例当前绑定的自定义原型数字 Id；未绑定自定义原型（纯原版僵尸）返回 0。</summary>
+		public static int GetArchetypeIdOfZombie(object theZombie)
+		{
+			Zombie z = theZombie as Zombie;
+			return z != null ? z.mModZombieDefId : 0;
+		}
+
+		public static int GetZombiePoints(int theArchetypeId, object theBoard, int theWave)
+		{
+			ModZombieArchetypeDefinition def;
+			int staticPoints;
+			int baseType;
 			lock (sLock)
 			{
-				ModZombieArchetypeDefinition def;
 				if (!sZombies.TryGetValue(theArchetypeId, out def) || def == null) return 1;
-				// 精英形态只消耗 ElitePoints，不携带也不继承 ZombiePoints。
-				if (def.ElitePoints > 0 || !string.IsNullOrEmpty(GetZombieParentKeyLocked(def))) return 0;
-				if (def.ZombiePoints > 0) return def.ZombiePoints;
-				int baseType = def.BaseZombieType;
-				try
-				{
-					if (baseType >= 0 && baseType < (int)ZombieType.NUM_ZOMBIE_TYPES)
-					{
-						int v = Zombie.GetZombieDefinition((ZombieType)baseType).mZombieValue;
-						if (v > 0) return v;
-					}
-				}
-				catch { }
-				return 1;
+				// 精英形态只消耗 ElitePoints，不携带也不继承 ZombiePoints（动态静态分类一致，避免身份跳变）。
+				bool isElite = def.ElitePoints > 0 || !string.IsNullOrEmpty(GetZombieParentKeyLocked(def));
+				if (isElite) return 0;
+				staticPoints = def.ZombiePoints;
+				baseType = def.BaseZombieType;
 			}
+			ModZombiePointContext ctx = BuildPointContext(theArchetypeId, baseType, false, theBoard, theWave);
+			int dynamicValue;
+			if (TryInvokePointProvider(def.ZombiePointsProvider, ctx, out dynamicValue)) return Math.Max(0, dynamicValue);
+			if (staticPoints > 0) return staticPoints;
+			if (baseType >= 0 && baseType < (int)ZombieType.NUM_ZOMBIE_TYPES)
+			{
+				int v = GetVanillaZombiePoints((ZombieType)baseType, theBoard, theWave);
+				if (v > 0) return v;
+			}
+			return 1;
+		}
+
+		/// <summary>读取原型当前生效的精英点数：优先动态 ElitePointsProvider，其次静态 ElitePoints。仅返回点数，不改变精英身份分类。</summary>
+		public static int GetElitePoints(int theArchetypeId)
+		{
+			return GetElitePoints(theArchetypeId, null, -1);
+		}
+
+		public static int GetElitePoints(int theArchetypeId, object theBoard, int theWave)
+		{
+			ModZombieArchetypeDefinition def;
+			int staticPoints;
+			int baseType;
+			lock (sLock)
+			{
+				if (!sZombies.TryGetValue(theArchetypeId, out def) || def == null) return 0;
+				staticPoints = def.ElitePoints;
+				baseType = def.BaseZombieType;
+			}
+			if (def.ElitePointsProvider != null)
+			{
+				int v;
+				if (TryInvokePointProvider(def.ElitePointsProvider, BuildPointContext(theArchetypeId, baseType, false, theBoard, theWave), out v))
+					return Math.Max(0, v);
+			}
+			return staticPoints;
+		}
+
+		private static ModZombiePointContext BuildPointContext(int archetypeId, int baseType, bool isVanilla, object boardObj, int wave)
+		{
+			ModZombiePointContext ctx = new ModZombiePointContext();
+			ctx.ArchetypeId = archetypeId; ctx.BaseZombieType = baseType; ctx.IsVanillaZombie = isVanilla;
+			ctx.ZombieType = (ZombieType)baseType;
+			Board board = boardObj as Board;
+			ctx.Board = boardObj;
+			if (board != null)
+			{
+				ctx.Wave = wave >= 0 ? wave : board.mCurrentWave;
+				if (board.mApp != null)
+				{
+					ctx.GameMode = board.mApp.mGameMode;
+					try { ctx.Level = board.mApp.mPlayerInfo != null ? board.mApp.mPlayerInfo.mLevel : 0; } catch { }
+				}
+			}
+			else ctx.Wave = wave;
+			return ctx;
+		}
+
+		private static bool TryInvokePointProvider(Func<ModZombiePointContext, int> provider, ModZombiePointContext ctx, out int value)
+		{
+			value = 0;
+			if (provider == null) return false;
+			try { value = provider(ctx); return value >= 0; }
+			catch { return false; }
+		}
+
+		// ================= 原版僵尸 mZombieValue 动态覆盖（按 ZombieType + Priority + 后注册优先） =================
+		private sealed class VanillaPointProviderEntry
+		{
+			public int Token;
+			public string OwnerId = string.Empty;
+			public ZombieType Type;
+			public int Priority;
+			public long Sequence;
+			public Func<ModZombiePointContext, int> Provider;
+		}
+
+		private static readonly List<VanillaPointProviderEntry> sVanillaPointProviders = new List<VanillaPointProviderEntry>();
+		private static int sNextVanillaPointToken;
+		private static long sVanillaPointSequence;
+
+		/// <summary>
+		/// 注册原版僵尸 mZombieValue 的动态覆盖回调（按 Owner 隔离，支持同类型多条规则按 Priority 降序、后注册优先求值）。
+		/// 回调返回 ≥0 时立即采用为本次点数；返回负数或抛异常表示本条不覆盖，继续尝试下一条，全部不覆盖回退 mZombieValue。
+		/// 返回注册令牌，可用 UnregisterVanillaZombiePointsProvider 注销。
+		/// </summary>
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		public static int RegisterVanillaZombiePointsProvider(ZombieType theType, Func<ModZombiePointContext, int> theProvider, int thePriority = 0)
+		{
+			if (theProvider == null) throw new ArgumentNullException("theProvider");
+			if (theType < ZombieType.ZOMBIE_INVALID || theType >= ZombieType.NUM_ZOMBIE_TYPES) throw new ArgumentOutOfRangeException("theType");
+			string owner = "unknown";
+			try { owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id; } catch { }
+			lock (sLock)
+			{
+				int token = ++sNextVanillaPointToken;
+				sVanillaPointProviders.Add(new VanillaPointProviderEntry { Token = token, OwnerId = owner, Type = theType, Priority = thePriority, Sequence = ++sVanillaPointSequence, Provider = theProvider });
+				return token;
+			}
+		}
+
+		public static bool UnregisterVanillaZombiePointsProvider(int theToken)
+		{
+			lock (sLock) return sVanillaPointProviders.RemoveAll(e => e.Token == theToken) > 0;
+		}
+
+		public static int ClearVanillaZombiePointsProvidersByOwner(string theOwnerId)
+		{
+			if (string.IsNullOrEmpty(theOwnerId)) return 0;
+			lock (sLock) return sVanillaPointProviders.RemoveAll(e => string.Equals(e.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) ;
+		}
+
+		public static int ClearAllVanillaZombiePointsProviders()
+		{
+			lock (sLock) { int n = sVanillaPointProviders.Count; sVanillaPointProviders.Clear(); return n; }
+		}
+
+		public static int GetVanillaZombiePoints(ZombieType theType)
+		{
+			return GetVanillaZombiePoints(theType, null, -1);
+		}
+
+		public static int GetVanillaZombiePoints(ZombieType theType, object theBoard, int theWave)
+		{
+			int fallback = 1;
+			try { ZombieDefinition zd = Zombie.GetZombieDefinition(theType); if (zd != null && zd.mZombieValue > 0) fallback = zd.mZombieValue; } catch { }
+			return GetVanillaZombiePoints(theType, theBoard, theWave, fallback);
+		}
+
+		public static int GetVanillaZombiePoints(ZombieType theType, object theBoard, int theWave, int theFallback)
+		{
+			VanillaPointProviderEntry[] entries;
+			lock (sLock)
+			{
+				entries = sVanillaPointProviders.Where(e => e.Type == theType).OrderByDescending(e => e.Priority).ThenByDescending(e => e.Sequence).ToArray();
+			}
+			if (entries.Length > 0)
+			{
+				ModZombiePointContext ctx = BuildPointContext(-1, (int)theType, true, theBoard, theWave);
+				for (int i = 0; i < entries.Length; i++)
+				{
+					int v;
+					if (TryInvokePointProvider(entries[i].Provider, ctx, out v)) return Math.Max(0, v);
+				}
+			}
+			return Math.Max(0, theFallback);
 		}
 
 		/// <summary>原型的注册默认权重；不存在返回0。基础原型用于波次选怪默认权重，精英原型用于精英池筛选与系统2（权重/精英点数）。</summary>
@@ -1524,6 +1699,7 @@ namespace Lawn.Modding
 				projIds = sProjectileIds.Where(kv => kv.Key.StartsWith(theOwnerId + ":", StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
 				zombieIds = sZombieIds.Where(kv => kv.Key.StartsWith(theOwnerId + ":", StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
 				ownedFormSeeds = sFormContributions.Where(kv => kv.Value != null && kv.Value.Any(c => c != null && string.Equals(c.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase))).Select(kv => kv.Key).ToList();
+				sVanillaPointProviders.RemoveAll(e => string.Equals(e.OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase));
 			}
 			foreach (string id in plantIds) if (UnregisterPlant(id)) n++;
 			foreach (string id in projIds) if (UnregisterProjectile(id)) n++;

@@ -1692,7 +1692,7 @@ namespace Lawn
 					else if (this.mModZombieAllowedOverridden)
 					{
 						// 自定义允许出怪表：只受表本身与点数约束，不再被原版“首次冒险解锁关号/首波”过滤。
-						if (theZombiePoints < zombieDefinition.mZombieValue) continue;
+						if (theZombiePoints < Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue)) continue;
 					}
 					else if (this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_POGO_PARTY && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BOBSLED_BONANZA && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_AIR_RAID)
 					{
@@ -1703,7 +1703,7 @@ namespace Lawn
 							int num3 = TodCommon.TodAnimateCurve(18, 50, survivalFlagsCompleted, 0, 15, TodCurves.CURVE_LINEAR);
 							num2 = Math.Max(num2 - num3, 1);
 						}
-						if (theWaveIndex + 1 < num2 || theZombiePoints < zombieDefinition.mZombieValue)
+						if (theWaveIndex + 1 < num2 || theZombiePoints < Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue))
 						{
 							continue;
 						}
@@ -1978,7 +1978,7 @@ namespace Lawn
 						return;
 					}
 					zombie.RiseFromGrave(gridItem.mGridX, gridItem.mGridY);
-					num -= zombieDefinition.mZombieValue;
+					num -= Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue);
 					num = Math.Max(1, num);
 				}
 			}
@@ -6747,7 +6747,7 @@ namespace Lawn
 			ZombieType introducedZombieType = this.GetIntroducedZombieType();
 			if (this.mApp.IsBungeeBlitzLevel() && flag)
 			{
-				for (int i = 0; i < 5; i++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_BUNGEE);
+				for (int i = 0; i < 5; i++) this.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_BUNGEE);
 			}
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_LAST_STAND)
 			{
@@ -6772,8 +6772,8 @@ namespace Lawn
 				picker.mZombiePoints = (int)((float)picker.mZombiePoints * 2.5f);
 				if (this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2)
 				{
-					for (int j = 0; j < num; j++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_NORMAL);
-					Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_FLAG);
+					for (int j = 0; j < num; j++) this.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_NORMAL);
+					this.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_FLAG);
 				}
 			}
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_COLUMN)
@@ -6811,9 +6811,9 @@ namespace Lawn
 				{
 					flag3 = true;
 				}
-				if (flag3) Board.SimulateWavePickerPut(picker, introducedZombieType);
+				if (flag3) this.SimulateWavePickerPut(picker, introducedZombieType);
 			}
-			if (this.mLevel == 50 && flag2) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
+			if (this.mLevel == 50 && flag2) this.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
 			if ((this.mApp.IsAdventureMode() || this.mApp.IsQuickPlayMode()) && flag2)
 			{
 				for (int k = 0; k < (int)ZombieType.NUM_ZOMBIE_TYPES; k++)
@@ -6821,16 +6821,16 @@ namespace Lawn
 					ZombieType zombieType = (ZombieType)k;
 					if (picker.mZombieTypeCount[k] <= 0 && zombieType != ZombieType.ZOMBIE_YETI && Board.CanZombieSpawnOnLevel(zombieType, this.mLevel))
 					{
-						Board.SimulateWavePickerPut(picker, zombieType);
+						this.SimulateWavePickerPut(picker, zombieType);
 					}
 				}
 			}
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_COLUMN)
 			{
-				if (theWaveIndex % 10 == 5) for (int l = 0; l < 10; l++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_LADDER);
-				if (theWaveIndex % 10 == 8) for (int m = 0; m < 10; m++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_JACK_IN_THE_BOX);
-				if (theWaveIndex == 19) for (int n = 0; n < 3; n++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
-				if (theWaveIndex == 29) for (int num3 = 0; num3 < 5; num3++) Board.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
+				if (theWaveIndex % 10 == 5) for (int l = 0; l < 10; l++) this.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_LADDER);
+				if (theWaveIndex % 10 == 8) for (int m = 0; m < 10; m++) this.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_JACK_IN_THE_BOX);
+				if (theWaveIndex == 19) for (int n = 0; n < 3; n++) this.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
+				if (theWaveIndex == 29) for (int num3 = 0; num3 < 5; num3++) this.SimulateWavePickerPut(picker, ZombieType.ZOMBIE_GARGANTUAR);
 			}
 			int points = Lawn.Modding.ModLevelSpawnApi.ApplyWavePointsFormulaForBoard(this, theWaveIndex, Math.Max(0, picker.mZombiePoints), false);
 			int waveZombiePoints, waveElitePoints; string wavePointsOwner;
@@ -6841,12 +6841,12 @@ namespace Lawn
 			return points;
 		}
 
-		private static void SimulateWavePickerPut(ZombiePicker thePicker, ZombieType theType)
+		private void SimulateWavePickerPut(ZombiePicker thePicker, ZombieType theType)
 		{
 			if (thePicker.mZombieCount >= 50) return;
 			thePicker.mZombieCount++;
 			ZombieDefinition zombieDefinition = Zombie.GetZombieDefinition(theType);
-			thePicker.mZombiePoints -= zombieDefinition.mZombieValue;
+			thePicker.mZombiePoints -= Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue);
 			thePicker.mZombieTypeCount[(int)theType]++;
 			thePicker.mAllWavesZombieTypeCount[(int)theType]++;
 		}
@@ -9065,7 +9065,7 @@ namespace Lawn
 				}
 				zombie.RiseFromGrave(todWeightedGridArray.mX, todWeightedGridArray.mY);
 				zombie.mUsesClipping = true;
-				num2 -= zombieDefinition.mZombieValue;
+				num2 -= Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue);
 				num2 = Math.Max(1, num2);
 			}
 		}
@@ -9109,7 +9109,7 @@ namespace Lawn
 				ZombieType theZombieType = this.PickGraveRisingZombieType(num2);
 				this.BungeeDropZombie(bungeeDropGrid, theZombieType);
 				ZombieDefinition zombieDefinition = Zombie.GetZombieDefinition(theZombieType);
-				num2 -= zombieDefinition.mZombieValue;
+				num2 -= Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue);
 				num2 = Math.Max(1, num2);
 			}
 		}
@@ -9314,7 +9314,7 @@ namespace Lawn
 				this.mZombiesInWave[theWaveNumber, theZombiePicker.mZombieCount] = ZombieType.ZOMBIE_INVALID;
 			}
 			ZombieDefinition zombieDefinition = Zombie.GetZombieDefinition(theZombieType);
-			theZombiePicker.mZombiePoints -= zombieDefinition.mZombieValue;
+			theZombiePicker.mZombiePoints -= Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue);
 			theZombiePicker.mZombieTypeCount[(int)theZombieType]++;
 			theZombiePicker.mAllWavesZombieTypeCount[(int)theZombieType]++;
 		}

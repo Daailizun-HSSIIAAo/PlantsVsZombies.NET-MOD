@@ -777,7 +777,7 @@ namespace Lawn
 						}
 						continue;
 					}
-					num2 += Zombie.GetZombieDefinition(zombieType).mZombieValue;
+					num2 += Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieType, this.mBoard, this.mBoard != null ? this.mBoard.mCurrentWave : -1);
 					if (zombieType != ZombieType.ZOMBIE_FLAG && (zombieType != ZombieType.ZOMBIE_YETI || (!this.mApp.IsQuickPlayMode() && this.mApp.IsStormyNightLevel())) && (zombieType != ZombieType.ZOMBIE_BOBSLED || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_BOBSLED_BONANZA))
 					{
 						Debug.ASSERT(zombieType >= ZombieType.ZOMBIE_NORMAL && zombieType < ZombieType.NUM_ZOMBIE_TYPES);

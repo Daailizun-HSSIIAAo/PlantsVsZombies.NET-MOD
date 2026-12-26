@@ -37,6 +37,7 @@ namespace EliteWaves
 		private static object sBoard;
 		private static EliteWavesEffective sEffective = EliteWavesEffective.Disabled;
 		private static EliteWavesWavePlan sCurrentPlan;
+		private static int sWaveEliteBudgetRemaining; // 本波剩余精英预算池（实际精英转化与抽法术共同从中真扣；区别于 PlanWave 预留后的剩余零头）
 		private static int[] sRowPoints = new int[5];
 		private static int sCurrentWave = -1;
 		private static string sLastSummary = "尚未进入关卡";
@@ -60,6 +61,7 @@ namespace EliteWaves
 			sBoard = null;
 			sEffective = EliteWavesEffective.Disabled;
 			sCurrentPlan = null;
+			sWaveEliteBudgetRemaining = 0;
 			sRowPoints = new int[5];
 			sCurrentWave = -1;
 			sPoolRetryCooldown = 0;
@@ -210,6 +212,7 @@ namespace EliteWaves
 				ResolvePoolForBoard(gm, "选卡预告");
 			}
 			if (sPool.Count == 0) return 0;
+			RefreshPoolDynamicPoints();
 			int denominator = GetEliteChanceDenominator();
 			EliteWavesPoolEntry chosen;
 			if (!EliteWavesSystem2.TryPickForType(sPool, theZombieType, denominator, NextUnit, out chosen,
@@ -233,6 +236,7 @@ namespace EliteWaves
 			sBoard = e.Board;
 			ModSaveApi.ClearOwnerBoardData(sBoard);
 			sCurrentWave = -1;
+			sWaveEliteBudgetRemaining = 0;
 			sRowPoints = new int[5];
 			int gm = ModSceneQuery.GameMode(sBoard);
 			int waves = ModWaveApi.GetNumWaves(sBoard);
@@ -290,8 +294,10 @@ namespace EliteWaves
 			// 已被自定义波次预算选怪确定为具体 MOD 原型的槽位不参与原版精英再转化，避免浪费系统1精英预算/队列。
 			int[] plan = ModWaveApi.GetWaveVanillaZombiePlan(sBoard, wave);
 			bool unlimited = GetUnlimited();
+			RefreshPoolDynamicPoints();
 			EliteWavesWavePlan result = EliteWavesSystem1.PlanWave(sPool, plan, budget, unlimited, NextUnit);
 			sCurrentPlan = result;
+			sWaveEliteBudgetRemaining = Math.Max(0, result.PoolPointsBudget);
 			StringBuilder countText = new StringBuilder();
 			Dictionary<int, int> counts = new Dictionary<int, int>();
 			for (int i = 0; i < plan.Length; i++)
@@ -315,28 +321,45 @@ namespace EliteWaves
 		{
 			if (sBoard == null || e == null || e.Zombie == null || e.Board == null || !object.ReferenceEquals(e.Board, sBoard)) return;
 			if (sEffective == EliteWavesEffective.Disabled) return;
+			int initialArchetypeId = ModContentRegistry.GetArchetypeIdOfZombie(e.Zombie);
 			// 波次规划阶段已经选定具体 MOD 原型（基础新僵尸或预定精英形态）：不再由精英系统重复转化。
-			if (ModWaveApi.IsPreselectedEliteWaveZombie(e.Zombie)) return;
+			if (ModWaveApi.IsPreselectedEliteWaveZombie(e.Zombie))
+			{
+				int kind = sEffective == EliteWavesEffective.System1 ? 1 : 2;
+				RunPostSpawnHooks(e, kind, initialArchetypeId, initialArchetypeId, initialArchetypeId > 0);
+				return;
+			}
 			if (sEffective == EliteWavesEffective.System2)
 			{
-				ApplySystem2ToZombie(e, "[系统2 命中]", "[系统2]");
+				bool ok = ApplySystem2ToZombie(e, "[系统2 命中]", "[系统2]");
+				int finalId = ok ? ModContentRegistry.GetArchetypeIdOfZombie(e.Zombie) : 0;
+				RunPostSpawnHooks(e, 2, initialArchetypeId, finalId, ok);
 				return;
 			}
 			// 系统1 只处理关卡开始时 mZombiesInWave 预先计划的出怪；关卡中途动态出现的僵尸（召唤、墓碑、空投、额外生成等）改用系统2随机规则，且不消耗系统1待转化队列/行点数。
 			if (!ModWaveApi.IsPredeterminedWaveSpawn(e.Zombie))
 			{
-				ApplySystem2ToZombie(e, "[系统2 命中/系统1动态怪]", "[系统2/系统1动态怪]");
+				bool ok = ApplySystem2ToZombie(e, "[系统2 命中/系统1动态怪]", "[系统2/系统1动态怪]");
+				int finalId = ok ? ModContentRegistry.GetArchetypeIdOfZombie(e.Zombie) : 0;
+				RunPostSpawnHooks(e, 2, initialArchetypeId, finalId, ok);
 				return;
 			}
 			// 系统1：ZombieAdded 内同帧转化，按实际出怪类型匹配队首并贪心填入最低行
-			if (sCurrentPlan == null) return;
+			if (sCurrentPlan == null) { RunPostSpawnHooks(e, 1, initialArchetypeId, 0, false); return; }
+			RefreshPoolDynamicPoints();
 			EliteWavesPoolEntry entry;
 			if (!EliteWavesSystem1.TryTakeForRow(sCurrentPlan.Pending, e.ZombieType, e.Row, sRowPoints, out entry,
-				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); })) return;
+				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); }))
+			{
+				// 未排到精英转化的普通波次僵尸：仍触发系统1后处理钩子（若外部配置抽取，消耗当前波剩余预算）。
+				RunPostSpawnHooks(e, 1, initialArchetypeId, 0, false);
+				return;
+			}
 			bool converted = ModContentRegistry.TransformZombie(e.Zombie, entry.ArchetypeId, true, false);
 			if (converted)
 			{
 				sRowPoints[e.Row] += entry.ElitePoints;
+				sWaveEliteBudgetRemaining = Math.Max(0, sWaveEliteBudgetRemaining - Math.Max(0, entry.ElitePoints));
 				string msg = "[系统1 转化] wave=" + sCurrentWave + " " + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + entry.Id + "(" + entry.ElitePoints + "点) 当前行点数=[" + sRowPoints[0] + "," + sRowPoints[1] + "," + sRowPoints[2] + "," + sRowPoints[3] + "," + sRowPoints[4] + "]";
 				sLastSummary = msg;
 				EliteWavesLog.Info(msg);
@@ -345,23 +368,63 @@ namespace EliteWaves
 			{
 				EliteWavesLog.Warn("[系统1] TransformZombie 失败，保持普通且不重试: wave=" + sCurrentWave + " type=" + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + entry.Id);
 			}
+			RunPostSpawnHooks(e, 1, initialArchetypeId, converted ? entry.ArchetypeId : 0, converted);
 			SaveStateToBoard();
 		}
 
-		/// <summary>系统2随机规则：1/N 概率并按基础原型从允许池加权选择；系统2整关与系统1下未预定的动态僵尸共用。</summary>
-		private static void ApplySystem2ToZombie(ModZombieEventArgs e, string theHitPrefix, string theWarnPrefix)
+		/// <summary>每次使用前把精英池的点数刷新为动态点数（原型 ElitePointsProvider 实时生效），避免建池快照过期。</summary>
+		private static void RefreshPoolDynamicPoints()
+		{
+			int wave = sCurrentWave;
+			for (int i = 0; i < sPool.Count; i++)
+			{
+				EliteWavesPoolEntry e = sPool[i];
+				if (e == null || e.ArchetypeId <= 0) continue;
+				try { e.ElitePoints = Math.Max(0, ModContentRegistry.GetElitePoints(e.ArchetypeId, sBoard, wave)); } catch { }
+			}
+		}
+
+		private static void RunPostSpawnHooks(ModZombieEventArgs e, int theSystemKind, int theInitialArchetypeId, int theFinalArchetypeId, bool theConverted)
+		{
+			if (EliteWavesPostSpawnHooks.Count == 0) return;
+			EliteWavesPostSpawnContext ctx = new EliteWavesPostSpawnContext
+			{
+				Board = e.Board,
+				Zombie = e.Zombie,
+				Row = e.Row,
+				Wave = sCurrentWave,
+				SystemKind = theSystemKind,
+				ConvertedToElite = theConverted,
+				BaseZombieType = e.ZombieType,
+				InitialArchetypeId = theInitialArchetypeId,
+				FinalArchetypeId = theFinalArchetypeId,
+				RemainingBudget = (sEffective == EliteWavesEffective.System1) ? Math.Max(0, sWaveEliteBudgetRemaining) : 0
+			};
+			int spent = EliteWavesPostSpawnHooks.InvokeAll(ctx);
+			if (theSystemKind == 1 && spent > 0 && sEffective == EliteWavesEffective.System1)
+			{
+				// 真扣本波剩余精英预算池：后续同波僵尸/精英抽取看到的剩余容量随之减少；不混入 sRowPoints 行精英均衡权重。
+				sWaveEliteBudgetRemaining = Math.Max(0, sWaveEliteBudgetRemaining - spent);
+				if (sCurrentPlan != null) sCurrentPlan.Remaining = sWaveEliteBudgetRemaining;
+				SaveStateToBoard();
+			}
+		}
+
+		/// <summary>系统2随机规则：1/N 概率并按基础原型从允许池加权选择；系统2整关与系统1下未预定的动态僵尸共用。返回是否成功转化为精英。</summary>
+		private static bool ApplySystem2ToZombie(ModZombieEventArgs e, string theHitPrefix, string theWarnPrefix)
 		{
 			if (sPool.Count == 0)
 			{
-				if (sPoolRetryCooldown > 0) { sPoolRetryCooldown--; return; }
+				if (sPoolRetryCooldown > 0) { sPoolRetryCooldown--; return false; }
 				ResolvePoolForBoard(ModSceneQuery.GameMode(sBoard), "ZombieAdded 重试解析");
 				sPoolRetryCooldown = 128;
-				if (sPool.Count == 0) return;
+				if (sPool.Count == 0) return false;
 			}
+			RefreshPoolDynamicPoints();
 			int denominator = GetEliteChanceDenominator();
 			EliteWavesPoolEntry chosen;
 			if (!EliteWavesSystem2.TryPickForType(sPool, e.ZombieType, denominator, NextUnit, out chosen,
-				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); })) return;
+				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); })) return false;
 			bool ok = ModContentRegistry.TransformZombie(e.Zombie, chosen.ArchetypeId, true, false);
 			if (ok)
 			{
@@ -373,6 +436,7 @@ namespace EliteWaves
 			{
 				EliteWavesLog.Warn(theWarnPrefix + " TransformZombie 失败，保持普通: type=" + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + chosen.Id);
 			}
+			return ok;
 		}
 
 		/// <summary>读档完成（ModSaveApi 数据段还原之后）：恢复系统1本波待转化队列与行点数，读档后继续按原计划转化。</summary>
@@ -440,6 +504,10 @@ namespace EliteWaves
 					pending.Add(group);
 				}
 				root["pending"] = pending;
+				root["poolBudget"] = sCurrentPlan.PoolPointsBudget;
+					root["waveEliteRemaining"] = sWaveEliteBudgetRemaining;
+				root["remaining"] = sCurrentPlan.Remaining;
+				root["spent"] = sCurrentPlan.Spent;
 				root["eliteBudgetCarry"] = sEliteBudgetCarry;
 				root["summary"] = sLastSummary ?? string.Empty;
 				string json = root.ToString(Newtonsoft.Json.Formatting.None);
@@ -497,6 +565,10 @@ namespace EliteWaves
 						if (queue.Count > 0) plan.Pending[baseType] = queue;
 					}
 				}
+				plan.PoolPointsBudget = root["poolBudget"] != null ? (int)root["poolBudget"] : 0;
+				plan.Spent = root["spent"] != null ? (int)root["spent"] : 0;
+				plan.Remaining = root["remaining"] != null ? (int)root["remaining"] : Math.Max(0, plan.PoolPointsBudget - plan.Spent);
+					sWaveEliteBudgetRemaining = root["waveEliteRemaining"] != null ? Math.Max(0, (int)root["waveEliteRemaining"]) : Math.Max(0, plan.PoolPointsBudget);
 				sCurrentPlan = plan;
 				sCurrentWave = (int)(root["wave"] ?? -1);
 				sRowPoints = restoredRows;
@@ -538,6 +610,7 @@ namespace EliteWaves
 				sCurrentPlan.Pending.Clear();
 				sCurrentPlan = null;
 			}
+			sWaveEliteBudgetRemaining = 0;
 			sRowPoints = new int[5];
 			if (sBoard != null) ModSaveApi.RemoveBoardData(sBoard, StateKey);
 		}
