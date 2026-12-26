@@ -4,7 +4,13 @@ using System.Collections.Generic;
 namespace Lawn.Modding
 {
 	/// <summary>引擎代持的委托槽：记录每次订阅的真实 MOD Owner，支持卸载/热重载自动退订与线程安全快照派发。</summary>
-	internal sealed class ModOwnedEvent<T> where T : class
+	internal interface IModOwnedEvent
+	{
+		int RemoveByOwner(string owner);
+		int RemoveByAssembly(System.Reflection.Assembly assembly);
+	}
+
+	internal sealed class ModOwnedEvent<T>  : IModOwnedEvent where T : class
 	{
 		private sealed class Slot { public T Handler; public string Owner; }
 		private readonly object mGate = new object();

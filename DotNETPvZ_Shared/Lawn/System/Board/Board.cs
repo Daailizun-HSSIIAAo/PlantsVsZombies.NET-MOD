@@ -168,8 +168,7 @@ namespace Lawn
 					}
 				}
 				b.WriteLong(0x309);
-				// 原版校验数之后追加自描述的 MOD 数据段；内部自带 try/catch/体积上限，绝不影响原版存档。
-				Lawn.Modding.ModSavePersistence.WriteSection(b, this);
+				if (!Lawn.Modding.ModSavePersistence.WriteSection(b, this)) return false;
 			}
 			catch (Exception exception1)
 			{
@@ -293,6 +292,8 @@ namespace Lawn
 			this.mFlagRaiseCounter = 0;
 			this.mIceTrapCounter = 0;
 			this.mLevelComplete = false;
+			mModSettled = false;
+			mModSpeedAccum = 0f;
 			this.mBoardFadeOutCounter = -1;
 			this.mNextSurvivalStageCounter = 0;
 			this.mScoreNextMowerCounter = 0;
@@ -1044,7 +1045,8 @@ namespace Lawn
 		
 		public void SaveGame(string theFilePath)
 		{
-			GlobalMembersSaveGame.LawnSaveGame(this, theFilePath);
+			if (!GlobalMembersSaveGame.LawnSaveGame(this, theFilePath))
+				Lawn.Modding.ModSavePersistence.Log("关卡存档未成功保存: " + theFilePath);
 		}
 
 		
@@ -5129,12 +5131,38 @@ namespace Lawn
 		
 		public void ZombiesWon(Zombie aZombie)
 		{
+			FinishZombieVictory(aZombie, false);
+		}
+
+		// 在回调前锁定结算结果，防止事件重入或同帧第二次结算。
+		private bool mModSettled;
+		internal bool ModSettled => mModSettled || mLevelComplete || mLevelAwardSpawned;
+		internal bool AllowVanillaWin => !ModSettled && Lawn.Modding.ModLevelTraitsApi.VanillaWinLose(this) != false;
+
+		internal void WinModLevel()
+		{
+			if (ModSettled) return;
+			mModSettled = true;
+			mLevelComplete = true;
+			if (mApp != null) mApp.mBoardResult = BoardResult.BOARDRESULT_WON;
+			Lawn.Modding.ModLevelEventApi.RaiseLevelWon(this);
+		}
+
+
+		internal void LoseModLevel()
+		{
+			if (mApp != null && !ModSettled) FinishZombieVictory(null, true);
+		}
+
+		private void FinishZombieVictory(Zombie aZombie, bool modRequested)
+		{
 			if (this.mApp.mGameScene == GameScenes.SCENE_ZOMBIES_WON)
 			{
 				return;
 			}
 			bool? vanilla = Lawn.Modding.ModLevelTraitsApi.VanillaWinLose(this);
-			if (vanilla.HasValue && !vanilla.Value) return;
+			if (ModSettled || (!modRequested && vanilla == false)) return;
+			mModSettled = true;
 			this.ClearAdvice(AdviceType.ADVICE_NONE);
 			this.ClearCursor();
 			if (this.mNextSurvivalStageCounter > 0)
@@ -5194,7 +5222,7 @@ namespace Lawn
 				theMessage = "[I_ZOMBIE_DEATH_MESSAGE]";
 				flag = false;
 			}
-			if (flag)
+			if (flag && aZombie != null)
 			{
 				this.mApp.mGameScene = GameScenes.SCENE_ZOMBIES_WON;
 				aZombie.WalkIntoHouse();
@@ -5642,6 +5670,7 @@ namespace Lawn
 		
 		public void FadeOutLevel()
 		{
+			if (mModSettled || Lawn.Modding.ModLevelTraitsApi.VanillaWinLose(this) == false) return;
 			if (this.mApp.IsScaryPotterLevel())
 			{
 				if (this.mApp.mGameMode == GameMode.GAMEMODE_SCARY_POTTER_ENDLESS && this.mChallenge.mSurvivalStage >= 14)
@@ -7544,6 +7573,8 @@ namespace Lawn
 			this.mApp.mSoundSystem.GamePause(true);
 			this.FreezeEffectsForCutscene(true);
 			this.mLevelComplete = false;
+			mModSettled = false;
+			mModSpeedAccum = 0f;
 			this.InitZombieWaves();
 			this.mApp.mGameScene = GameScenes.SCENE_LEVEL_INTRO;
 			this.mApp.ShowSeedChooserScreen();
@@ -7572,7 +7603,7 @@ namespace Lawn
 		}
 
 		
-		private static readonly System.Collections.Generic.Dictionary<Board, float> sModSpeedAccum = new System.Collections.Generic.Dictionary<Board, float>();
+		private float mModSpeedAccum;
 
 		/// <summary>按 ModLevelTraits.GameSpeed 调节 UpdateGame 频率（0.25~4 倍，不影响 UI 与输入）。</summary>
 		private void UpdateGameWithTraits()
@@ -7580,15 +7611,14 @@ namespace Lawn
 			float? speed = Lawn.Modding.ModLevelTraitsApi.GameSpeed(this);
 			if (!speed.HasValue || Math.Abs(speed.Value - 1f) < 0.001f)
 			{
-				lock (sModSpeedAccum) sModSpeedAccum.Remove(this);
+				mModSpeedAccum = 0f;
 				this.UpdateGame();
 				return;
 			}
 			float s = Math.Max(0.25f, Math.Min(4f, speed.Value));
-			float acc;
-			lock (sModSpeedAccum) { if (!sModSpeedAccum.TryGetValue(this, out acc)) acc = 0f; acc += s; if (acc > 8f) acc = 8f; sModSpeedAccum[this] = acc; }
-			int steps = (int)acc;
-			lock (sModSpeedAccum) sModSpeedAccum[this] = acc - steps;
+			mModSpeedAccum += s;
+			int steps = (int)mModSpeedAccum;
+			mModSpeedAccum -= steps;
 			if (steps > 4) steps = 4;
 			for (int i = 0; i < steps; i++) this.UpdateGame();
 		}
@@ -7605,7 +7635,7 @@ namespace Lawn
 				Lawn.Modding.ModLevelFlowApi.FireWavePhase(this, wave, Lawn.Modding.ModWavePhase.Cleared);
 			}
 			Lawn.Modding.ModLevelTraitsApi.CheckCustomConditions(this);
-			Lawn.Modding.ModLevelFeatureApi.CheckWinLose(this);
+			if (!ModSettled) Lawn.Modding.ModLevelFeatureApi.CheckWinLose(this);
 		}
 
 		public void UpdateGame()
@@ -8022,6 +8052,7 @@ namespace Lawn
 		
 		public void UpdateLevelEndSequence()
 		{
+			if (mModSettled || ((mNextSurvivalStageCounter > 0 || mBoardFadeOutCounter >= 0) && Lawn.Modding.ModLevelTraitsApi.VanillaWinLose(this) == false)) return;
 			if (this.mNextSurvivalStageCounter > 0)
 			{
 				if (!this.IsScaryPotterDaveTalking())
@@ -10823,6 +10854,8 @@ namespace Lawn
 			}
 			this.mLevelAwardSpawned = b.ReadBoolean();
 			this.mLevelComplete = b.ReadBoolean();
+			mModSettled = mLevelComplete;
+			mModSpeedAccum = 0f;
 			this.mLevelFadeCount = b.ReadLong();
 			this.mLevelStr = b.ReadString();
 			this.mMainCounter = b.ReadLong();

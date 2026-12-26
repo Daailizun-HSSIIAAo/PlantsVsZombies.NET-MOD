@@ -7,7 +7,7 @@ namespace Lawn.Modding
 {
 	internal static class ModSoundLoopSelfTest
 	{
-		private const string Owner = "sound_loop_selftest";
+		private static readonly string Owner = "sound_loop_selftest" + "_" + System.Guid.NewGuid().ToString("N");
 
 		// 无头验证机可能没有音频播放设备（SoundEffectInstance.Play 会抛异常）；注入状态机验证真实的句柄/暂停/恢复/停止逻辑。
 		private sealed class FakeVoice : IModSoundVoice

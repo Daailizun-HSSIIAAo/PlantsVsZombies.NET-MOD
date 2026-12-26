@@ -3160,6 +3160,7 @@ namespace Lawn
             {
                 return false;
             }
+            if (!this.mBoard.AllowVanillaWin) return false;
             this.mBoard.mLevelAwardSpawned = true;
             this.mApp.mBoardResult = BoardResult.BOARDRESULT_WON;
             Lawn.Modding.ModLevelEventApi.RaiseLevelWon(this.mBoard);

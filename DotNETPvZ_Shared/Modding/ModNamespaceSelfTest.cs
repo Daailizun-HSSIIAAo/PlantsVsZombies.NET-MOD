@@ -58,6 +58,14 @@ namespace Lawn.Modding
 				}
 				merged = ModContentRegistry.GetPlantForms(additiveSeed);
 				if (merged.Length == 3 && merged[0].Name == "A 主改" && merged[1].Name == "B 冰" && merged[2].Name == "B 分支") passed++; else failed++;
+				Board board = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
+				board.mPlants = new List<Plant>(); board.mProjectiles = new List<Projectile>(); board.mZombies = new List<Zombie>();
+				board.mModWaveArchetypes = new int[100, 50];
+				board.mModWaveArchetypes[0, 0] = zA;
+				board.mModWaveArchetypes[3, 2] = zB;
+				ModWaveApi.SaveCustomPlanToBoard(board);
+				ModWaveApi.RestoreCustomPlanFromBoard(board);
+				if (board.mModWaveArchetypes[0, 0] == zA && board.mModWaveArchetypes[3, 2] == zB) passed++; else failed++;
 				ModContentRegistry.UnregisterByOwner("ns_b");
 				merged = ModContentRegistry.GetPlantForms(additiveSeed);
 				if (merged.Length == 1 && merged[0].Id == "base") passed++; else failed++;
@@ -71,8 +79,6 @@ namespace Lawn.Modding
 				data.SysItems.Add(new SavedSysInt { EntityId = 101, FieldIndex = 0, Value = 77 });
 				data.SysItems.Add(new SavedSysInt { EntityId = 101, FieldIndex = 3, Value = 250 });
 				data.SysItems.Add(new SavedSysInt { EntityId = 101, FieldIndex = 4, Value = 4 });
-				Board board = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
-				board.mPlants = new List<Plant>(); board.mProjectiles = new List<Projectile>(); board.mZombies = new List<Zombie>();
 				Plant plant = (Plant)FormatterServices.GetUninitializedObject(typeof(Plant)); plant.ModSaveId = 101; plant.mSeedType = (SeedType)125; plant.mModFormIndex = 4; board.mPlants.Add(plant);
 				Projectile proj = (Projectile)FormatterServices.GetUninitializedObject(typeof(Projectile)); proj.mProjectileType = (ProjectileType)250; board.mProjectiles.Add(proj);
 				Zombie zombie = (Zombie)FormatterServices.GetUninitializedObject(typeof(Zombie)); zombie.mModZombieDefId = 77; zombie.mModProjectileType = 250; board.mZombies.Add(zombie);
@@ -80,6 +86,13 @@ namespace Lawn.Modding
 				bool remapOk = (int)plant.mSeedType == pA && plant.mModFormIndex == 0 && (int)proj.mProjectileType == jA && zombie.mModZombieDefId == zA && zombie.mModProjectileType == jA && data.SysItems[0].Value == zA && data.SysItems[1].Value == jA && data.SysItems[2].Value == 0;
 				if (remapOk) passed++; else failed++;
 				// 自定义僵尸原型父级层级：根原型 → 子精英 → 孙精英，最终基础类型沿父链继承
+				var missing = new ModSaveLoadedData();
+				missing.ContentItems.Add(new SavedContentId { Kind = 0, TypeId = pA, NamespacedId = pa.NamespacedId });
+				missing.ContentItems.Add(new SavedContentId { Kind = 3, TypeId = pA, SubId = 4, NamespacedId = "ns_a:removed" });
+				missing.SysItems.Add(new SavedSysInt { EntityId = 101, FieldIndex = 4, Value = 4 });
+				plant.mModFormIndex = 0;
+				ModSavePersistence.RemapLoadedContent(board, missing);
+				if (missing.SysItems[0].Value == 0 && plant.mModFormIndex == 0) passed++; else failed++;
 				HierarchyTestBrain rootBrain = new HierarchyTestBrain();
 				int rootId, eliteId, lordId;
 				using (ModContext.Activate(new ModOwner("ns_parent", "NS Parent", typeof(ModNamespaceSelfTest).Assembly)))

@@ -133,6 +133,25 @@ namespace Lawn.Modding
 					for (int i = 0; i < 8; i++) listSpec.Rows.Add(new ModDataListRow("row" + i, i == 0 ? "Zebra" : "Item" + (8 - i), (i * 3).ToString()));
 					ModPanel listPanel = ModUIApi.AddPanel(new ModPanelSpec { Id = "listpanel", X = 400, Y = 20, Width = 320, Height = 260, Lifecycle = ModUILifecycle.Persistent });
 					ModDataList dataList = ModUIWidgets.AddDataList(listPanel.Handle, listSpec);
+					int activated = 0;
+					listSpec.OnActivate = row => activated++;
+					listSpec.Rows[0].Disabled = true;
+					ModUIRect bounds = dataList.Widget.Rect;
+					foreach (int index in new[] { 0, 3, 1 })
+					{
+						var listClick = new ModUIPointerEvent { X = bounds.X + 10, Y = dataList.RowsY(bounds) + index * listSpec.RowHeight + 2 };
+						dataList.Widget.OnPointerDown(dataList.Widget, listClick);
+						dataList.Widget.OnClick(dataList.Widget, listClick);
+					}
+					Expect(activated == 1 && listSpec.Rows[1].Selected, "disabled rows and blank space cannot activate");
+					listSpec.Rows[0].Disabled = false;
+					listSpec.OnSelect = row => dataList.SetFilter("Item");
+					var filteredClick = new ModUIPointerEvent { X = bounds.X + 10, Y = dataList.RowsY(bounds) + 2 };
+					dataList.Widget.OnPointerDown(dataList.Widget, filteredClick);
+					dataList.Widget.OnClick(dataList.Widget, filteredClick);
+					Expect(activated == 1, "filter on press cannot activate replacement row");
+					listSpec.OnSelect = null;
+					dataList.SetFilter("");
 					bool listBase = dataList.PageCount == 3 && dataList.PageIndex == 0; dataList.NextPage(); bool listNext = dataList.PageIndex == 1; dataList.SetFilter("Item"); bool listFiltered = dataList.PageCount == 3 && dataList.FilteredRows.Count == 7;
 					dataList.SetFilter(""); dataList.SortBy(0); string firstAsc = dataList.Cell(dataList.FilteredRows[0], 0); dataList.SortBy(0); string firstDesc = dataList.Cell(dataList.FilteredRows[0], 0);
 					Expect(listBase && listNext && listFiltered && firstAsc == "Item1" && firstDesc == "Zebra", "data list pagination/filter/sort and widget registration");

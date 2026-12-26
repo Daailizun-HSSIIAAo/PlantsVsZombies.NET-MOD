@@ -105,6 +105,47 @@ namespace Lawn.Modding
 					ModLevelEventApi.On(LevelId, ModLevelEventKind.ZombieAdded, c => { });
 				Expect(ModLevelEventApi.RemoveByOwner(Owner) == 1,
 					"owner cleanup removes level event subscriptions");
+				var ordered = ModHotReloader.DependencyOrder(new List<string> { "D", "B", "C" },
+					id => id == "D" ? new List<string> { "B", "C" } : new List<string> { "A" });
+				Expect(ordered.Count == 3 && ordered[2] == "D", "diamond reload waits for both providers");
+				var settled = MakeBoard();
+				settled.mLevelAwardSpawned = true;
+				settled.WinModLevel();
+				Expect(!settled.mLevelComplete && settled.ModSettled, "second outcome cannot complete the board");
+				using (ModContext.Activate(Own(Owner)))
+				using (ModLevelTraitsApi.SetTraits(LevelId, new ModLevelTraits { VanillaWinLose = false }))
+					Expect(!board.AllowVanillaWin, "custom rules suppress vanilla awards");
+
+				int isolatedCalls = 0;
+				EventHandler<ModZombieDamagedEventArgs> first = (s, e) => { throw new InvalidOperationException("test"); };
+				EventHandler<ModZombieDamagedEventArgs> next = (s, e) => isolatedCalls++;
+				using (ModContext.Activate(Own(Owner))) ModLevelEventApi.ZombieDamaged += first + next;
+				try { ModLevelEventApi.RaiseZombieDamaged(board, null, 1, 0); }
+				finally { ModLevelEventApi.ZombieDamaged -= first + next; }
+				Expect(isolatedCalls == 1, "multicast handlers isolated individually");
+				Plant producer = (Plant)FormatterServices.GetUninitializedObject(typeof(Plant));
+				producer.mRow = 4;
+				Expect(ModLevelEventApi.RaisePlantProducedSun(board, producer) == 0, "row is not a sun bonus");
+				int damageRow = -1;
+				using (ModContext.Activate(Own(Owner)))
+				{
+					ModLevelEventApi.PlantProducedSun += (sender, e) => e.BonusSunDrops = e.Row == 4 ? 2 : 0;
+					ModLevelEventApi.ZombieDamaged += (sender, e) => damageRow = e.Row;
+				}
+				Zombie target = (Zombie)FormatterServices.GetUninitializedObject(typeof(Zombie));
+				target.mRow = 3;
+				ModLevelEventApi.RaiseZombieDamaged(board, target, 10, 16u);
+				Expect(damageRow == 3 && ModLevelEventApi.RaisePlantProducedSun(board, producer) == 2, "typed event payloads");
+				Expect(ModLevelEventApi.RemoveByOwner(Owner) == 2 && ModLevelEventApi.RaisePlantProducedSun(board, producer) == 0, "typed event unload");
+				Expect(ModVanillaObjectApi.MarkInitializedOnce(producer) && !ModVanillaObjectApi.MarkInitializedOnce(producer), "initialize once");
+				Expect(ModVanillaObjectApi.MarkInitializedOnce(producer, 2) && !ModVanillaObjectApi.MarkInitializedOnce(producer, 2), "registration change reinitializes once");
+				ModContentRegistry.ClearEntityRuntimeForReuse(producer);
+				Expect(ModVanillaObjectApi.MarkInitializedOnce(producer), "pooled entity reinitializes");
+				ModLevelEventApi.Dispatch(new ModLevelFlowContext { Board = board, Kind = ModLevelEventKind.PlantDied });
+				Expect(ModLevelTraitsApi.ConditionsMet("kill:1,time:90", board, false)
+					&& !ModLevelTraitsApi.ConditionsMet("kill:2", board, false)
+					&& !ModLevelTraitsApi.ConditionsMet("kill:oops", board, true)
+					&& !ModLevelTraitsApi.ConditionsMet("unknown:1", board, false), "custom condition validation and loss alternatives");
 
 				// ---- 3. ModLevelFlowApi：波次 + 阶段 + 优先级 ----
 				List<string> waveOrder = new List<string>();

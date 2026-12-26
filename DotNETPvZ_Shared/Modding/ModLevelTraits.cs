@@ -45,43 +45,39 @@ namespace Lawn.Modding
 		private static long sNextSequence;
 
 		// 本关击杀/植物死亡计数（用于 CustomWinCondition/CustomLoseCondition）。
-		private static readonly Dictionary<Board, int> sKills = new Dictionary<Board, int>();
-		private static readonly Dictionary<Board, int> sPlantDeaths = new Dictionary<Board, int>();
-		private static bool sCountersHooked;
-		private static void EnsureCounters()
+		private sealed class Counters { public int Kills, PlantDeaths; }
+		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Board, Counters> sCounters =
+			new System.Runtime.CompilerServices.ConditionalWeakTable<Board, Counters>();
+
+		internal static void RestoreCounters(Board board, int kills, int deaths)
 		{
-			if (sCountersHooked) return;
-			sCountersHooked = true;
-			ModLevelEventApi.On(ModLevelEventKind.LevelStarted, delegate(ModLevelFlowContext c)
-			{
-				Board b = c.Board as Board;
-				if (b == null) return;
-				lock (sLock) { sKills[b] = 0; sPlantDeaths[b] = 0; }
-			});
-			ModLevelEventApi.On(ModLevelEventKind.ZombieDied, delegate(ModLevelFlowContext c)
-			{
-				Board b = c.Board as Board;
-				if (b == null) return;
-				lock (sLock) { int n; sKills.TryGetValue(b, out n); sKills[b] = n + 1; }
-			});
-			ModLevelEventApi.On(ModLevelEventKind.PlantDied, delegate(ModLevelFlowContext c)
-			{
-				Board b = c.Board as Board;
-				if (b == null) return;
-				lock (sLock) { int n; sPlantDeaths.TryGetValue(b, out n); sPlantDeaths[b] = n + 1; }
-			});
+			sCounters.Remove(board);
+			if (kills > 0 || deaths > 0)
+				sCounters.Add(board, new Counters { Kills = Math.Max(0, kills), PlantDeaths = Math.Max(0, deaths) });
 		}
 
-		internal static int GetKillCount(Board theBoard)
+		internal static void RecordEvent(ModLevelFlowContext c)
 		{
-			if (theBoard == null) return 0;
-			lock (sLock) { int n; return sKills.TryGetValue(theBoard, out n) ? n : 0; }
+			Board board = c.Board as Board;
+			if (board == null) return;
+			switch (c.Kind)
+			{
+				case ModLevelEventKind.LevelStarted: sCounters.Remove(board); break;
+				case ModLevelEventKind.ZombieDied: sCounters.GetOrCreateValue(board).Kills++; break;
+				case ModLevelEventKind.PlantDied: sCounters.GetOrCreateValue(board).PlantDeaths++; break;
+			}
 		}
 
-		internal static int GetPlantDeathCount(Board theBoard)
+		internal static int GetKillCount(Board board)
 		{
-			if (theBoard == null) return 0;
-			lock (sLock) { int n; return sPlantDeaths.TryGetValue(theBoard, out n) ? n : 0; }
+			Counters counts;
+			return board != null && sCounters.TryGetValue(board, out counts) ? counts.Kills : 0;
+		}
+
+		internal static int GetPlantDeathCount(Board board)
+		{
+			Counters counts;
+			return board != null && sCounters.TryGetValue(board, out counts) ? counts.PlantDeaths : 0;
 		}
 
 		/// <summary>按 levelKey 注册特性包；高 priority 覆盖同名字段，同优先级后注册者覆盖先注册者。</summary>
@@ -222,17 +218,16 @@ namespace Lawn.Modding
 
 		internal static void CheckCustomConditions(Board theBoard)
 		{
-			EnsureCounters();
-			if (theBoard == null || theBoard.mLevelComplete || theBoard.mApp == null || theBoard.mApp.mGameScene != GameScenes.SCENE_PLAYING) return;
+			if (theBoard == null || theBoard.ModSettled || theBoard.mApp == null || theBoard.mApp.mGameScene != GameScenes.SCENE_PLAYING) return;
 			ModLevelTraits t = GetEffectiveTraits(theBoard);
-			if (!string.IsNullOrEmpty(t.CustomWinCondition) && AllConditionsMet(t.CustomWinCondition, theBoard, true))
+			if (!string.IsNullOrEmpty(t.CustomWinCondition) && ConditionsMet(t.CustomWinCondition, theBoard, true))
 			{
 				ModLevelFlowContext ctx = new ModLevelFlowContext();
 				ctx.Board = theBoard; ctx.LevelKey = ModLevelSpawnApi.GetLevelKeyForBoard(theBoard); ctx.Level = theBoard.mLevel;
 				ModLevelFeatureApi.Win(ctx);
 				return;
 			}
-			if (!string.IsNullOrEmpty(t.CustomLoseCondition) && AllConditionsMet(t.CustomLoseCondition, theBoard, false))
+			if (!string.IsNullOrEmpty(t.CustomLoseCondition) && ConditionsMet(t.CustomLoseCondition, theBoard, false))
 			{
 				ModLevelFlowContext ctx = new ModLevelFlowContext();
 				ctx.Board = theBoard; ctx.LevelKey = ModLevelSpawnApi.GetLevelKeyForBoard(theBoard); ctx.Level = theBoard.mLevel;
@@ -240,23 +235,24 @@ namespace Lawn.Modding
 			}
 		}
 
-		private static bool AllConditionsMet(string theSpec, Board theBoard, bool theWin)
+		internal static bool ConditionsMet(string theSpec, Board theBoard, bool theWin)
 		{
-			string[] parts = theSpec.Split(new char[] { ',', ';', '|', '&' }, StringSplitOptions.RemoveEmptyEntries);
-			for (int i = 0; i < parts.Length; i++)
+			bool result = theWin;
+			foreach (string part in theSpec.Split(',', ';', '|', '&'))
 			{
-				string[] kv = parts[i].Split(':');
-				if (kv.Length != 2) continue;
+				string[] kv = part.Split(':');
 				int target;
-				if (!int.TryParse(kv[1].Trim(), out target)) continue;
+				if (kv.Length != 2 || !int.TryParse(kv[1].Trim(), out target) || target < 0) return false;
 				string name = kv[0].Trim().ToLowerInvariant();
-				if (name == "survive" && theBoard.mMainCounter < target) return false;
-				if (name == "kill" && theWin && GetKillCount(theBoard) < target) return false;
-				if (name == "waves" && theBoard.mCurrentWave < target) return false;
-				if (!theWin && name == "time" && theBoard.mMainCounter < target) return false;
-				if (!theWin && name == "plant" && GetPlantDeathCount(theBoard) < target) return false;
+				int actual;
+				if ((theWin && name == "survive") || (!theWin && name == "time")) actual = theBoard.mMainCounter;
+				else if (theWin && name == "waves") actual = theBoard.mCurrentWave;
+				else if (theWin && name == "kill") actual = GetKillCount(theBoard);
+				else if (!theWin && (name == "plant" || name == "kill")) actual = GetPlantDeathCount(theBoard);
+				else return false;
+				result = theWin ? result && actual >= target : result || actual >= target;
 			}
-			return true;
+			return result;
 		}
 	}
 }

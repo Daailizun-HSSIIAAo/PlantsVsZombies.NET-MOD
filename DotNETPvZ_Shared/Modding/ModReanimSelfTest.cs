@@ -8,8 +8,8 @@ namespace Lawn.Modding
 {
 	internal static class ModReanimSelfTest
 	{
-		private const string Owner = "reanim_selftest";
-		private const string OtherOwner = "reanim_other";
+		private static readonly string Owner = "reanim_selftest" + "_" + System.Guid.NewGuid().ToString("N");
+		private static readonly string OtherOwner = "reanim_other" + "_" + System.Guid.NewGuid().ToString("N");
 		private static int sCheckNumber;
 		private static readonly StringBuilder sFailedChecks = new StringBuilder();
 

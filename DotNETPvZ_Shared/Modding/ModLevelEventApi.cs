@@ -115,16 +115,14 @@ namespace Lawn.Modding
 		public void Win()
 		{
 			Board b = AsBoard;
-			if (b == null || b.mLevelComplete) return;
-			b.mLevelComplete = true;
-			ModLevelEventApi.RaiseLevelWon(b);
+			b?.WinModLevel();
 		}
 
 		/// <summary>触发本关失败结算。</summary>
 		public void Lose()
 		{
 			Board b = AsBoard;
-			if (b != null) b.ZombiesWon(null);
+			if (b != null) b.LoseModLevel();
 		}
 	}
 
@@ -274,8 +272,9 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				int n = 0;
+				foreach (IModOwnedEvent slot in sTypedEvents) n += slot.RemoveByOwner(theOwnerId);
 				for (int i = sHandlers.Count - 1; i >= 0; i--)
-					if (string.Equals(sHandlers[i].OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) { sHandlers.RemoveAt(i); n++; }
+					if (!sHandlers[i].IsBridge && string.Equals(sHandlers[i].OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) { sHandlers.RemoveAt(i); n++; }
 				return n;
 			}
 		}
@@ -286,7 +285,7 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				for (int i = sHandlers.Count - 1; i >= 0; i--)
-					if (string.Equals(sHandlers[i].LevelKey, theLevelKey.Trim(), StringComparison.OrdinalIgnoreCase)) sHandlers.RemoveAt(i);
+					if (!sHandlers[i].IsBridge && string.Equals(sHandlers[i].LevelKey, theLevelKey.Trim(), StringComparison.OrdinalIgnoreCase)) sHandlers.RemoveAt(i);
 			}
 		}
 
@@ -295,6 +294,7 @@ namespace Lawn.Modding
 			if (theAssembly == null) return;
 			lock (sLock)
 			{
+				foreach (IModOwnedEvent slot in sTypedEvents) slot.RemoveByAssembly(theAssembly);
 				for (int i = sHandlers.Count - 1; i >= 0; i--)
 				{
 					Delegate d = sHandlers[i].Handler;
@@ -363,6 +363,7 @@ namespace Lawn.Modding
 		{
 			if (theContext == null) return null;
 			string key = theContext.LevelKey ?? AllLevelsKey;
+			ModLevelTraitsApi.RecordEvent(theContext);
 			Invoke(Snapshot(key, theContext.Kind), theContext);
 			InvokeStrongEvent(theContext);
 			ModLevelFeatureApi.OnEvent(theContext);
@@ -417,7 +418,7 @@ namespace Lawn.Modding
 
 		// 强类型事件适配器：将 EventHandler<T> 事件槽转成内部桥接槽，与普通 On 共用同一派发链与归属清理。
 		// 注意：必须按回调读取当前事件槽（而非首次初始化时的委托快照），否则后续 += 的订阅者收不到事件。
-		private static IDisposable Bridge<T>(ModLevelEventKind theKind, Func<EventHandler<T>> theSlot, Func<ModLevelFlowContext, T> theFactory, Action<ModLevelFlowContext, T> theWriteBack) where T : EventArgs
+		private static IDisposable Bridge<T>(ModLevelEventKind theKind, Func<ModOwnedEvent<EventHandler<T>>> theSlot, Func<ModLevelFlowContext, T> theFactory, Action<ModLevelFlowContext, T> theWriteBack) where T : EventArgs
 		{
 			HandlerEntry entry = new HandlerEntry
 			{
@@ -430,27 +431,28 @@ namespace Lawn.Modding
 			};
 			entry.Handler = delegate(ModLevelFlowContext c)
 			{
-				EventHandler<T> h = theSlot != null ? theSlot() : null;
-				if (h == null) return;
+				var list = theSlot().SnapshotOwned();
+				if (list.Length == 0) return;
 				T args = theFactory != null ? theFactory(c) : null;
-				Delegate[] list = h.GetInvocationList();
 				for (int i = 0; i < list.Length; i++)
 				{
-					EventHandler<T> single = list[i] as EventHandler<T>;
-					if (single == null) continue;
-					try
+					foreach (EventHandler<T> single in list[i].Key.GetInvocationList())
 					{
-						string owner = ResolveOwner(single);
-						if (!string.IsNullOrEmpty(owner) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+						try
 						{
-							using (ModContext.Activate(new ModOwner(owner, owner, null))) single(null, args);
+							string owner = list[i].Value;
+							if (string.IsNullOrEmpty(owner) || owner == "unknown") owner = ResolveOwner(single);
+							if (!string.IsNullOrEmpty(owner) && !string.Equals(owner, "unknown", StringComparison.OrdinalIgnoreCase))
+							{
+								using (ModContext.Activate(new ModOwner(owner, owner, null))) single(null, args);
+							}
+							else single(null, args);
 						}
-						else single(null, args);
-					}
-					catch (Exception ex)
-					{
-						IsolatedExceptionCount++;
-						try { ModDiagnostics.Log("ModLevelEventApi.Isolated", "bridge/" + c.Kind + ": " + ex.GetType().Name + ": " + ex.Message); } catch { }
+						catch (Exception ex)
+						{
+							IsolatedExceptionCount++;
+							try { ModDiagnostics.Log("ModLevelEventApi.Isolated", "bridge/" + c.Kind + ": " + ex.GetType().Name + ": " + ex.Message); } catch { }
+						}
 					}
 				}
 				if (theWriteBack != null) theWriteBack(c, args);
@@ -515,12 +517,12 @@ namespace Lawn.Modding
 			}, null);
 			sSubPlantProducedSun = Bridge(ModLevelEventKind.PlantProducedSun, () => sPlantProducedSun, delegate(ModLevelFlowContext c)
 			{
-				return new ModPlantProducedSunEventArgs { Board = c.Board, Level = c.Level, Plant = c.Target, SeedType = c.IntA, Row = c.IntB, Col = (int)c.Flags, BonusSunDrops = 0 };
+				return new ModPlantProducedSunEventArgs { Board = c.Board, Level = c.Level, Plant = c.Target, SeedType = c.IntA, Row = c.Target is Plant plant ? plant.mRow : 0, Col = (int)c.Flags, BonusSunDrops = c.IntB };
 			}, delegate(ModLevelFlowContext c, ModPlantProducedSunEventArgs a) { c.IntB = Math.Max(0, a.BonusSunDrops); });
 			sSubZombieAdded = Bridge(ModLevelEventKind.ZombieAdded, () => sZombieAdded, zombieArgs, null);
 			sSubZombieDamaged = Bridge(ModLevelEventKind.ZombieDamaged, () => sZombieDamaged, delegate(ModLevelFlowContext c)
 			{
-				return new ModZombieDamagedEventArgs { Board = c.Board, Level = c.Level, Zombie = c.Target, ZombieType = c.IntB, Row = (int)c.Flags, Damage = c.IntA, DamageFlags = c.Flags };
+				return new ModZombieDamagedEventArgs { Board = c.Board, Level = c.Level, Zombie = c.Target, ZombieType = c.IntB, Row = (int)c.FloatA, Damage = c.IntA, DamageFlags = c.Flags };
 			}, delegate(ModLevelFlowContext c, ModZombieDamagedEventArgs a) { c.IntA = a.Damage; c.Flags = a.DamageFlags; });
 			sSubZombieDied = Bridge(ModLevelEventKind.ZombieDied, () => sZombieDied, zombieArgs, null);
 			sSubZombieRemoved = Bridge(ModLevelEventKind.ZombieRemoved, () => sZombieRemoved, zombieArgs, null);
@@ -537,45 +539,91 @@ namespace Lawn.Modding
 		}
 
 		// 强类型事件代理字段与公开事件：只是 On("*", kind, ...) 的薄外壳。
-		private static EventHandler<ModBoardEventArgs> sLevelStarted, sLevelLoaded, sWaveStarted, sWaveCleared, sLevelWon, sLevelLost;
-		private static EventHandler<ModSunEventArgs> sSunChanged;
-		private static EventHandler<ModPlantEventArgs> sPlantAdded, sPlantFired, sPlantDied, sPlantRemoved, sPlantUpdated;
-		private static EventHandler<ModPlantFormChangedEventArgs> sPlantFormChanged;
-		private static EventHandler<ModPlantProducedSunEventArgs> sPlantProducedSun;
-		private static EventHandler<ModZombieEventArgs> sZombieAdded, sZombieDied, sZombieRemoved, sZombieUpdated;
-		private static EventHandler<ModZombieDamagedEventArgs> sZombieDamaged;
-		private static EventHandler<ModProjectileEventArgs> sProjectileAdded, sProjectileHit, sProjectileRemoved, sProjectileUpdated;
-		private static EventHandler<ModCoinEventArgs> sCoinAdded, sCoinCollected, sCoinRemoved;
-		private static EventHandler<ModBoardEventArgs> sLawnMowerTriggered;
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sLevelStarted = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sLevelLoaded = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sWaveStarted = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sWaveCleared = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sLevelWon = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sLevelLost = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModSunEventArgs>> sSunChanged = new ModOwnedEvent<EventHandler<ModSunEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModPlantEventArgs>> sPlantAdded = new ModOwnedEvent<EventHandler<ModPlantEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModPlantEventArgs>> sPlantFired = new ModOwnedEvent<EventHandler<ModPlantEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModPlantEventArgs>> sPlantDied = new ModOwnedEvent<EventHandler<ModPlantEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModPlantEventArgs>> sPlantRemoved = new ModOwnedEvent<EventHandler<ModPlantEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModPlantEventArgs>> sPlantUpdated = new ModOwnedEvent<EventHandler<ModPlantEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModPlantFormChangedEventArgs>> sPlantFormChanged = new ModOwnedEvent<EventHandler<ModPlantFormChangedEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModPlantProducedSunEventArgs>> sPlantProducedSun = new ModOwnedEvent<EventHandler<ModPlantProducedSunEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModZombieEventArgs>> sZombieAdded = new ModOwnedEvent<EventHandler<ModZombieEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModZombieEventArgs>> sZombieDied = new ModOwnedEvent<EventHandler<ModZombieEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModZombieEventArgs>> sZombieRemoved = new ModOwnedEvent<EventHandler<ModZombieEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModZombieEventArgs>> sZombieUpdated = new ModOwnedEvent<EventHandler<ModZombieEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModZombieDamagedEventArgs>> sZombieDamaged = new ModOwnedEvent<EventHandler<ModZombieDamagedEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModProjectileEventArgs>> sProjectileAdded = new ModOwnedEvent<EventHandler<ModProjectileEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModProjectileEventArgs>> sProjectileHit = new ModOwnedEvent<EventHandler<ModProjectileEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModProjectileEventArgs>> sProjectileRemoved = new ModOwnedEvent<EventHandler<ModProjectileEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModProjectileEventArgs>> sProjectileUpdated = new ModOwnedEvent<EventHandler<ModProjectileEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModCoinEventArgs>> sCoinAdded = new ModOwnedEvent<EventHandler<ModCoinEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModCoinEventArgs>> sCoinCollected = new ModOwnedEvent<EventHandler<ModCoinEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModCoinEventArgs>> sCoinRemoved = new ModOwnedEvent<EventHandler<ModCoinEventArgs>>();
+		private static readonly ModOwnedEvent<EventHandler<ModBoardEventArgs>> sLawnMowerTriggered = new ModOwnedEvent<EventHandler<ModBoardEventArgs>>();
+		private static readonly IModOwnedEvent[] sTypedEvents = {
+			sLevelStarted,
+			sLevelLoaded,
+			sWaveStarted,
+			sWaveCleared,
+			sLevelWon,
+			sLevelLost,
+			sSunChanged,
+			sPlantAdded,
+			sPlantFired,
+			sPlantDied,
+			sPlantRemoved,
+			sPlantUpdated,
+			sPlantFormChanged,
+			sPlantProducedSun,
+			sZombieAdded,
+			sZombieDied,
+			sZombieRemoved,
+			sZombieUpdated,
+			sZombieDamaged,
+			sProjectileAdded,
+			sProjectileHit,
+			sProjectileRemoved,
+			sProjectileUpdated,
+			sCoinAdded,
+			sCoinCollected,
+			sCoinRemoved,
+			sLawnMowerTriggered
+		};
 
-		private static event EventHandler<ModBoardEventArgs> LevelStartedEvent { add { EnsureBridges(); sLevelStarted += value; } remove { sLevelStarted -= value; } }
+		private static event EventHandler<ModBoardEventArgs> LevelStartedEvent { add { EnsureBridges(); sLevelStarted.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sLevelStarted.Remove(value); } }
 		public static event EventHandler<ModBoardEventArgs> LevelStarted { add { LevelStartedEvent += value; } remove { LevelStartedEvent -= value; } }
-		public static event EventHandler<ModBoardEventArgs> LevelLoaded { add { EnsureBridges(); sLevelLoaded += value; } remove { sLevelLoaded -= value; } }
-		public static event EventHandler<ModBoardEventArgs> WaveStarted { add { EnsureBridges(); sWaveStarted += value; } remove { sWaveStarted -= value; } }
-		public static event EventHandler<ModBoardEventArgs> WaveCleared { add { EnsureBridges(); sWaveCleared += value; } remove { sWaveCleared -= value; } }
-		public static event EventHandler<ModBoardEventArgs> LevelWon { add { EnsureBridges(); sLevelWon += value; } remove { sLevelWon -= value; } }
-		public static event EventHandler<ModBoardEventArgs> LevelLost { add { EnsureBridges(); sLevelLost += value; } remove { sLevelLost -= value; } }
-		public static event EventHandler<ModSunEventArgs> SunChanged { add { EnsureBridges(); sSunChanged += value; } remove { sSunChanged -= value; } }
-		public static event EventHandler<ModPlantEventArgs> PlantAdded { add { EnsureBridges(); sPlantAdded += value; } remove { sPlantAdded -= value; } }
-		public static event EventHandler<ModPlantEventArgs> PlantFired { add { EnsureBridges(); sPlantFired += value; } remove { sPlantFired -= value; } }
-		public static event EventHandler<ModPlantEventArgs> PlantDied { add { EnsureBridges(); sPlantDied += value; } remove { sPlantDied -= value; } }
-		public static event EventHandler<ModPlantEventArgs> PlantRemoved { add { EnsureBridges(); sPlantRemoved += value; } remove { sPlantRemoved -= value; } }
-		public static event EventHandler<ModPlantEventArgs> PlantUpdated { add { EnsureBridges(); sPlantUpdated += value; } remove { sPlantUpdated -= value; } }
-		public static event EventHandler<ModPlantFormChangedEventArgs> PlantFormChanged { add { EnsureBridges(); sPlantFormChanged += value; } remove { sPlantFormChanged -= value; } }
-		public static event EventHandler<ModPlantProducedSunEventArgs> PlantProducedSun { add { EnsureBridges(); sPlantProducedSun += value; } remove { sPlantProducedSun -= value; } }
-		public static event EventHandler<ModZombieEventArgs> ZombieAdded { add { EnsureBridges(); sZombieAdded += value; } remove { sZombieAdded -= value; } }
-		public static event EventHandler<ModZombieDamagedEventArgs> ZombieDamaged { add { EnsureBridges(); sZombieDamaged += value; } remove { sZombieDamaged -= value; } }
-		public static event EventHandler<ModZombieEventArgs> ZombieDied { add { EnsureBridges(); sZombieDied += value; } remove { sZombieDied -= value; } }
-		public static event EventHandler<ModZombieEventArgs> ZombieRemoved { add { EnsureBridges(); sZombieRemoved += value; } remove { sZombieRemoved -= value; } }
-		public static event EventHandler<ModZombieEventArgs> ZombieUpdated { add { EnsureBridges(); sZombieUpdated += value; } remove { sZombieUpdated -= value; } }
-		public static event EventHandler<ModProjectileEventArgs> ProjectileAdded { add { EnsureBridges(); sProjectileAdded += value; } remove { sProjectileAdded -= value; } }
-		public static event EventHandler<ModProjectileEventArgs> ProjectileHit { add { EnsureBridges(); sProjectileHit += value; } remove { sProjectileHit -= value; } }
-		public static event EventHandler<ModProjectileEventArgs> ProjectileRemoved { add { EnsureBridges(); sProjectileRemoved += value; } remove { sProjectileRemoved -= value; } }
-		public static event EventHandler<ModProjectileEventArgs> ProjectileUpdated { add { EnsureBridges(); sProjectileUpdated += value; } remove { sProjectileUpdated -= value; } }
-		public static event EventHandler<ModCoinEventArgs> CoinAdded { add { EnsureBridges(); sCoinAdded += value; } remove { sCoinAdded -= value; } }
-		public static event EventHandler<ModCoinEventArgs> CoinCollected { add { EnsureBridges(); sCoinCollected += value; } remove { sCoinCollected -= value; } }
-		public static event EventHandler<ModCoinEventArgs> CoinRemoved { add { EnsureBridges(); sCoinRemoved += value; } remove { sCoinRemoved -= value; } }
-		public static event EventHandler<ModBoardEventArgs> LawnMowerTriggered { add { EnsureBridges(); sLawnMowerTriggered += value; } remove { sLawnMowerTriggered -= value; } }
+		public static event EventHandler<ModBoardEventArgs> LevelLoaded { add { EnsureBridges(); sLevelLoaded.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sLevelLoaded.Remove(value); } }
+		public static event EventHandler<ModBoardEventArgs> WaveStarted { add { EnsureBridges(); sWaveStarted.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sWaveStarted.Remove(value); } }
+		public static event EventHandler<ModBoardEventArgs> WaveCleared { add { EnsureBridges(); sWaveCleared.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sWaveCleared.Remove(value); } }
+		public static event EventHandler<ModBoardEventArgs> LevelWon { add { EnsureBridges(); sLevelWon.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sLevelWon.Remove(value); } }
+		public static event EventHandler<ModBoardEventArgs> LevelLost { add { EnsureBridges(); sLevelLost.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sLevelLost.Remove(value); } }
+		public static event EventHandler<ModSunEventArgs> SunChanged { add { EnsureBridges(); sSunChanged.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sSunChanged.Remove(value); } }
+		public static event EventHandler<ModPlantEventArgs> PlantAdded { add { EnsureBridges(); sPlantAdded.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sPlantAdded.Remove(value); } }
+		public static event EventHandler<ModPlantEventArgs> PlantFired { add { EnsureBridges(); sPlantFired.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sPlantFired.Remove(value); } }
+		public static event EventHandler<ModPlantEventArgs> PlantDied { add { EnsureBridges(); sPlantDied.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sPlantDied.Remove(value); } }
+		public static event EventHandler<ModPlantEventArgs> PlantRemoved { add { EnsureBridges(); sPlantRemoved.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sPlantRemoved.Remove(value); } }
+		public static event EventHandler<ModPlantEventArgs> PlantUpdated { add { EnsureBridges(); sPlantUpdated.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sPlantUpdated.Remove(value); } }
+		public static event EventHandler<ModPlantFormChangedEventArgs> PlantFormChanged { add { EnsureBridges(); sPlantFormChanged.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sPlantFormChanged.Remove(value); } }
+		public static event EventHandler<ModPlantProducedSunEventArgs> PlantProducedSun { add { EnsureBridges(); sPlantProducedSun.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sPlantProducedSun.Remove(value); } }
+		public static event EventHandler<ModZombieEventArgs> ZombieAdded { add { EnsureBridges(); sZombieAdded.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sZombieAdded.Remove(value); } }
+		public static event EventHandler<ModZombieDamagedEventArgs> ZombieDamaged { add { EnsureBridges(); sZombieDamaged.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sZombieDamaged.Remove(value); } }
+		public static event EventHandler<ModZombieEventArgs> ZombieDied { add { EnsureBridges(); sZombieDied.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sZombieDied.Remove(value); } }
+		public static event EventHandler<ModZombieEventArgs> ZombieRemoved { add { EnsureBridges(); sZombieRemoved.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sZombieRemoved.Remove(value); } }
+		public static event EventHandler<ModZombieEventArgs> ZombieUpdated { add { EnsureBridges(); sZombieUpdated.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sZombieUpdated.Remove(value); } }
+		public static event EventHandler<ModProjectileEventArgs> ProjectileAdded { add { EnsureBridges(); sProjectileAdded.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sProjectileAdded.Remove(value); } }
+		public static event EventHandler<ModProjectileEventArgs> ProjectileHit { add { EnsureBridges(); sProjectileHit.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sProjectileHit.Remove(value); } }
+		public static event EventHandler<ModProjectileEventArgs> ProjectileRemoved { add { EnsureBridges(); sProjectileRemoved.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sProjectileRemoved.Remove(value); } }
+		public static event EventHandler<ModProjectileEventArgs> ProjectileUpdated { add { EnsureBridges(); sProjectileUpdated.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sProjectileUpdated.Remove(value); } }
+		public static event EventHandler<ModCoinEventArgs> CoinAdded { add { EnsureBridges(); sCoinAdded.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sCoinAdded.Remove(value); } }
+		public static event EventHandler<ModCoinEventArgs> CoinCollected { add { EnsureBridges(); sCoinCollected.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sCoinCollected.Remove(value); } }
+		public static event EventHandler<ModCoinEventArgs> CoinRemoved { add { EnsureBridges(); sCoinRemoved.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sCoinRemoved.Remove(value); } }
+		public static event EventHandler<ModBoardEventArgs> LawnMowerTriggered { add { EnsureBridges(); sLawnMowerTriggered.Add(value, ModContext.ResolveSubscriberOwner()); } remove { sLawnMowerTriggered.Remove(value); } }
 
 		// ================= 游戏侧 Raise 入口 =================
 		internal static ModLevelFlowContext RaiseLevelStarted(Board theBoard)
@@ -665,7 +713,7 @@ namespace Lawn.Modding
 			else
 			{
 				ModPlantEventArgs a = NewPlantArgs(theBoard, thePlant);
-				c.IntA = a.SeedType; c.IntB = a.Row; c.Flags = (uint)a.Col;
+				c.IntA = a.SeedType; c.IntB = theKind == ModLevelEventKind.PlantProducedSun ? 0 : a.Row; c.Flags = (uint)a.Col;
 			}
 			EnsureBridges();
 			return Dispatch(c);

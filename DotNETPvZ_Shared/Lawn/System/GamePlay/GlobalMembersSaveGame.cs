@@ -30,26 +30,17 @@ namespace Lawn
 		
 		public static bool LawnSaveGame(Board mBoard, string theFilePath)
 		{
-			LawnApp mApp = mBoard.mApp;
-			GlobalMembersSaveGame.SaveGameContext saveGameContext = new GlobalMembersSaveGame.SaveGameContext();
-			saveGameContext.mFailed = false;
-			saveGameContext.mReading = false;
-			GlobalMembersSaveGame.SyncBoard(ref saveGameContext, mBoard);
-			if (!mApp.WriteBufferToFile(theFilePath, saveGameContext.mBuffer))
-			{
-				return false;
-			}
+			// 序列化成功前不接触上一次存档。
 			try
 			{
-				Sexy.Buffer buffer = new Sexy.Buffer();
-				mBoard.SaveToFile(buffer);
-				GlobalStaticVars.gSexyAppBase.WriteBufferToFile(theFilePath, buffer);
+				var buffer = new Sexy.Buffer();
+				return mBoard.SaveToFile(buffer) && mBoard.mApp.WriteBufferToFile(theFilePath, buffer);
 			}
 			catch (Exception ex)
 			{
-				string message = ex.Message;
+				Lawn.Modding.ModSavePersistence.Log("存档失败: " + ex.Message);
+				return false;
 			}
-			return true;
 		}
 
 		

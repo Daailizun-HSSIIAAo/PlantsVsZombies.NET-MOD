@@ -115,6 +115,11 @@ namespace Lawn.Modding
 		private sealed class Runtime
 		{
 			internal readonly List<ModStatusInstance> Active = new List<ModStatusInstance>();
+			private ModStatusInstance[] snapshot;
+			internal ModStatusInstance[] Snapshot() => snapshot ?? (snapshot = Active.ToArray());
+			internal void Add(ModStatusInstance inst) { snapshot = null; Active.Add(inst); }
+			internal bool Remove(ModStatusInstance inst) { snapshot = null; return Active.Remove(inst); }
+			internal void Clear() { snapshot = null; Active.Clear(); }
 			internal double SpeedCredit;
 			internal bool TintApplied;
 			internal SexyColor TintColor = new SexyColor(255, 255, 255);
@@ -360,7 +365,7 @@ namespace Lawn.Modding
 				inst = new ModStatusInstance();
 				inst.StatusId = def.Id; inst.Definition = def; inst.RemainingTicks = duration; inst.Stacks = Math.Min(def.MaxStacks, addStacks);
 				inst.NextTickIn = def.TickIntervalTicks > 0 ? def.TickIntervalTicks : 0;
-				rt.Active.Add(inst);
+				rt.Add(inst);
 			}
 			else
 			{
@@ -381,7 +386,7 @@ namespace Lawn.Modding
 				}
 			}
 			ModStatusEvents.RaiseApplied(theEntity, def.Id, inst.Stacks, theSource);
-			InvokeStatusHook(def.OnApplyHook, def, inst, theEntity, "OnApply");
+			if (def.IsActive && rt.Active.Contains(inst)) InvokeStatusHook(def.OnApplyHook, def, inst, theEntity, "OnApply");
 			return true;
 		}
 
@@ -390,19 +395,14 @@ namespace Lawn.Modding
 			Runtime rt;
 			bool isPlant;
 			if (theEntity == null || string.IsNullOrEmpty(theStatusId) || !TryResolveExisting(theEntity, out rt, out isPlant)) return false;
-			List<string> removedIds = new List<string>();
-			for (int i = rt.Active.Count - 1; i >= 0; i--)
+			var removed = rt.Active.FindAll(inst => string.Equals(inst.StatusId, theStatusId, StringComparison.OrdinalIgnoreCase));
+			if (removed.Count == 0) return false;
+			foreach (ModStatusInstance inst in removed) rt.Remove(inst);
+			foreach (ModStatusInstance inst in removed)
 			{
-				if (string.Equals(rt.Active[i].StatusId, theStatusId, StringComparison.OrdinalIgnoreCase))
-				{
-					ModStatusInstance removedInst = rt.Active[i];
-					removedIds.Add(removedInst.StatusId);
-					InvokeStatusHook(removedInst.Definition != null ? removedInst.Definition.OnRemoveHook : null, removedInst.Definition, removedInst, theEntity, "OnRemove");
-					rt.Active.RemoveAt(i);
-				}
+				InvokeStatusHook(inst.Definition?.OnRemoveHook, inst.Definition, inst, theEntity, "OnRemove");
+				ModStatusEvents.RaiseRemoved(theEntity, inst.StatusId);
 			}
-			if (removedIds.Count == 0) return false;
-			for (int i = removedIds.Count - 1; i >= 0; i--) ModStatusEvents.RaiseRemoved(theEntity, removedIds[i]);
 			if (!rt.Active.Any(i => i.Definition != null && i.Definition.HasTint)) ResetTint(theEntity, rt, isPlant);
 			return true;
 		}
@@ -442,8 +442,8 @@ namespace Lawn.Modding
 			if (theEntity == null || !TryResolveExisting(theEntity, out rt, out isPlant)) return;
 			ModStatusInstance[] removedInstances = rt.Active.ToArray();
 			string[] removedIds = removedInstances.Select(i => i.StatusId).ToArray();
+			rt.Clear(); rt.SpeedCredit = 0; ResetTint(theEntity, rt, isPlant);
 			foreach (ModStatusInstance removed in removedInstances) InvokeStatusHook(removed.Definition != null ? removed.Definition.OnRemoveHook : null, removed.Definition, removed, theEntity, "OnRemove");
-			rt.Active.Clear(); rt.SpeedCredit = 0; ResetTint(theEntity, rt, isPlant);
 			for (int i = 0; i < removedIds.Length; i++) ModStatusEvents.RaiseRemoved(theEntity, removedIds[i]);
 		}
 
@@ -458,7 +458,7 @@ namespace Lawn.Modding
 			{
 				Runtime rt;
 				if (!sPlantRuntime.TryGetValue(p, out rt)) return;
-				rt.Active.Clear(); rt.SpeedCredit = 0;
+				rt.Clear(); rt.SpeedCredit = 0;
 				rt.TintApplied = false; rt.TintWasApplied = false; rt.TintColor = new SexyColor(255, 255, 255);
 				return;
 			}
@@ -467,7 +467,7 @@ namespace Lawn.Modding
 			{
 				Runtime zrt;
 				if (!sRuntime.TryGetValue(z, out zrt)) return;
-				zrt.Active.Clear(); zrt.SpeedCredit = 0; zrt.TintApplied = false; zrt.TintWasApplied = false; zrt.TintColor = new SexyColor(255, 255, 255);
+				zrt.Clear(); zrt.SpeedCredit = 0; zrt.TintApplied = false; zrt.TintWasApplied = false; zrt.TintColor = new SexyColor(255, 255, 255);
 				ApplyColor(z, new SexyColor(255, 255, 255));
 			}
 		}
@@ -502,11 +502,14 @@ namespace Lawn.Modding
 			if (theZombie == null || !sRuntime.TryGetValue(theZombie, out rt) || rt.Active.Count == 0) return 1;
 			float speed = 1f;
 			SexyColor? tint = null;
-			for (int i = rt.Active.Count - 1; i >= 0; i--)
+			// Hooks can remove or add statuses during this update.
+			var snapshot = rt.Snapshot();
+			for (int i = snapshot.Length - 1; i >= 0; i--)
 			{
-				ModStatusInstance inst = rt.Active[i];
+				ModStatusInstance inst = snapshot[i];
+				if (!rt.Active.Contains(inst)) continue;
 				ModStatusDefinition def = inst.Definition;
-				if (def == null || !def.IsActive) { if (def != null) InvokeStatusHook(def.OnRemoveHook, def, inst, theZombie, "OnRemove"); rt.Active.RemoveAt(i); ModStatusEvents.RaiseRemoved(theZombie, inst.StatusId); continue; }
+				if (def == null || !def.IsActive) { if (!rt.Remove(inst)) continue; if (def != null) InvokeStatusHook(def.OnRemoveHook, def, inst, theZombie, "OnRemove"); ModStatusEvents.RaiseRemoved(theZombie, inst.StatusId); continue; }
 				inst.RemainingTicks--;
 				if ((def.DamagePerTick > 0 || def.HealPerTick > 0 || def.DamagePerTickResolver != null || def.HealPerTickResolver != null) && inst.Stacks > 0)
 				{
@@ -514,8 +517,12 @@ namespace Lawn.Modding
 					if (inst.NextTickIn <= 0)
 					{
 						inst.NextTickIn = Math.Max(1, def.TickIntervalTicks);
-						int dmgPerTick = (int)Math.Round(ResolveStatusDamage(def, inst, theZombie)); int healPerTick = (int)Math.Round(ResolveStatusHeal(def, inst, theZombie));
+						int dmgPerTick = (int)Math.Round(ResolveStatusDamage(def, inst, theZombie));
+						if (!def.IsActive || !rt.Active.Contains(inst)) continue;
+						int healPerTick = (int)Math.Round(ResolveStatusHeal(def, inst, theZombie));
+						if (!def.IsActive || !rt.Active.Contains(inst)) continue;
 						if (dmgPerTick > 0) ModZombieDamageApi.Damage(theZombie, dmgPerTick * inst.Stacks, ModZombieDamageKind.StatusEffect, def.Id, 0U);
+						if (!def.IsActive || !rt.Active.Contains(inst)) continue;
 						if (healPerTick > 0 && !theZombie.mDead)
 						{
 							int max = Math.Max(0, theZombie.mBodyMaxHealth);
@@ -524,9 +531,12 @@ namespace Lawn.Modding
 						if (theZombie.mDead || theZombie.IsDeadOrDying()) break;
 					}
 				}
-				if (inst.RemainingTicks <= 0) { InvokeStatusHook(def.OnExpireHook, def, inst, theZombie, "OnExpire"); rt.Active.RemoveAt(i); ModStatusEvents.RaiseExpired(theZombie, inst.StatusId); continue; }
+				if (!rt.Active.Contains(inst)) continue;
+				if (inst.RemainingTicks <= 0) { if (!rt.Remove(inst)) continue; InvokeStatusHook(def.OnExpireHook, def, inst, theZombie, "OnExpire"); ModStatusEvents.RaiseExpired(theZombie, inst.StatusId); continue; }
+				float factor = ResolveStatusSpeed(def, inst, theZombie);
+				if (!def.IsActive || !rt.Active.Contains(inst)) continue;
 				if (def.ApplyChill) theZombie.mChilledCounter = Math.Max(theZombie.mChilledCounter, 2);
-				speed *= ResolveStatusSpeed(def, inst, theZombie);
+				speed *= factor;
 				if (def.HasTint && tint == null) tint = new SexyColor(def.TintR, def.TintG, def.TintB);
 			}
 			if (tint.HasValue)
@@ -549,14 +559,17 @@ namespace Lawn.Modding
 			if (thePlant == null || !sPlantRuntime.TryGetValue(thePlant, out rt) || rt.Active.Count == 0) return 1;
 			float speed = 1f;
 			SexyColor? tint = null;
-			for (int i = rt.Active.Count - 1; i >= 0; i--)
+			// Hooks can remove or add statuses during this update.
+			var snapshot = rt.Snapshot();
+			for (int i = snapshot.Length - 1; i >= 0; i--)
 			{
-				ModStatusInstance inst = rt.Active[i];
+				ModStatusInstance inst = snapshot[i];
+				if (!rt.Active.Contains(inst)) continue;
 				ModStatusDefinition def = inst.Definition;
 				if (def == null || !def.IsActive)
 				{
+					if (!rt.Remove(inst)) continue;
 					if (def != null) InvokeStatusHook(def.OnRemoveHook, def, inst, thePlant, "OnRemove");
-					rt.Active.RemoveAt(i);
 					ModStatusEvents.RaiseRemoved(thePlant, inst.StatusId);
 					continue;
 				}
@@ -567,12 +580,16 @@ namespace Lawn.Modding
 					if (inst.NextTickIn <= 0)
 					{
 						inst.NextTickIn = Math.Max(1, def.TickIntervalTicks);
-						int dmgPerTick = (int)Math.Round(ResolveStatusDamage(def, inst, thePlant)); int healPerTick = (int)Math.Round(ResolveStatusHeal(def, inst, thePlant));
+						int dmgPerTick = (int)Math.Round(ResolveStatusDamage(def, inst, thePlant));
+						if (!def.IsActive || !rt.Active.Contains(inst)) continue;
+						int healPerTick = (int)Math.Round(ResolveStatusHeal(def, inst, thePlant));
+						if (!def.IsActive || !rt.Active.Contains(inst)) continue;
 						if (dmgPerTick > 0)
 						{
 							ModPlantDamageApi.Damage(thePlant, dmgPerTick * inst.Stacks, ModPlantDamageKind.StatusEffect, def.Id, 0U);
 							if (thePlant.mDead) break;
 						}
+						if (!def.IsActive || !rt.Active.Contains(inst)) continue;
 						if (healPerTick > 0 && !thePlant.mDead)
 						{
 							int max = Math.Max(0, thePlant.mPlantMaxHealth);
@@ -580,14 +597,17 @@ namespace Lawn.Modding
 						}
 					}
 				}
+				if (!rt.Active.Contains(inst)) continue;
 				if (inst.RemainingTicks <= 0)
 				{
+					if (!rt.Remove(inst)) continue;
 					InvokeStatusHook(def.OnExpireHook, def, inst, thePlant, "OnExpire");
-					rt.Active.RemoveAt(i);
 					ModStatusEvents.RaiseExpired(thePlant, inst.StatusId);
 					continue;
 				}
-				speed *= ResolveStatusSpeed(def, inst, thePlant);
+				float factor = ResolveStatusSpeed(def, inst, thePlant);
+				if (!def.IsActive || !rt.Active.Contains(inst)) continue;
+				speed *= factor;
 				if (def.HasTint && tint == null) tint = new SexyColor(def.TintR, def.TintG, def.TintB);
 			}
 			if (tint.HasValue)
@@ -766,7 +786,7 @@ namespace Lawn.Modding
 				if (inst == null)
 				{
 					inst = new ModStatusInstance();
-					rt.Active.Add(inst);
+					rt.Add(inst);
 				}
 				inst.StatusId = def.Id; inst.Definition = def;
 				inst.RemainingTicks = s.RemainingTicks;

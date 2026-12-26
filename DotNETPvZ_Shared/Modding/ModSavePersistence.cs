@@ -111,7 +111,7 @@ namespace Lawn.Modding
 		internal const int MaxOwnerCarrierBytes = 256 * 1024;
 		internal const int MaxSectionTotalBytes = 1024 * 1024;
 		internal const int MaxSectionPayloadBytes = MaxSectionTotalBytes - 12; // 去掉 12 字节段头
-		private const int SectionOverheadBytes = 24; // 段头12 + payload 的三个 count 共12
+		private const int SectionOverheadBytes = 10 * sizeof(int); // nine counts and map ID length
 		private const int MaxParsedRecords = 200000;
 		private const string LogFileName = "mod_save.log";
 		private static readonly UTF8Encoding sUtf8 = new UTF8Encoding(false);
@@ -255,21 +255,52 @@ namespace Lawn.Modding
 		}
 
 		// ================= 写入存档段 =================
-		private static List<SavedContentId> CollectContentManifest()
+		private static List<SavedContentId> CollectContentManifest(Board board)
 		{
-			try { return ModContentRegistry.BuildSaveContentManifest(); }
-			catch (Exception ex) { Log("收集内容命名空间表异常（已忽略）: " + ex.Message); return new List<SavedContentId>(); }
+			var seeds = new HashSet<int>();
+			var forms = new HashSet<(int, int)>();
+			var shots = new HashSet<int>();
+			var zombies = new HashSet<int>();
+			if (board.mPlants != null) foreach (Plant p in board.mPlants)
+				if (p != null) { seeds.Add((int)p.mSeedType); forms.Add(((int)p.mSeedType, p.mModFormIndex)); }
+			if (board.mSeedBank?.mSeedPackets != null) foreach (SeedPacket p in board.mSeedBank.mSeedPackets)
+				if (p != null) { seeds.Add((int)p.mPacketType); forms.Add(((int)p.mPacketType, p.mModEntryFormIndex)); }
+			if (board.mProjectiles != null) foreach (Projectile p in board.mProjectiles)
+				if (p != null) shots.Add((int)p.mProjectileType);
+			if (board.mZombies != null) foreach (Zombie z in board.mZombies)
+				if (z != null) { zombies.Add(z.mModZombieDefId); shots.Add(z.mModProjectileType); }
+			var manifest = ModContentRegistry.BuildSaveContentManifest();
+			manifest.RemoveAll(x => x.Kind == 0 ? !seeds.Contains(x.TypeId) :
+				x.Kind == 1 ? !shots.Contains(x.TypeId) :
+				x.Kind == 2 ? !zombies.Contains(x.TypeId) : !forms.Contains((x.TypeId, x.SubId)));
+			return manifest;
 		}
 
-		internal static void WriteSection(Sexy.Buffer theBuffer, Board theBoard)
+		internal static bool WriteSection(Sexy.Buffer theBuffer, Board theBoard)
 		{
 			try
 			{
-				if (theBuffer == null || theBoard == null) return;
+				if (theBuffer == null || theBoard == null) return false;
 				List<SavedBoardKv> boardItems = new List<SavedBoardKv>();
 				List<SavedEntityKv> entityItems = new List<SavedEntityKv>();
 				List<SavedSysInt> sysItems = new List<SavedSysInt>();
-				int payloadBytes = SectionOverheadBytes; // 12 字节段头 + 三个 count
+				// Reserve the complete ID table before admitting optional data.
+				int payloadBytes = SectionOverheadBytes;
+				int kills = ModLevelTraitsApi.GetKillCount(theBoard);
+				int deaths = ModLevelTraitsApi.GetPlantDeathCount(theBoard);
+				if (kills != 0 || deaths != 0)
+				{
+					var counters = new SavedBoardKv { Owner = "@core", Key = "counters", Value = kills + "," + deaths };
+					boardItems.Add(counters);
+					payloadBytes += 12 + Utf8Bytes(counters.Owner) + Utf8Bytes(counters.Key) + Utf8Bytes(counters.Value);
+				}
+				List<SavedContentId> contentItems = CollectContentManifest(theBoard);
+				for (int ci = 0; ci < contentItems.Count; ci++)
+				{
+					string cname = contentItems[ci].NamespacedId ?? string.Empty;
+					payloadBytes += 16 + Utf8Bytes(cname);
+				}
+				if (payloadBytes > MaxSectionPayloadBytes) { Log("内容映射超出 MOD 段容量，无法安全保存完整映射"); return false; }
 				// 1) Board 级数据
 				if (theBoard.mModData != null)
 				{
@@ -355,20 +386,7 @@ namespace Lawn.Modding
 						}
 					}
 				}
-				List<SavedContentId> contentItems = CollectContentManifest();
-				// 内容命名空间表与 Board/Entity/Sys 共用同一真实字节预算；优先保住棋盘状态，超限时从表尾裁剪旧映射。
-				for (int ci = 0; ci < contentItems.Count; ci++)
-				{
-					string cname = contentItems[ci].NamespacedId ?? string.Empty;
-					payloadBytes += 16 + Utf8Bytes(cname);
-				}
-				while (contentItems.Count > 0 && payloadBytes > MaxSectionPayloadBytes)
-				{
-					SavedContentId last = contentItems[contentItems.Count - 1];
-					payloadBytes -= 16 + Utf8Bytes(last.NamespacedId ?? string.Empty);
-					contentItems.RemoveAt(contentItems.Count - 1);
-					Log("保存时裁剪内容映射以维持 MOD 段预算");
-				}
+
 				List<SavedArmorState> armorItems = new List<SavedArmorState>();
 				if (theBoard.mZombies != null)
 				{
@@ -434,7 +452,7 @@ namespace Lawn.Modding
 				List<ModGridAttributeSavedState> gridAttrStates = ModGridApi.ExportBoardAttributes(theBoard);
 				string appliedMapId = ModMapRegistry.ExportAppliedMapId(theBoard);
 				if (boardItems.Count == 0 && entityItems.Count == 0 && sysItems.Count == 0 && contentItems.Count == 0 && armorItems.Count == 0
-					&& statusItems.Count == 0 && modGridItemStates.Count == 0 && modCoinStates.Count == 0 && gridAttrStates.Count == 0 && string.IsNullOrEmpty(appliedMapId)) return;
+					&& statusItems.Count == 0 && modGridItemStates.Count == 0 && modCoinStates.Count == 0 && gridAttrStates.Count == 0 && string.IsNullOrEmpty(appliedMapId)) return true;
 				byte[] payload;
 				while (true)
 				{
@@ -499,25 +517,26 @@ namespace Lawn.Modding
 						payload = ms.ToArray();
 					}
 					if (payload.Length <= MaxSectionPayloadBytes) break;
-					// 预算裁剪：金币 → 自定义物品 → 地图 → 属性 → 状态 → 旧内容映射/防具。棋盘/实体 KV 与格位业务状态优先保留。
+					// 预算裁剪：金币 → 自定义物品 → 地图 → 属性 → 状态 → 防具。棋盘/实体 KV 与格位业务状态优先保留。
 					if (modCoinStates.Count > 0) { modCoinStates.RemoveAt(modCoinStates.Count - 1); Log("保存时裁剪 1 条自定义金币以维持 MOD 段 1MB 预算"); continue; }
 					if (modGridItemStates.Count > 0) { modGridItemStates.RemoveAt(modGridItemStates.Count - 1); Log("保存时裁剪 1 条自定义格位物品以维持 MOD 段 1MB 预算"); continue; }
 					if (!string.IsNullOrEmpty(appliedMapId)) { appliedMapId = string.Empty; Log("保存时跳过生效地图记录以维持 MOD 段 1MB 预算"); continue; }
 					if (gridAttrStates.Count > 0) { gridAttrStates.RemoveAt(gridAttrStates.Count - 1); Log("保存时裁剪 1 组格位属性以维持 MOD 段 1MB 预算"); continue; }
 					if (statusItems.Count > 0) { statusItems.RemoveAt(statusItems.Count - 1); Log("保存时裁剪 1 条状态实例以维持 MOD 段 1MB 预算"); continue; }
-					if (contentItems.Count > 0) { contentItems.RemoveAt(contentItems.Count - 1); Log("保存时裁剪 1 条内容命名空间映射以维持 MOD 段 1MB 预算"); continue; }
 					if (armorItems.Count > 0) { armorItems.RemoveAt(armorItems.Count - 1); Log("保存时裁剪 1 条防具状态以维持 MOD 段 1MB 预算"); continue; }
-					Log("MOD 数据段超过 1MB 上限，已跳过写入，原版存档照常保存");
-					return;
+					Log("MOD 数据段超过 1MB 上限，取消保存");
+					return false;
 				}
 				theBuffer.WriteLong(SectionMagic);
 				theBuffer.WriteLong(SectionVersion);
 				theBuffer.WriteLong(payload.Length);
 				theBuffer.mData.Write(payload, 0, payload.Length);
+				return true;
 			}
 			catch (Exception ex)
 			{
-				Log("写入 MOD 数据段异常（已忽略，原版存档继续）: " + ex.Message);
+				Log("写入 MOD 数据段异常，取消保存: " + ex.Message);
+				return false;
 			}
 		}
 
@@ -835,7 +854,8 @@ namespace Lawn.Modding
 					SavedContentId item = theData.ContentItems[i];
 					if (item == null || item.Kind != 3 || string.IsNullOrEmpty(item.NamespacedId)) continue;
 					int newSeed;
-					if (!maps[0].TryGetValue(item.TypeId, out newSeed))
+					if (!maps[0].TryGetValue(item.TypeId, out newSeed)) newSeed = item.TypeId;
+					if (missingTypes[0].Contains(item.TypeId))
 					{
 						Dictionary<int, string> mf; if (!missingForms.TryGetValue(item.TypeId, out mf)) { mf = new Dictionary<int, string>(); missingForms[item.TypeId] = mf; }
 						mf[item.SubId] = item.NamespacedId;
@@ -860,7 +880,9 @@ namespace Lawn.Modding
 
 				// 植物：缺失自定义植物整株安全淘汰；形态缺失回退 0 号形态并清计数。
 				Dictionary<int, int> plantOldSeeds = new Dictionary<int, int>();
-				Dictionary<int, int> plantOldForms = new Dictionary<int, int>();
+				var savedForms = new Dictionary<int, int>();
+				foreach (var field in theData.SysItems)
+					if (field.FieldIndex == 4) savedForms[field.EntityId] = field.Value;
 				for (int i = theBoard.mPlants.Count - 1; i >= 0; i--)
 				{
 					Plant plant = theBoard.mPlants[i];
@@ -874,7 +896,7 @@ namespace Lawn.Modding
 						continue;
 					}
 					plantOldSeeds[plant.ModSaveId] = oldSeed;
-					plantOldForms[plant.ModSaveId] = plant.mModFormIndex;
+					if (savedForms.TryGetValue(plant.ModSaveId, out int savedForm)) plant.mModFormIndex = savedForm;
 					int newSeed;
 					if (maps[0].TryGetValue(oldSeed, out newSeed)) plant.mSeedType = (SeedType)newSeed;
 					int oldForm = plant.mModFormIndex;
@@ -987,6 +1009,7 @@ namespace Lawn.Modding
 					else if (item.FieldIndex == 4)
 					{
 						int oldSeed;
+						int originalForm = item.Value;
 						if (plantOldSeeds.TryGetValue(item.EntityId, out oldSeed))
 						{
 							if (missingTypes[0].Contains(oldSeed)) { item.Value = 0; }
@@ -999,7 +1022,7 @@ namespace Lawn.Modding
 									if (fm.TryGetValue(item.Value, out mappedForm)) item.Value = mappedForm;
 								}
 								Dictionary<int, string> mf;
-								if (missingForms.TryGetValue(oldSeed, out mf) && mf.ContainsKey(plantOldForms.ContainsKey(item.EntityId) ? plantOldForms[item.EntityId] : item.Value)) item.Value = 0;
+								if (missingForms.TryGetValue(oldSeed, out mf) && mf.ContainsKey(originalForm)) item.Value = 0;
 							}
 						}
 					}
@@ -1043,6 +1066,7 @@ namespace Lawn.Modding
 			if (theBoard == null || theData == null) return;
 			try
 			{
+				ModLevelTraitsApi.RestoreCounters(theBoard, 0, 0);
 				RestoreRuntimeState(theBoard, theData);
 				Dictionary<int, ModSaveEntityRef> lookup = new Dictionary<int, ModSaveEntityRef>();
 				List<ModSaveEntityRef> entities = CollectEntities(theBoard);
@@ -1054,6 +1078,13 @@ namespace Lawn.Modding
 				for (int i = 0; i < theData.BoardItems.Count; i++)
 				{
 					SavedBoardKv item = theData.BoardItems[i];
+					if (item.Owner == "@core" && item.Key == "counters")
+					{
+						var fields = (item.Value ?? "").Split(',');
+						if (fields.Length == 2 && int.TryParse(fields[0], out int k) && int.TryParse(fields[1], out int d))
+							ModLevelTraitsApi.RestoreCounters(theBoard, k, d);
+						continue;
+					}
 					TryApplyKv(theBoard.mModData, item.Owner, item.Key, item.Value, "board");
 				}
 				for (int i = 0; i < theData.EntityItems.Count; i++)
@@ -1330,6 +1361,34 @@ namespace Lawn.Modding
 		}
 
 		// ================= 卸载清理（只清内存，不删存档文件） =================
+		internal static Action CaptureOwnerData(string owner)
+		{
+			return CaptureOwnerData((Sexy.GlobalStaticVars.gLawnApp as LawnApp)?.mBoard, owner);
+		}
+
+		internal static Action CaptureOwnerData(Board board, string owner)
+		{
+			if (board == null) return delegate { };
+			var copies = new Dictionary<object, Dictionary<string, string>>();
+			void Capture(object carrier, Dictionary<string, Dictionary<string, string>> store)
+			{
+				if (store != null && store.TryGetValue(owner, out var data) && data != null)
+					copies[carrier] = new Dictionary<string, string>(data, data.Comparer);
+			}
+			Capture(board, board.mModData);
+			foreach (var entity in CollectEntities(board)) Capture(entity.Target, entity.Data);
+			return delegate
+			{
+				PurgeOwner(board, owner);
+				foreach (var pair in copies)
+				{
+					var store = ReferenceEquals(pair.Key, board) ? board.mModData :
+						GetEntityStore(pair.Key, true, out _, out _);
+					if (store != null) store[owner] = new Dictionary<string, string>(pair.Value, pair.Value.Comparer);
+				}
+			};
+		}
+
 		internal static int PurgeOwner(string theOwnerId)
 		{
 			if (string.IsNullOrEmpty(theOwnerId)) return 0;

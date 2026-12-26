@@ -9,7 +9,7 @@ namespace Lawn.Modding
 {
 	internal static class ModFontSelfTest
 	{
-		private const string Owner = "font_selftest";
+		private static readonly string Owner = "font_selftest" + "_" + System.Guid.NewGuid().ToString("N");
 
 		internal static bool Run(StringBuilder theReport)
 		{
@@ -19,7 +19,6 @@ namespace Lawn.Modding
 			string folder = Path.Combine(root, "art", "fonts");
 			try
 			{
-				if (Directory.Exists(root)) Directory.Delete(root, true);
 				Directory.CreateDirectory(folder);
 				File.WriteAllBytes(Path.Combine(folder, "dummy_xnb.xnb"), new byte[] { (byte)'X', (byte)'N', (byte)'B', (byte)'m', 5, 0, 0, 0, 0, 0, 0, 0 });
 				File.WriteAllBytes(Path.Combine(folder, "dummy_ttf.ttf"), new byte[] { 0, 1, 0, 0, 0, 0 });

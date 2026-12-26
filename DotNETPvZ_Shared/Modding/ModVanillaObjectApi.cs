@@ -63,7 +63,8 @@ namespace Lawn.Modding
 			return n;
 		}
 
-		private static T Resolve<T>(Dictionary<string, Entry> map, int rawType) where T : class
+		private static T Resolve<T>(Dictionary<string, Entry> map, int rawType) where T : class => Resolve<T>(map, rawType, out _);
+		private static T Resolve<T>(Dictionary<string, Entry> map, int rawType, out long version) where T : class
 		{
 			Entry best = null; lock (sLock)
 			{
@@ -73,12 +74,25 @@ namespace Lawn.Modding
 					if (best == null || e.Priority > best.Priority || (e.Priority == best.Priority && e.Order > best.Order)) best = e;
 				}
 			}
+			version = best?.Order ?? 0;
 			return best != null ? best.Behaviour as T : null;
 		}
 		internal static ModPlantBehaviour PlantFor(int seedType) { return Resolve<ModPlantBehaviour>(sPlants, seedType); }
 		internal static ModZombieBehaviour ZombieFor(int zombieType) { return Resolve<ModZombieBehaviour>(sZombies, zombieType); }
 		internal static ModProjectileBehaviour ProjectileFor(int projectileType) { return Resolve<ModProjectileBehaviour>(sProjectiles, projectileType); }
-		internal static bool MarkInitializedOnce(object entity) { lock (sInitialized) { object value; if (sInitialized.TryGetValue(entity, out value)) return false; sInitialized.Add(entity, new object()); return true; } }
+		internal static ModPlantBehaviour PlantFor(int seed, out long version) => Resolve<ModPlantBehaviour>(sPlants, seed, out version);
+		internal static ModZombieBehaviour ZombieFor(int type, out long version) => Resolve<ModZombieBehaviour>(sZombies, type, out version);
+		internal static void ResetInitialization(object entity) { if (entity != null) lock (sInitialized) sInitialized.Remove(entity); }
+		internal static bool MarkInitializedOnce(object entity, long version = 0)
+		{
+			lock (sInitialized)
+			{
+				if (sInitialized.TryGetValue(entity, out object previous) && (long)previous == version) return false;
+				sInitialized.Remove(entity);
+				sInitialized.Add(entity, version);
+				return true;
+			}
+		}
 
 		/// <summary>对象级子弹行忽略：只改这一枚子弹，不改变该 ProjectileType 的其他实例；可在 ProjectileAdded 事件或行为 OnInitialize 中调用。</summary>
 		public static void SetIgnoreZombieRow(object theProjectile, bool theIgnore)

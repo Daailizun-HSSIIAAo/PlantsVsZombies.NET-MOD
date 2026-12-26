@@ -852,7 +852,7 @@ namespace Lawn.Modding
 					if (targets.Contains(st.Info.Id)) continue;
 					bool depends = false;
 					foreach (string dep in st.Info.Dependencies)
-						if (!string.IsNullOrEmpty(dep) && targets.Contains(dep)) { depends = true; break; }
+						if (!string.IsNullOrEmpty(dep) && (theTransitive ? targets.Contains(dep) : string.Equals(dep, theProviderId, StringComparison.OrdinalIgnoreCase))) { depends = true; break; }
 					if (!depends) continue;
 					targets.Add(st.Info.Id);
 					if (!result.Contains(st.Info.Id)) result.Add(st.Info.Id);
@@ -870,7 +870,7 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>按真实 Owner 清理全部引擎代持注册/事件/Hook/UI/资源与运行时设置（包含随包辅助 DLL / 共享工具包回调）。</summary>
-		internal static void CleanupOwnerRuntime(string theOwnerId, Assembly theAssembly, Action<string> theLog)
+		internal static void CleanupOwnerRuntime(string theOwnerId, Assembly theAssembly, Action<string> theLog, bool preserveData = false)
 		{
 			if (string.IsNullOrEmpty(theOwnerId)) return;
 			RunCleanupStep(theLog, theOwnerId, "旧版 UI 控件", delegate { ModUIApi.ClearWidgetsByOwner(theOwnerId); });
@@ -922,7 +922,7 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "图鉴", delegate { ModAlmanacRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "奖励注册/提交", delegate { ModAwardRegistry.ClearByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "解锁规则", delegate { ModAwardUnlockApi.ClearByOwner(theOwnerId); });
-			RunCleanupStep(theLog, theOwnerId, "存档内存", delegate { ModSavePersistence.PurgeOwner(theOwnerId); });
+			if (!preserveData) RunCleanupStep(theLog, theOwnerId, "存档内存", delegate { ModSavePersistence.PurgeOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "服务", delegate { ModServiceRegistry.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "清理回调", delegate { ModCleanupRegistry.RunOwnerCleanup(theOwnerId, theLog); });
 		}
@@ -1075,7 +1075,7 @@ namespace Lawn.Modding
 #endif
 				if (theOldState.Info.Shared)
 				{
-					lock (sSharedAssemblyNames)
+					lock (sSharedLock)
 					{
 						sSharedAssemblyNames[ownerId] = new List<string> { theOldState.Assembly.GetName().Name };
 						sSharedProviderAssemblies[ownerId] = new List<Assembly> { theOldState.Assembly };
@@ -1088,12 +1088,12 @@ namespace Lawn.Modding
 					try { InvokeEntryIfPresent(theOldState.Assembly, theOldState.Info, entryResult, theLog); }
 					finally { CurrentLoadingModId = null; }
 				}
-				lock (sStateLock) { sLoadedStates[ownerId] = theOldState; }
+				if (entryResult.FailedCount == 0) lock (sStateLock) { sLoadedStates[ownerId] = theOldState; }
 				try { Lawn.ResourcePacks.ResourcePackManager.RefreshModResourcePacks(); } catch { }
 				if (theLog != null)
 				{
 					if (entryResult.FailedCount == 0) theLog("[ModHotReload] 已回滚并恢复旧版 MOD " + ownerId + " v" + theOldState.Info.Version);
-					else theLog("[ModHotReload][警告] 旧版 " + ownerId + " 重新激活时入口仍有异常（旧程序集保留）: " + string.Join("; ", entryResult.Errors.ToArray()));
+					else theLog("[ModHotReload][警告] 旧版 " + ownerId + " 重新激活时入口仍有异常（将卸载旧版）: " + string.Join("; ", entryResult.Errors.ToArray()));
 				}
 				return entryResult.FailedCount == 0;
 			}

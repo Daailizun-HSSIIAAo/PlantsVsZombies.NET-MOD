@@ -158,7 +158,40 @@ namespace Lawn.Modding
 					Plant pz = NewPlant(50, 100); ModStatusRegistry.ApplyStatus(pz, "lethal_dot");
 					expect(ModStatusRegistry.BeforePlantUpdate(pz) == 1 && pz.mPlantHealth == 0, "plant health zero forces update 1 so Plant.Update can Die");
 
+					Plant nested = NewPlant(100, 100);
+					int nestedCalls = 0;
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition {
+						Id = "nested_remove", TargetEntity = ModStatusTarget.Plant, DurationTicks = 10,
+						OnRemoveHook = c => { if (++nestedCalls == 1) ModStatusRegistry.RemoveStatus(nested, "nested_remove"); }
+					});
+					ModStatusRegistry.ApplyStatus(nested, "nested_remove");
+					expect(ModStatusRegistry.RemoveStatus(nested, "nested_remove") && nestedCalls == 1, "nested removal runs once");
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition {
+						Id = "clear_on_expire", TargetEntity = ModStatusTarget.Plant, DurationTicks = 1,
+						OnExpireHook = c => ModStatusRegistry.ClearStatuses(nested)
+					});
+					ModStatusRegistry.ApplyStatus(nested, "nested_remove");
+					ModStatusRegistry.ApplyStatus(nested, "clear_on_expire");
+					ModStatusRegistry.BeforePlantUpdate(nested);
+					expect(nestedCalls == 2 && ModStatusRegistry.GetActiveStatusIds(nested).Length == 0, "expire can clear other statuses");
 					// 定义失活清理 -> Removed 事件
+					int appliedAfterRemoval = 0;
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition {
+						Id = "remove_on_apply", TargetEntity = ModStatusTarget.Plant, DurationTicks = 10,
+						OnApplyHook = c => appliedAfterRemoval++
+					});
+					Action<object, string, int, object> removeOnApply = (entity, id, count, origin) => ModStatusRegistry.RemoveStatus(entity, id);
+					ModStatusEvents.StatusApplied += removeOnApply;
+					try { ModStatusRegistry.ApplyStatus(nested, "remove_on_apply"); }
+					finally { ModStatusEvents.StatusApplied -= removeOnApply; }
+					expect(appliedAfterRemoval == 0 && !ModStatusRegistry.HasStatus(nested, "remove_on_apply"), "removed status skips apply hook");
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition {
+						Id = "remove_on_damage", TargetEntity = ModStatusTarget.Plant, DurationTicks = 10, TickIntervalTicks = 1,
+						DamagePerTickResolver = c => { ModStatusRegistry.ClearStatuses(nested); return 50; }
+					});
+					ModStatusRegistry.ApplyStatus(nested, "remove_on_damage");
+					ModStatusRegistry.BeforePlantUpdate(nested);
+					expect(nested.mPlantHealth == 100, "removed status cannot deal pending damage");
 					Plant po = NewPlant(100, 100);
 					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "owner_cleanup", TargetEntity = ModStatusTarget.Plant, DurationTicks = 10 });
 					ModStatusRegistry.ApplyStatus(po, "owner_cleanup");

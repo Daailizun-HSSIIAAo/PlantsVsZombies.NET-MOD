@@ -7,7 +7,7 @@ namespace Lawn.Modding
 {
 	internal static class ModReanimXnbSelfTest
 	{
-		private const string Owner = "xnb_selftest";
+		private static readonly string Owner = "xnb_selftest" + "_" + System.Guid.NewGuid().ToString("N");
 
 		private static void Write7Bit(Stream s, int v)
 		{
@@ -68,7 +68,6 @@ namespace Lawn.Modding
 			string folder = Path.Combine(ownerRoot, "art", "reanim");
 			try
 			{
-				if (Directory.Exists(ownerRoot)) Directory.Delete(ownerRoot, true);
 				Directory.CreateDirectory(folder);
 				using (ModContext.Activate(new ModOwner(Owner, "XnbSelfTest", typeof(ModReanimXnbSelfTest).Assembly)))
 				{

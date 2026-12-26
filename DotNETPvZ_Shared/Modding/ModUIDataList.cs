@@ -115,7 +115,8 @@ namespace Lawn.Modding
 		public static ModDataList AddDataList(int panelHandle, ModDataListSpec spec)
 		{
 			if (spec == null) throw new ArgumentNullException("spec"); if (spec.Width <= 0 || spec.Height <= 0 || spec.RowHeight <= 0) throw new ArgumentOutOfRangeException("spec", "List dimensions and row height must be positive.");
-			spec.PageSize = Math.Max(1, spec.PageSize); ModUITheme th = ModUIApi.CurrentTheme; ModDataList list = new ModDataList(spec);
+			int available = spec.Height - 28 - (spec.ShowFilter ? 28 : 0) - (spec.ShowHeader ? spec.RowHeight : 0) - 28;
+			spec.PageSize = Math.Max(1, Math.Min(spec.PageSize, available / spec.RowHeight)); ModUITheme th = ModUIApi.CurrentTheme; ModDataList list = new ModDataList(spec);
 			ModCustomWidget w = new ModCustomWidget { Id = "data_list", Rect = new ModUIRect(spec.X, spec.Y, spec.Width, spec.Height), Focusable = true, Tooltip = spec.Tooltip };
 			list.Widget = w; ModCustomWidget cw = w;
 			int hitRow = -1, hitColumn = -1, hitPrev = 0, hitNext = 0, hitFilter = 0;
@@ -124,15 +125,24 @@ namespace Lawn.Modding
 				hitRow = hitColumn = hitPrev = hitNext = hitFilter = 0; ModUIRect r = cw.Rect; if (!spec.ShowHeader) { } else { ModUIRect hr = new ModUIRect(r.X + 4, list.HeaderY(r), r.Width - 8, spec.RowHeight); if (hr.Contains(x, y)) { float total = 0; foreach (ModDataColumn c in spec.Columns) total += Math.Max(0.01f, c.Weight); float cx = hr.X; for (int i = 0; i < spec.Columns.Length; i++) { float cwid = hr.Width * Math.Max(0.01f, spec.Columns[i].Weight) / total; ModUIRect cr = new ModUIRect((int)cx, hr.Y, (int)Math.Ceiling(cwid), hr.Height); if (cr.Contains(x, y)) { hitColumn = i + 1; break; } cx += cwid; } return; } }
 				if (spec.ShowFilter && new ModUIRect(r.X + 4, list.FilterY(r), r.Width - 8, 24).Contains(x, y)) { hitFilter = 1; return; }
 				ModUIRect fr = list.FooterRect(r); if (spec.ShowPagination && fr.Contains(x, y)) { if (x < fr.X + fr.Width / 2) hitPrev = 1; else hitNext = 1; return; }
-				ModUIRect rows = new ModUIRect(r.X + 4, list.RowsY(r), r.Width - 8, Math.Max(0, fr.Y - list.RowsY(r) - 2)); if (!rows.Contains(x, y)) return; int index = (y - rows.Y) / spec.RowHeight; int start = list.PageIndex * spec.PageSize; if (index >= 0 && start + index < list.FilteredRows.Count) hitRow = start + index + 1;
+				ModUIRect rows = new ModUIRect(r.X + 4, list.RowsY(r), r.Width - 8, Math.Max(0, fr.Y - list.RowsY(r) - 2)); if (!rows.Contains(x, y)) return; int index = (y - rows.Y) / spec.RowHeight; int start = list.PageIndex * spec.PageSize; if (index >= 0 && index < spec.PageSize && start + index < list.FilteredRows.Count) hitRow = start + index + 1;
 			};
+			ModDataListRow pressedRow = null;
 			Action<ModCustomWidget, ModUIPointerEvent> down = delegate(ModCustomWidget c, ModUIPointerEvent e)
 			{
-				list.EditingFilter = false; hit(e.X, e.Y); if (hitFilter > 0) { list.EditingFilter = true; ModTextInputApi.Start(); return; }
+				pressedRow = null; list.EditingFilter = false; hit(e.X, e.Y); if (hitFilter > 0) { list.EditingFilter = true; ModTextInputApi.Start(); return; }
 				if (hitColumn > 0) { list.SortBy(hitColumn - 1); return; } if (hitPrev > 0) { list.PrevPage(); return; } if (hitNext > 0) { list.NextPage(); return; }
-				if (hitRow > 0) { ModDataListRow row = list.FilteredRows[hitRow - 1]; if (row.Disabled) return; if (!spec.MultiColumnSort) foreach (ModDataListRow rr in spec.Rows) rr.Selected = false; row.Selected = !row.Selected || spec.MultiColumnSort; if (spec.OnSelect != null) spec.OnSelect(row); }
+				if (hitRow > 0) { ModDataListRow row = list.FilteredRows[hitRow - 1]; if (row.Disabled) { hitRow = 0; return; } pressedRow = row; if (!spec.MultiColumnSort) foreach (ModDataListRow rr in spec.Rows) rr.Selected = false; row.Selected = !row.Selected || spec.MultiColumnSort; if (spec.OnSelect != null) spec.OnSelect(row); }
 			};
-			w.OnPointerDown = down; w.OnClick = delegate(ModCustomWidget c, ModUIPointerEvent e) { if (hitRow > 0 && hitRow <= list.FilteredRows.Count && spec.OnActivate != null) spec.OnActivate(list.FilteredRows[hitRow - 1]); };
+			w.OnPointerDown = down;
+			w.OnClick = delegate(ModCustomWidget c, ModUIPointerEvent e)
+			{
+				var row = pressedRow;
+				pressedRow = null;
+				if (row == null || row.Disabled) return;
+				hit(e.X, e.Y);
+				if (hitRow > 0 && ReferenceEquals(row, list.FilteredRows[hitRow - 1])) spec.OnActivate?.Invoke(row);
+			};
 			w.OnWheel = delegate(ModCustomWidget c, ModUIPointerEvent e) { if (e.DeltaY < 0) list.NextPage(); else list.PrevPage(); e.Handled = true; };
 			w.OnKeyDown = delegate(ModCustomWidget c, int key)
 			{

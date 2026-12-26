@@ -2612,13 +2612,13 @@ internal static bool TickPlant(Plant thePlant)
 			if (theZombie == null || theZombie.mDead || theZombie.mBoard == null || !theZombie.IsOnBoard()) return;
 			if (theZombie.mModZombieDefId <= 0)
 			{
-				ModZombieBehaviour vanilla = ModVanillaObjectApi.ZombieFor((int)theZombie.mZombieType);
+				ModZombieBehaviour vanilla = ModVanillaObjectApi.ZombieFor((int)theZombie.mZombieType, out long version);
 				if (vanilla != null)
 				{
 					try
 					{
 						ModZombieContext vctx = GetZombieContext(theZombie);
-						if (ModVanillaObjectApi.MarkInitializedOnce(theZombie)) { vctx.Timer = 0; vctx.Timer2 = 0; vctx.Data = null; vanilla.OnSpawn(vctx); }
+						if (ModVanillaObjectApi.MarkInitializedOnce(theZombie, version)) { vctx.CustomFloat = 0f; vctx.Timer = 0; vctx.Timer2 = 0; vctx.Data = null; vanilla.OnSpawn(vctx); }
 						vanilla.OnUpdate(vctx);
 					}
 					catch (Exception ex) { LogBehaviourError("VanillaZombieBehaviour.OnUpdate", ex); }
@@ -2712,12 +2712,19 @@ internal static bool TickPlant(Plant thePlant)
 		private static bool TickVanillaPlantOverride(Plant thePlant)
 		{
 			if (thePlant == null) return false;
-			ModPlantBehaviour behaviour = ModVanillaObjectApi.PlantFor((int)thePlant.mSeedType);
+			ModPlantBehaviour behaviour = ModVanillaObjectApi.PlantFor((int)thePlant.mSeedType, out long version);
 			if (behaviour == null) return false;
 			ModPlantContext ctx = GetPlantContext(thePlant);
 			try
 			{
-				if (ModVanillaObjectApi.MarkInitializedOnce(thePlant)) behaviour.OnInitialize(ctx);
+				if (ModVanillaObjectApi.MarkInitializedOnce(thePlant, version))
+				{
+					ctx.Timer = ctx.Timer2 = 0;
+					ctx.CustomFloat = 0f;
+					ctx.Data = null;
+					ctx.UseDefaultUpdate = true;
+					behaviour.OnInitialize(ctx);
+				}
 				ctx.UseDefaultUpdate = true;
 				behaviour.OnTick(ctx);
 			}
@@ -2739,6 +2746,7 @@ internal static bool TickPlant(Plant thePlant)
 		/// <summary>对象池复用（Plant/Zombie/Projectile.Reset）时清空 MOD 行为上下文与穿透命中记录，防止新实例继承旧 Timer/Data/HitZombies。</summary>
 		internal static void ClearEntityRuntimeForReuse(object theEntity)
 		{
+			ModVanillaObjectApi.ResetInitialization(theEntity);
 			Zombie z = theEntity as Zombie;
 			if (z != null)
 			{

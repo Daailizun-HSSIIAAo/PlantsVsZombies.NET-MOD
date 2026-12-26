@@ -65,6 +65,24 @@ namespace Lawn.Modding
 				check("two owners write isolated same key", ModSaveApi.GetBoardData(source, "save_test_a", "config").Contains("\"A\"") && ModSaveApi.GetBoardData(source, "save_test_b", "config").Contains("\"B\""));
 				check("open read & enumeration", Array.IndexOf(ModSaveApi.GetBoardOwners(source), "save_test_a") >= 0 && Array.IndexOf(ModSaveApi.GetBoardOwners(source), "save_test_b") >= 0 && Array.IndexOf(ModSaveApi.GetBoardKeys(source, "save_test_a"), "config") >= 0 && Array.IndexOf(ModSaveApi.GetEntityOwners(z), "save_test_b") >= 0 && ModSaveApi.GetEntityData(z, "save_test_b", "tag") == "b");
 
+				Action restore = ModSavePersistence.CaptureOwnerData(source, "save_test_a");
+				ModSavePersistence.PurgeOwner(source, "save_test_a");
+				restore();
+				z.mModData["save_test_a"]["phase"] = "failed_reload";
+				restore();
+				check("rollback snapshot restores owner KV", source.mModData["save_test_a"].ContainsKey("config")
+					&& z.mModData["save_test_a"]["phase"] == "enraged" && source.mModData.ContainsKey("save_test_b"));
+				Board progress = NewBoard();
+				ModLevelTraitsApi.RestoreCounters(progress, 95, 3);
+				var savedProgress = new Sexy.Buffer();
+				check("write counters", ModSavePersistence.WriteSection(savedProgress, progress));
+				savedProgress.SeekFront();
+				Board continued = NewBoard();
+				ModSavePersistence.ApplyLoaded(continued, ModSavePersistence.ReadSection(savedProgress));
+				check("continue restores both counters", ModLevelTraitsApi.GetKillCount(continued) == 95 && ModLevelTraitsApi.GetPlantDeathCount(continued) == 3);
+				ModSavePersistence.ApplyLoaded(continued, new ModSaveLoadedData());
+				check("old save clears counters", ModLevelTraitsApi.GetKillCount(continued) == 0 && ModLevelTraitsApi.GetPlantDeathCount(continued) == 0);
+
 				Sexy.Buffer buffer = new Sexy.Buffer();
 				buffer.WriteLong(0x309);
 				source.mModZombieAllowedOverridden = true;

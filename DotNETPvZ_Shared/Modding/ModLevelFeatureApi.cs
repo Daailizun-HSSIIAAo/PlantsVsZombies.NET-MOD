@@ -275,7 +275,7 @@ namespace Lawn.Modding
 
 		internal static void CheckWinLose(Board theBoard)
 		{
-			if (theBoard == null || theBoard.mLevelComplete || theBoard.mApp == null || theBoard.mApp.mGameScene != GameScenes.SCENE_PLAYING) return;
+			if (theBoard == null || theBoard.ModSettled || theBoard.mApp == null || theBoard.mApp.mGameScene != GameScenes.SCENE_PLAYING) return;
 			Entry[] list = Snapshot(theBoard);
 			if (list.Length == 0) return;
 			ModLevelFlowContext ctx = MakeContext(theBoard);
@@ -292,15 +292,13 @@ namespace Lawn.Modding
 		internal static void Win(ModLevelFlowContext theContext)
 		{
 			Board b = theContext != null ? theContext.Board as Board : null;
-			if (b == null || b.mLevelComplete) return;
-			b.mLevelComplete = true;
-			ModLevelEventApi.RaiseLevelWon(b);
+			b?.WinModLevel();
 		}
 
 		internal static void Lose(ModLevelFlowContext theContext)
 		{
 			Board b = theContext != null ? theContext.Board as Board : null;
-			if (b != null) b.ZombiesWon(null);
+			if (b != null) b.LoseModLevel();
 		}
 	}
 }

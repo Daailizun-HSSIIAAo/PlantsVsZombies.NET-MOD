@@ -2568,6 +2568,7 @@ namespace Lawn
 			{
 				theCoinType = CoinType.COIN_TROPHY;
 			}
+			if (!this.mBoard.AllowVanillaWin) return;
 			this.mBoard.mLevelAwardSpawned = true;
 			this.mApp.mBoardResult = BoardResult.BOARDRESULT_WON;
 			Lawn.Modding.ModLevelEventApi.RaiseLevelWon(this.mBoard);

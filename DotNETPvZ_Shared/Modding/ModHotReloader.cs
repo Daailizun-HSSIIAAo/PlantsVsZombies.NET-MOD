@@ -135,13 +135,9 @@ namespace Lawn.Modding
 			DateTime now = DateTime.UtcNow;
 			lock (sLock)
 			{
-				PendingChange p;
-				if (!sPendingChanges.TryGetValue(key, out p))
-				{
-					p = new PendingChange();
-					p.Key = key;
-					sPendingChanges[key] = p;
-				}
+				// A later file event must survive completion of the current reload.
+				PendingChange p = new PendingChange { Key = key };
+				sPendingChanges[key] = p;
 				p.Directory = theDirectory;
 				p.HintId = theHintId;
 				p.Removal = theRemoval;
@@ -512,21 +508,31 @@ namespace Lawn.Modding
 		/// <summary>重载所有当前已加载的 MOD（每个独立隔离，单个失败不影响其他）。</summary>
 		public static int ReloadAllLoadedMods()
 		{
-			int success = 0;
-			List<ModLoader.LoadedModState> states = ModLoader.SnapshotLoadedStates();
-			for (int i = 0; i < states.Count; i++)
+			lock (sReloadLock)
 			{
-				ModLoader.LoadedModState snapshot = states[i];
-				if (snapshot == null || snapshot.Info == null || snapshot.Info.Shared) continue;
-				// 前面的 provider 重载可能已级联重载该下游，跳过已被替换的旧快照。
-				if (!object.ReferenceEquals(ModLoader.GetLoadedState(snapshot.Info.Id), snapshot)) continue;
-				try
+				int success = 0;
+				var ids = new List<string>();
+				foreach (var state in ModLoader.SnapshotLoadedStates())
+					if (state?.Info != null && !state.Info.Shared) ids.Add(state.Info.Id);
+				var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				var failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				foreach (string id in DependencyOrder(ids, key => ModLoader.GetLoadedState(key)?.Info?.Dependencies))
 				{
-					if (ReloadMod(snapshot.Info.Id)) success++;
+					var state = ModLoader.GetLoadedState(id);
+					if (state == null || state.Info.Dependencies?.Exists(failed.Contains) == true)
+					{
+						failed.Add(id);
+						continue;
+					}
+					try
+					{
+						if (ReloadModInternal(id, null, WriteLog, visited, false, false)) { success++; continue; }
+					}
+					catch (Exception ex) { WriteLog("[ModHotReload] " + id + ": " + ex.Message); }
+					failed.Add(id);
 				}
-				catch { }
+				return success;
 			}
-			return success;
 		}
 
 		/// <summary>热重载单个 MOD（必须由游戏主线程调用；自动监听路径已保证在 UpdateFrame 内）。</summary>
@@ -554,7 +560,7 @@ namespace Lawn.Modding
 			return true;
 		}
 
-		private static bool ReloadModInternal(string theModId, string theDirectoryHint, Action<string> theLog, HashSet<string> theVisited, bool theFromWatcher)
+		private static bool ReloadModInternal(string theModId, string theDirectoryHint, Action<string> theLog, HashSet<string> theVisited, bool theFromWatcher, bool propagate = true)
 		{
 			ModLoader.LoadedModState old = null;
 			string dir = theDirectoryHint;
@@ -607,15 +613,18 @@ namespace Lawn.Modding
 				return false;
 			}
 
+			ModLoader.LoadedModState occupied = ModLoader.GetLoadedState(preview.Id);
+			if (occupied != null && !ReferenceEquals(occupied, old))
+			{
+				Fail(preview.Id, preview, "MOD id 已由另一目录加载: " + occupied.Directory, theLog);
+				return false;
+			}
 			if (!preview.Enabled)
 			{
 				if (old != null)
 				{
-					ModLoader.InvalidateSharedProvider(preview.Id);
 					return RemoveLoadedStateInternal(old, "清单已禁用该 MOD", theLog);
 				}
-				ModLoader.InvalidateSharedProvider(preview.Id);
-				ModLoader.RemoveLoadedModInfo(preview.Id);
 				sSuccessCount++;
 				sLastMessage = preview.Id + " 已在清单中禁用（未加载）";
 				theLog("[ModHotReload] MOD 已在清单中禁用: " + preview.Id);
@@ -626,13 +635,14 @@ namespace Lawn.Modding
 			// 硬依赖预检在退役旧版之前：新增/改名的依赖未成功加载时保留旧版。
 			if (preview.Dependencies != null)
 			{
+				var downstream = new HashSet<string>(ModLoader.GetHardDependents(oldId, true), StringComparer.OrdinalIgnoreCase);
 				foreach (string dep in preview.Dependencies)
 				{
 					if (string.IsNullOrEmpty(dep)) continue;
-					if (string.Equals(dep, preview.Id, StringComparison.OrdinalIgnoreCase)) continue;
-					if (old != null && !string.Equals(oldId, preview.Id, StringComparison.OrdinalIgnoreCase) && string.Equals(dep, oldId, StringComparison.OrdinalIgnoreCase))
+					if (string.Equals(dep, preview.Id, StringComparison.OrdinalIgnoreCase) ||
+						string.Equals(dep, oldId, StringComparison.OrdinalIgnoreCase) || downstream.Contains(dep))
 					{
-						Fail(oldId, old.Info, "新版清单 Id 改为 " + preview.Id + " 后仍依赖旧 Id " + dep + "；保留旧版", theLog);
+						Fail(oldId, old != null ? old.Info : preview, "依赖循环或依赖即将卸载的 MOD: " + dep, theLog);
 						return false;
 					}
 					if (ModLoader.GetLoadedState(dep) == null)
@@ -643,16 +653,7 @@ namespace Lawn.Modding
 				}
 			}
 
-			if (old == null)
-			{
-				ModLoader.LoadedModState conflict = ModLoader.GetLoadedState(preview.Id);
-				if (conflict != null) { Fail(preview.Id, preview, "MOD id 已由另一目录加载: " + conflict.Directory, theLog); return false; }
-			}
-			else if (!string.Equals(oldId, preview.Id, StringComparison.OrdinalIgnoreCase))
-			{
-				ModLoader.LoadedModState conflict = ModLoader.GetLoadedState(preview.Id);
-				if (conflict != null) { Fail(oldId, old.Info, "新版清单 Id " + preview.Id + " 已被另一 MOD 占用；保留旧版", theLog); return false; }
-			}
+
 
 			// 阶段一：加载新程序集到独立 ALC 并预检；失败完全不影响仍在运行的旧版。
 			ModLoader.StagedMod staged;
@@ -663,6 +664,8 @@ namespace Lawn.Modding
 				return false;
 			}
 
+			bool replacing = old != null && string.Equals(oldId, preview.Id, StringComparison.OrdinalIgnoreCase);
+			Action restoreData = old == null ? null : ModSavePersistence.CaptureOwnerData(oldId);
 			// 退役旧版的活动副作用（保留旧 ALC/程序集与状态对象，提交失败可回滚恢复）。
 			if (old != null)
 			{
@@ -672,7 +675,7 @@ namespace Lawn.Modding
 					{
 						ModEvents.RaiseModUnloading(old.Info);
 						ModLoader.InvokeUnloadingEntry(old.Assembly, old.Info, theLog);
-						ModLoader.CleanupOwnerRuntime(oldId, old.Assembly, theLog);
+						ModLoader.CleanupOwnerRuntime(oldId, old.Assembly, theLog, true);
 					}
 				}
 				catch (Exception ex) { theLog("[ModHotReload] 退役旧版清理异常（继续换代）: " + ex.Message); }
@@ -681,6 +684,7 @@ namespace Lawn.Modding
 #endif
 			}
 
+			if (replacing) restoreData();
 			// 阶段二：提交新版（应用补丁/入口/注册）。失败回滚新版并恢复旧版。
 			ModLoadResult result = new ModLoadResult();
 			ModLoader.LoadedModState newState;
@@ -691,9 +695,16 @@ namespace Lawn.Modding
 				error = result.Errors.Count > 0 ? string.Join("; ", result.Errors.ToArray()) : (result.FailedCount > 0 ? "新版本加载失败" : "新版本提交失败");
 				if (old != null)
 				{
+					restoreData();
 					bool restored = ModLoader.ReactivateState(old, theLog);
+					restoreData();
 					if (restored) error += "；已恢复旧版 v" + old.Info.Version;
-					else error += "；旧版恢复异常，需人工重启/修复";
+					else
+					{
+						ModLoader.UnloadState(old, error, theLog, false);
+						ModLoader.UnloadDependentsOf(oldId, error, theLog);
+						error += "；旧版恢复失败，已卸载该 MOD 及其依赖方";
+					}
 				}
 				sLastMessage = (old != null ? oldInfoLabel(old) : preview.Id + " v" + preview.Version) + " 重载失败: " + error;
 				theLog("[ModHotReload] 热重载失败: " + oldId + " - " + error);
@@ -712,22 +723,48 @@ namespace Lawn.Modding
 
 			if (old != null && !string.Equals(oldId, preview.Id, StringComparison.OrdinalIgnoreCase))
 			{
+				ModSavePersistence.PurgeOwner(oldId);
 				int cascaded = ModLoader.UnloadDependentsOf(oldId, "MOD Id 已从 " + oldId + " 变更为 " + preview.Id, theLog);
 				if (cascaded > 0) theLog("[ModHotReload] 旧 Id " + oldId + " 的下游依赖已级联卸载 " + cascaded + " 个");
 			}
 
-			// 热重载下游依赖传播：只对仍已加载的硬依赖方逐个尝试换代（失败时其旧版按事务保留）。
-			List<string> dependents = ModLoader.GetHardDependents(preview.Id, false);
-			for (int i = 0; i < dependents.Count; i++)
+			if (!propagate) return true;
+			var affected = ModLoader.GetHardDependents(preview.Id, true);
+			var failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (string id in DependencyOrder(affected, key => ModLoader.GetLoadedState(key)?.Info?.Dependencies))
 			{
-				string depId = dependents[i];
-				if (string.Equals(depId, oldId, StringComparison.OrdinalIgnoreCase)) continue;
-				if (ModLoader.GetLoadedState(depId) == null) continue;
-				if (!theVisited.Add(depId)) continue;
-				bool depOk = ReloadModInternal(depId, null, theLog, theVisited, theFromWatcher);
-				if (!depOk) theLog("[ModHotReload] 下游依赖 " + depId + " 随 " + preview.Id + " 传播重载失败（其旧版按事务保留）");
+				var state = ModLoader.GetLoadedState(id);
+				if (state == null) continue;
+				if (state.Info.Dependencies?.Exists(dep => failed.Contains(dep)) == true ||
+					!ReloadModInternal(id, null, theLog, theVisited, theFromWatcher, false))
+				{
+					failed.Add(id);
+					theLog("[ModHotReload] 下游未完成重载: " + id);
+				}
 			}
+			// 根节点已提交，避免文件监听器重复替换整个依赖树。
+			if (failed.Count != 0) sLastMessage = preview.Id + " 已重载，下游未完成: " + string.Join(", ", failed);
 			return true;
+		}
+
+		internal static List<string> DependencyOrder(List<string> ids, Func<string, List<string>> dependencies)
+		{
+			var pending = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+			var order = new List<string>();
+			while (pending.Count > 0)
+			{
+				int before = pending.Count;
+				foreach (string id in ids)
+				{
+					if (!pending.Contains(id)) continue;
+					var deps = dependencies(id);
+					if (deps != null && deps.Exists(pending.Contains)) continue;
+					pending.Remove(id);
+					order.Add(id);
+				}
+				if (before == pending.Count) throw new InvalidOperationException("热重载依赖存在循环");
+			}
+			return order;
 		}
 
 		private static string oldInfoLabel(ModLoader.LoadedModState old)

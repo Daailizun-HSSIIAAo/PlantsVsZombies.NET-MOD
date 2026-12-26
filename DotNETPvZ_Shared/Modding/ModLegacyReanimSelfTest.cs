@@ -9,7 +9,7 @@ namespace Lawn.Modding
 {
 	internal static class ModLegacyReanimSelfTest
 	{
-		private const string Owner = "legacy_reanim_selftest";
+		private static readonly string Owner = "legacy_reanim_selftest" + "_" + System.Guid.NewGuid().ToString("N");
 		private const float Missing = -10000f;
 
 		internal const string SampleRawXml =
@@ -149,7 +149,6 @@ namespace Lawn.Modding
 					"only documented .reanim and .reanim.compiled suffixes accepted (no mistyped aliases)");
 
 				// ---- 3) MOD file registration / loaders / lifecycle ----
-				if (Directory.Exists(ownerRoot)) Directory.Delete(ownerRoot, true);
 				string folder = Path.Combine(ownerRoot, "art", "reanim"); Directory.CreateDirectory(folder);
 				File.WriteAllBytes(Path.Combine(folder, "RawAnim.reanim"), BuildRawXmlBytes());
 				File.WriteAllBytes(Path.Combine(folder, "CompiledAnim.reanim.compiled"), compiled);

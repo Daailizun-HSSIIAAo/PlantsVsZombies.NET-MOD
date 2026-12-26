@@ -348,7 +348,7 @@ namespace Lawn.Modding
 				string data;
 				if (!map.TryGetValue(PlanKey, out data) || string.IsNullOrEmpty(data)) return;
 				Dictionary<string, int> tokens = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-				string[] lines = data.Split('\n');
+				string[] lines = data.Replace(';', '\n').Split('\n');
 				for (int li = 0; li < lines.Length; li++)
 				{
 					string line = lines[li];
