@@ -1735,6 +1735,8 @@ namespace Lawn
 			this.mBoard.mZombiesRow4.Clear();
 			this.mBoard.mZombiesRow5.Clear();
 			this.mBoard.mZombiesRow6.Clear();
+			this.mBoard.mZombiesRow7.Clear();
+			this.mBoard.mZombiesRow8.Clear();
 			for (int j = 0; j < this.mBoard.mZombies.Count; j++)
 			{
 				this.mBoard.mZombies[j].PrepareForReuse();

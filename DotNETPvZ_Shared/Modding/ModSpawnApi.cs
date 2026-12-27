@@ -80,7 +80,7 @@ namespace Lawn.Modding
 				catch (Exception ex) { Console.WriteLine("[mod_spawn] OnSpawning 订阅者异常（已隔离）: " + ex.Message); }
 				if (args.Cancelled) return true;
 			}
-			if (args.Row < 0 || args.Row >= Constants.MOD_MAX_GRIDSIZEY) throw new InvalidOperationException("ModSpawnApi: 出怪行号越界 " + args.Row);
+			if (args.Row < 0 || (theBoard != null && args.Row >= theBoard.ActiveGridRows)) throw new InvalidOperationException("ModSpawnApi: 出怪行号越界 " + args.Row);
 			theType = (ZombieType)args.ZombieType;
 			theRow = args.Row; theFromWave = args.FromWave; theElitePolicy = args.ElitePolicy;
 			return args.Cancelled;

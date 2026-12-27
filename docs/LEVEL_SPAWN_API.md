@@ -465,3 +465,8 @@ object z = ModContentRegistry.SpawnVanillaZombieAt(board, row, pixelX, (int)Zomb
 - **`ModVanillaZombieSummonApi.TryPickEliteArchetype(options, zombieType, out archetypeId)`**：纯选择逻辑（不生成僵尸），便于自检/预览。先按 `EliteChance` 掷概率（概率失败保持非精英），命中后在有效候选中按权重加权选 1 个；概率命中但精英库无有效候选时返回 false（保持非精英，不会改用默认池）。
 - **生成时序**：`SpawnVanillaZombieAt/SpawnVanillaZombie` 的 `options` 重载在命中精英时，会在 `Board.AddZombieInRow(..., theForcedModArchetypeId)` 广播 `ZombieAdded` / `elite_waves` `PostSpawnHooks` **之前**套用好选中的精英原型，因此该实例后续仍会正常触发出怪后处理（如魔法版为精英抽取并绑定法术），且不会被 `elite_waves` 默认池再次随机改写（内部传 `MustNotBeElite`）。未命中/无有效候选则生成原版非精英僵尸。
 - **兼容性**：原有 `SpawnVanillaZombieAt/SpawnVanillaZombie(..., ModZombieElitePolicy)` 重载语义不变；仅当传入 `ModVanillaZombieSpawnOptions` 且 `ElitePool` 非空时启用自定义精英库/权重/概率。宿主 `Board.AddZombieInRow(ZombieType,row,fromWave,policy,int forcedModArchetypeId)` 为其底层入口。
+
+## 10. 原型真透明度与原生防具（路障帽）补充
+
+- **透明度**：`ModZombieArchetypeDefinition.TintA`（`int`，0~255，默认 255）随 `TintR/G/B` 一起由 `ApplyZombieArchetype` 应用到僵尸 `Zombie.mModTintA`，`Zombie.DrawReanim` 在原型着色分支按 `mModTintA / 255` 乘 alpha；`mModTintA` 在 `Zombie.Reset` 重置为 255，随原型着色重套（读档/变形）保留，可实现半透明/几乎透明原型。
+- **原生防具**：`ModZombieArchetypeDefinition.OriginalHelmType` 支持 `HelmType.HELMTYPE_PAIL`（原版铁桶，默认 1100）与 `HelmType.HELMTYPE_TRAFFIC_CONE`（原版路障帽，默认 370）；`OriginalHelmHealth` 可按原型覆盖（如精英路障帽 740）。`ApplyZombieArchetype` 会按原型重置 `mHelmType/mHelmHealth/mHelmMaxHealth/mHasHelm`（即使基底原版路障已初始化 370 血量），`RestoreNativeArmorAfterLoad` 与 `MaintainNativeArmorVisuals` 维护 CONE1/2/3 耐久阶段贴图及 `anim_cone`（隐藏 `anim_hair`）轨道；详见 [MOD_ARMOR_API.md](MOD_ARMOR_API.md)。

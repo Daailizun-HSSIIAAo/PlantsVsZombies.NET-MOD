@@ -1449,8 +1449,14 @@ namespace Sexy.TodLib
 
         public void ReanimBltMatrix(Graphics g, Image theImage, ref Matrix theTransform, ref TRect theClipRect, SexyColor theColor, Graphics.DrawMode theDrawMode, TRect theSrcRect, bool isHardwareClipRequired)
         {
-            ReanimationParams reanimationParams = ReanimatorXnaHelpers.gReanimationParamArray[(int)this.mReanimationType];
-            if (g.mEntityScale == 1f && !GlobalStaticVars.gSexyAppBase.Is3DAccelerated() && TodCommon.TestBit((uint)reanimationParams.mReanimParamFlags, 1) && TodCommon.FloatApproxEqual(theTransform.M12, 0f) && TodCommon.FloatApproxEqual(theTransform.M21, 0f) && theTransform.M11 > 0f && theTransform.M22 > 0f && theColor == SexyColor.White)
+            // MOD 自定义重动画（ModReanimRegistry / SetBodyAnimation）的实例类型为 REANIM_NONE(-1) 或可能无对应参数项；
+            // 原版快速绘制分支的 gReanimationParamArray[(int)mReanimationType] 会越界崩溃。自定义动画直接走下方通用 TodBltMatrix 路径。
+            ReanimationParams reanimationParams = null;
+            ReanimationParams[] reanimationParamArray = ReanimatorXnaHelpers.gReanimationParamArray;
+            int reanimationTypeIndex = (int)this.mReanimationType;
+            if (reanimationParamArray != null && reanimationTypeIndex >= 0 && reanimationTypeIndex < reanimationParamArray.Length)
+                reanimationParams = reanimationParamArray[reanimationTypeIndex];
+            if (reanimationParams != null && g.mEntityScale == 1f && !GlobalStaticVars.gSexyAppBase.Is3DAccelerated() && TodCommon.TestBit((uint)reanimationParams.mReanimParamFlags, 1) && TodCommon.FloatApproxEqual(theTransform.M12, 0f) && TodCommon.FloatApproxEqual(theTransform.M21, 0f) && theTransform.M11 > 0f && theTransform.M22 > 0f && theColor == SexyColor.White)
             {
                 float m = theTransform.M11;
                 float m2 = theTransform.M22;

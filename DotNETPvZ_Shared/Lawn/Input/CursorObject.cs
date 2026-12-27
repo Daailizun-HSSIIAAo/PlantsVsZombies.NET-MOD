@@ -119,11 +119,12 @@ namespace Lawn
                 }
                 Graphics @new = Graphics.GetNew();
                 @new.mTransX = Constants.Board_Offset_AspectRatio_Correction;
-                for (int i = 0; i < Constants.GRIDSIZEX; i++)
+                int activeCols = this.mBoard.ActiveGridCols;
+                for (int i = 0; i < activeCols; i++)
                 {
                     this.mBoard.DrawCelHighlight(@new, i, num2);
                 }
-                int num3 = this.mBoard.StageHas6Rows() ? 6 : 5;
+                int num3 = this.mBoard.ActiveGridRows;
                 for (int j = 0; j < num3; j++)
                 {
                     if (j != num2)

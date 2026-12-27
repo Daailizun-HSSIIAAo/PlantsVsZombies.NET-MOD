@@ -243,7 +243,7 @@ namespace Lawn.Modding
 			bool roof = false;
 			try { roof = theBoard.StageHasRoof(); } catch { roof = false; }
 			profile.Columns = Constants.GRIDSIZEX > 0 ? Constants.GRIDSIZEX : 9;
-			profile.Rows = 5;
+			profile.Rows = 5; // 原版屋顶/普通草坪为 5 行；泳池/浓雾六行关在下方改为 6，避免第 6 行(索引5)的 Y 被钳到第 5 行。
 			profile.NativeRoof = roof;
 			profile.IsSloped = roof;
 			if (roof)
@@ -255,6 +255,7 @@ namespace Lawn.Modding
 				bool sixRows = false;
 				try { sixRows = theBoard.StageHas6Rows(); } catch { sixRows = false; }
 				profile.RowHeight = sixRows ? 85 : 100;
+				if (sixRows) profile.Rows = 6;
 			}
 			return profile;
 		}

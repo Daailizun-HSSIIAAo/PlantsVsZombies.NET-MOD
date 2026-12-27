@@ -273,6 +273,8 @@ MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量
 
 需要编写新的精英内容 MOD 时，可参考 [AddAll API 介绍](ADD_ALL_API.md) 与 [EliteFormsDemo](../Mods/Samples/EliteFormsDemo/EliteFormsMod.cs)。
 
+> **原型外观补充**：`ModZombieArchetypeDefinition.TintA`（0~255，默认 255）与 `TintR/G/B` 一起作为原型着色应用，经 `Zombie.mModTintA` 在重动画绘制时按 alpha 相乘，可实现「几乎透明」等半透明精英；该 alpha 随原型着色/读档重套保留。原生防具除铁门/铁桶外也支持路障帽：`OriginalHelmType = HelmType.HELMTYPE_TRAFFIC_CONE`，`OriginalHelmHealth` 可覆盖原版 370（例如精英帽 740），转化/刷出时按原型重置帽血量并维护 CONE1/2/3 阶段贴图（详见 [MOD_ARMOR_API.md](MOD_ARMOR_API.md)）。
+
 ---
 
 ## 动态僵尸/精英点数与出怪后处理钩子（外部模组扩展）

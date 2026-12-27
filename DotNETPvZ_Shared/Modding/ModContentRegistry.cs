@@ -310,10 +310,12 @@ namespace Lawn.Modding
 		public int ProjectileType = -1;
 		/// <summary>远程攻击间隔（tick）。</summary>
 		public int ShootInterval = 300;
-		/// <summary>精英外观着色（255,255,255 表示不改变）。</summary>
+		/// <summary>精英外观着色（255,255,255 表示不改变）；与基础颜色相乘。</summary>
 		public int TintR = 255;
 		public int TintG = 255;
 		public int TintB = 255;
+		/// <summary>精英外观不透明度（255=不透明，越小越透明；与基础 alpha 相乘，原版 reanim.mColorOverride.mAlpha 机制）。</summary>
+		public int TintA = 255;
 		public string Description = string.Empty;
 		/// <summary>行为对象（模仿 Lawn.Zombie 生命周期方法）；可实现定时召唤、受伤上限、亡语等复杂机制。</summary>
 		public ModZombieBehaviour Behaviour;
@@ -321,9 +323,9 @@ namespace Lawn.Modding
 		public string ArmorHeadId = string.Empty;
 		/// <summary>二类防具 Id（手持，刷出时自动装备；空=不装备）。本地 Id 按本原型 owner 解析。</summary>
 		public string ArmorHandId = string.Empty;
-		/// <summary>使用原版僵尸防具系统：原版头盔类型（如 HelmType.HELMTYPE_PAIL 铁桶，自带三段损伤贴图与掉落粒子）。NONE=不使用。</summary>
+		/// <summary>使用原版僵尸防具系统：原版头盔类型（铁桶 HELMTYPE_PAIL、路障帽 HELMTYPE_TRAFFIC_CONE，自带三段损伤贴图与掉落粒子）。NONE=不使用。</summary>
 		public HelmType OriginalHelmType = HelmType.HELMTYPE_NONE;
-		/// <summary>原版头盔初始/最大生命（铁桶=1100）。仅 OriginalHelmType 非 NONE 时生效。</summary>
+		/// <summary>原版头盔初始/最大生命（铁桶=1100，路障帽=370）。仅 OriginalHelmType 为受支持的原生头盔类型时生效。</summary>
 		public int OriginalHelmHealth;
 		/// <summary>使用原版僵尸防具系统：原版护盾类型（如 ShieldType.SHIELDTYPE_DOOR 铁门，自带三段损伤贴图、持门手臂与掉落粒子）。NONE=不使用。</summary>
 		public ShieldType OriginalShieldType = ShieldType.SHIELDTYPE_NONE;
@@ -2287,7 +2289,7 @@ internal static bool TickPlant(Plant thePlant)
 			Board board = theBoard as Board;
 			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
 			if (board == null || def == null || !def.IsActive) return null;
-			int row = Math.Max(0, Math.Min(4, theRow));
+			int row = Math.Max(0, Math.Min(Math.Max(0, board.ActiveGridRows - 1), theRow));
 			Zombie zombie = board.AddZombieInRow((ZombieType)GetZombieSpawnBaseType(theArchetypeId), row, board.mCurrentWave, theElitePolicy);
 			// ZombieAdded 事件（精英系统2 / 系统1动态怪规则 / 其它 MOD 拦截）可能在 AddZombieInRow 内已把该实例转化为精英；
 			// 仅在仍未被转化时套用调用方指定的基础原型，避免把刚抽中的精英覆盖回普通僵尸。
@@ -2357,11 +2359,17 @@ internal static bool TickPlant(Plant thePlant)
 			return true;
 		}
 
-		/// <summary>原型刷出/变形时装配声明使用的原版头盔/护盾（铁桶 HELMTYPE_PAIL / 铁门 SHIELDTYPE_DOOR），完全沿用原版三段损伤、格挡吸收与掉落。</summary>
+		/// <summary>原生防具系统支持的头盔类型：铁桶与路障帽（均自带三段损伤贴图与掉落粒子）。</summary>
+		private static bool IsSupportedNativeHelmType(HelmType theType)
+		{
+			return theType == HelmType.HELMTYPE_PAIL || theType == HelmType.HELMTYPE_TRAFFIC_CONE;
+		}
+
+		/// <summary>原型刷出/变形时装配声明使用的原版头盔/护盾（铁桶 HELMTYPE_PAIL / 路障帽 HELMTYPE_TRAFFIC_CONE / 铁门 SHIELDTYPE_DOOR），完全沿用原版三段损伤、格挡吸收与掉落。</summary>
 		internal static void ApplyNativeArmorOnArchetype(Zombie theZombie, ModZombieArchetypeDefinition theDef)
 		{
 			if (theZombie == null || theDef == null || theZombie.mApp == null) return;
-			bool wantHelm = theDef.OriginalHelmType == HelmType.HELMTYPE_PAIL && theDef.OriginalHelmHealth > 0;
+			bool wantHelm = IsSupportedNativeHelmType(theDef.OriginalHelmType) && theDef.OriginalHelmHealth > 0;
 			bool wantShield = theDef.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && theDef.OriginalShieldHealth > 0;
 			if (!wantHelm && !wantShield) return;
 			try
@@ -2375,9 +2383,9 @@ internal static bool TickPlant(Plant thePlant)
 					theZombie.mShieldHealth = theZombie.mShieldMaxHealth = theDef.OriginalShieldHealth;
 					theZombie.mHasShield = true;
 				}
-				if (wantHelm && (theZombie.mHelmType != HelmType.HELMTYPE_PAIL || !theZombie.mHasHelm || theZombie.mHelmMaxHealth <= 0))
+				if (wantHelm && (theZombie.mHelmType != theDef.OriginalHelmType || !theZombie.mHasHelm || theZombie.mHelmHealth <= 0 || theZombie.mHelmMaxHealth != theDef.OriginalHelmHealth))
 				{
-					theZombie.mHelmType = HelmType.HELMTYPE_PAIL;
+					theZombie.mHelmType = theDef.OriginalHelmType;
 					theZombie.mHelmHealth = theZombie.mHelmMaxHealth = theDef.OriginalHelmHealth;
 					theZombie.mHasHelm = true;
 				}
@@ -2390,7 +2398,7 @@ internal static bool TickPlant(Plant thePlant)
 		internal static void RestoreNativeArmorAfterLoad(Zombie theZombie, ModZombieArchetypeDefinition theDef)
 		{
 			if (theZombie == null || theDef == null || theZombie.mApp == null) return;
-			bool wantHelm = theDef.OriginalHelmType == HelmType.HELMTYPE_PAIL && theDef.OriginalHelmHealth > 0;
+			bool wantHelm = IsSupportedNativeHelmType(theDef.OriginalHelmType) && theDef.OriginalHelmHealth > 0;
 			bool wantShield = theDef.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && theDef.OriginalShieldHealth > 0;
 			if (!wantHelm && !wantShield) return;
 			try
@@ -2424,7 +2432,7 @@ internal static bool TickPlant(Plant thePlant)
 					{
 						theZombie.mHelmMaxHealth = theDef.OriginalHelmHealth;
 						theZombie.mHelmHealth = theDef.OriginalHelmHealth;
-						theZombie.mHelmType = HelmType.HELMTYPE_PAIL;
+						theZombie.mHelmType = theDef.OriginalHelmType;
 						theZombie.mHasHelm = true;
 					}
 					else if (theZombie.mHelmHealth <= 0 || !theZombie.mHasHelm)
@@ -2435,7 +2443,7 @@ internal static bool TickPlant(Plant thePlant)
 					}
 					else
 					{
-						theZombie.mHelmType = HelmType.HELMTYPE_PAIL;
+						theZombie.mHelmType = theDef.OriginalHelmType;
 						theZombie.mHasHelm = true;
 					}
 				}
@@ -2464,6 +2472,14 @@ internal static bool TickPlant(Plant thePlant)
 				Image bucketImage = stage == 1 ? AtlasResources.IMAGE_REANIM_ZOMBIE_BUCKET2 : (stage == 2 ? AtlasResources.IMAGE_REANIM_ZOMBIE_BUCKET3 : AtlasResources.IMAGE_REANIM_ZOMBIE_BUCKET1);
 				try { anim.SetImageOverride("anim_bucket", bucketImage); } catch { }
 			}
+			else if (theZombie.mHelmType == HelmType.HELMTYPE_TRAFFIC_CONE && theZombie.mHasHelm && theZombie.mHelmHealth > 0)
+			{
+				theZombie.ReanimShowPrefix("anim_cone", 0);
+				theZombie.ReanimShowPrefix("anim_hair", -1);
+				int stage = theZombie.GetHelmDamageIndex();
+				Image coneImage = stage == 1 ? AtlasResources.IMAGE_REANIM_ZOMBIE_CONE2 : (stage == 2 ? AtlasResources.IMAGE_REANIM_ZOMBIE_CONE3 : AtlasResources.IMAGE_REANIM_ZOMBIE_CONE1);
+				try { anim.SetImageOverride("anim_cone", coneImage); } catch { }
+			}
 		}
 
 		/// <summary>
@@ -2476,7 +2492,7 @@ internal static bool TickPlant(Plant thePlant)
 			if (ModAnimTrackApi.IsPartHighlightActive(theZombie)) return;
 			ModZombieArchetypeDefinition def;
 			if (!sZombies.TryGetValue(theZombie.mModZombieDefId, out def) || def == null || !def.IsActive) return;
-			if (def.OriginalShieldType != ShieldType.SHIELDTYPE_DOOR && def.OriginalHelmType != HelmType.HELMTYPE_PAIL) return;
+			if (def.OriginalShieldType != ShieldType.SHIELDTYPE_DOOR && !IsSupportedNativeHelmType(def.OriginalHelmType)) return;
 			try
 			{
 				Reanimation anim = theZombie.mApp.ReanimationTryToGet(theZombie.mBodyReanimID);
@@ -2509,6 +2525,18 @@ internal static bool TickPlant(Plant thePlant)
 						if (!ReferenceEquals(bucketTrack.mImageOverride, expected)) bucketTrack.mImageOverride = expected;
 					}
 				}
+				else if (def.OriginalHelmType == HelmType.HELMTYPE_TRAFFIC_CONE && theZombie.mHelmType == HelmType.HELMTYPE_TRAFFIC_CONE && theZombie.mHasHelm && theZombie.mHelmHealth > 0 && anim.TrackExists("anim_cone"))
+				{
+					theZombie.ReanimShowPrefix("anim_cone", 0);
+					theZombie.ReanimShowPrefix("anim_hair", -1);
+					ReanimatorTrackInstance coneTrack = anim.GetTrackInstanceByName("anim_cone");
+					if (coneTrack != null)
+					{
+						int stage = theZombie.GetHelmDamageIndex();
+						Image expected = stage == 1 ? AtlasResources.IMAGE_REANIM_ZOMBIE_CONE2 : (stage == 2 ? AtlasResources.IMAGE_REANIM_ZOMBIE_CONE3 : AtlasResources.IMAGE_REANIM_ZOMBIE_CONE1);
+						if (!ReferenceEquals(coneTrack.mImageOverride, expected)) coneTrack.mImageOverride = expected;
+					}
+				}
 			}
 			catch { }
 		}
@@ -2523,11 +2551,12 @@ internal static bool TickPlant(Plant thePlant)
 		private static void SetZombieArchetypeTint(Zombie theZombie, ModZombieArchetypeDefinition theDefinition)
 		{
 			if (theZombie == null) return;
-			bool hasTint = theDefinition != null && (theDefinition.TintR != 255 || theDefinition.TintG != 255 || theDefinition.TintB != 255);
+			bool hasTint = theDefinition != null && (theDefinition.TintR != 255 || theDefinition.TintG != 255 || theDefinition.TintB != 255 || theDefinition.TintA != 255);
 			theZombie.mModHasTint = hasTint;
 			theZombie.mModTintR = hasTint ? Math.Max(0, Math.Min(255, theDefinition.TintR)) : 255;
 			theZombie.mModTintG = hasTint ? Math.Max(0, Math.Min(255, theDefinition.TintG)) : 255;
 			theZombie.mModTintB = hasTint ? Math.Max(0, Math.Min(255, theDefinition.TintB)) : 255;
+			theZombie.mModTintA = hasTint ? Math.Max(0, Math.Min(255, theDefinition.TintA)) : 255;
 		}
 
 		/// <summary>读档恢复 mModZombieDefId 后重新套用该原型的持久着色（不重复缩放生命/速度）。</summary>
@@ -2608,7 +2637,7 @@ internal static bool TickPlant(Plant thePlant)
 			Board board = theBoard as Board;
 			ModZombieArchetypeDefinition def = GetZombieArchetype(theArchetypeId);
 			if (board == null || def == null || !def.IsActive) return null;
-			int row = Math.Max(0, Math.Min(4, theRow));
+			int row = Math.Max(0, Math.Min(Math.Max(0, board.ActiveGridRows - 1), theRow));
 			Zombie z = board.AddZombieInRow((ZombieType)GetZombieSpawnBaseType(theArchetypeId), row, board.mCurrentWave, theElitePolicy);
 			if (z == null) return null;
 			float x = Math.Max(-100f, Math.Min(1000f, (float)thePixelX));
@@ -2624,7 +2653,7 @@ internal static bool TickPlant(Plant thePlant)
 			if (theZombieType < (int)ZombieType.ZOMBIE_NORMAL || theZombieType >= (int)ZombieType.NUM_ZOMBIE_TYPES) return null;
 			Board board = theBoard as Board;
 			if (board == null) return null;
-			int row = Math.Max(0, Math.Min(4, theRow));
+			int row = Math.Max(0, Math.Min(Math.Max(0, board.ActiveGridRows - 1), theRow));
 			Zombie z = board.AddZombieInRow((ZombieType)theZombieType, row, board.mCurrentWave, theElitePolicy);
 			if (z == null) return null;
 			float x = Math.Max(-100f, Math.Min(1000f, (float)thePixelX));
@@ -2664,7 +2693,7 @@ internal static bool TickPlant(Plant thePlant)
 				policy = ModZombieElitePolicy.MustNotBeElite;
 			}
 
-			int row = Math.Max(0, Math.Min(4, theRow));
+			int row = Math.Max(0, Math.Min(Math.Max(0, board.ActiveGridRows - 1), theRow));
 			Zombie z = board.AddZombieInRow((ZombieType)theZombieType, row, board.mCurrentWave, policy, forcedArchetypeId);
 			if (z == null) return null;
 			float x = Math.Max(-100f, Math.Min(1000f, (float)thePixelX));
@@ -2719,8 +2748,8 @@ internal static bool TickPlant(Plant thePlant)
 		{
 			Board board = theBoard as Board;
 			if (board == null) return null;
-			int row = Math.Max(0, Math.Min(4, theRow));
-			int col = Math.Max(0, Math.Min(8, theCol));
+			int row = Math.Max(0, Math.Min(Math.Max(0, board.ActiveGridRows - 1), theRow));
+			int col = Math.Max(0, Math.Min(Math.Max(0, board.ActiveGridCols - 1), theCol));
 			return board.AddPlant(col, row, (SeedType)theSeedType, SeedType.SEED_NONE);
 		}
 

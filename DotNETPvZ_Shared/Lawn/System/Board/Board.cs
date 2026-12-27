@@ -205,6 +205,29 @@ namespace Lawn
 			}
 		}
 
+		/// <summary>
+		/// 当前棋盘实际生效的列数/行数：MOD 自定义地图按其几何尺寸（1..MOD_MAX），原版关卡保持 Constants.GRIDSIZEX / MAX_GRIDSIZEY。
+		/// 扩展容量数组/上限用 MOD_MAX_*，但遍历棋盘实际格位、随机落点、雾/冰/小推车等必须用这里的实际值，否则会把容量空位（第7/8行、第10~12列）当成可玩格。
+		/// </summary>
+		internal int ActiveGridCols
+		{
+			get
+			{
+				Lawn.Modding.ModMapGeometry geo;
+				if (Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out geo) && geo.Columns > 0) return Math.Min(Constants.MOD_MAX_GRIDSIZEX, geo.Columns);
+				return Math.Max(1, Math.Min(Constants.GRIDSIZEX > 0 ? Constants.GRIDSIZEX : 9, Constants.MOD_MAX_GRIDSIZEX));
+			}
+		}
+		internal int ActiveGridRows
+		{
+			get
+			{
+				Lawn.Modding.ModMapGeometry geo;
+				if (Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out geo) && geo.Rows > 0) return Math.Min(Constants.MOD_MAX_GRIDSIZEY, geo.Rows);
+				return Math.Max(1, Math.Min(Constants.MAX_GRIDSIZEY > 0 ? Constants.MAX_GRIDSIZEY : 6, Constants.MOD_MAX_GRIDSIZEY));
+			}
+		}
+
 		
 		public Board() : this(GlobalStaticVars.gLawnApp)
 		{
@@ -285,7 +308,7 @@ namespace Lawn
 					this.mGridCelOffset[i, j, 0] = RandomNumbers.NextNumber(10) - 5;
 					this.mGridCelOffset[i, j, 1] = RandomNumbers.NextNumber(10) - 5;
 				}
-				for (int k = 0; k < 7; k++)
+				for (int k = 0; k < Constants.MOD_MAX_GRIDSIZEY + 1; k++)
 				{
 					this.mGridCelFog[i, k] = 0;
 				}
@@ -427,6 +450,8 @@ namespace Lawn
 			this.mZombiesRow4.Clear();
 			this.mZombiesRow5.Clear();
 			this.mZombiesRow6.Clear();
+			this.mZombiesRow7.Clear();
+			this.mZombiesRow8.Clear();
 			for (int i = 0; i < this.mZombies.Count; i++)
 			{
 				this.mZombies[i].PrepareForReuse();
@@ -1789,11 +1814,12 @@ namespace Lawn
 			if (rake != null && rake.mGridItemState == GridItemState.GRIDITEM_STATE_RAKE_ATTRACTING && this.RowCanHaveZombieType(rake.mGridY, theZombieType, theArchetypeId))
 			{
 				rake.mGridItemState = GridItemState.GRIDITEM_STATE_RAKE_WAITING;
-				TodCommon.TodUpdateSmoothArrayPick(this.mRowPickingArray, Constants.MOD_MAX_GRIDSIZEY, rake.mGridY);
+				TodCommon.TodUpdateSmoothArrayPick(this.mRowPickingArray, this.ActiveGridRows, rake.mGridY);
 				return rake.mGridY;
 			}
 			bool anyAllowedRow = false;
-			for (int i = 0; i < Constants.MOD_MAX_GRIDSIZEY; i++)
+			int activeRows = this.ActiveGridRows;
+			for (int i = 0; i < activeRows; i++)
 			{
 				if (!this.RowCanHaveZombieType(i, theZombieType, theArchetypeId))
 				{
@@ -1836,7 +1862,7 @@ namespace Lawn
 			{
 				return -1;
 			}
-			return TodCommon.TodPickFromSmoothArray(this.mRowPickingArray, Constants.MOD_MAX_GRIDSIZEY);
+			return TodCommon.TodPickFromSmoothArray(this.mRowPickingArray, activeRows);
 		}
 
 		
@@ -2004,7 +2030,7 @@ namespace Lawn
 
 		public PlantingReason CanPlantAt(int theGridX, int theGridY, SeedType theType)
 		{
-			if (theGridX < 0 || theGridX >= Constants.MOD_MAX_GRIDSIZEX || theGridY < 0 || theGridY >= Constants.MOD_MAX_GRIDSIZEY)
+			if (theGridX < 0 || theGridX >= this.ActiveGridCols || theGridY < 0 || theGridY >= this.ActiveGridRows)
 			{
 				return PlantingReason.PLANTING_NOT_HERE;
 			}
@@ -3776,7 +3802,7 @@ namespace Lawn
 		
 		public bool RowCanHaveZombies(int theRow)
 		{
-			return theRow >= 0 && theRow < Constants.MOD_MAX_GRIDSIZEY && ((this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_RESODDED && theRow <= 4) || this.mPlantRow[theRow] != PlantRowType.PLANTROW_DIRT);
+			return theRow >= 0 && theRow < this.ActiveGridRows && ((this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_RESODDED && theRow <= 4) || this.mPlantRow[theRow] != PlantRowType.PLANTROW_DIRT);
 		}
 
 		
@@ -3977,7 +4003,7 @@ namespace Lawn
 			{
 				return -1;
 			}
-			return TodCommon.ClampInt((theX - Constants.LAWN_XMIN) / 80, 0, Constants.MOD_MAX_GRIDSIZEX - 1);
+			return TodCommon.ClampInt((theX - Constants.LAWN_XMIN) / 80, 0, this.ActiveGridCols - 1);
 		}
 
 		
@@ -5106,11 +5132,12 @@ namespace Lawn
 			{
 				return;
 			}
-			Debug.ASSERT(theCount <= Constants.MOD_MAX_GRIDSIZEY);
+			int activeRows = this.ActiveGridRows;
+			Debug.ASSERT(theCount <= activeRows);
 			int i = 0;
 			while (i < theCount)
 			{
-				int theGridY = RandomNumbers.NextNumber(Constants.MOD_MAX_GRIDSIZEY);
+				int theGridY = RandomNumbers.NextNumber(activeRows);
 				if (this.CanAddGraveStoneAt(theGridX, theGridY))
 				{
 					this.AddAGraveStone(theGridX, theGridY);
@@ -5939,9 +5966,10 @@ namespace Lawn
 		{
 			int num = this.StageHas6Rows() ? 6 : 5;
 			Lawn.Modding.ModMapGeometry celMapGeometry;
-			if (Lawn.Modding.ModMapSlopeRuntime.UsesExplicitSlope(this) && Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out celMapGeometry))
+			if (Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out celMapGeometry))
 			{
-				// 显式坡度地图：格位四边形直接贴合 GridToPixelY 得到的格顶与地图行高。
+				// MOD 自定义地图（含无坡度的平坦自定义地图与显式坡度地图）：格位四边形直接贴合 GridToPixelY 得到的格顶与地图行高。
+				// 原版 Board_Cel_Y_Values_* 只有 7 个值（6 行+底边），7/8 行自定义地图继续走原版分支会越界或落到错误行高。
 				int celX = this.GridToPixelX(theCol, theRow);
 				int celY = this.GridToPixelY(theCol, theRow);
 				int celW = 80;
@@ -5961,7 +5989,7 @@ namespace Lawn
 				int[] board_Cel_Y_Values_Pool = Constants.Board_Cel_Y_Values_Pool;
 				Board.mCelPoints[0].mX = this.GridToPixelX(theCol, theRow);
 				Board.mCelPoints[0].mY = board_Cel_Y_Values_Pool[theRow];
-				if (theCol == Constants.MOD_MAX_GRIDSIZEX - 1)
+				if (theCol == Constants.GRIDSIZEX - 1)
 				{
 					Board.mCelPoints[1].mX = 878;
 				}
@@ -5993,7 +6021,7 @@ namespace Lawn
 				int[] board_Cel_Y_Values_ZenGarden = Constants.Board_Cel_Y_Values_ZenGarden;
 				Board.mCelPoints[0].mX = this.GridToPixelX(theCol, theRow);
 				Board.mCelPoints[0].mY = board_Cel_Y_Values_ZenGarden[theRow];
-				if (theCol == Constants.MOD_MAX_GRIDSIZEX - 1)
+				if (theCol == Constants.GRIDSIZEX - 1)
 				{
 					Board.mCelPoints[1].mX = 878;
 				}
@@ -6012,7 +6040,7 @@ namespace Lawn
 				int[] board_Cel_Y_Values_Normal = Constants.Board_Cel_Y_Values_Normal;
 				Board.mCelPoints[0].mX = this.GridToPixelX(theCol, theRow);
 				Board.mCelPoints[0].mY = board_Cel_Y_Values_Normal[theRow];
-				if (theCol == Constants.MOD_MAX_GRIDSIZEX - 1)
+				if (theCol == Constants.GRIDSIZEX - 1)
 				{
 					Board.mCelPoints[1].mX = 878;
 				}
@@ -6311,6 +6339,8 @@ namespace Lawn
 			this.mZombiesRow4.Sort();
 			this.mZombiesRow5.Sort();
 			this.mZombiesRow6.Sort();
+			this.mZombiesRow7.Sort();
+			this.mZombiesRow8.Sort();
 		}
 
 		
@@ -6336,7 +6366,15 @@ namespace Lawn
 			{
 				return this.mZombiesRow5;
 			}
-			return this.mZombiesRow6;
+			if (aRow == 5)
+			{
+				return this.mZombiesRow6;
+			}
+			if (aRow == 6)
+			{
+				return this.mZombiesRow7;
+			}
+			return this.mZombiesRow8;
 		}
 
 		
@@ -7821,14 +7859,16 @@ namespace Lawn
 		{
 			Image image_FOG = Resources.IMAGE_FOG;
 			g.SetDrawMode(Graphics.DrawMode.DRAWMODE_NORMAL);
-			for (int i = 0; i < Constants.MOD_MAX_GRIDSIZEX; i++)
+			int activeCols = this.ActiveGridCols, activeRows = this.ActiveGridRows;
+			for (int i = 0; i < activeCols; i++)
 			{
-				for (int j = 0; j < 7; j++)
+				int fogRows = activeRows + 1;
+				for (int j = 0; j < fogRows; j++)
 				{
 					int num = this.mGridCelFog[i, j];
 					if (num != 0)
 					{
-						int num2 = this.mGridCelLook[i, j % Constants.MOD_MAX_GRIDSIZEY];
+						int num2 = this.mGridCelLook[i, j % activeRows];
 						int theCelCol = num2 % 8;
 						float num3 = (float)(i * 80) + this.mFogOffset - 15f;
 						float num4 = (float)(j * 85) + 20f;
@@ -7836,7 +7876,7 @@ namespace Lawn
 						int num6 = 255 - num2;
 						float num7 = (float)this.mMainCounter * 3.1415927f * 2f / 900f;
 						float num8 = (float)this.mMainCounter * 3.1415927f * 2f / 500f;
-						float num9 = 3f * (float)i * 3.1415927f * 2f / (float)Constants.MOD_MAX_GRIDSIZEX;
+						float num9 = 3f * (float)i * 3.1415927f * 2f / (float)activeCols;
 						float num10 = 3f * (float)j * 3.1415927f * 2f / 7f;
 						float num11 = (float)(13.0 + 4.0 * Math.Sin((double)(num10 + num7)) + 8.0 * Math.Sin((double)(num9 + num8)));
 						num5 -= (int)(num11 * 1.5f);
@@ -7844,7 +7884,7 @@ namespace Lawn
 						g.SetColorizeImages(true);
 						g.SetColor(new SexyColor(num5, num5, num6, num));
 						g.DrawImageCel(image_FOG, (int)(num3 * Constants.S), (int)(num4 * Constants.S), theCelCol, 0);
-						if (i == Constants.MOD_MAX_GRIDSIZEX - 1)
+						if (i == activeCols - 1)
 						{
 							int num12 = 120;
 							g.DrawImageCel(image_FOG, (int)((num3 + (float)num12) * Constants.S), (int)(num4 * Constants.S), theCelCol, 0);
@@ -7872,9 +7912,12 @@ namespace Lawn
 				num = 20;
 			}
 			int num2 = this.LeftFogColumn();
-			for (int i = num2; i < Constants.MOD_MAX_GRIDSIZEX; i++)
+			int activeCols = this.ActiveGridCols;
+			int activeRows = this.ActiveGridRows;
+			for (int i = num2; i < activeCols; i++)
 			{
-				for (int j = 0; j < 7; j++)
+				int fogRows = activeRows + 1;
+				for (int j = 0; j < fogRows; j++)
 				{
 					int num3 = 255;
 					if (i == num2)
@@ -9092,7 +9135,8 @@ namespace Lawn
 			{
 				Board.aGridArray[i].Reset();
 			}
-			for (int j = 5; j < Constants.MOD_MAX_GRIDSIZEX; j++)
+			int activeCols = this.ActiveGridCols;
+			for (int j = 5; j < activeCols; j++)
 			{
 				for (int k = 2; k <= 3; k++)
 				{
@@ -9100,7 +9144,7 @@ namespace Lawn
 					Board.aGridArray[num3].mY = k;
 					Board.aGridArray[num3].mWeight = 10000;
 					num3++;
-					Debug.ASSERT(num3 <= 10);
+					Debug.ASSERT(num3 <= Board.aGridArray.Length);
 				}
 			}
 			if (num > num3)
@@ -9341,7 +9385,8 @@ namespace Lawn
 		public void SetupBungeeDrop(BungeeDropGrid theBungeeDropGrid)
 		{
 			theBungeeDropGrid.mGridArrayCount = 0;
-			for (int i = 4; i < Constants.MOD_MAX_GRIDSIZEX; i++)
+			int activeCols = this.ActiveGridCols;
+			for (int i = 4; i < activeCols; i++)
 			{
 				for (int j = 0; j <= 4; j++)
 				{
@@ -9695,7 +9740,7 @@ namespace Lawn
 			if (allowMowers.HasValue && !allowMowers.Value) return;
 			Lawn.Modding.ModMapGeometry geometry;
 			bool customMap = Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out geometry);
-			int maxRows = customMap ? Math.Min(Constants.MOD_MAX_GRIDSIZEY, geometry.Rows) : Constants.MOD_MAX_GRIDSIZEY;
+			int maxRows = customMap ? Math.Min(Constants.MOD_MAX_GRIDSIZEY, geometry.Rows) : this.ActiveGridRows;
 			for (int i = 0; i < maxRows; i++)
 			{
 				bool playableRow = this.mPlantRow[i] != PlantRowType.PLANTROW_DIRT;
@@ -9745,7 +9790,7 @@ namespace Lawn
 				int num3 = i + -(((int)this.mFogOffset + 50) / 100);
 				for (int j = thePlant.mRow - theSize; j <= thePlant.mRow + theSize; j++)
 				{
-					if (num3 >= num2 && num3 < Constants.MOD_MAX_GRIDSIZEX && j >= 0 && j < 7)
+					if (num3 >= num2 && num3 < this.ActiveGridCols && j >= 0 && j < this.ActiveGridRows + 1)
 					{
 						int num4 = Math.Abs(i - thePlant.mPlantCol);
 						int num5 = Math.Abs(j - thePlant.mRow);
@@ -10963,6 +11008,8 @@ namespace Lawn
 			this.mZombiesRow4.Clear();
 			this.mZombiesRow5.Clear();
 			this.mZombiesRow6.Clear();
+			this.mZombiesRow7.Clear();
+			this.mZombiesRow8.Clear();
 			for (int num18 = 0; num18 < num17; num18++)
 			{
 				Zombie newZombie = Zombie.GetNewZombie();
@@ -11141,6 +11188,12 @@ namespace Lawn
 		public List<Zombie> mZombiesRow6 = new List<Zombie>();
 
 		
+		public List<Zombie> mZombiesRow7 = new List<Zombie>();
+
+		
+		public List<Zombie> mZombiesRow8 = new List<Zombie>();
+
+		
 		public bool mPaused;
 
 		
@@ -11153,7 +11206,7 @@ namespace Lawn
 		public int[,,] mGridCelOffset = new int[Constants.MOD_MAX_GRIDSIZEX, Constants.MOD_MAX_GRIDSIZEY, 2];
 
 		
-		public int[,] mGridCelFog = new int[Constants.MOD_MAX_GRIDSIZEX, 7];
+		public int[,] mGridCelFog = new int[Constants.MOD_MAX_GRIDSIZEX, Constants.MOD_MAX_GRIDSIZEY + 1];
 
 		
 		public bool mEnableGraveStones;
@@ -11495,7 +11548,8 @@ namespace Lawn
 		private static TodWeightedArray[] aPickArray = new TodWeightedArray[Constants.MOD_MAX_GRIDSIZEY];
 
 		
-		private static TodWeightedGridArray[] aGridArray = new TodWeightedGridArray[10];
+		// 自定义地图可到 12 列：SpawnZombiesFromPool 每列取 2 个候选行，容量按 MOD_MAX_GRIDSIZEX*2 预留（原版 10 足够 9 列，12 列需 16+）。
+		private static TodWeightedGridArray[] aGridArray = new TodWeightedGridArray[Constants.MOD_MAX_GRIDSIZEX * 2];
 
 		
 		private static int MAX_GRAVE_STONES = Constants.MOD_MAX_GRIDSIZEX * Constants.MOD_MAX_GRIDSIZEY;

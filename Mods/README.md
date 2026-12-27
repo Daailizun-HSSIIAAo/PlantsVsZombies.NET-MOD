@@ -406,7 +406,7 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 |---|---|
 | `RegisterPlant(ModPlantDefinition)` | 注册新植物，返回自定义 SeedType 数值（>=100）；支持费用、冷却、生命、阳光产量/间隔、攻速/连发、子弹类型、选卡常驻 |
 | `RegisterProjectile(ModProjectileDefinition)` | 注册新子弹，返回自定义 ProjectileType 数值（>=200）；支持伤害、视觉基线、植物/僵尸阵营、冰冻减速、着色 |
-| `RegisterZombieArchetype(ModZombieArchetypeDefinition)` | 注册僵尸原型/精英怪，返回原型 Id；支持基础原版僵尸、精英点数、生命/速度修正、远程子弹与间隔、着色 |
+| `RegisterZombieArchetype(ModZombieArchetypeDefinition)` | 注册僵尸原型/精英怪，返回原型 Id；支持基础原版僵尸、精英点数、生命/速度修正、远程子弹与间隔、着色（`TintR/G/B` + 真透明度 `TintA`）与原生防具（铁门/铁桶/路障帽 `OriginalHelmType`/`OriginalHelmHealth`） |
 | `RegisterPlantForms(seedType, params ModPlantFormDefinition[])` | 为植物登记多形态（同一 SeedType 多套数值与机制） |
 | `SpawnZombie(board, row, archetypeId[, elitePolicy])` / `SpawnZombieAt(board, row, x, archetypeId[, elitePolicy])` / `ApplyZombieArchetype(zombie, id)` | 生成/套用僵尸原型（可从事件参数里的 Board 对象调用）；`elitePolicy` 取 `ModZombieElitePolicy`（`MayBeElite`/`MustBeElite`/`MustNotBeElite`） |
 | `SpawnVanillaZombieAt(board, row, x, zombieType[, elitePolicy])` / `SpawnVanillaZombie(board, row, zombieType[, elitePolicy])` | 直接生成原版 `ZombieType`（不套自定义原型）并指定精英化策略 |
@@ -415,6 +415,8 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 引擎集成点：`Plant.GetPlantDefinition`/`DrawSeedType`、`LawnApp.HasSeedType`、选卡界面/种子包（按视觉基线绘制）、
 `Plant.UpdateAbilities`（自定义植物统一由 `ModContentRegistry.TickPlant` 驱动形态行为）、`Plant.MouseDown`（点击切换形态）、
 `Projectile.GetProjectileDef`/`Draw`/`GetDamageFlags`/`CheckForCollision`/`UpdateNormalMotion`、`Zombie.Update`（原型远程攻击）。未注册任何内容时各集成点开销近似零。
+
+> 原型透明度与原生防具补充：`ModZombieArchetypeDefinition.TintA`（0~255，默认 255）在 `ApplyZombieArchetype` 写入 `Zombie.mModTintA`，`DrawReanim` 绘制时与 RGB 着色一起按 `mModTintA/255` 乘 alpha，支持真正的半透明外观（读档重套着色保留）。原生防具除铁门（`OriginalShieldType=SHIELDTYPE_DOOR`）与铁桶（`OriginalHelmType=HELMTYPE_PAIL`，1100）外，也支持路障帽 `OriginalHelmType=HELMTYPE_TRAFFIC_CONE`（默认血量 370，可按原型覆盖，如 740）；`ApplyNativeArmorOnArchetype` 在 `mHelmMaxHealth != OriginalHelmHealth` 或帽缺失/已损时重置帽血量，并以 CONE1/2/3 三段贴图 + `anim_cone`/`anim_hair` 轨道维护原版路障帽外观（详见 [docs/MOD_ARMOR_API.md](../docs/MOD_ARMOR_API.md)）。
 
 > 子弹命中修复：自定义/形态子弹经 `Board.AddProjectile` 生成后必须有 `mDamageRangeFlags`（植物发射时继承
 > `Plant.GetDamageRangeFlags`；自定义植物阵营子弹默认 1）。此前该值为 0，`FindCollisionTarget` 中

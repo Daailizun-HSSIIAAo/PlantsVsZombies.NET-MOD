@@ -157,6 +157,7 @@ namespace Lawn
             this.mModTintR = 255;
             this.mModTintG = 255;
             this.mModTintB = 255;
+            this.mModTintA = 255;
             this.mModHasStatusTint = false;
             this.mModStatusTintR = 255;
             this.mModStatusTintG = 255;
@@ -1874,7 +1875,7 @@ namespace Lawn
 
         public void SetRow(int theRow)
         {
-            Debug.ASSERT(theRow >= 0 && theRow < Constants.MAX_GRIDSIZEY);
+            Debug.ASSERT(theRow >= 0 && theRow < Constants.MOD_MAX_GRIDSIZEY);
             this.mRow = theRow;
             this.mRenderOrder = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_ZOMBIE, this.mRow, 4);
         }
@@ -2395,11 +2396,12 @@ namespace Lawn
             {
                 Zombie.aPicks[i].Reset();
             }
-            for (int j = 0; j < Constants.GRIDSIZEX; j++)
+            int activeCols = this.mBoard.ActiveGridCols, activeRows = this.mBoard.ActiveGridRows;
+            for (int j = 0; j < activeCols; j++)
             {
                 if (theColumn == -1 || theColumn == j)
                 {
-                    for (int k = 0; k < Constants.MAX_GRIDSIZEY; k++)
+                    for (int k = 0; k < activeRows; k++)
                     {
                         int mWeight = 1;
                         if (this.mBoard.GetGraveStoneAt(j, k) == null && this.mBoard.mGridSquareType[j, k] != GridSquareType.GRIDSQUARE_DIRT)
@@ -2520,7 +2522,12 @@ namespace Lawn
             this.mPhaseCounter = 150;
             this.mAltitude = -200f;
             this.mUsesClipping = true;
-            if (this.mBoard.StageHasPool())
+            // 只有真正位于泳池格的僵尸才从水里钻出；泳池关的陆地行（0/1/4/5）以及混合地形自定义地图的陆地格应按普通地面出土。
+            bool riseFromPool = this.mBoard.StageHasPool() && theRow >= 0 && theRow < this.mBoard.mPlantRow.Length
+                && (this.mBoard.mPlantRow[theRow] == PlantRowType.PLANTROW_POOL
+                    || (this.mBoard.mGridSquareType != null && theCol >= 0 && theCol < this.mBoard.mGridSquareType.GetLength(0) && theRow < this.mBoard.mGridSquareType.GetLength(1)
+                        && this.mBoard.mGridSquareType[theCol, theRow] == GridSquareType.GRIDSQUARE_POOL));
+            if (riseFromPool)
             {
                 this.mInPool = true;
                 this.mPhaseCounter = 50;
@@ -2534,6 +2541,12 @@ namespace Lawn
                 Reanimation reanimation = this.mApp.ReanimationGet(this.mBodyReanimID);
                 TodParticleSystem todParticleSystem = this.mApp.AddTodParticle(0f, 0f, 0, ParticleEffect.PARTICLE_ZOMBIE_SEAWEED);
                 this.OverrideParticleScale(todParticleSystem);
+                // 小鬼的动画/身高约为普通僵尸的一半，而海草粒子按普通僵尸体型设计并挂在 anim_head1(30,20) 偏移；
+                // 直接沿用会整丛高出小鬼头顶。小鬼出水时按自身比例缩放海草粒子，使其贴合小鬼高度（仍随 mScaleZombie 缩放）。
+                if (this.mZombieType == ZombieType.ZOMBIE_IMP && todParticleSystem != null)
+                {
+                    todParticleSystem.OverrideScale(null, this.mScaleZombie * 0.55f);
+                }
                 if (this.mZombieType == ZombieType.ZOMBIE_TRAFFIC_CONE && todParticleSystem != null)
                 {
                     reanimation.AttachParticleToTrack(GlobalMembersReanimIds.ReanimTrackId_anim_cone, ref todParticleSystem, 37f * Constants.S, 20f * Constants.S);
@@ -4830,7 +4843,7 @@ namespace Lawn
                     (int)zombie_MINDCONTROLLED_COLOR.mRed * Math.Max(0, Math.Min(255, this.mModTintR)) / 255,
                     (int)zombie_MINDCONTROLLED_COLOR.mGreen * Math.Max(0, Math.Min(255, this.mModTintG)) / 255,
                     (int)zombie_MINDCONTROLLED_COLOR.mBlue * Math.Max(0, Math.Min(255, this.mModTintB)) / 255,
-                    (int)zombie_MINDCONTROLLED_COLOR.mAlpha);
+                    (int)zombie_MINDCONTROLLED_COLOR.mAlpha * Math.Max(0, Math.Min(255, this.mModTintA)) / 255);
             }
             if (this.mModHasStatusTint)
             {
@@ -11238,6 +11251,8 @@ namespace Lawn
         public int mModTintR = 255;
         public int mModTintG = 255;
         public int mModTintB = 255;
+        /// <summary>精英/自定义原型不透明度（255=不透明，与基础 alpha 相乘；用于“几乎透明”等外观）。</summary>
+        public int mModTintA = 255;
         /// <summary>MOD 防具运行时实例（Head=一类，Hand=二类）；无防具为 null，热路径先判空短路。</summary>
         internal Lawn.Modding.ModArmorRuntime mModArmorHead;
         internal Lawn.Modding.ModArmorRuntime mModArmorHand;
@@ -11383,7 +11398,7 @@ namespace Lawn
         private static Stack<Zombie> unusedObjects = new Stack<Zombie>();
 
 
-        private static TodWeightedGridArray[] aPicks = new TodWeightedGridArray[Constants.GRIDSIZEX * Constants.MAX_GRIDSIZEY];
+        private static TodWeightedGridArray[] aPicks = new TodWeightedGridArray[Constants.MOD_MAX_GRIDSIZEX * Constants.MOD_MAX_GRIDSIZEY];
 
 
         public bool mIsButterShowing;

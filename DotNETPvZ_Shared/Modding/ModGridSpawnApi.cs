@@ -301,7 +301,7 @@ namespace Lawn.Modding
 		internal static bool IsZombieAllowedByRowAttributes(Board theBoard, int theRow, ZombieType theHostType, int theArchetypeId)
 		{
 			int maxRow = theBoard != null && theBoard.mPlantRow != null
-				? Math.Min(Sexy.Constants.MOD_MAX_GRIDSIZEY, theBoard.mPlantRow.Length) : 0;
+				? Math.Min(theBoard.ActiveGridRows, theBoard.mPlantRow.Length) : 0;
 			if (theRow < 0 || theRow >= maxRow) return false;
 			List<KeyValuePair<ModGridAttributeDefinition, int>> values = new List<KeyValuePair<ModGridAttributeDefinition, int>>();
 			ModGridApi.CollectRowAttributeValues(theBoard, theRow, values);
@@ -350,7 +350,7 @@ namespace Lawn.Modding
 		{
 			if (theBoard == null) return false;
 			int maxRow = theBoard.mPlantRow != null
-				? Math.Min(Sexy.Constants.MOD_MAX_GRIDSIZEY, theBoard.mPlantRow.Length) : 0;
+				? Math.Min(theBoard.ActiveGridRows, theBoard.mPlantRow.Length) : 0;
 			for (int row = 0; row < maxRow; row++)
 				if (theBoard.RowCanHaveZombieType(row, theHostType, theArchetypeId)) return true;
 			return false;

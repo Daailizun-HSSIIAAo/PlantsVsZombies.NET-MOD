@@ -1050,7 +1050,7 @@ namespace Lawn.Modding
 		private static void EvictZombie(Board theBoard, Zombie theZombie)
 		{
 			if (theBoard == null || theZombie == null) return;
-			List<List<Zombie>> rows = new List<List<Zombie>> { theBoard.mZombiesRow1, theBoard.mZombiesRow2, theBoard.mZombiesRow3, theBoard.mZombiesRow4, theBoard.mZombiesRow5, theBoard.mZombiesRow6 };
+			List<List<Zombie>> rows = new List<List<Zombie>> { theBoard.mZombiesRow1, theBoard.mZombiesRow2, theBoard.mZombiesRow3, theBoard.mZombiesRow4, theBoard.mZombiesRow5, theBoard.mZombiesRow6, theBoard.mZombiesRow7, theBoard.mZombiesRow8 };
 			try { theBoard.mZombies.Remove(theZombie); } catch { }
 			for (int i = 0; i < rows.Count; i++)
 			{
