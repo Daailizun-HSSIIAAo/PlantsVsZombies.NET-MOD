@@ -1,0 +1,113 @@
+# Mod 系统 API 概览
+
+本文只列出公开 API 及用途，不介绍具体调用方式。除特别说明外，类型均位于 `Lawn.Modding` 命名空间；数据定义、事件参数、句柄和枚举等配套类型不单独展开。
+
+## 核心与运行支撑（Core）
+
+| API | 功能 |
+|---|---|
+| `ModLoader` / `ModInfo` / `ModLoadResult` | MOD 发现、依赖加载、卸载、加载结果与诊断信息 |
+| `ModContext` / `ModOwner` | 当前 MOD 身份与归属上下文，供注册、回调和资源隔离识别来源 |
+| `ModEvents` | 宿主生命周期、逻辑帧、UI 绘制、键盘等全局事件总线 |
+| `ModProfileEvents` | 原版玩家档案加载、保存、切换等生命周期事件 |
+| `ModHotReloader` | 已加载 MOD 的热重载与失败恢复 |
+| `ModConfigRegistry` | MOD 在配置面板中声明配置项（开关、选择、数值等） |
+| `ModServiceRegistry` | 面向跨 MOD 协作的服务契约注册、发现与优先级选择 |
+| `ModOwnedRuntimeSettings` | 按 Owner 隔离的运行时设置快照，随卸载清理 |
+| `ModHooks` | 原版关键方法的前置/后置 Hook 及参数改写入口 |
+| `ModDynamicHooks` | 动态通用 Hook 桥接与调用参数访问 |
+| `ModKeyMap` | 平台按键名与原版 `KeyCode` 的映射 |
+| `ModLayoutConfig` | MOD 可声明的少量布局扩展参数（如额外卡槽数） |
+
+## 棋盘操作（Board）
+
+### 世界与原生交互（Board/World）
+
+| API | 功能 |
+|---|---|
+| `ModSceneQuery` | 当前棋盘、阳光、波次、游戏模式等轻量只读状态 |
+| `ModSceneApi` | 植物/僵尸/子弹的只读视图与受控动作（伤害、治疗、状态、移除等） |
+| `ModNativeWorldApi` | 原版世界门面：设计像素与格位换算、墓碑/坑洞等障碍、原版金币/格位物品/小推车识别与移除 |
+| `ModDebugApi` | 作弊标志、阳光、清怪、解锁等调试状态访问 |
+| `ModMapRegistry` | 自定义地图注册、地形/行列/背景元数据及原版关卡地图替换 |
+| `ModMapSlopeApi` | 读取地图坡度、单格垂直偏移及几何信息 |
+| `ModGridApi` | 在棋盘格/行上注册和读写自定义布尔或整数属性 |
+| `ModGridItemApi` | 注册自定义格位物品（机关、墓碑、装饰等）及行为回调 |
+| `ModCoinApi` | 注册自定义金币/阳光类投射物及运动、收集、自绘行为 |
+
+### 关卡与出怪编排（Board/Level、Board/Spawn）
+
+| API | 功能 |
+|---|---|
+| `ModLevelRegistry` | 注册冒险/独立关卡、关卡元数据、预览规则与入口 |
+| `ModLevelEventApi` | 关卡流程与实体事件：开局、胜负、关卡对象、僵尸/植物/子弹/阳光/金币等 |
+| `ModLevelFlowApi` | 关卡流程上下文及流程结算辅助入口 |
+| `ModLevelFeatureApi` | 为棋盘挂接带回调的关卡功能组件 |
+| `ModLevelTraitsApi` | 声明原版胜负、小推车等关卡特性和行为覆盖 |
+| `ModWaveApi` | 波次计划、逐波僵尸/精英列表、点数与总数覆盖 |
+| `EliteWavesApi` | 声明精英原型可在哪些关卡/模式出现的允许池贡献 |
+| `ModLevelSpawnApi` | 按关卡覆盖普通僵尸类型与精英允许表 |
+| `ModSpawnApi` | 僵尸创建前注入：修改类型、行、来源或取消生成 |
+| `ModGridSpawnApi` | 按自定义格子属性行配置允许/禁止哪些僵尸出怪 |
+| `ModPoolSpawnApi` | 配置原版/自定义原型是否可走水路或仅限泳池行 |
+| `ModVanillaZombieSummonApi` | 扩展的僵尸召唤选项：候选精英原型、权重、精英概率 |
+
+### 实体、战斗与存档（Board/Entities、Combat、Persistence）
+
+| API | 功能 |
+|---|---|
+| `ModZombieBehaviour` / `ModPlantBehaviour` / `ModProjectileBehaviour` | 自定义实体行为基类及其上下文 |
+| `ModProjectileTrajectory` | 自定义子弹轨迹/运动行为基类 |
+| `ModVanillaObjectApi` | 给原版植物、僵尸、子弹绑定行为对象或注册行为优先级 |
+| `ModPlantFormPoolDefinition` 等 | 植物多形态池与形态切换行为定义/结果类型 |
+| `ModArmorRegistry` / `ModArmorApi` | 自定义防具定义、槽位、状态、伤害流程、损坏事件及查询/施加 API |
+| `ModStatusRegistry` / `ModStatusEvents` | 通用持续状态注册、叠层、周期结算、目标过滤与状态变化事件 |
+| `ModZombieDamageApi` | 僵尸受伤前置拦截/修正 |
+| `ModPlantDamageApi` | 植物受伤前置拦截/修正 |
+| `ModSaveApi` | 棋盘与实体的 MOD 自定义持久化键值数据 |
+| `ModSaveEvents` | 棋盘存档/读档流程事件及数据迁入观察 |
+
+### 棋盘表现（Board/Visuals）
+
+| API | 功能 |
+|---|---|
+| `ModAnimTrackApi` | 运行时查询/播放/显隐/截断实体的重动画轨道、调速、换图、改色、变换与附件控制 |
+| `ModEntityAnimationApi` | 运行时替换主体重动画、挂接附加动画、重套层与颜色/偏移设置 |
+| `ModVisualBoundsApi` | 查询宿主原版动画/实体的视觉边界与脚底位置 |
+| `ModWorldRenderOrderApi` | 按棋盘世界 z 顺序注册自定义绘制回调 |
+| `ModWorldRenderLayer` | 棋盘渲染层刻度常量 |
+
+## 内容与资源注册（Content）
+
+| API | 功能 |
+|---|---|
+| `ModContentRegistry` | 自定义植物、僵尸/精英原型、植物形态、子弹等核心内容定义与注册 |
+| `ModEmptyType` | “零原版基线”空类型哨兵，完全由自定义外观/行为接管 |
+| `ModAlmanacRegistry` | 自定义植物/僵尸的图鉴标题、描述覆盖或可见性 |
+| `ModArtRegistry` | 文件化 MOD 美术图片注册与访问 |
+| `ModFontRegistry` | MOD 字体（TTF/OTF、XNB 等）注册与覆盖 |
+| `ModParticleRegistry` / `ModParticleApi` | 基于轨道关键帧的自定义原生粒子定义与运行时实例控制 |
+| `ModSoundRegistry` / `ModAudioApi` | MOD 音效注册、播放与实例控制 |
+| `ModMusicApi` | 短循环 MOD 音乐段、音量、循环与淡入淡出 |
+| `ModReanimRegistry` / `ModReanimApi` | 自定义重动画注册（JSON/XNB/原始 reanim 等）、实例查询与生命周期 |
+| `ModSeedPacketStyleRegistry` / `ModSeedPacketStyle` | 种子包背景样式、上下文、头像自定义规则及绘制画布 |
+| `ModOfficialSeedPacketStyles` | 官方内置种子包背景主题常量 |
+
+## UI 与呈现（UI、Rendering）
+
+| API | 功能 |
+|---|---|
+| `ModUIApi` / `ModUITheme` / `ModPanel` | MOD 面板、主题、控件增删、可见性、输入、焦点与键位基础框架 |
+| `ModUIWidgets` / `ModUIBuilder` | 按钮、列表、数据表、进度条、滑块、下拉、分段控件、折叠/滚动容器及链式构建、补间动画 |
+| `ModDialogApi` | 通用 MOD 弹窗/对话框打开与关闭管理 |
+| `ModUIPopupMenu`（`ModUIApi` 弹出菜单入口） | 自定义弹出菜单、勾选/单选/快捷键项 |
+| `ModNativeDialogApi` | 调用原版风格原生对话框与按钮 |
+| `ModTextInputApi` / `ModClipboard` | MOD 文本框输入、IME/软键盘支持与剪贴板访问 |
+| `ModMenuRegistry` | MOD 功能面板条目与子页面注册（由 modMenu 面板消费） |
+| `ModOptionsMenuApi` | 在原版主菜单/暂停选项面板按需注册附加按钮 |
+| `ModAwardRegistry` / `ModAwardUnlockApi` | 获胜奖励页、奖励分类、一次性提交与解锁条件扩展 |
+| `ModDrawApi` | UI 覆盖层绘制门面：图形、图片、文字、裁剪、颜色与局部变换 |
+| `ModEffects` | 屏幕空间 MOD 粒子/轨迹特效定义与播放 |
+| `ModDisplayApi` | 分辨率、全屏、缩放策略查询/切换及显示设置变更事件 |
+
+> 说明：`SelfTests/` 内为宿主内置自检代码，不属于对外 API；`ModSavePersistence`、`ModRendering`、`PrepatchBridge` 等为实现细节，也不列入公开门面。
