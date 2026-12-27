@@ -26,7 +26,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AddAllKit", "Mods\Official\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HeadTunerMod", "Mods\Official\Tools\headTuner\HeadTunerMod.csproj", "{32F946ED-8870-718D-E0C2-8C06F7610156}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MagicEdition", "Mods\魔法版\MagicEdition.csproj", "{7D0B702C-587F-43C7-AEFB-BB79269C855C}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MagicEdition", "Mods\魔法版\PlantsVsZombies.NET-MagicEdition.csproj", "{7D0B702C-587F-43C7-AEFB-BB79269C855C}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EliteWavesMod", "Mods\Official\Tools\elite_waves\EliteWavesMod.csproj", "{AB108928-C724-11D9-13C2-A40DD093CAEB}"
 EndProject

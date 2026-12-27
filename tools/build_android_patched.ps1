@@ -27,15 +27,18 @@ param(
     [switch]$IncludeSamples,
     [string]$MagicRoot,
     [string]$Feed,
-    [switch]$StageOnly
+    [switch]$StageOnly,
+    # Android 发行身份：Mod = MOD 版（.mod / 2.0.0）；Magic = 魔法版（独立 .magic 包名与标题）。
+    [ValidateSet('Mod','Magic')]
+    [string]$Flavor = 'Mod'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$pkg = 'net.mnjs.pvzcsharp.mod'
+$pkg = if ($Flavor -eq 'Magic') { 'net.mnjs.pvzcsharp.magic' } else { 'net.mnjs.pvzcsharp.mod' }
 
 # A new tree per build excludes stale binaries, user overrides and private data.
 if (!$MagicRoot) { $MagicRoot = Join-Path (Split-Path $root -Parent) 'PlantsVsZombies.NET-MagicEdition' }
-$magicProject = Join-Path $MagicRoot 'MagicEdition.sln'
+$magicProject = Join-Path $MagicRoot 'PlantsVsZombies.NET-MagicEdition.sln'
 if (!(Test-Path -LiteralPath $magicProject)) { throw "请用 -MagicRoot 指向 MagicEdition 源码 $magicProject" }
 $work = Join-Path $root ('artifacts\android-stage\' + [guid]::NewGuid().ToString('N'))
 $modsDir = Join-Path $work 'source'
@@ -98,7 +101,7 @@ Copy-Item -LiteralPath $stageMods -Destination $apkAssetsMods -Recurse
 Remove-Item $binDll, $objDll -Force -ErrorAction SilentlyContinue
 
 Write-Host '=== 3/6 基线构建 Android APK ===' -ForegroundColor Cyan
-dotnet build $androidProj -c Release -v q -nologo -m:1 -p:UseSharedCompilation=false @restoreArgs
+dotnet build $androidProj -c Release -v q -nologo -m:1 -p:UseSharedCompilation=false "-p:PvzFlavor=$Flavor" @restoreArgs
 if ($LASTEXITCODE -ne 0) { throw 'Android 基线构建失败' }
 if (-not (Test-Path $binDll)) { throw "未找到 $binDll" }
 
@@ -149,7 +152,7 @@ foreach ($dll in @($binDll, $objDll) | Where-Object { Test-Path $_ }) {
 }
 
 Write-Host '=== 5/6 重打包 APK（使用已补丁 LAWN.dll）===' -ForegroundColor Cyan
-dotnet build $androidProj -c Release -v q -nologo -m:1 -p:UseSharedCompilation=false @restoreArgs
+dotnet build $androidProj -c Release -v q -nologo -m:1 -p:UseSharedCompilation=false "-p:PvzFlavor=$Flavor" @restoreArgs
 if ($LASTEXITCODE -ne 0) { throw 'Android 重打包构建失败' }
 
 if ($SkipInstall) {
@@ -158,7 +161,7 @@ if ($SkipInstall) {
 }
 
 Write-Host '=== 6/6 安装 APK（内置 MOD 随包生效）===' -ForegroundColor Cyan
-$apk = Join-Path $root 'DotNETPvZ_Android\bin\Release\net10.0-android\net.mnjs.pvzcsharp.mod-Signed.apk'
+$apk = Join-Path $root "DotNETPvZ_Android\bin\Release\net10.0-android\${pkg}-Signed.apk"
 & $Adb -s $Device install -r $apk
 if ($LASTEXITCODE -ne 0) { throw 'APK 安装失败' }
 if ($IncludeSamples) {

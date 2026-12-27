@@ -7,12 +7,17 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>DotNETPvZ_Android</RootNamespace>
     <AssemblyName>LAWN</AssemblyName>
-    <!-- 应用标识（合并进自动生成的 AndroidManifest） -->
-    <!-- MOD 版使用独立包名，可与原版/旧包共存，升级安装不会覆盖它们的存档与外部 Mods 目录 -->
-    <ApplicationId>net.mnjs.pvzcsharp.mod</ApplicationId>
-    <ApplicationTitle>植物大战僵尸MOD版</ApplicationTitle>
-    <ApplicationVersion>10000</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <!-- Android 发行身份：Mod = MOD 版（2.0.0）；Magic = 魔法版（独立包名/名称，1.0.0）。通过 build_android_patched.ps1 -Flavor 选择。
+         两个版本使用不同 ApplicationId，可与原版及彼此共存，各自拥有独立存档与外部 Mods/ResourcePacks 目录。 -->
+    <PvzFlavor Condition="'$(PvzFlavor)' == ''">Mod</PvzFlavor>
+    <ApplicationId Condition="'$(PvzFlavor)' == 'Magic'">net.mnjs.pvzcsharp.magic</ApplicationId>
+    <ApplicationTitle Condition="'$(PvzFlavor)' == 'Magic'">植物大战僵尸魔法版</ApplicationTitle>
+    <ApplicationVersion Condition="'$(PvzFlavor)' == 'Magic'">10000</ApplicationVersion>
+    <ApplicationDisplayVersion Condition="'$(PvzFlavor)' == 'Magic'">1.0.0</ApplicationDisplayVersion>
+    <ApplicationId Condition="'$(PvzFlavor)' != 'Magic'">net.mnjs.pvzcsharp.mod</ApplicationId>
+    <ApplicationTitle Condition="'$(PvzFlavor)' != 'Magic'">植物大战僵尸MOD版</ApplicationTitle>
+    <ApplicationVersion Condition="'$(PvzFlavor)' != 'Magic'">20000</ApplicationVersion>
+    <ApplicationDisplayVersion Condition="'$(PvzFlavor)' != 'Magic'">2.0.0</ApplicationDisplayVersion>
     <!-- MOD 系统等平台相关代码的条件编译符号（与旧 Xamarin 项目保持一致） -->
     <DefineConstants>$(DefineConstants);ANDROID</DefineConstants>
     <!-- 自定义 manifest 模板（package/versionCode 等由 SDK 属性注入） -->

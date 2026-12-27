@@ -21,7 +21,7 @@ if (-not (Test-Path -LiteralPath $src)) { throw "Host magic mod not found: $src"
 if (-not (Test-Path -LiteralPath $RepoRoot)) { throw "Standalone repo not found: $RepoRoot" }
 
 $excludeDirs = @('bin', 'obj', '.git', 'refs')
-$excludeFiles = @('MagicEdition.csproj', 'install.ps1', '.gitattributes', '.gitignore', 'LICENSE')
+$excludeFiles = @('PlantsVsZombies.NET-MagicEdition.csproj', 'MagicEdition.csproj', 'install.ps1', '.gitattributes', '.gitignore', 'LICENSE')
 
 $copied = 0
 $skipped = 0

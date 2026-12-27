@@ -417,7 +417,8 @@ namespace Lawn
 				string empty = string.Empty;
 				string theDialogLines2 = string.Empty;
 				empty = string.Empty;
-				theDialogLines2 = TodStringFile.TodStringTranslate("[ABOUT_1]") + LawnApp.AppVersionNumber;
+				theDialogLines2 = TodStringFile.TodStringTranslate("[ABOUT_1]") + LawnApp.AppVersionNumber
+					+ "\n\nMOD版作者：Daailizun、HSSIIAAo";
 				LawnDialog lawnDialog2 = this.mApp.DoDialog(Dialogs.DIALOG_ABOUT, true, empty, theDialogLines2,"", 3);
 				lawnDialog2.mMinWidth = (int)Constants.InvertAndScale(350f); //350f
 				lawnDialog2.mLawnYesButton.mLabel = TodStringFile.TodStringTranslate("[BACK]");
