@@ -847,8 +847,15 @@ namespace Sexy.TodLib
             this.mGetFrameTime = true;
             for (int i = 0; i < (int)this.mDefinition.mTrackCount; i++)
             {
+                // 混合源必须保存“未叠加 MOD 运行时轨道变换”的原始姿态：
+                // 混合期间 GetCurrentTransform 会先插值再统一叠加一次 mModOffset/旋转/缩放；
+                // 若这里保存的快照已经带过偏移，旧姿态会在插值结果中被二次叠加，表现为切动画时短暂上移/下移后恢复。
+                ReanimatorTrackInstance blendSourceInstance = this.mTrackInstances[i];
+                bool savedModOverride = blendSourceInstance != null && blendSourceInstance.mModHasTransformOverride;
+                if (savedModOverride) blendSourceInstance.mModHasTransformOverride = false;
                 ReanimatorTransform reanimatorTransform;
-                this.GetCurrentTransform(i, out reanimatorTransform, true);
+                try { this.GetCurrentTransform(i, out reanimatorTransform, true); }
+                finally { if (savedModOverride) blendSourceInstance.mModHasTransformOverride = true; }
                 if (reanimatorTransform != null)
                 {
                     int num = TodCommon.FloatRoundToInt(reanimatorTransform.mFrame);

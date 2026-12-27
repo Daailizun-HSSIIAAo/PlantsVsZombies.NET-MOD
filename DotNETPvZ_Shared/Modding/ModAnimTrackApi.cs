@@ -369,6 +369,22 @@ namespace Lawn.Modding
 			catch (Exception ex) { Fail("SetTrackTruncateDisappearingFrames", entity, trackName, ex.Message); return false; }
 		}
 
+		/// <summary>设置单个主体轨道是否忽略本次绘制裁剪（原版泳池僵尸的救生圈/白浪即用该机制盖在水面之上）。
+		/// 只改轨道实例的 mIgnoreClipRect；不会关闭僵尸主体的 mUsesClipping，也不修改重动画定义或存档。</summary>
+		public static bool SetTrackIgnoreClipRect(object entity, string trackName, bool ignore)
+		{
+			try
+			{
+				Reanimation anim = ResolvePrimaryReanimation(entity);
+				TrackRef hit;
+				if (anim == null || string.IsNullOrEmpty(trackName)) return false;
+				if (!TryFindTrack(new List<Reanimation> { anim }, trackName, out hit) || hit == null || hit.Instance == null) return false;
+				hit.Instance.mIgnoreClipRect = ignore;
+				return true;
+			}
+			catch (Exception ex) { Fail("SetTrackIgnoreClipRect", entity, trackName, ex.Message); return false; }
+		}
+
 		public static bool SetAnimRate(object entity, float animRate)
 		{
 			try
