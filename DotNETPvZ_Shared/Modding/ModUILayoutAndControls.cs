@@ -91,7 +91,7 @@ namespace Lawn.Modding
 			{
 				int n = spec.Items != null ? spec.Items.Length : 0; if (n == 0) return; ModUIPaint.RoundedRect(c.Rect, th.CornerRadius, th.SurfacePressed); int tw = Math.Max(1, c.Rect.Width / n), font = ModDrawApi.MeasureTextHeight(spec.FontId ?? th.FontId);
 				for (int i = 0; i < n; i++) { ModUIRect r = new ModUIRect(c.Rect.X + i * tw, c.Rect.Y, i == n - 1 ? c.Rect.Width - i * tw : tw, c.Rect.Height); if (i == spec.SelectedIndex) ModUIPaint.RoundedRect(r, th.CornerRadius, th.Accent); string t = spec.Items[i] ?? string.Empty; ModDrawApi.DrawText(t, r.X + r.Width / 2, r.Y + Math.Max(0, (r.Height - font) / 2), i == spec.SelectedIndex ? th.SurfacePressed : (c.Enabled ? th.Text : th.TextDisabled), DrawStringJustification.DS_ALIGN_CENTER, 1f, spec.FontId ?? th.FontId); }
-				if (c.IsFocused) ModUIPaint.RoundedOutline(c.Rect, th.CornerRadius, th.BorderHover, 2);
+				if (c.IsFocused) ModUIPaint.ControlFrame(c.Rect, th.CornerRadius, th, true, 2);
 			}; ModUIFramework.AddWidget(w, panelHandle, spec.Tooltip); return control;
 		}
 		public static ModIconList AddIconList(int panelHandle, ModIconListSpec spec)
@@ -107,7 +107,7 @@ namespace Lawn.Modding
 			w.OnKeyDown = delegate(ModCustomWidget c, int key) { if (key == 38) list.ScrollTo(list.ScrollOffset - 1); else if (key == 40) list.ScrollTo(list.ScrollOffset + 1); else return false; return true; };
 			w.OnDraw = delegate(ModCustomWidget c, ModDrawContext d)
 			{
-				ModUIPaint.RoundedRect(c.Rect, th.CornerRadius, th.PanelBackground); ModUIPaint.RoundedOutline(c.Rect, th.CornerRadius, c.IsFocused ? th.BorderHover : th.Border); int top = c.Rect.Y; string font = spec.FontId ?? th.FontId; int fh = Math.Max(12, ModDrawApi.MeasureTextHeight(font));
+				ModUIPaint.RoundedRect(c.Rect, th.CornerRadius, th.PanelBackground); ModUIPaint.ControlFrame(c.Rect, th.CornerRadius, th, c.IsFocused); int top = c.Rect.Y; string font = spec.FontId ?? th.FontId; int fh = Math.Max(12, ModDrawApi.MeasureTextHeight(font));
 				if (!string.IsNullOrEmpty(spec.Title)) { ModDrawApi.DrawText(spec.Title, c.Rect.X + 8, top + 4, th.PanelTitle, DrawStringJustification.DS_ALIGN_LEFT, 1f, font); top += 24; }
 				if (spec.Items.Count == 0) { ModDrawApi.DrawText(spec.EmptyText ?? string.Empty, c.Rect.X + c.Rect.Width / 2, top + 20, th.TextMuted, DrawStringJustification.DS_ALIGN_CENTER, 1f, font); return; }
 				int rowH = Math.Max(1, spec.RowHeight), sbW = spec.ShowScrollbar && spec.Items.Count > list.VisibleRows ? 8 : 0; int viewBottom = c.Rect.Bottom - 3;

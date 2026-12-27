@@ -147,13 +147,16 @@ namespace Lawn
 		
 		public void DeleteUserFiles()
 		{
+			Lawn.Modding.ModProfileEvents.RaiseProfileDeleting(this);
+			bool success = true;
 			string theFileName = GlobalStaticVars.GetDocumentsDir() + Common.StrFormat_("userdata/user{0}.dat", this.mId);
-			GlobalStaticVars.gSexyAppBase.EraseFile(theFileName);
+			if (!GlobalStaticVars.gSexyAppBase.EraseFile(theFileName)) success = false;
 			for (int i = 0; i <= 123; i++)
 			{
 				theFileName = LawnCommon.GetSavedGameName((GameMode)i, (int)this.mId);
-				GlobalStaticVars.gSexyAppBase.EraseFile(theFileName);
+				if (!GlobalStaticVars.gSexyAppBase.EraseFile(theFileName)) success = false;
 			}
+			Lawn.Modding.ModProfileEvents.RaiseProfileDeleted(this, success);
 		}
 
 		
@@ -244,6 +247,7 @@ namespace Lawn
 				this.mId = ProfileMgr.GetNewProfileId();
 				result = false;
 			}
+			Lawn.Modding.ModProfileEvents.RaiseProfileLoaded(this, result);
 			return result;
 		}
 
@@ -296,6 +300,7 @@ namespace Lawn
 		
 		public void SaveDetails()
 		{
+			bool success = false;
 			try
 			{
 				string saveFileName = this.GetSaveFileName();
@@ -360,11 +365,13 @@ namespace Lawn
 				}
 				buffer.WriteLong(666);
 				GlobalStaticVars.gSexyAppBase.WriteBufferToFile(saveFileName, buffer);
+				success = true;
 			}
 			catch (Exception ex)
 			{
 				string message = ex.Message;
 			}
+			Lawn.Modding.ModProfileEvents.RaiseProfileSaved(this, success);
 		}
 
 		

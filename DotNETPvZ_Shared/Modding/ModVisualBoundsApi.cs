@@ -122,6 +122,49 @@ namespace Lawn.Modding
 		public static bool TryGetNativeGridItemBounds(ModNativeGridItemHandle theHandle, out float x, out float y, out float w, out float h) { ModVisualBounds b = GetNativeGridItemBounds(theHandle); x = b.X; y = b.Y; w = b.Width; h = b.Height; return b.IsValid; }
 		public static bool TryGetNativeMowerBounds(ModNativeMowerHandle theHandle, out float x, out float y, out float w, out float h) { ModVisualBounds b = GetNativeMowerBounds(theHandle); x = b.X; y = b.Y; w = b.Width; h = b.Height; return b.IsValid; }
 		public static bool TryGetEntityBounds(object theBoard, object theEntity, out float x, out float y, out float w, out float h) { ModVisualBounds b = GetEntityBounds(theBoard, theEntity); x = b.X; y = b.Y; w = b.Width; h = b.Height; return b.IsValid; }
+		/// <summary>
+		/// 取僵尸「当前动画」的脚底位置（逻辑虚拟屏 800x480 坐标）：只按身体重动画可见轨道的实际贴图包围盒计算，
+		/// 取包围盒水平中心 CenterX 与底部 Bottom 作为双脚落点（不读 mPosX/mPosY/mZombieRect 等实体坐标）。
+		/// 不因 mDead 直接拒绝：若死亡瞬间身体重动画仍可取得也能返回；已无重动画/无有效可见轨道时返回 false。
+		/// </summary>
+		public static bool TryGetZombieAnimationFoot(object theZombie, out float theScreenX, out float theScreenY)
+		{
+			theScreenX = 0f; theScreenY = 0f;
+			Zombie z = theZombie as Zombie;
+			if (z == null) return false;
+			Board board = null; try { board = z.mBoard; } catch { }
+			float s = Scale;
+			int anchorX = z.mX, anchorY = z.mY;
+			if (anchorX == 0 && anchorY == 0 && (z.mPosX != 0f || z.mPosY != 0f)) { anchorX = (int)z.mPosX; anchorY = (int)z.mPosY; }
+			float transX = BoardOffsetX(board) + (float)(int)((float)anchorX * s);
+			float transY = BoardOffsetY(board) + (float)(int)((float)anchorY * s);
+			float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+			Reanimation reanim = TryGetBodyReanim(z);
+			if (reanim == null || reanim.mDead) return false;
+			if (!AccumulateReanimBounds(reanim, transX, transY, ref minX, ref minY, ref maxX, ref maxY)) return false;
+			if (!(maxX > minX) || !(maxY > minY)) return false;
+			theScreenX = (minX + maxX) * 0.5f; theScreenY = maxY;
+			return true;
+		}
+		/// <summary>实体动画脚底位置（目前支持僵尸与植物；植物取自身重动画可见轨道底部中心）。逻辑虚拟屏坐标。</summary>
+		public static bool TryGetEntityAnimationFoot(object theBoard, object theEntity, out float theScreenX, out float theScreenY)
+		{
+			theScreenX = 0f; theScreenY = 0f;
+			if (theEntity is Zombie) return TryGetZombieAnimationFoot(theEntity, out theScreenX, out theScreenY);
+			Plant p = theEntity as Plant;
+			if (p == null) return false;
+			Board board = null; try { board = p.mBoard; } catch { }
+			float s = Scale;
+			float transX = BoardOffsetX(board) + (float)(int)((float)p.mX * s);
+			float transY = BoardOffsetY(board) + (float)(int)((float)p.mY * s);
+			float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+			Reanimation reanim = TryGetBodyReanim(p);
+			if (reanim == null || reanim.mDead) return false;
+			if (!AccumulateReanimBounds(reanim, transX, transY, ref minX, ref minY, ref maxX, ref maxY)) return false;
+			if (!(maxX > minX) || !(maxY > minY)) return false;
+			theScreenX = (minX + maxX) * 0.5f; theScreenY = maxY;
+			return true;
+		}
 
 		// ================= 只读查询（供法术/UI 模块使用；原版实体类型为 internal，故仅程序集内可见） =================
 		internal static bool TryGetPlantBounds(Plant thePlant, out float x, out float y, out float w, out float h) { ModVisualBounds b = GetPlantBounds(thePlant); x = b.X; y = b.Y; w = b.Width; h = b.Height; return b.IsValid; }

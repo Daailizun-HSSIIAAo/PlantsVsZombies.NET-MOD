@@ -109,7 +109,7 @@ namespace Lawn.Modding
 			ModPopupMenuSpec spec = st.Spec; ModUIRect r = st.Handle.RectValue;
 			ModUIPaint.Shadow(r, 10, 120);
 			ModUIPaint.RoundedRect(r, 8, new SexyColor(38, 26, 24, 250));
-			ModUIPaint.RoundedOutline(r, 8, new SexyColor(222, 180, 118, 250), 2);
+			ModUIPaint.ControlFrame(r, 8, ModUIFramework.CurrentTheme, false, 2);
 			int innerX = r.X + spec.Padding;
 			int cy = r.Y + spec.Padding;
 			if (!string.IsNullOrEmpty(spec.Title))
@@ -132,7 +132,7 @@ namespace Lawn.Modding
 				{
 					ModUIRect box = new ModUIRect(ir.X + 6, ir.Y + (ir.Height - 15) / 2, 15, 15);
 					ModUIPaint.RoundedRect(box, 3, item.Checked ? new SexyColor(118, 82, 190, 250) : new SexyColor(44, 32, 32, 230));
-					ModUIPaint.RoundedOutline(box, 3, item.Checked ? new SexyColor(255, 225, 132) : new SexyColor(160, 132, 104), 1);
+					ModUIPaint.ControlFrame(box, 3, ModUIFramework.CurrentTheme, item.Checked, 1);
 					if (item.Checked) PopupText("✓", box.X + box.Width / 2, box.Y - 2, new SexyColor(255, 236, 160), DrawStringJustification.DS_ALIGN_CENTER, spec.FontId);
 					tx = ir.X + 30;
 				}

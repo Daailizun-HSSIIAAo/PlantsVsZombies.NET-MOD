@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "assembly": "EliteFormsMod.dll",
   "order": 6,
-  "author": "PlantsVsZombies.NET 官方",
+  "author": "PlantsVsZombies.NET-MOD官方",
   "dependencies": [
     "add_all"
   ],

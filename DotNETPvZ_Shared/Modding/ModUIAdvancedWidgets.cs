@@ -45,7 +45,7 @@ namespace Lawn.Modding
 			w.OnKeyDown = delegate(ModCustomWidget c, int key) { if (key == 40 || key == 34) setOffset(spec.ScrollOffset + (key == 34 ? spec.Height - spec.Step : spec.Step)); else if (key == 38 || key == 33) setOffset(spec.ScrollOffset - (key == 33 ? spec.Height - spec.Step : spec.Step)); else return false; return true; };
 			w.OnDraw = delegate(ModCustomWidget c, ModDrawContext d)
 			{
-				ModUIPaint.RoundedRect(c.Rect, th.CornerRadius, new SexyColor(18, 25, 34, 240)); ModUIPaint.RoundedOutline(c.Rect, th.CornerRadius, c.IsFocused ? th.BorderHover : th.Border);
+				ModUIPaint.RoundedRect(c.Rect, th.CornerRadius, new SexyColor(18, 25, 34, 240)); ModUIPaint.ControlFrame(c.Rect, th.CornerRadius, th, c.IsFocused);
 				int vw = Math.Max(0, c.Rect.Width - 14), vh = c.Rect.Height - 4; ModUIViewport vp = new ModUIViewport { Rect = new ModUIRect(c.Rect.X + 3, c.Rect.Y + 2, vw, vh), ScrollOffset = spec.ScrollOffset, ContentHeight = spec.ContentHeight };
 				ModDrawApi.SetClipRect(c.Rect.X + 2, c.Rect.Y + 2, Math.Max(0, vw + 1), Math.Max(0, vh)); try { if (spec.OnContentDraw != null) spec.OnContentDraw(vp, d); } catch (Exception ex) { ModDiagnostics.Log("UI", "scroll draw failed: " + ex.Message); } finally { ModDrawApi.ClearClipRect(); }
 				if (spec.ContentHeight > c.Rect.Height)
@@ -65,7 +65,7 @@ namespace Lawn.Modding
 			w.OnClick = delegate(ModCustomWidget c, ModUIPointerEvent e) { ModCollapsibleSpec s = (ModCollapsibleSpec)c.Data; s.Expanded = !s.Expanded; if (s.OnToggle != null) s.OnToggle(s.Expanded); ModUIFramework.Touch(); };
 			w.OnDraw = delegate(ModCustomWidget c, ModDrawContext d)
 			{
-				ModCollapsibleSpec s = (ModCollapsibleSpec)c.Data; ModUIPaint.RoundedRect(c.Rect, th.CornerRadius, c.IsHovered ? th.SurfaceHover : th.Surface); ModUIPaint.RoundedOutline(c.Rect, th.CornerRadius, c.IsFocused ? th.BorderHover : th.Border);
+				ModCollapsibleSpec s = (ModCollapsibleSpec)c.Data; ModUIPaint.RoundedRect(c.Rect, th.CornerRadius, c.IsHovered ? th.SurfaceHover : th.Surface); ModUIPaint.ControlFrame(c.Rect, th.CornerRadius, th, c.IsHovered || c.IsFocused);
 				ModDrawApi.DrawText(s.Expanded ? "v" : ">", c.Rect.X + 9, c.Rect.Y + Math.Max(0, (c.Rect.Height - ModDrawApi.MeasureTextHeight(s.FontId ?? th.FontId)) / 2), th.Accent, DrawStringJustification.DS_ALIGN_LEFT, 1f, s.FontId ?? th.FontId);
 				ModDrawApi.DrawText(s.Title ?? string.Empty, c.Rect.X + 28, c.Rect.Y + Math.Max(0, (c.Rect.Height - ModDrawApi.MeasureTextHeight(s.FontId ?? th.FontId)) / 2), th.Text, DrawStringJustification.DS_ALIGN_LEFT, 1f, s.FontId ?? th.FontId);
 			};

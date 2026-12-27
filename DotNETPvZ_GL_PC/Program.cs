@@ -93,15 +93,81 @@ namespace DotNETPvZ
             }
             bool selfTest = RunHarmonySelfTest();
             sb.AppendLine("Harmony 运行时自检: " + (selfTest ? "通过（补丁钩子实际执行）" : "失败！" + (sSelfTestError ?? string.Empty)));
-            sb.AppendLine(result.Success && selfTest && displaySelfTest ? "结果: PASS" : "结果: FAIL");
+            bool dynamicHooksSelfTest = RunDynamicHooksSelfTest(sb);
+            bool hostEventSelfTest = Lawn.Modding.ModHostEventSelfTest.Run(sb);
+            sb.AppendLine(result.Success && selfTest && dynamicHooksSelfTest && hostEventSelfTest && displaySelfTest ? "结果: PASS" : "结果: FAIL");
             try
             {
                 File.WriteAllText(Path.Combine(baseDir, "mod_verify_report.txt"), sb.ToString());
             }
             catch { }
             try { Console.Out.Write(sb.ToString()); } catch { }
-            Environment.ExitCode = (result.Success && selfTest && displaySelfTest) ? 0 : 2;
+            Environment.ExitCode = (result.Success && selfTest && dynamicHooksSelfTest && hostEventSelfTest && displaySelfTest) ? 0 : 2;
         }
+
+        /// <summary>自动全量 Hook 运行时桥自检（仅当 LAWN 已由 tools\ModHooksGen 注入时执行）。</summary>
+        static bool RunDynamicHooksSelfTest(StringBuilder sb)
+        {
+            bool injected = false;
+            try
+            {
+                foreach (object attr in typeof(Lawn.Modding.ModDynamicHooks).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false))
+                {
+                    System.Reflection.AssemblyMetadataAttribute meta = attr as System.Reflection.AssemblyMetadataAttribute;
+                    if (meta != null && meta.Key == "PvZHooksGen")
+                    {
+                        injected = true;
+                        break;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            if (!injected)
+            {
+                sb.AppendLine("自动全量 Hook(动态桥) 自检: 跳过（当前 LAWN.dll 未运行 ModHooksGen；Android 管线会自动注入）");
+                return true;
+            }
+            const string key = "Sexy.Common::_wtof(System.String)";
+            bool pass = true;
+            IDisposable sub = null;
+            try
+            {
+                sub = Lawn.Modding.ModDynamicHooks.AddPrefix(key, delegate(Lawn.Modding.ModDynamicHookArgs a)
+                {
+                    a.Canceled = true;
+                });
+                double canceled = CallWtofPatched();
+                sub.Dispose();
+                sub = null;
+                sub = Lawn.Modding.ModDynamicHooks.AddPostfix(key, delegate(Lawn.Modding.ModDynamicHookArgs a)
+                {
+                    a.Result = 42.5;
+                });
+                double replaced = CallWtofPatched();
+                sub.Dispose();
+                sub = null;
+                double original = CallWtofPatched();
+                sDynamicDetail = canceled + "/" + replaced + "/" + original;
+                pass = canceled == 0.0 && replaced == 42.5 && original == 1.0
+                    && Lawn.Modding.ModDynamicHooks.GetHandlerCount(key, true) == 0
+                    && Lawn.Modding.ModDynamicHooks.GetHandlerCount(key, false) == 0;
+            }
+            catch (Exception ex)
+            {
+                pass = false;
+                sb.AppendLine("  dynamic hook selftest exception: " + ex.Message);
+            }
+            finally
+            {
+                if (sub != null) sub.Dispose();
+            }
+            sb.AppendLine("自动全量 Hook(动态桥) 自检: " + (pass ? "通过（注入 IL 实际执行：Prefix 取消返回 default、Postfix 改写返回值、Dispose 后恢复）" : "失败！") + (pass ? "" : " [detail canceled/replaced/original=" + sDynamicDetail + ", hasAny=" + Lawn.Modding.ModDynamicHooks.HasAny + "]"));
+            return pass;
+        }
+
+        static string sDynamicDetail = "";
 
         /// <summary>
         /// Harmony 运行时自检：对本程序集内无害静态方法注入 prefix，调用后确认钩子实际触发，

@@ -914,6 +914,8 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "防具事件", delegate { ModArmorEvents.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModArmorEvents.RemoveHandlersFromAssembly(theAssembly); });
 			RunCleanupStep(theLog, theOwnerId, "通用 Hook", delegate { ModHooks.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModHooks.RemoveHandlersFromAssembly(theAssembly); });
 			RunCleanupStep(theLog, theOwnerId, "动态 Hook", delegate { ModDynamicHooks.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModDynamicHooks.RemoveHandlersFromAssembly(theAssembly); });
+			RunCleanupStep(theLog, theOwnerId, "存档事件", delegate { ModSaveEvents.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModSaveEvents.RemoveHandlersFromAssembly(theAssembly); });
+			RunCleanupStep(theLog, theOwnerId, "档案事件", delegate { ModProfileEvents.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModProfileEvents.RemoveHandlersFromAssembly(theAssembly); });
 			RunCleanupStep(theLog, theOwnerId, "内容定义", delegate { ModContentRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "配置", delegate { ModConfigRegistry.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "关卡", delegate { ModLevelRegistry.UnregisterByOwner(theOwnerId); });

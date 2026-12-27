@@ -1,0 +1,33 @@
+<Project>
+  <!--
+    DX / GL 构建产物自动注入全量动态 Hook（ModDynamicHooks）。
+    构建 LAWN.dll 后，对 bin 与 obj 的 LAWN.dll 各执行一次 ModHooksGen 原地注入；
+    ModHooksGen 通过 AssemblyMetadata("PvZHooksGen") 标记跳过已注入的 DLL，
+    因此增量构建可直接复用，源码变更重新编译出的新 DLL 会被自动重新注入。
+  -->
+  <PropertyGroup>
+    <ModHooksGenDir>$(MSBuildThisFileDirectory)</ModHooksGenDir>
+    <ModHooksGenProject>$(ModHooksGenDir)ModHooksGen.csproj</ModHooksGenProject>
+    <ModHooksGenDll>$(ModHooksGenDir)bin\Release\net9.0\ModHooksGen.dll</ModHooksGenDll>
+    <ModHooksCatalog>$(MSBuildThisFileDirectory)..\..\artifacts\mod_hooks_catalog.json</ModHooksCatalog>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ModHooksGenSource Include="$(ModHooksGenDir)ModHooksGen.csproj" />
+    <ModHooksGenSource Include="$(ModHooksGenDir)**\*.cs" Exclude="$(ModHooksGenDir)bin\**;$(ModHooksGenDir)obj\**" />
+  </ItemGroup>
+
+  <Target Name="BuildModHooksGen" Inputs="@(ModHooksGenSource)" Outputs="$(ModHooksGenDll)">
+    <Exec Command="dotnet build &quot;$(ModHooksGenProject)&quot; -c Release -v q -nologo" />
+  </Target>
+
+  <Target Name="InjectModDynamicHooks" AfterTargets="Build" DependsOnTargets="BuildModHooksGen">
+    <PropertyGroup>
+      <ModHooksGenObjDll>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)$(TargetFileName)</ModHooksGenObjDll>
+      <!-- TargetDir 末尾带反斜杠，直接放进带引号的命令行会转义结束引号，需先去掉。 -->
+      <ModHooksGenDepsDir>$(TargetDir.TrimEnd('\'))</ModHooksGenDepsDir>
+    </PropertyGroup>
+    <Exec Command="dotnet &quot;$(ModHooksGenDll)&quot; &quot;$(ModHooksGenObjDll)&quot; --in-place --catalog &quot;$(ModHooksCatalog)&quot; --deps &quot;$(ModHooksGenDepsDir)&quot;" Condition="Exists('$(ModHooksGenObjDll)')" />
+    <Exec Command="dotnet &quot;$(ModHooksGenDll)&quot; &quot;$(TargetPath)&quot; --in-place --catalog &quot;$(ModHooksCatalog)&quot; --deps &quot;$(ModHooksGenDepsDir)&quot;" />
+  </Target>
+</Project>

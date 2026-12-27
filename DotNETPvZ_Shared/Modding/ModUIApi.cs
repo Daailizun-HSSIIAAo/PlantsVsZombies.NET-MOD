@@ -757,7 +757,8 @@ namespace Lawn.Modding
 				if (!d.Spec.CustomChrome)
 				{
 					ModUIPaint.RoundedRect(new ModUIRect(x, y, w, h), 5, d.Spec.BackgroundColor ?? new SexyColor(30, 38, 48, 248));
-					ModUIPaint.RoundedOutline(new ModUIRect(x, y, w, h), 5, d.Spec.BorderColor ?? new SexyColor(220, 200, 140), 2);
+					if (d.Spec.BorderColor.HasValue) ModUIPaint.RoundedOutline(new ModUIRect(x, y, w, h), 5, d.Spec.BorderColor.Value, 2);
+					else ModUIPaint.ControlFrame(new ModUIRect(x, y, w, h), 5, ModUIFramework.CurrentTheme, false, 2);
 					if (!string.IsNullOrEmpty(d.Spec.IconArtId)) ModDrawApi.DrawImageStretched(d.Spec.IconArtId, x + 14, y + 10, 28, 28);
 					ModDrawApi.DrawText(d.Spec.Title ?? string.Empty, x + w / 2, y + 16, d.Spec.TitleColor ?? new SexyColor(255, 224, 120), DrawStringJustification.DS_ALIGN_CENTER);
 				}
@@ -773,7 +774,7 @@ namespace Lawn.Modding
 					int bx, by2, bw, bh2;
 					if (!ButtonRect(d, i, out bx, out by2, out bw, out bh2)) continue;
 					ModUIPaint.RoundedRect(new ModUIRect(bx, by2, bw, bh2), 4, new SexyColor(104, 92, 62));
-					ModUIPaint.RoundedOutline(new ModUIRect(bx, by2, bw, bh2), 4, new SexyColor(224, 208, 156));
+					ModUIPaint.ControlFrame(new ModUIRect(bx, by2, bw, bh2), 4, ModUIFramework.CurrentTheme, false);
 					ModDrawApi.DrawText(labels[i] ?? string.Empty, bx + bw / 2, by2 + Math.Max(0, (bh2 - ModDrawApi.MeasureTextHeight()) / 2), d.Spec.TextColor ?? new SexyColor(255, 255, 255), DrawStringJustification.DS_ALIGN_CENTER);
 				}
 			}

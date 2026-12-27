@@ -38,4 +38,5 @@
     </None>
   </ItemGroup>
   <Import Project="..\DotNETPvZ_Shared\DotNETPvZ_Shared.projitems" Label="Shared" />
+  <Import Project="..\tools\ModHooksGen\DotNETPvZ.ModHooksGen.targets" />
 </Project>

@@ -32,6 +32,7 @@ namespace Lawn
 			Dictionary<string, PlayerInfo> dictionary = this.mProfileMap;
 			KeyValuePair<string, PlayerInfo> keyValuePair4 = enumerator2.Current;
 			dictionary.Remove(keyValuePair4.Key);
+			Lawn.Modding.ModProfileEvents.RaiseProfileRemoved(keyValuePair4.Value, true, this.mProfileMap.Count);
 		}
 
 		
@@ -72,6 +73,7 @@ namespace Lawn
 		
 		public void Load()
 		{
+			bool success = true;
 			try
 			{
 				string saveFile = ProfileMgr.GetSaveFile();
@@ -103,13 +105,16 @@ namespace Lawn
 			catch (Exception ex)
 			{
 				string message = ex.Message;
+				success = false;
 				this.mProfileMap.Clear();
 			}
+			Lawn.Modding.ModProfileEvents.RaiseProfileManagerLoaded(success, this.mProfileMap.Count);
 		}
 
 		
 		public void Save()
 		{
+			bool success = false;
 			try
 			{
 				string saveFile = ProfileMgr.GetSaveFile();
@@ -124,11 +129,13 @@ namespace Lawn
 				buffer.WriteString((GlobalStaticVars.gLawnApp.mPlayerInfo != null) ? GlobalStaticVars.gLawnApp.mPlayerInfo.mName : string.Empty);
 				buffer.WriteLong(555);
 				GlobalStaticVars.gSexyAppBase.WriteBufferToFile(saveFile, buffer);
+				success = true;
 			}
 			catch (Exception ex)
 			{
 				string message = ex.Message;
 			}
+			Lawn.Modding.ModProfileEvents.RaiseProfileManagerSaved(success, this.mProfileMap.Count);
 		}
 
 		
@@ -163,6 +170,7 @@ namespace Lawn
 			playerInfo.mId = ProfileMgr.GetNewProfileId();
 			playerInfo.mUseSeq = this.mNextProfileUseSeq++;
 			this.DeleteOldProfiles();
+			Lawn.Modding.ModProfileEvents.RaiseProfileCreated(playerInfo, this.mProfileMap.Count);
 			return playerInfo;
 		}
 
@@ -201,8 +209,11 @@ namespace Lawn
 		
 		public bool DeleteProfile(string theName)
 		{
-			this.mProfileMap[theName].DeleteUserFiles();
-			return this.mProfileMap.Remove(theName);
+			PlayerInfo playerInfo = this.mProfileMap[theName];
+			playerInfo.DeleteUserFiles();
+			bool removed = this.mProfileMap.Remove(theName);
+			Lawn.Modding.ModProfileEvents.RaiseProfileRemoved(playerInfo, removed, this.mProfileMap.Count);
+			return removed;
 		}
 
 		
@@ -218,6 +229,7 @@ namespace Lawn
 				this.mProfileMap.Remove(theOldName);
 				playerInfo.mName = theNewName;
 				this.mProfileMap.Add(theNewName, playerInfo);
+				Lawn.Modding.ModProfileEvents.RaiseProfileRenamed(playerInfo, theOldName, theNewName, this.mProfileMap.Count);
 				return true;
 			}
 			return false;

@@ -439,3 +439,29 @@ ModWaveApi.RegisterWavePlan(new ModWavePlanDefinition {
   - `ModContentRegistry.SpawnVanillaZombieAt(board, row, pixelX, zombieType, policy = MayBeElite)` / `SpawnVanillaZombie(board, row, zombieType, policy = MayBeElite)`：直接生成原版僵尸（不套自定义原型）并指定策略
   - `ModBehaviours` 的僵尸/植物上下文生成重载，以及 `SpawnVanillaZombieAt` 辅助方法
 - **`elite_waves` 语义**：`MustNotBeElite` 不转化但仍执行 `PostSpawnHooks`；`MustBeElite` 走系统 2 强制抽选（日志 `[强制精英] ... chance=forced`），同样执行 `PostSpawnHooks`；`MayBeElite` 保持系统 1/2 原有逻辑；禁用模式（如我是僵尸）在策略处理前返回。详情见 [ELITE_WAVES.md](ELITE_WAVES.md)。
+
+## 9. 原版僵尸召唤扩展选项：精英库 / 权重 / 精英概率
+
+除原有 `ModZombieElitePolicy` 三态外，`ModVanillaZombieSummonApi` 为「召唤原版僵尸」提供自定义精英选择：
+
+```csharp
+using Lawn.Modding;
+
+var options = new ModVanillaZombieSpawnOptions
+{
+    EliteChance = 1f, // 0~1：<=0 必为非精英，>=1 必为精英，中间值按概率
+};
+options.AddElite("magic_edition:normal_zombie_elite2", 1f) // 精英库条目：内容 Id 或数字原型 Id + 权重
+       .AddElite("magic_edition:normal_zombie_elite1", 3f);
+// 可选：确定式随机源（返回 [0,1)），自检/脚本可注入；不设则用宿主内置随机
+// options.NextUnit = () => 0.5;
+
+object z = ModContentRegistry.SpawnVanillaZombieAt(board, row, pixelX, (int)ZombieType.ZOMBIE_NORMAL, options);
+// 或 ModContentRegistry.SpawnVanillaZombie(board, row, zombieType, options)（像素 X 默认 0）
+```
+
+- **`ModVanillaZombieSpawnOptions`**：`ElitePolicy`（精英库为空时回退旧三态，默认 `MayBeElite`）、`ElitePool`（`List<ModVanillaZombieEliteEntry>`，可用 `AddElite(...)`/`ClearElitePool()`）、`EliteChance`（精英概率，默认 `1f`）、`NextUnit`（可选随机源）。
+- **`ModVanillaZombieEliteEntry`**：`ArchetypeId`（数字原型 Id，>0 优先）或 `ArchetypeKey`（内容 Id，如 `magic_edition:normal_zombie_elite2`）二选一，`Weight` 默认 1。权重非正/NaN/无穷大的条目被忽略；候选还须存在、已激活、且最终基础类型与本次召唤的原版 `zombieType` 一致。
+- **`ModVanillaZombieSummonApi.TryPickEliteArchetype(options, zombieType, out archetypeId)`**：纯选择逻辑（不生成僵尸），便于自检/预览。先按 `EliteChance` 掷概率（概率失败保持非精英），命中后在有效候选中按权重加权选 1 个；概率命中但精英库无有效候选时返回 false（保持非精英，不会改用默认池）。
+- **生成时序**：`SpawnVanillaZombieAt/SpawnVanillaZombie` 的 `options` 重载在命中精英时，会在 `Board.AddZombieInRow(..., theForcedModArchetypeId)` 广播 `ZombieAdded` / `elite_waves` `PostSpawnHooks` **之前**套用好选中的精英原型，因此该实例后续仍会正常触发出怪后处理（如魔法版为精英抽取并绑定法术），且不会被 `elite_waves` 默认池再次随机改写（内部传 `MustNotBeElite`）。未命中/无有效候选则生成原版非精英僵尸。
+- **兼容性**：原有 `SpawnVanillaZombieAt/SpawnVanillaZombie(..., ModZombieElitePolicy)` 重载语义不变；仅当传入 `ModVanillaZombieSpawnOptions` 且 `ElitePool` 非空时启用自定义精英库/权重/概率。宿主 `Board.AddZombieInRow(ZombieType,row,fromWave,policy,int forcedModArchetypeId)` 为其底层入口。

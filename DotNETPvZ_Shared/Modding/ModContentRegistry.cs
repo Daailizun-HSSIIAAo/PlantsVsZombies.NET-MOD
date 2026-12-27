@@ -2639,6 +2639,46 @@ internal static bool TickPlant(Plant thePlant)
 			return SpawnVanillaZombieAt(theBoard, theRow, 0, theZombieType, theElitePolicy);
 		}
 
+		/// <summary>
+		/// 在指定行 / 像素 X 生成原版僵尸，可使用扩展召唤选项：自定义精英怪库（原型 Id/内容 Id）、各候选权重、成为精英的概率。
+		/// 精英库为空时回退 ElitePolicy（旧三态策略）；精英库非空时按 EliteChance 判定并加权选择原型，未命中/无有效候选保持非精英。
+		/// </summary>
+		public static object SpawnVanillaZombieAt(object theBoard, int theRow, int thePixelX, int theZombieType, ModVanillaZombieSpawnOptions theOptions)
+		{
+			if (theZombieType < (int)ZombieType.ZOMBIE_NORMAL || theZombieType >= (int)ZombieType.NUM_ZOMBIE_TYPES) return null;
+			Board board = theBoard as Board;
+			if (board == null) return null;
+			if (theOptions == null) return SpawnVanillaZombieAt(theBoard, theRow, thePixelX, theZombieType, ModZombieElitePolicy.MayBeElite);
+
+			bool customPool = theOptions.ElitePool != null && theOptions.ElitePool.Count > 0;
+			ModZombieElitePolicy policy = theOptions.ElitePolicy;
+			int forcedArchetypeId = 0;
+			if (customPool)
+			{
+				// 自定义精英库：无论是否命中都传 MustNotBeElite，避免 elite_waves 再按默认池随机改写；命中时宿主已在广播事件前套用选中原型。
+				policy = ModZombieElitePolicy.MustNotBeElite;
+				ModVanillaZombieSummonApi.TryPickEliteArchetype(theOptions, theZombieType, out forcedArchetypeId);
+			}
+			else if (float.IsNaN(theOptions.EliteChance) || theOptions.EliteChance <= 0f)
+			{
+				policy = ModZombieElitePolicy.MustNotBeElite;
+			}
+
+			int row = Math.Max(0, Math.Min(4, theRow));
+			Zombie z = board.AddZombieInRow((ZombieType)theZombieType, row, board.mCurrentWave, policy, forcedArchetypeId);
+			if (z == null) return null;
+			float x = Math.Max(-100f, Math.Min(1000f, (float)thePixelX));
+			z.mPosX = x;
+			z.mX = (int)x;
+			return z;
+		}
+
+		/// <summary>在指定行生成原版僵尸（像素 X 默认 0），可使用精英怪库/权重/精英概率扩展选项。</summary>
+		public static object SpawnVanillaZombie(object theBoard, int theRow, int theZombieType, ModVanillaZombieSpawnOptions theOptions)
+		{
+			return SpawnVanillaZombieAt(theBoard, theRow, 0, theZombieType, theOptions);
+		}
+
 		/// <summary>僵尸每 tick 驱动（仅已套用原型的僵尸执行）。</summary>
 		internal static void TickZombie(Zombie theZombie)
 		{

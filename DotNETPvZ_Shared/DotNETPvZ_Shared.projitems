@@ -17,6 +17,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLoader.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHotReloader.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModEvents.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSaveEvents.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModProfileEvents.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModHostEventSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelEventApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelFlowApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModLevelTraits.cs" />
@@ -105,6 +108,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModVisualBoundsApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModWorldRenderOrderApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSpawnApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModVanillaZombieSummonApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAlmanacRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModAlmanacVisibilitySelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModWaveApi.cs" />

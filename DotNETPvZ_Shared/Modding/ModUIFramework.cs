@@ -136,6 +136,10 @@ namespace Lawn.Modding
 		public SexyColor Backdrop = new SexyColor(0, 0, 0, 120), PanelBackground = new SexyColor(30, 38, 48, 248), PanelTitle = new SexyColor(255, 224, 120);
 		public SexyColor Surface = new SexyColor(53, 66, 78, 248), SurfaceHover = new SexyColor(73, 92, 106, 250), SurfacePressed = new SexyColor(38, 49, 58, 250), SurfaceSelected = new SexyColor(58, 112, 108, 250), SurfaceDisabled = new SexyColor(50, 54, 58, 210);
 		public SexyColor Border = new SexyColor(171, 159, 122), BorderHover = new SexyColor(238, 213, 145), Accent = new SexyColor(94, 190, 174), Text = new SexyColor(245, 245, 240), TextMuted = new SexyColor(160, 172, 178), TextDisabled = new SexyColor(112, 118, 120), Danger = new SexyColor(225, 92, 82), Shadow = new SexyColor(0, 0, 0, 110);
+		/// <summary>控件外框：默认黑灰纵向渐变（上 ControlFrameTop → 下 ControlFrameBottom），不再使用高亮浅色描边；可在自定义主题中覆盖。</summary>
+		public SexyColor ControlFrameTop = new SexyColor(96, 100, 106), ControlFrameBottom = new SexyColor(24, 26, 30);
+		/// <summary>悬停/聚焦时的控件外框渐变（灰色略提亮，仍为黑灰系，避免刺眼白圈）。</summary>
+		public SexyColor ControlFrameHoverTop = new SexyColor(142, 146, 152), ControlFrameHoverBottom = new SexyColor(58, 62, 68);
 		public int Padding = 10, Gap = 8, ButtonHeight = 34, CornerRadius = 3;
 		public string ButtonNormalArt, ButtonHoverArt, ButtonPressedArt, ButtonDisabledArt, PanelArt;
 		public string HoverSound, ToggleSound;
@@ -195,6 +199,35 @@ namespace Lawn.Modding
 				if (y < thickness || y >= r.Height - thickness) ModDrawApi.FillRect(lx, r.Y + y, Math.Max(0, rx - lx), 1, color);
 				else { ModDrawApi.FillRect(lx, r.Y + y, Math.Min(thickness, Math.Max(0, rx - lx)), 1, color); if (rx - lx > thickness) ModDrawApi.FillRect(rx - thickness, r.Y + y, thickness, 1, color); }
 			}
+		}
+		/// <summary>黑灰纵向渐变圆角描边：用于控件外框/聚焦框（渐变本身不依赖主题，颜色由主题 ControlFrame* 提供）。</summary>
+		public static void GradientRoundedOutline(ModUIRect r, int radius, SexyColor top, SexyColor bottom, int thickness = 1)
+		{
+			if (r.Width <= 0 || r.Height <= 0) return; thickness = Math.Max(1, thickness); radius = Math.Max(0, Math.Min(radius, Math.Min(r.Width, r.Height) / 2));
+			for (int y = 0; y < r.Height; y++)
+			{
+				float t = r.Height <= 1 ? 0f : (float)y / (r.Height - 1);
+				SexyColor c = new SexyColor(
+					(byte)Math.Round(top.mRed + (bottom.mRed - top.mRed) * t), (byte)Math.Round(top.mGreen + (bottom.mGreen - top.mGreen) * t),
+					(byte)Math.Round(top.mBlue + (bottom.mBlue - top.mBlue) * t), (byte)Math.Round(top.mAlpha + (bottom.mAlpha - top.mAlpha) * t));
+				int d = y < radius ? radius - y - 1 : (y >= r.Height - radius ? y - (r.Height - radius) : 0);
+				int inset = d > 0 ? radius - (int)Math.Sqrt(Math.Max(0, radius * radius - d * d)) : 0;
+				int lx = r.X + inset, rx = r.Right - inset;
+				if (y < thickness || y >= r.Height - thickness) ModDrawApi.FillRect(lx, r.Y + y, Math.Max(0, rx - lx), 1, c);
+				else
+				{
+					ModDrawApi.FillRect(lx, r.Y + y, Math.Min(thickness, Math.Max(0, rx - lx)), 1, c);
+					if (rx - lx > thickness) ModDrawApi.FillRect(rx - thickness, r.Y + y, thickness, 1, c);
+				}
+			}
+		}
+		/// <summary>控件统一外框：按主题 ControlFrame* 绘制黑灰渐变框；highlight=true 用于悬停/聚焦的灰色渐变，仍保持低亮度。</summary>
+		public static void ControlFrame(ModUIRect r, int radius, ModUITheme th, bool highlight = false, int thickness = 1)
+		{
+			if (r.Width <= 0 || r.Height <= 0) return;
+			SexyColor top = highlight ? (th != null ? th.ControlFrameHoverTop : new SexyColor(142, 146, 152)) : (th != null ? th.ControlFrameTop : new SexyColor(96, 100, 106));
+			SexyColor bottom = highlight ? (th != null ? th.ControlFrameHoverBottom : new SexyColor(58, 62, 68)) : (th != null ? th.ControlFrameBottom : new SexyColor(24, 26, 30));
+			GradientRoundedOutline(r, radius, top, bottom, thickness);
 		}
 		public static void GradientRect(ModUIRect r, SexyColor top, SexyColor bottom, bool horizontal = false)
 		{
@@ -295,7 +328,7 @@ namespace Lawn.Modding
 				string[] art = spec.NineSliceArt ?? th.NineSliceArt; string single = st == ModUIState.Disabled ? th.ButtonDisabledArt : (st == ModUIState.Pressed ? th.ButtonPressedArt : (st == ModUIState.Hovered ? th.ButtonHoverArt : th.ButtonNormalArt));
 				bool painted = false; if (!string.IsNullOrEmpty(single)) painted = ModDrawApi.DrawImageStretched(single, cw.Rect.X, cw.Rect.Y, cw.Rect.Width, cw.Rect.Height);
 				if (!painted && art != null) painted = ModUIPaint.NineSlice(cw.Rect, art, Math.Min(12, cw.Rect.Height / 2), Math.Min(12, cw.Rect.Height / 2));
-				if (!painted) { ModUIPaint.RoundedRect(cw.Rect, th.CornerRadius, fill); ModUIPaint.RoundedOutline(cw.Rect, th.CornerRadius, st == ModUIState.Hovered || cw.IsFocused ? th.BorderHover : th.Border); }
+				if (!painted) { ModUIPaint.RoundedRect(cw.Rect, th.CornerRadius, fill); ModUIPaint.ControlFrame(cw.Rect, th.CornerRadius, th, st == ModUIState.Hovered || cw.IsFocused); }
 				SexyColor tc = ColorOr(spec.TextColor, st == ModUIState.Disabled ? th.TextDisabled : th.Text);
 				int iconW = string.IsNullOrEmpty(spec.IconArtId) ? 0 : spec.IconSize + spec.IconGap; int tw = ModDrawApi.MeasureTextWidth(spec.Text ?? string.Empty, spec.FontId ?? th.FontId); int total = iconW + tw; int start = spec.TextAlign == 1 ? cw.Rect.X + 8 : (spec.TextAlign == 2 ? cw.Rect.Right - total - 8 : cw.Rect.X + Math.Max(4, (cw.Rect.Width - total) / 2)); int ty = cw.Rect.Y + Math.Max(0, (cw.Rect.Height - ModDrawApi.MeasureTextHeight(spec.FontId ?? th.FontId)) / 2);
 				if (!string.IsNullOrEmpty(spec.IconArtId)) ModDrawApi.DrawImageStretched(spec.IconArtId, start, cw.Rect.Y + Math.Max(0, (cw.Rect.Height - spec.IconSize) / 2), spec.IconSize, spec.IconSize);
@@ -310,7 +343,7 @@ namespace Lawn.Modding
 			ModUITheme th = ModUIApi.CurrentTheme;
 			return ModUIFramework.AddWidget(new ModCustomWidget { Id = "progress", Rect = new ModUIRect(spec.X, spec.Y, spec.Width, spec.Height), Data = spec, OnDraw = delegate(ModCustomWidget w, ModDrawContext d)
 			{
-				ModProgressSpec p = (ModProgressSpec)w.Data; float v = Math.Max(0, Math.Min(1, p.Value)); ModUIPaint.RoundedRect(w.Rect, p.Height / 2, th.SurfacePressed); if (v > 0) ModUIPaint.RoundedRect(new ModUIRect(w.Rect.X, w.Rect.Y, Math.Max(1, (int)(w.Rect.Width * v)), w.Rect.Height), p.Height / 2, ColorOr(p.FillColor, th.Accent)); ModUIPaint.RoundedOutline(w.Rect, p.Height / 2, th.Border);
+				ModProgressSpec p = (ModProgressSpec)w.Data; float v = Math.Max(0, Math.Min(1, p.Value)); ModUIPaint.RoundedRect(w.Rect, p.Height / 2, th.SurfacePressed); if (v > 0) ModUIPaint.RoundedRect(new ModUIRect(w.Rect.X, w.Rect.Y, Math.Max(1, (int)(w.Rect.Width * v)), w.Rect.Height), p.Height / 2, ColorOr(p.FillColor, th.Accent)); ModUIPaint.ControlFrame(w.Rect, p.Height / 2, th, false);
 				string txt = p.Text; if (p.ShowPercent) txt = (string.IsNullOrEmpty(txt) ? string.Empty : txt + " ") + (int)Math.Round(v * 100) + "%"; if (!string.IsNullOrEmpty(txt)) ModDrawApi.DrawText(txt, w.Rect.X + w.Rect.Width / 2, w.Rect.Y + Math.Max(0, (w.Rect.Height - ModDrawApi.MeasureTextHeight(p.FontId)) / 2), th.Text, DrawStringJustification.DS_ALIGN_CENTER, 1f, p.FontId ?? th.FontId);
 			} }, panelHandle, null);
 		}
@@ -324,7 +357,7 @@ namespace Lawn.Modding
 			w.OnKeyDown = delegate(ModCustomWidget c, int key) { float d = spec.Step > 0 ? spec.Step : (spec.Max - spec.Min) / 20f; if (key != 37 && key != 39) return false; spec.Value = Math.Max(spec.Min, Math.Min(spec.Max, spec.Value + (key == 39 ? d : -d))); if (spec.OnChanged != null) spec.OnChanged(spec.Value); return true; };
 			w.OnDraw = delegate(ModCustomWidget c, ModDrawContext d)
 			{
-				ModSliderSpec s = (ModSliderSpec)c.Data; float t = (s.Value - s.Min) / (s.Max - s.Min); int cy = c.Rect.Y + c.Rect.Height / 2; ModUIPaint.RoundedRect(new ModUIRect(c.Rect.X + 8, cy - 3, c.Rect.Width - 16, 6), 3, th.SurfacePressed); int kx = c.Rect.X + 8 + (int)((c.Rect.Width - 16) * t); ModUIPaint.RoundedRect(new ModUIRect(c.Rect.X + 8, cy - 3, Math.Max(0, kx - c.Rect.X - 8), 6), 3, th.Accent); ModUIPaint.Circle(kx, cy, 7, c.IsPressed ? th.BorderHover : th.Border); ModUIPaint.Circle(kx, cy, 4, th.Surface);
+				ModSliderSpec s = (ModSliderSpec)c.Data; float t = (s.Value - s.Min) / (s.Max - s.Min); int cy = c.Rect.Y + c.Rect.Height / 2; ModUIPaint.RoundedRect(new ModUIRect(c.Rect.X + 8, cy - 3, c.Rect.Width - 16, 6), 3, th.SurfacePressed); int kx = c.Rect.X + 8 + (int)((c.Rect.Width - 16) * t); ModUIPaint.RoundedRect(new ModUIRect(c.Rect.X + 8, cy - 3, Math.Max(0, kx - c.Rect.X - 8), 6), 3, th.Accent); ModUIPaint.Circle(kx, cy, 7, c.IsPressed ? th.ControlFrameHoverTop : th.ControlFrameTop); ModUIPaint.Circle(kx, cy, 4, th.Surface);
 				if (s.ShowValue) ModDrawApi.DrawText(s.Value.ToString("0.##"), kx, c.Rect.Y, th.Text, DrawStringJustification.DS_ALIGN_CENTER, 1f, s.FontId ?? th.FontId);
 			};
 			return ModUIFramework.AddWidget(w, panelHandle, spec.Tooltip);
@@ -339,7 +372,7 @@ namespace Lawn.Modding
 			w.OnClick = delegate(ModCustomWidget c, ModUIPointerEvent e) { c.Selected = radio ? true : !c.Selected; if (spec.OnChanged != null) spec.OnChanged(result); if (spec.OnClick != null) spec.OnClick(); };
 			w.OnDraw = delegate(ModCustomWidget c, ModDrawContext d)
 			{
-				ModUISelectableSpec s = (ModUISelectableSpec)c.Data; int box = Math.Min(18, c.Rect.Height - 4); int by = c.Rect.Y + (c.Rect.Height - box) / 2; ModUIRect br = new ModUIRect(c.Rect.X + 3, by, box, box); SexyColor edge = c.Enabled ? (c.IsHovered || c.IsFocused ? th.BorderHover : th.Border) : th.TextDisabled; ModUIPaint.RoundedRect(br, radio ? box / 2 : 3, c.Selected ? th.Accent : th.SurfacePressed); ModUIPaint.RoundedOutline(br, radio ? box / 2 : 3, edge); if (!radio && c.Selected) ModUIPaint.RoundedRect(new ModUIRect(br.X + 4, br.Y + 4, box - 8, box - 8), 2, th.Text); if (radio && c.Selected) ModUIPaint.Circle(br.X + box / 2, br.Y + box / 2, Math.Max(2, box / 4), th.Text);
+				ModUISelectableSpec s = (ModUISelectableSpec)c.Data; int box = Math.Min(18, c.Rect.Height - 4); int by = c.Rect.Y + (c.Rect.Height - box) / 2; ModUIRect br = new ModUIRect(c.Rect.X + 3, by, box, box); ModUIPaint.RoundedRect(br, radio ? box / 2 : 3, c.Selected ? th.Accent : th.SurfacePressed); ModUIPaint.ControlFrame(br, radio ? box / 2 : 3, th, c.Enabled && (c.IsHovered || c.IsFocused)); if (!radio && c.Selected) ModUIPaint.RoundedRect(new ModUIRect(br.X + 4, br.Y + 4, box - 8, box - 8), 2, th.Text); if (radio && c.Selected) ModUIPaint.Circle(br.X + box / 2, br.Y + box / 2, Math.Max(2, box / 4), th.Text);
 				if (!string.IsNullOrEmpty(s.Text)) ModDrawApi.DrawText(s.Text, br.Right + 7, c.Rect.Y + Math.Max(0, (c.Rect.Height - ModDrawApi.MeasureTextHeight(s.FontId ?? th.FontId)) / 2), c.Enabled ? th.Text : th.TextDisabled, DrawStringJustification.DS_ALIGN_LEFT, 1f, s.FontId ?? th.FontId);
 			};
 			ModUIFramework.AddWidget(w, panelHandle, spec.Tooltip); return result;
@@ -352,7 +385,7 @@ namespace Lawn.Modding
 			w.OnKeyDown = delegate(ModCustomWidget c, int key) { string[] items = spec.Items ?? new string[0]; if (items.Length == 0 || (key != 38 && key != 40)) return false; spec.SelectedIndex = spec.SelectedIndex < 0 ? 0 : (spec.SelectedIndex + (key == 40 ? 1 : items.Length - 1)) % items.Length; if (spec.OnSelect != null) spec.OnSelect(spec.SelectedIndex); return true; };
 			w.OnDraw = delegate(ModCustomWidget c, ModDrawContext d)
 			{
-				ModDropdownSpec s = (ModDropdownSpec)c.Data; string[] items = s.Items ?? new string[0]; string txt = s.SelectedIndex >= 0 && s.SelectedIndex < items.Length ? items[s.SelectedIndex] : "(未选择)"; ModUIPaint.RoundedRect(c.Rect, th.CornerRadius, c.IsHovered ? th.SurfaceHover : th.Surface); ModUIPaint.RoundedOutline(c.Rect, th.CornerRadius, c.IsFocused ? th.BorderHover : th.Border); ModDrawApi.DrawText(txt, c.Rect.X + 8, c.Rect.Y + Math.Max(0, (c.Rect.Height - ModDrawApi.MeasureTextHeight(s.FontId ?? th.FontId)) / 2), c.Enabled ? th.Text : th.TextDisabled, DrawStringJustification.DS_ALIGN_LEFT, 1f, s.FontId ?? th.FontId); ModDrawApi.DrawText(items.Length > 1 ? "v" : "-", c.Rect.Right - 16, c.Rect.Y + 6, th.Accent, DrawStringJustification.DS_ALIGN_CENTER, 1f, s.FontId ?? th.FontId);
+				ModDropdownSpec s = (ModDropdownSpec)c.Data; string[] items = s.Items ?? new string[0]; string txt = s.SelectedIndex >= 0 && s.SelectedIndex < items.Length ? items[s.SelectedIndex] : "(未选择)"; ModUIPaint.RoundedRect(c.Rect, th.CornerRadius, c.IsHovered ? th.SurfaceHover : th.Surface); ModUIPaint.ControlFrame(c.Rect, th.CornerRadius, th, c.IsHovered || c.IsFocused); ModDrawApi.DrawText(txt, c.Rect.X + 8, c.Rect.Y + Math.Max(0, (c.Rect.Height - ModDrawApi.MeasureTextHeight(s.FontId ?? th.FontId)) / 2), c.Enabled ? th.Text : th.TextDisabled, DrawStringJustification.DS_ALIGN_LEFT, 1f, s.FontId ?? th.FontId); ModDrawApi.DrawText(items.Length > 1 ? "v" : "-", c.Rect.Right - 16, c.Rect.Y + 6, th.Accent, DrawStringJustification.DS_ALIGN_CENTER, 1f, s.FontId ?? th.FontId);
 			};
 			return ModUIFramework.AddWidget(w, panelHandle, spec.Tooltip);
 		}
@@ -878,7 +911,7 @@ namespace Lawn.Modding
 		{
 			if (p.Spec.BackgroundArtId == "themed") { } bool art = false; if (!string.IsNullOrEmpty(p.Spec.BackgroundArtId)) art = ModDrawApi.DrawImageStretched(p.Spec.BackgroundArtId, p.Rect.X, p.Rect.Y, p.Rect.Width, p.Rect.Height);
 			if (!art && th.NineSliceArt != null) art = ModUIPaint.NineSlice(p.Rect, th.NineSliceArt, 12, 12);
-			if (!art) { ModUIPaint.Shadow(p.Rect, 5, 65); SexyColor bg = p.Spec.BackgroundColor ?? th.PanelBackground; ModUIPaint.RoundedRect(p.Rect, th.CornerRadius + 2, bg); ModUIPaint.RoundedOutline(p.Rect, th.CornerRadius + 2, p.Spec.BorderColor ?? th.Border, 2); }
+			if (!art) { ModUIPaint.Shadow(p.Rect, 5, 65); SexyColor bg = p.Spec.BackgroundColor ?? th.PanelBackground; ModUIPaint.RoundedRect(p.Rect, th.CornerRadius + 2, bg); if (p.Spec.BorderColor.HasValue) ModUIPaint.RoundedOutline(p.Rect, th.CornerRadius + 2, p.Spec.BorderColor.Value, 2); else ModUIPaint.ControlFrame(p.Rect, th.CornerRadius + 2, th, false, 2); }
 			if (!string.IsNullOrEmpty(p.Spec.Title)) ModDrawApi.DrawText(p.Spec.Title, p.Rect.X + p.Rect.Width / 2, p.Rect.Y + 12, p.Spec.TitleColor ?? th.PanelTitle, DrawStringJustification.DS_ALIGN_CENTER, 1f, p.Spec.FontId ?? th.FontId);
 			if (p.Spec.OnDraw != null) p.Spec.OnDraw(p, dc);
 			bool clipped = false;
@@ -954,11 +987,8 @@ namespace Lawn.Modding
 			}
 			if (w.IsFocused && w.ShowFocusRing)
 			{
-				ModUIRect r = new ModUIRect(w.Rect.X - 2, w.Rect.Y - 2, w.Rect.Width + 4, w.Rect.Height + 4);
-				ModDrawApi.FillRect(r.X, r.Y, r.Width, 2, th.BorderHover);
-				ModDrawApi.FillRect(r.X, r.Bottom - 2, r.Width, 2, th.BorderHover);
-				ModDrawApi.FillRect(r.X, r.Y + 2, 2, Math.Max(0, r.Height - 4), th.BorderHover);
-				ModDrawApi.FillRect(r.Right - 2, r.Y + 2, 2, Math.Max(0, r.Height - 4), th.BorderHover);
+				ModUIRect r = new ModUIRect(w.Rect.X - 3, w.Rect.Y - 3, w.Rect.Width + 6, w.Rect.Height + 6);
+				ModUIPaint.ControlFrame(r, th.CornerRadius + 2, th, true, 2);
 			}
 			if (Drag.Active && Drag.Source != null && Drag.Source != w && Drag.Source.Rect.Intersect(w.Rect).Width > 0) ModUIPaint.RoundedOutline(new ModUIRect(w.Rect.X - 1, w.Rect.Y - 1, w.Rect.Width + 2, w.Rect.Height + 2), th.CornerRadius + 1, th.Accent, 2);
 		}
@@ -966,12 +996,12 @@ namespace Lawn.Modding
 		{
 			if (Drag.Active && Drag.Source != null)
 			{
-				ModCustomWidget s = Drag.Source; int gw = Math.Max(20, s.Rect.Width / 2), gh = Math.Max(20, s.Rect.Height / 2); ModDrawContext dc = s.CachedDrawContext ?? new ModDrawContext(g, null, s.Owner, s); dc.mGraphics = g; dc.mBoard = null; dc.mOwnerId = s.Owner; dc.Entity = s; ModUIPaint.RoundedRect(new ModUIRect(Drag.X - gw / 2 + 8, Drag.Y - gh / 2 + 10, gw, gh), th.CornerRadius, new SexyColor(30, 36, 42, 160)); if (s.OnDraw != null) { ModUIRect saved = s.Rect; try { s.Rect = new ModUIRect(Drag.X - gw / 2, Drag.Y - gh / 2, gw, gh); s.OnDraw(s, dc); } catch { } finally { s.Rect = saved; } } ModUIPaint.RoundedOutline(s.Rect, 1, th.BorderHover);
+				ModCustomWidget s = Drag.Source; int gw = Math.Max(20, s.Rect.Width / 2), gh = Math.Max(20, s.Rect.Height / 2); ModDrawContext dc = s.CachedDrawContext ?? new ModDrawContext(g, null, s.Owner, s); dc.mGraphics = g; dc.mBoard = null; dc.mOwnerId = s.Owner; dc.Entity = s; ModUIPaint.RoundedRect(new ModUIRect(Drag.X - gw / 2 + 8, Drag.Y - gh / 2 + 10, gw, gh), th.CornerRadius, new SexyColor(30, 36, 42, 160)); if (s.OnDraw != null) { ModUIRect saved = s.Rect; try { s.Rect = new ModUIRect(Drag.X - gw / 2, Drag.Y - gh / 2, gw, gh); s.OnDraw(s, dc); } catch { } finally { s.Rect = saved; } } ModUIPaint.ControlFrame(s.Rect, 1, th, true);
 			}
 			ModCustomWidget tw = sHover > 0 ? FindWidgetRaw(sHover) : null; if (tw != null && !string.IsNullOrEmpty(tw.Tooltip) && sTooltipWidget == tw && sTooltipText == tw.Tooltip && Now >= sTooltipReady)
 			{
 				string text = tw.Tooltip; int maxW = Math.Max(60, Math.Min(260, ModDrawApi.ScreenWidth - 16)); int pad = 7, lineH = Math.Max(16, ModDrawApi.MeasureTextHeight(th.FontId) + 2); int lines = 1, w = pad * 2; foreach (string part in text.Split('\n')) { lines++; }
-				int twidth = Math.Min(maxW, Math.Max(60, text.Length * 8 + pad * 2)), theight = Math.Max(1, text.Split('\n').Length) * lineH + pad * 2; int tx = sX + 14, ty = sY + 18; if (tx + twidth > ModDrawApi.ScreenWidth - 4) tx = Math.Max(4, sX - twidth - 8); if (ty + theight > ModDrawApi.ScreenHeight - 4) ty = Math.Max(4, sY - theight - 8); ModUIRect tr = new ModUIRect(tx, ty, twidth, theight); ModUIPaint.Shadow(tr, 3, 65); ModUIPaint.RoundedRect(tr, th.CornerRadius, new SexyColor(18, 23, 30, 246)); ModUIPaint.RoundedOutline(tr, th.CornerRadius, th.BorderHover); string[] parts = text.Split('\n'); for (int i = 0; i < parts.Length; i++) ModDrawApi.DrawText(parts[i], tx + pad, ty + pad + i * lineH, th.Text, DrawStringJustification.DS_ALIGN_LEFT, 1f, th.FontId);
+				int twidth = Math.Min(maxW, Math.Max(60, text.Length * 8 + pad * 2)), theight = Math.Max(1, text.Split('\n').Length) * lineH + pad * 2; int tx = sX + 14, ty = sY + 18; if (tx + twidth > ModDrawApi.ScreenWidth - 4) tx = Math.Max(4, sX - twidth - 8); if (ty + theight > ModDrawApi.ScreenHeight - 4) ty = Math.Max(4, sY - theight - 8); ModUIRect tr = new ModUIRect(tx, ty, twidth, theight); ModUIPaint.Shadow(tr, 3, 65); ModUIPaint.RoundedRect(tr, th.CornerRadius, new SexyColor(18, 23, 30, 246)); ModUIPaint.ControlFrame(tr, th.CornerRadius, th, false); string[] parts = text.Split('\n'); for (int i = 0; i < parts.Length; i++) ModDrawApi.DrawText(parts[i], tx + pad, ty + pad + i * lineH, th.Text, DrawStringJustification.DS_ALIGN_LEFT, 1f, th.FontId);
 			}
 		}
 		internal static void ResetForTest()

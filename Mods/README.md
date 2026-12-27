@@ -84,6 +84,22 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 | `ModUnloading` | `Mod`(旧 ModInfo) | 热重载：旧版本即将卸载（旧程序集仍可执行清理入口） |
 | `ModReloaded` | `Mod`、`Success`、`Error` | 热重载完成（成功或失败） |
 
+### 宿主存档 / 档案事件：`ModSaveEvents` / `ModProfileEvents`
+
+| 事件 | 参数 | 触发点 |
+|---|---|---|
+| `ModSaveEvents.BoardSaving` / `BoardSaved` | `Board`、`Level`、`Buffer`（`BoardSaved` 含 `Success`） | `Board.SaveToFile` 序列化开始 / 返回前（含失败与异常） |
+| `ModSaveEvents.BoardLoading` / `BoardLoaded` | `Board`、`Level`、`Buffer` | `Board.LoadFromFile` 入口 / `ApplyLoaded` 与 `nextId` 修复后、`LevelLoaded` 之前 |
+| `ModProfileEvents.ProfileManagerLoaded` / `ProfileManagerSaved` | `Success`、`ProfileCount` | `ProfileMgr.Load` / `Save` 结束 |
+| `ModProfileEvents.ProfileLoaded` / `ProfileSaved` | `Profile`、`PlayerId`、`Name`、`Success` | `PlayerInfo.LoadDetails` / `SaveDetails` 结束 |
+| `ModProfileEvents.ProfileCreated` | `Profile`、`PlayerId`、`Name`、`ProfileCount` | `ProfileMgr.AddProfile` 后 |
+| `ModProfileEvents.ProfileDeleting` / `ProfileDeleted` | `Profile`、`PlayerId`、`Name`（`ProfileDeleted` 含 `Success`） | 原版档案文件删除之前 / 之后 |
+| `ModProfileEvents.ProfileRemoved` | `Profile`、`PlayerId`、`Name`、`Success`、`ProfileCount` | `ProfileMgr.DeleteProfile` 从档案表移除后 |
+| `ModProfileEvents.ProfileRenamed` | `Profile`、`PlayerId`、`OldName`、`NewName`、`ProfileCount` | `ProfileMgr.RenameProfile` 后 |
+| `ModProfileEvents.ActiveProfileChanged` | `OldProfile`、`Profile`、`OldPlayerId`、`PlayerId`、`OldName`、`Name` | `LawnApp.mPlayerInfo` 切换后 |
+
+订阅同样自动绑定 Owner，卸载/热重载自动退订、异常逐个隔离；完整字段与示例见 [docs/MOD_HOST_EVENTS.md](../docs/MOD_HOST_EVENTS.md)。
+
 ### 局内事件：`Lawn.Modding.ModLevelEventApi`
 
 支持强类型 C# event（`ModLevelEventApi.ZombieDied += ...`）与按关卡键过滤的 `On(levelKey, kind, ctx => ...)`（`levelKey` 可用 `ModLevelSpawnApi.AdventureLevelKey/GameModeKey` 或自定义地图 Id，`"*"` 表示全部关卡，按 `priority` 排序）。
@@ -314,12 +330,14 @@ public static class MyMod
 
 ## 自动全量 Hook 注入（tools\ModHooksGen → ModDynamicHooks）
 
-在方案 A 的 5 个手写强类型 Hook 之外，Android 构建管线 `tools\build_android_patched.ps1` 会在 `ModPrepatch`
-之后自动运行 `tools\ModHooksGen`：用 Cecil 扫描 `LAWN.dll` 全部类型（含嵌套类型），为所有「安全可注入」的
+在方案 A 的 5 个手写强类型 Hook 之外，`tools\ModHooksGen` 用 Cecil 扫描 `LAWN.dll` 全部类型（含嵌套类型），为所有「安全可注入」的
 方法在入口注入动态 Prefix、每个正常 `ret` 前注入动态 Postfix（短分支自动加宽、原 ret 分支重定向到 Postfix 块），
-并生成完整目录 `artifacts\mod_hooks_catalog.json`。PC 端如需同一能力，可执行
-`dotnet tools\ModHooksGen\bin\Release\net9.0\ModHooksGen.dll <LAWN.dll> --in-place --catalog artifacts\mod_hooks_catalog.json`
-（PC 仍优先推荐 Harmony；动态桥在 PC 同样可用）。
+并生成完整目录 `artifacts\mod_hooks_catalog.json`。PC 端的 DX / GL 工程已在 csproj 导入
+`tools\ModHooksGen\DotNETPvZ.ModHooksGen.targets`，每次构建后自动对 `bin` 与 `obj` 的 `LAWN.dll` 原地注入
+（以 `AssemblyMetadata("PvZHooksGen")` 标记跳过已注入 DLL）；Android 构建管线 `tools\build_android_patched.ps1`
+会在 `ModPrepatch` 之后自动运行同一工具。手动调用方式仍可用于自定义构建：
+`dotnet tools\ModHooksGen\bin\Release\net9.0\ModHooksGen.dll <LAWN.dll> --in-place --catalog artifacts\mod_hooks_catalog.json --deps <运行目录>`
+（PC 注入后 `LAWN.exe --mod-verify` 会执行「自动全量 Hook(动态桥) 自检」验证前缀取消、后缀改写与 Dispose 恢复）。
 
 运行时 MOD 只需按目录中的签名 key 注册（无需 Harmony、无需改 APK、可热重载）：
 
@@ -343,7 +361,7 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 - **排除项**（自动跳过，catalog 不含）：构造器（含静态构造器）、泛型类型/泛型方法、接口/抽象/PInvoke/内部调用、
   值类型实例方法、byref/out/指针/函数指针/修饰符/泛型实例参数或返回值、含异常处理区（try/catch/finally）的方法、
   编译器生成类型/方法、async/迭代器状态机入口、`Lawn.Modding.*` 基础设施（避免桥递归）；
-- 边界：注入集合是构建期固定的（当前 Android 构建 4775 个方法中注入 3332 个，数字随源码变动），新增 APK
+- 边界：注入集合是构建期固定的（本次 DX/GL 构建扫描 8958 个方法、注入 3482 个，数字随源码变动），新增 APK
   才包含新注入的方法；之后所有针对这些方法的 MOD 都可在运行时热加载/替换。含 try/catch 的关键方法仍可走
   手写 Hook 或传统 `ModPrepatch`。注入给每次调用增加 2~7 条无调用指令的门检开销（无订阅者 2 条、
   有订阅者且桶关闭 7 条）；仅当某方法确有处理器执行时才有装箱/参数数组分配开销。

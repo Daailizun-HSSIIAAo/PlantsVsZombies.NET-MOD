@@ -38,8 +38,9 @@
 - **MOD 菜单**：原版选项/暂停菜单内的「MOD 菜单」；支持触屏、分页、搜索、MOD 独立详情页、功能执行与配置项，兼容 `Mods/<modId>/mod_config.ini` 持久化。
 - **通用 Hook**
   - `ModHooks`：固定热扩展点 Prefix/Postfix；
-  - `ModDynamicHooks` + `tools/ModHooksGen`：Android 管线构建期自动注入全量动态 Hook 桥，运行时按 `类型::方法(参数)` 注册；
-  - `ModEvents` 覆盖关卡/波次、植物、僵尸、子弹、金币/阳光、绘制、输入、热重载生命周期及阳光生产事件。
+  - `ModDynamicHooks` + `tools/ModHooksGen`：DX / GL 构建自动导入 `tools/ModHooksGen/DotNETPvZ.ModHooksGen.targets`（构建后自动注入 bin/obj `LAWN.dll` 并生成 `artifacts/mod_hooks_catalog.json`），Android 构建管线同样自动注入；运行时按 `类型::方法(参数)` 注册；
+  - `ModEvents` 覆盖关卡/波次、植物、僵尸、子弹、金币/阳光、绘制、输入、热重载生命周期及阳光生产事件；
+  - `ModSaveEvents`（Board 存档/读档）与 `ModProfileEvents`（玩家档案加载/保存/创建/更名/删除/切换）提供宿主级通用事件，详见 [MOD_HOST_EVENTS.md](docs/MOD_HOST_EVENTS.md)。
 
 ### 2. 官方开发者 API `add_all`（v2.2.0）与工具包 `add_all_kit`
 
@@ -140,7 +141,7 @@ dotnet build DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj -c Release
 dotnet build DotNETPvZ_GL_PC\DotNETPvZ_GL_PC.csproj -c Release
 ```
 
-产物位于对应工程的 `bin\Release\netcoreapp3.1\`。确保运行目录有 `Assets.zip`，并按需将构建出的 `Mods\` 放到该目录。
+产物位于对应工程的 `bin\Release\netcoreapp3.1\`。DX / GL 构建完成后会自动运行 `tools\ModHooksGen`，原地注入 `bin` 与 `obj` 的 `LAWN.dll`（带 `PvZHooksGen` 元数据标记，已注入的增量构建会跳过），并写入完整 Hook 目录 `artifacts\mod_hooks_catalog.json`；`--mod-verify` 会实际执行注入后的动态桥自检。确保运行目录有 `Assets.zip`，并按需将构建出的 `Mods\` 放到该目录。
 
 ### 构建示例与官方 MOD
 
@@ -209,6 +210,7 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 - [资源包系统 API](docs/RESOURCE_PACK_API.md)
 - [精英出怪编排（elite_waves）介绍](docs/ELITE_WAVES.md)
 - [MOD 自定义数据存档 API（ModSaveApi）](docs/MOD_SAVE_API.md)
+- [宿主通用事件（Board 存档/读档与 Profile 生命周期）](docs/MOD_HOST_EVENTS.md)
 - [可选依赖与可选 API 调用（optionalDependencies）](docs/OPTIONAL_DEPENDENCIES.md)
 - [引擎服务契约（ModServiceRegistry）](docs/SERVICE_CONTRACTS.md)
 - [植物多形态切换体系（三种官方方式 + 第三方扩展）](docs/PLANT_FORM_SWITCHING.md)

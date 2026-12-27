@@ -24,12 +24,14 @@ namespace Lawn
             }
             set
             {
+                PlayerInfo oldProfile = this._playerInfo;
                 this._playerInfo = value;
                 if (this.mPlayerInfo != null)
                 {
                     this.SetMusicVolume(this.mPlayerInfo.mMusicVolume);
                     this.SetSfxVolume(this.mPlayerInfo.mSoundVolume);
                 }
+                Lawn.Modding.ModProfileEvents.RaiseActiveProfileChanged(oldProfile, value);
             }
         }
 

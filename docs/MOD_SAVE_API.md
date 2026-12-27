@@ -101,7 +101,8 @@ private static void OnLevelLoaded(object sender, ModBoardEventArgs e)
 ```
 
 - `LevelStarted = 新关卡开始`；`LevelLoaded = 读档完成`。需要同时响应两者时请分别订阅。
-- 读档还原顺序：原版 `Board.LoadFromFile` → `LoadingComplete` → 还原 MOD 数据段 → 修复 `nextId` → 触发 `LevelLoaded`。
+- 读档还原顺序：原版 `Board.LoadFromFile` → `LoadingComplete` → 还原 MOD 数据段 → 修复 `nextId` → 触发 `ModSaveEvents.BoardLoaded` → 触发 `LevelLoaded`。
+- 需要在保存前写入派生状态或感知保存/读档生命周期时，可订阅宿主通用事件 `ModSaveEvents.BoardSaving / BoardSaved / BoardLoading / BoardLoaded`（`Board.SaveToFile` 含 `try/catch`，不会被 `ModHooksGen` 注入，应使用这些宿主事件）；玩家档案相关事件见 [MOD_HOST_EVENTS.md](MOD_HOST_EVENTS.md)。
 
 ---
 

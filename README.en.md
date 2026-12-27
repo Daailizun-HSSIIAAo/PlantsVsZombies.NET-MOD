@@ -12,7 +12,8 @@ A C# / MonoGame remake of *Plants vs. Zombies* for Windows PC and Android. Built
 - **External mod loader** for PC (`Mods/<modId>/`) and Android (`/sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/<modId>/`).
 - **Event mods and patch mods**: public `ModEvents` subscriptions for cross-platform/event-driven mods; Harmony on PC and build-time Cecil prepatching on Android for patch mods.
 - **Hot reload**, owner-scoped cleanup, mod configuration, searchable/paginated **MOD menu** usable via touch screen.
-- **Runtime hooks**: fixed `ModHooks` plus generated `ModDynamicHooks` catalog for Android builds.
+- **Runtime hooks**: fixed `ModHooks` plus generated `ModDynamicHooks` catalog; DX/GL PC builds automatically inject `LAWN.dll` through `tools/ModHooksGen/DotNETPvZ.ModHooksGen.targets`, and the Android build pipeline likewise runs `ModHooksGen`.
+- **Host lifecycle events**: `ModSaveEvents` (Board saving/saved/loading/loaded) and `ModProfileEvents` (profile manager/load/save/create/rename/delete/active switch), see [docs/MOD_HOST_EVENTS.md](docs/MOD_HOST_EVENTS.md).
 - **`add_all` public API v2.2.0** and **`add_all_kit`** tooling: handles, builds, behavior recipes, logging, config, storage, validation and JSON content packs.
 - **Content extensions**: custom plants/projectiles/zombie archetypes/elite points, plant forms, status effects, splash/pierce/lifetime projectiles, zombie transformation, custom almanac entries and custom level entries.
 - **Data-driven content packs** (`schemaVersion` 1/2; v2 adds `art`/`particles`/`sounds` on top of v1) with validation, dry-run and rollback on failure.
@@ -68,6 +69,7 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "My Mod" -Depends add_a
 - [AddAll API introduction](docs/ADD_ALL_API.md)
 - [Elite Waves guide (Chinese)](docs/ELITE_WAVES.md)
 - [Mod custom save data API guide (Chinese)](docs/MOD_SAVE_API.md)
+- [Host events: Board save/load and Profile lifecycle (Chinese)](docs/MOD_HOST_EVENTS.md)
 - [Optional dependencies & optional API calls (Chinese)](docs/OPTIONAL_DEPENDENCIES.md)
 - [Engine service contracts (Chinese)](docs/SERVICE_CONTRACTS.md)
 - [Art / FX / audio / reanimation API (Chinese)](docs/ART_FX_AUDIO_API.md)

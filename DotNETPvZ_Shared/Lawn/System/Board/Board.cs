@@ -12,6 +12,7 @@ namespace Lawn
 		public bool SaveToFile(Sexy.Buffer b)
 		{
 			LeaderBoardComm.RecordResult(LeaderboardGameMode.Adventure, (int)this.mApp.mPlayerInfo.mZombiesKilled);
+			Lawn.Modding.ModSaveEvents.RaiseBoardSaving(this, b);
 			try
 			{
 				b.WriteLong(this.mLevel);
@@ -168,13 +169,19 @@ namespace Lawn
 					}
 				}
 				b.WriteLong(0x309);
-				if (!Lawn.Modding.ModSavePersistence.WriteSection(b, this)) return false;
+				if (!Lawn.Modding.ModSavePersistence.WriteSection(b, this))
+				{
+					Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, false);
+					return false;
+				}
 			}
 			catch (Exception exception1)
 			{
 				string message = exception1.Message;
+				Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, false);
 				return false;
 			}
+			Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, true);
 			return true;
 		}
 
@@ -6366,6 +6373,15 @@ namespace Lawn
 		/// <summary>在指定行生成僵尸并指定精英化策略（必为精英 / 可能为精英 / 必为非精英）。</summary>
 		public Zombie AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave, Lawn.Modding.ModZombieElitePolicy theElitePolicy)
 		{
+			return this.AddZombieInRow(theZombieType, theRow, theFromWave, theElitePolicy, 0);
+		}
+
+		/// <summary>
+		/// 在指定行生成僵尸并指定精英化策略；theForcedModArchetypeId&gt;0 时在广播 ZombieAdded 之前直接套用指定的 MOD 原型
+		/// （供 ModVanillaZombieSummonApi 的精英库/权重/概率召唤使用，调用方传 MustNotBeElite 以避免精英系统再次随机改写）。
+		/// </summary>
+		public Zombie AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave, Lawn.Modding.ModZombieElitePolicy theElitePolicy, int theForcedModArchetypeId)
+		{
 			if (this.mZombies.Count >= this.mZombies.Capacity - 1)
 			{
 				return null;
@@ -6384,6 +6400,10 @@ namespace Lawn
 			newZombie.mModFromInitialWavePlan = this.mModSpawningPredeterminedWave;
 			newZombie.mModElitePolicy = theElitePolicy;
 			this.AddToZombieList(newZombie);
+			if (theForcedModArchetypeId > 0)
+			{
+				Lawn.Modding.ModContentRegistry.ApplyZombieArchetype(newZombie, theForcedModArchetypeId);
+			}
 			if (theZombieType == ZombieType.ZOMBIE_BOBSLED && newZombie.IsOnBoard())
 			{
 				Zombie newZombie2 = Zombie.GetNewZombie();
@@ -10756,6 +10776,7 @@ namespace Lawn
 		
 		public bool LoadFromFile(Sexy.Buffer b)
 		{
+			Lawn.Modding.ModSaveEvents.RaiseBoardLoading(this, b);
 			this.doAddGraveStones = false;
 			if (this.mModData == null) this.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 			else this.mModData.Clear();
@@ -11005,6 +11026,7 @@ namespace Lawn
 			Lawn.Modding.ModWaveApi.RestoreCustomPlanFromBoard(this);
 			Lawn.Modding.ModWaveApi.RestoreSpawnOverrideFlags(this);
 			Lawn.Modding.ModSavePersistence.EnsureEntityNextIdAbove(this);
+			Lawn.Modding.ModSaveEvents.RaiseBoardLoaded(this, b);
 			Lawn.Modding.ModLevelEventApi.RaiseLevelLoaded(this);
 			this.doAddGraveStones = true;
 			this.mApp.mSoundManager.StopAllSounds();
