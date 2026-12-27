@@ -46,6 +46,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModSoundRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModMusicApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModMenuRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\ModOptionsMenuApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModContentRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModVanillaObjectApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\ModOwnedRuntimeSettings.cs" />

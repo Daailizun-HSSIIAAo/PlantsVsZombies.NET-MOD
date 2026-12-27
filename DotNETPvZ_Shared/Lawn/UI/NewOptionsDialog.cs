@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Lawn.Modding;
 using Sexy;
 using Sexy.TodLib;
 
@@ -29,8 +31,14 @@ namespace Lawn
 			this.mVibrateCheckbox = LawnCommon.MakeNewCheckbox(8, this, this.mApp.mPlayerInfo.mDoVibration);
 			//this.mRunWhileLocked = LawnCommon.MakeNewCheckbox(11, this, this.mApp.mPlayerInfo.mRunWhileLocked);
 			this.mCheatCheckBox = LawnCommon.MakeNewCheckbox(11, this, this.mApp.mPlayerInfo.mHasUsedCheatKeys);
-			this.mModMenuButton = GameButton.MakeButton(200, this, "MOD 菜单");
 			this.mDisplaySettingsButton = GameButton.MakeButton(201, this, "显示设置");
+			// MOD 入口按需创建：只有通过 ModOptionsMenuApi 注册了选项按钮的 MOD 才会出现对应按钮；宿主不硬编码任何 MOD 名称。
+			ModOptionsButton[] modOptions = ModOptionsMenuApi.GetButtonsForDialog(this.mFromGameSelector);
+			for (int i = 0; i < modOptions.Length; i++)
+			{
+				this.mModOptionButtons.Add(GameButton.MakeButton(ModOptionsButtonIdBase + i, this, modOptions[i].Label));
+				this.mModOptionSpecs.Add(modOptions[i]);
+			}
 			this.mLinkCredits = new HyperlinkWidget(10, this);
 			this.mLinkCredits.SetFont(Resources.FONT_BRIANNETOD12);
 			this.mLinkCredits.mColor = new SexyColor(255, 255, 136);
@@ -78,8 +86,8 @@ namespace Lawn
 			this.mRestartButton.Dispose();
 			this.mBackToMainButton.Dispose();
 			this.mBackToGameButton.Dispose();
-			this.mModMenuButton.Dispose();
 			this.mDisplaySettingsButton.Dispose();
+			for (int i = 0; i < this.mModOptionButtons.Count; i++) this.mModOptionButtons[i].Dispose();
 			base.Dispose();
 		}
 
@@ -110,8 +118,8 @@ namespace Lawn
 			//this.AddWidget(this.mRunWhileLocked);
 			this.AddWidget(this.mCheatCheckBox);
 			this.AddWidget(this.mBackToGameButton);
-			this.AddWidget(this.mModMenuButton);
 			this.AddWidget(this.mDisplaySettingsButton);
+			for (int i = 0; i < this.mModOptionButtons.Count; i++) this.AddWidget(this.mModOptionButtons[i]);
 			this.AddWidget(this.mLinkCredits);
 			if (this.mFromGameSelector)
 			{
@@ -132,8 +140,8 @@ namespace Lawn
 			this.RemoveWidget(this.mCheatCheckBox);
 			this.RemoveWidget(this.mBackToMainButton);
 			this.RemoveWidget(this.mBackToGameButton);
-			this.RemoveWidget(this.mModMenuButton);
 			this.RemoveWidget(this.mDisplaySettingsButton);
+			for (int i = 0; i < this.mModOptionButtons.Count; i++) this.RemoveWidget(this.mModOptionButtons[i]);
 			this.RemoveWidget(this.mRestartButton);
 			this.RemoveWidget(this.mLinkCredits);
 			if (this.mFromGameSelector)
@@ -165,9 +173,18 @@ namespace Lawn
 				this.mHelpButton.Resize(this.mWidth * 3 / 8 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, mHeight);
 				this.mDisplaySettingsButton.Resize(this.mWidth * 5 / 8 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, mHeight);
 				this.mBackToGameButton.Resize(this.mWidth * 7 / 8 - num / 2, theHeight - (int)Constants.InvertAndScale(50f), num, mHeight);
-				// MOD 菜单入口：左侧空列单按钮（避免与右下 credits 链接重叠）
-				int modW0 = (int)Constants.InvertAndScale(100f);
-				this.mModMenuButton.Resize(this.mWidth / 4 - modW0 / 2, theHeight - (int)Constants.InvertAndScale(96f), modW0, mHeight);
+				// MOD 注册的附加按钮：单个保持原左侧入口位置避免与右下 credits 重叠；多个时均匀排列在该行。
+				int modCount0 = this.mModOptionButtons.Count;
+				if (modCount0 > 0)
+				{
+					int modW0 = modCount0 == 1 ? (int)Constants.InvertAndScale(100f) : Math.Min((int)Constants.InvertAndScale(100f), Math.Max((int)Constants.InvertAndScale(60f), this.mWidth / modCount0 - (int)Constants.InvertAndScale(8f)));
+					int modY0 = theHeight - (int)Constants.InvertAndScale(96f);
+					for (int i = 0; i < modCount0; i++)
+					{
+						int centerX0 = modCount0 == 1 ? this.mWidth / 4 : this.mWidth * (2 * i + 1) / (2 * modCount0);
+						this.mModOptionButtons[i].Resize(centerX0 - modW0 / 2, modY0, modW0, mHeight);
+					}
+				}
 				this.mLinkCredits.Resize(theWidth - (int)Constants.InvertAndScale(175f), theHeight - (int)Constants.InvertAndScale(90f), (int)Constants.InvertAndScale(190f), this.mLinkCredits.mFont.GetHeight() + (int)Constants.InvertAndScale(8f));
 				this.mVersionY = Constants.NewOptionsDialog_Version_Low_Y;
 				return;
@@ -176,15 +193,18 @@ namespace Lawn
 			{
 				int num2 = (int)Constants.InvertAndScale(96f);
 				int introY = theHeight - (int)Constants.InvertAndScale(50f);
-				// 四列：返回游戏 / MOD 菜单 / 显示设置 / 主菜单
+				// 返回游戏 / [MOD 注册按钮...] / 显示设置 / 主菜单：数量随已注册按钮自适应，未安装 modMenu 时不会留下空按钮/空位。
 				this.mBackToGameButton.Resize(this.mWidth / 8 - num2 / 2, introY, num2, mHeight);
-				this.mModMenuButton.Resize(this.mWidth * 3 / 8 - num2 / 2, introY, num2, mHeight);
-				this.mDisplaySettingsButton.Resize(this.mWidth * 5 / 8 - num2 / 2, introY, num2, mHeight);
-				this.mBackToMainButton.Resize(this.mWidth * 7 / 8 - num2 / 2, introY, num2, mHeight);
+				int introSlots = 3 + this.mModOptionButtons.Count;
+				int introSlot = 1;
+				this.mBackToGameButton.Resize(this.mWidth * 1 / (2 * introSlots) - num2 / 2, introY, num2, mHeight);
+				for (int i = 0; i < this.mModOptionButtons.Count; i++) this.mModOptionButtons[i].Resize(this.mWidth * (2 * introSlot++ + 1) / (2 * introSlots) - num2 / 2, introY, num2, mHeight);
+				this.mDisplaySettingsButton.Resize(this.mWidth * (2 * introSlot++ + 1) / (2 * introSlots) - num2 / 2, introY, num2, mHeight);
+				this.mBackToMainButton.Resize(this.mWidth * (2 * introSlot + 1) / (2 * introSlots) - num2 / 2, introY, num2, mHeight);
 				this.mVersionY = Constants.NewOptionsDialog_Version_Low_Y;
 				return;
 			}
-			// 游戏中暂停菜单保持原版高度：第一行四列放返回游戏 / 重新开始 / MOD 菜单 / 显示设置，第二行放主菜单与图鉴。
+			// 游戏中暂停菜单保持原版高度：第一行放返回游戏 / 重新开始 / [MOD 注册按钮...] / 显示设置（按实际数量均分），第二行放主菜单与图鉴。
 			int num3 = (int)Constants.InvertAndScale(124f);
 			int firstRowW = (int)Constants.InvertAndScale(96f);
 			int theY2 = theHeight - (int)Constants.InvertAndScale(79f);
@@ -192,10 +212,13 @@ namespace Lawn
 			int col1 = this.mWidth / 6 - num3 / 2;
 			int col2 = this.mWidth / 2 - num3 / 2;
 			int rowGap = (int)Constants.InvertAndScale(8f);
-			this.mBackToGameButton.Resize(this.mWidth / 8 - firstRowW / 2, theY2, firstRowW, mHeight);
-			this.mRestartButton.Resize(this.mWidth * 3 / 8 - firstRowW / 2, theY2, firstRowW, mHeight);
-			this.mModMenuButton.Resize(this.mWidth * 5 / 8 - firstRowW / 2, theY2, firstRowW, mHeight);
-			this.mDisplaySettingsButton.Resize(this.mWidth * 7 / 8 - firstRowW / 2, theY2, firstRowW, mHeight);
+			int pauseSlots = 3 + this.mModOptionButtons.Count;
+			if (pauseSlots > 4) firstRowW = Math.Max((int)Constants.InvertAndScale(56f), Math.Min(firstRowW, this.mWidth / pauseSlots - (int)Constants.InvertAndScale(8f)));
+			int pauseSlot = 0;
+			this.mBackToGameButton.Resize(this.mWidth * (2 * pauseSlot++ + 1) / (2 * pauseSlots) - firstRowW / 2, theY2, firstRowW, mHeight);
+			this.mRestartButton.Resize(this.mWidth * (2 * pauseSlot++ + 1) / (2 * pauseSlots) - firstRowW / 2, theY2, firstRowW, mHeight);
+			for (int i = 0; i < this.mModOptionButtons.Count; i++) this.mModOptionButtons[i].Resize(this.mWidth * (2 * pauseSlot++ + 1) / (2 * pauseSlots) - firstRowW / 2, theY2, firstRowW, mHeight);
+			this.mDisplaySettingsButton.Resize(this.mWidth * (2 * pauseSlot + 1) / (2 * pauseSlots) - firstRowW / 2, theY2, firstRowW, mHeight);
 			if (this.mApp.CanShowAlmanac())
 			{
 				this.mBackToMainButton.Resize(this.mWidth / 2 - num3 - rowGap / 2, theY3, num3, mHeight);
@@ -406,15 +429,17 @@ namespace Lawn
 				this.mApp.KillGameSelector();
 				this.mApp.ShowCreditScreen();
 				return;
-			case 200:
-				// MOD 菜单入口（二级界面：详情内含配置与功能）
-				this.mApp.KillNewOptionsDialog();
-				this.mApp.DoModMenu();
-				return;
 			case 201:
 				this.mApp.DoDisplaySettingsDialog();
 				return;
 			default:
+				int modIndex = theId - ModOptionsButtonIdBase;
+				if (modIndex >= 0 && modIndex < this.mModOptionSpecs.Count)
+				{
+					// 只有注册该按钮的 MOD 回调决定后续行为（例如 modMenu 自行关闭选项并打开面板）；宿主不内置任何 MOD 入口逻辑。
+					ModOptionsMenuApi.InvokeButton(this.mModOptionSpecs[modIndex]);
+					return;
+				}
 				if (theId != 1000)
 				{
 					return;
@@ -502,7 +527,9 @@ namespace Lawn
 		
 		public LawnStoneButton mHelpButton;
 
-		public LawnStoneButton mModMenuButton;
+		private const int ModOptionsButtonIdBase = 300;
+		private readonly List<LawnStoneButton> mModOptionButtons = new List<LawnStoneButton>();
+		private readonly List<ModOptionsButton> mModOptionSpecs = new List<ModOptionsButton>();
 		public LawnStoneButton mDisplaySettingsButton;
 
 			

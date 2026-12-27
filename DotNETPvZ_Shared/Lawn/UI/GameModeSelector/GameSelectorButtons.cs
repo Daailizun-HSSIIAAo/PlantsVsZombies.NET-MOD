@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace Lawn
 {
@@ -61,5 +61,8 @@ namespace Lawn
 		GameSelector_ChallengePageSurvival,
 
 		GameSelector_ChallengePageLimbo,
+
+		/// <summary>主菜单原生入口：资源包管理（仅主菜单，不在游戏内暂停菜单出现）。</summary>
+		GameSelector_ResourcePacks,
 	}
 }

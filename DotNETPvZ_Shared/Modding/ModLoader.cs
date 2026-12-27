@@ -917,7 +917,7 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "状态事件", delegate { ModStatusEvents.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "伤害事件", delegate { ModZombieDamageApi.RemoveHandlersByOwner(theOwnerId); ModPlantDamageApi.RemoveHandlersByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "精英规则", delegate { EliteWavesApi.RemoveByOwner(theOwnerId); });
-			RunCleanupStep(theLog, theOwnerId, "菜单项/子页", delegate { ModMenuRegistry.RemoveItemsByOwner(theOwnerId); ModMenuRegistry.RemovePagesByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "菜单项/子页", delegate { ModMenuRegistry.RemoveItemsByOwner(theOwnerId); ModMenuRegistry.RemovePagesByOwner(theOwnerId); ModOptionsMenuApi.RemoveButtonsByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "防具", delegate { ModArmorRegistry.RemoveArmorsByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "世界扩展", delegate { ModGridApi.ClearGridAttributesByOwner(theOwnerId); ModGridItemApi.ClearGridItemsByOwner(theOwnerId); ModCoinApi.ClearCoinsByOwner(theOwnerId); ModWorldRenderOrderApi.ClearByOwner(theOwnerId); });
 			if (!preserveData) RunCleanupStep(theLog, theOwnerId, "场景实例", delegate { ModWorldRuntime.FinishOwnerChange(Sexy.GlobalStaticVars.gLawnApp?.mBoard, theOwnerId, false); });

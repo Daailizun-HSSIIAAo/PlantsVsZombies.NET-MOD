@@ -66,6 +66,9 @@ namespace Lawn
 
             this.mUserButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_UserDialog, this, "[GAMESELECTOR_SWITCH_USER]");
             mUserButton.Resize(Constants.MAIN_MENU_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(90f), (int)Constants.InvertAndScale(120f), (int)Constants.InvertAndScale(30f));
+            // 资源包管理是宿主原生主菜单功能（不依赖 modMenu，也不出现在游戏内暂停菜单）；随主菜单一起滑出，子页面中不可见。
+            this.mResourcePacksButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_ResourcePacks, this, "资源包管理");
+            mResourcePacksButton.Resize(Constants.MAIN_MENU_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(128f), (int)Constants.InvertAndScale(120f), (int)Constants.InvertAndScale(33f));
             float limboBtnOffset = 190;
             this.mChallengePageSurvivalButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_ChallengePageSurvival, this, "[GAMESELECTOR_SURVIVAL]");
             mChallengePageSurvivalButton.Resize(Constants.QUICKPLAY_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(limboBtnOffset), (int)Constants.InvertAndScale(100f), (int)Constants.InvertAndScale(30f));
@@ -109,6 +112,7 @@ namespace Lawn
             this.AddWidget(this.mZenGardenButton);
 
             this.AddWidget(this.mUserButton);
+            this.AddWidget(this.mResourcePacksButton);
             if (mApp.mPlayerInfo != null && mApp.mPlayerInfo.mHasUsedCheatKeys)
             {
                 this.AddWidget(this.mChallengePageSurvivalButton);
@@ -642,6 +646,9 @@ namespace Lawn
                 case GameSelectorButtons.GameSelector_Options:
                     this.mApp.DoNewOptions(true);
                     return;
+                case GameSelectorButtons.GameSelector_ResourcePacks:
+                    Lawn.ResourcePacks.ResourcePackManagerUI.Open();
+                    return;
                 case GameSelectorButtons.GameSelector_Help:
                     this.mApp.KillGameSelector();
                     this.mApp.ShowAwardScreen(AwardType.AWARD_HELP_ZOMBIE_NOTE, false);
@@ -1162,6 +1169,8 @@ namespace Lawn
 
 
         public DialogButton mUserButton;
+
+        public LawnStoneButton mResourcePacksButton;
 
 
         public DialogButton mChallengePageSurvivalButton;

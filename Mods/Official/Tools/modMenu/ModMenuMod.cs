@@ -2,12 +2,13 @@
 // modMenu —— 官方外置 MOD：MOD 菜单项注册与控制面板桥接
 //
 // 交互（已适配手机）：
-//   * 游戏原版选项/暂停菜单里新增「MOD 菜单」石头按钮，点击即可打开；
+//   * 通过宿主 ModOptionsMenuApi 在原版选项/暂停菜单里注册「MOD 菜单」石头按钮，点击即可打开；
+//     未安装本 MOD 时宿主不会出现任何 MOD 菜单入口；
 //   * 面板本体是游戏侧原版风格对话框（LawnDialog 底板 + LawnStoneButton 按钮），
 //     支持触屏/鼠标直接点击各项，无需 F9；
 //   * 桌面端仍保留 F9 作为可选快捷键（仅发出打开请求，不参与面板绘制）。
 //
-// 本 MOD 负责注册官方菜单项（热重载已修改的 MOD），其它 MOD 通过游戏侧
+// 本 MOD 负责注册自己的原版选项入口与官方菜单项（热重载已修改的 MOD），其它 MOD 通过游戏侧
 // Lawn.Modding.ModMenuRegistry.RegisterItem 注册自己的菜单项。
 // ============================================================================
 using System;
@@ -32,13 +33,13 @@ namespace modMenu
 			ModMenuRegistry.OpenHandler = OnOpenMenu;
 			ModMenuRegistry.OpenDetailHandler = OnOpenDetail;
 			ModEvents.KeyPressed += OnKeyPressed;
+			ModOptionsMenuApi.RegisterButton("modmenu.open", "MOD 菜单", OnOptionsModMenuButton, ModOptionsButtonScope.All, 100);
 			ModMenuRegistry.RegisterItem("modmenu.reload_changed", "热重载所有 MOD", delegate
 			{
 				int ok = ModHotReloader.ReloadAllLoadedMods();
 				Console.WriteLine("[modMenu] 热重载完成：" + ok + "/" + ModLoader.LoadedMods.Count + " 成功");
 			});
-			ModMenuRegistry.RegisterItem("resourcepacks.open", "资源包管理 / 冲突查看 / 热切换", Lawn.ResourcePacks.ResourcePackManagerUI.Open);
-			Console.WriteLine("[modMenu] 已加载：请从原版选项菜单中的「MOD 菜单」按钮打开面板");
+			Console.WriteLine("[modMenu] 已加载：已注册原版选项菜单「MOD 菜单」按钮，点击即可打开面板");
 		}
 
 		public static void OnModUnloading(ModInfo theInfo)
@@ -48,7 +49,16 @@ namespace modMenu
 			if (object.Equals(ModMenuRegistry.CloseHandler, (Action)OnCloseMenu)) ModMenuRegistry.CloseHandler = null;
 			if (object.Equals(ModMenuRegistry.OpenDetailHandler, (Action<string>)OnOpenDetail)) ModMenuRegistry.OpenDetailHandler = null;
 			ModEvents.KeyPressed -= OnKeyPressed;
+			ModOptionsMenuApi.UnregisterButton("modmenu.open");
 			sSubscribed = false;
+		}
+
+		private static void OnOptionsModMenuButton()
+		{
+			LawnApp app = GetApp();
+			if (app == null) return;
+			app.KillNewOptionsDialog();
+			app.DoModMenu();
 		}
 
 		private static void OnKeyPressed(object theSender, ModKeyEventArgs theArgs)
