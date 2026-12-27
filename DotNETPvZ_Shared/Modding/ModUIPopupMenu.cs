@@ -131,9 +131,20 @@ namespace Lawn.Modding
 				if (item.Kind == ModPopupMenuItemKind.Checkbox)
 				{
 					ModUIRect box = new ModUIRect(ir.X + 6, ir.Y + (ir.Height - 15) / 2, 15, 15);
-					ModUIPaint.RoundedRect(box, 3, item.Checked ? new SexyColor(118, 82, 190, 250) : new SexyColor(44, 32, 32, 230));
-					ModUIPaint.ControlFrame(box, 3, ModUIFramework.CurrentTheme, item.Checked, 1);
-					if (item.Checked) PopupText("✓", box.X + box.Width / 2, box.Y - 2, new SexyColor(255, 236, 160), DrawStringJustification.DS_ALIGN_CENTER, spec.FontId);
+					// 深色面板内的勾选项使用低亮度暗紫填充 + 细暖铜描边 + 手绘小勾，不再走亮灰高亮的 ControlFrame（避免刺眼的泛白光圈）。
+					if (item.Checked)
+					{
+						ModUIPaint.RoundedRect(box, 3, new SexyColor(88, 66, 122, 250));
+						ModUIPaint.RoundedOutline(box, 3, new SexyColor(184, 148, 98, 235), 1);
+						SexyColor tick = new SexyColor(248, 226, 168, 255);
+						ModDrawApi.DrawLine(box.X + 3, box.Y + 8, box.X + 6, box.Y + 11, 2, tick);
+						ModDrawApi.DrawLine(box.X + 6, box.Y + 11, box.X + 12, box.Y + 4, 2, tick);
+					}
+					else
+					{
+						ModUIPaint.RoundedRect(box, 3, new SexyColor(44, 32, 32, 235));
+						ModUIPaint.RoundedOutline(box, 3, new SexyColor(126, 102, 84, 220), 1);
+					}
 					tx = ir.X + 30;
 				}
 				else if (item.Kind == ModPopupMenuItemKind.Radio)
