@@ -11,9 +11,15 @@ namespace EliteWaves
 		public int Spent;
 		public int Remaining;
 		public bool Overdraw;
+		public bool Unlimited;
 		public bool SafetyAborted;
 		public int DiscardedCount;
 		public int DiscardedPoints;
+
+		public bool CanAfford(EliteWavesPoolEntry entry, int remaining)
+		{
+			return Unlimited || entry.ElitePoints <= remaining;
+		}
 	}
 
 	/// <summary>
@@ -38,6 +44,7 @@ namespace EliteWaves
 		{
 			EliteWavesWavePlan result = new EliteWavesWavePlan();
 			result.PoolPointsBudget = Math.Max(0, theBudget);
+			result.Unlimited = theUnlimited;
 			result.Remaining = result.PoolPointsBudget;
 			if (thePool == null || thePool.Count == 0 || thePlan == null || thePlan.Length == 0) return result;
 			Dictionary<int, int> countByBase = new Dictionary<int, int>();
@@ -127,7 +134,7 @@ namespace EliteWaves
 			theResult.Selected.Add(theEntry);
 		}
 
-		/// <summary>该行精英点数是否为本波五行最低（允许并列）。</summary>
+		/// <summary>该行精英点数是否为所有可用行中最低（允许并列）。</summary>
 		public static bool IsLowestRow(int[] theRowPoints, int theRow)
 		{
 			if (theRowPoints == null || theRow < 0 || theRow >= theRowPoints.Length) return false;
@@ -148,27 +155,43 @@ namespace EliteWaves
 		/// <summary>可选 theEligible 过滤：按实际生成行选择队首可用的精英，不适配当前行的候选保留在队列中等待合适行。</summary>
 		public static bool TryTakeForRow(Dictionary<int, Queue<EliteWavesPoolEntry>> thePending, int theZombieType, int theRow, int[] theRowPoints, out EliteWavesPoolEntry theEntry, Func<EliteWavesPoolEntry, bool> theEligible)
 		{
+			return TryTakeForRow(thePending, theZombieType, theRow, theRowPoints, out theEntry, theEligible, null);
+		}
+
+		public static bool TryTakeForRow(Dictionary<int, Queue<EliteWavesPoolEntry>> thePending, int theZombieType, int theRow, int[] theRowPoints, out EliteWavesPoolEntry theEntry, Func<EliteWavesPoolEntry, bool> theEligible, Func<EliteWavesPoolEntry, int, bool> canSpawn)
+		{
 			theEntry = null;
 			if (thePending == null || theRowPoints == null || theRow < 0 || theRow >= theRowPoints.Length) return false;
 			Queue<EliteWavesPoolEntry> q;
 			if (!thePending.TryGetValue(theZombieType, out q) || q == null || q.Count == 0) return false;
-			if (!IsLowestRow(theRowPoints, theRow)) return false;
-			if (theEligible == null)
+			if (canSpawn == null && !IsLowestRow(theRowPoints, theRow)) return false;
+			if (theEligible == null && canSpawn == null)
 			{
 				theEntry = q.Dequeue();
 			}
 			else
 			{
-				EliteWavesPoolEntry[] queueItems = q.ToArray();
-				for (int i = 0; i < queueItems.Length; i++)
+				// 每个槽位独立，即使同一个原型对象多次入队，也只移除一个合格槽位。
+				int count = q.Count;
+				for (int i = 0; i < count; i++)
 				{
-					bool ok;
-					try { ok = theEligible(queueItems[i]); } catch { ok = false; }
-					if (ok) { theEntry = queueItems[i]; break; }
+					EliteWavesPoolEntry candidate = q.Dequeue();
+					bool take = false;
+					if (theEntry == null && candidate != null)
+					{
+						try
+						{
+							take = (theEligible == null || theEligible(candidate)) && (canSpawn == null || canSpawn(candidate, theRow));
+							if (take && canSpawn != null)
+								for (int r = 0; r < theRowPoints.Length; r++)
+									if (theRowPoints[r] < theRowPoints[theRow] && canSpawn(candidate, r)) { take = false; break; }
+						}
+						catch { take = false; }
+					}
+					if (take) theEntry = candidate;
+					else q.Enqueue(candidate);
 				}
 				if (theEntry == null) return false;
-				q.Clear();
-				for (int i = 0; i < queueItems.Length; i++) if (!object.ReferenceEquals(queueItems[i], theEntry)) q.Enqueue(queueItems[i]);
 			}
 			if (q.Count == 0) thePending.Remove(theZombieType);
 			return true;

@@ -162,33 +162,23 @@ namespace Sexy
 		
 		public bool EraseFile(string theFileName)
 		{
-			bool result;
 			try
 			{
-				IsolatedStorageFile userStoreForApplication = IsolatedStorageFile.GetUserStoreForApplication();
-				if (userStoreForApplication.FileExists(theFileName))
-				{
-					userStoreForApplication.DeleteFile(theFileName);
-					if (userStoreForApplication.FileExists(theFileName))
-					{
-						result = false;
-					}
-					else
-					{
-						result = true;
-					}
-				}
-				else
-				{
-					result = true;
-				}
+				using (var store = IsolatedStorageFile.GetUserStoreForApplication())
+					new SaveFileStore(store).Delete(theFileName);
+				return true;
 			}
-			catch (Exception ex)
+			catch (Exception) { return false; }
+		}
+
+		internal bool ArchiveSaveFile(string path)
+		{
+			try
 			{
-				string message = ex.Message;
-				result = false;
+				using (var store = IsolatedStorageFile.GetUserStoreForApplication())
+					return new SaveFileStore(store).Archive(path);
 			}
-			return result;
+			catch (Exception) { return false; }
 		}
 
 		
@@ -284,8 +274,8 @@ namespace Sexy
 		
 		public bool FileExists(string filename)
 		{
-			IsolatedStorageFile userStoreForApplication = IsolatedStorageFile.GetUserStoreForApplication();
-			return userStoreForApplication.FileExists(filename);
+			using (var store = IsolatedStorageFile.GetUserStoreForApplication())
+				return new SaveFileStore(store).Exists(filename);
 		}
 
 		
@@ -612,15 +602,11 @@ namespace Sexy
 				using (IsolatedStorageFile userStoreForApplication = IsolatedStorageFile.GetUserStoreForApplication())
 				{
 					string directoryName = Path.GetDirectoryName(theFileName);
-					if (!userStoreForApplication.DirectoryExists(directoryName))
+					if (!string.IsNullOrEmpty(directoryName) && !userStoreForApplication.DirectoryExists(directoryName))
 					{
 						userStoreForApplication.CreateDirectory(directoryName);
 					}
-					using (IsolatedStorageFileStream isolatedStorageFileStream = new IsolatedStorageFileStream(theFileName, FileMode.OpenOrCreate, userStoreForApplication))
-					{
-						isolatedStorageFileStream.Write(theBuffer.Data, 0, theBuffer.Data.Length);
-						isolatedStorageFileStream.Close();
-					}
+					new SaveFileStore(userStoreForApplication).Write(theFileName, theBuffer);
 				}
 			}
 			catch (Exception ex)
@@ -638,25 +624,10 @@ namespace Sexy
 			{
 				using (IsolatedStorageFile userStoreForApplication = IsolatedStorageFile.GetUserStoreForApplication())
 				{
-					if (!userStoreForApplication.FileExists(theFileName))
-					{
-						return false;
-					}
-					using (IsolatedStorageFileStream isolatedStorageFileStream = userStoreForApplication.OpenFile(theFileName, FileMode.OpenOrCreate))
-					{
-						byte[] array = new byte[isolatedStorageFileStream.Length];
-						isolatedStorageFileStream.Read(array, 0, (int)isolatedStorageFileStream.Length);
-						theBuffer.Data = array;
-						isolatedStorageFileStream.Close();
-					}
+					return new SaveFileStore(userStoreForApplication).Read(theFileName, theBuffer);
 				}
 			}
-			catch (Exception ex)
-			{
-				string message = ex.Message;
-				return false;
-			}
-			return true;
+			catch (Exception) { return false; }
 		}
 
 		

@@ -13,18 +13,21 @@ namespace Lawn
 			try
 			{
 				Sexy.Buffer b = new Sexy.Buffer();
-				GlobalStaticVars.gSexyAppBase.ReadBufferFromFile(theFilePath, ref b, false);
-				mBoard.LoadFromFile(b);
+				if (!GlobalStaticVars.gSexyAppBase.ReadBufferFromFile(theFilePath, ref b, false))
+				{
+					Lawn.Modding.ModSavePersistence.Log("读档失败，未能读取文件: " + theFilePath);
+					return false;
+				}
+				return mBoard.LoadFromFile(b);
 			}
 			catch (Exception ex)
 			{
 				string message = ex.Message;
 				// 存档读取失败必须留下可见日志：此前异常只被吞掉并返回 false，玩家看到的是存档直接丢失。
 				Lawn.Modding.ModSavePersistence.Log("读档失败(" + theFilePath + "): " + ex);
-				EffectSystem.gEffectSystem.EffectSystemFreeAll();
+				EffectSystem.gEffectSystem?.EffectSystemFreeAll();
 				return false;
 			}
-			return true;
 		}
 
 		

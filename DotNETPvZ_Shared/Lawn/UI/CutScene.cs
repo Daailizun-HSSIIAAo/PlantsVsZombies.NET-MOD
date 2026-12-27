@@ -909,7 +909,7 @@ namespace Lawn
 				flag = true;
 			}
 			Zombie zombie = this.mBoard.AddZombieInRow(theZombieType, 0, GameConstants.ZOMBIE_WAVE_CUTSCENE);
-			Debug.ASSERT(zombie != null);
+			if (zombie == null) return;
 			zombie.mPosX = (float)(830 + 56 * theGridX + 110);
 			zombie.mPosY = (float)(70 + 90 * theGridY);
 			if (theGridX % 2 == 1)
@@ -1794,6 +1794,7 @@ namespace Lawn
 		public void AddUpsellZombie(ZombieType theZombieType, int thePixelX, int theGridY)
 		{
 			Zombie zombie = this.mBoard.AddZombieInRow(theZombieType, theGridY, 0);
+			if (zombie == null) return;
 			zombie.mPosX = (float)thePixelX;
 			zombie.mPosY = zombie.GetPosYBasedOnRow(theGridY);
 			zombie.SetRow(theGridY);

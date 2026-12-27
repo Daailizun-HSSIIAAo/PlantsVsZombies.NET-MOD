@@ -78,6 +78,11 @@ namespace Lawn.Modding
 				ModContentRegistry.TickZombie(customZ);
 				int zd = 20; uint zf = 0; bool cancelled = ModContentRegistry.DispatchZombieTakeDamage(customZ, ref zd, ref zf);
 				expect(cancelled && zombieCancelled && zombieSpawn == 1, "zombie inline Spawn callback runs and TakeDamage callback can cancel damage");
+				int bodyBefore = customZ.mBodyHealth;
+				expect(ModZombieDamageApi.Damage(customZ, 15) == 0 && customZ.mBodyHealth == bodyBefore, "archetype cancellation is reflected by the public damage API");
+				zdef.TakeDamageCallback = delegate(ModZombieContext ctx, ref int damage, ref uint flags) { damage = 3; return false; };
+				customZ.mHasHead = true;
+				expect(ModZombieDamageApi.Damage(customZ, 15) == 3 && customZ.mBodyHealth == bodyBefore - 3, "archetype rewritten damage is returned before armor");
 				expect(ModEmptyType.IsEmpty(-1) && !ModEmptyType.IsEmpty(0) && ModEmptyType.Value == -1, "ModEmptyType sentinel is explicit -1 and does not change default 0 baselines");
 			}
 			catch (Exception ex) { failed++; fail = ex.GetType().Name + ": " + ex.Message + " @ " + ex.StackTrace; }

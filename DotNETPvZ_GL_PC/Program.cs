@@ -2,12 +2,12 @@ using System;
 using Sexy;
 using System.IO;
 using System.IO.Compression;
-using System.Text;
-//using System.Windows.Forms;
+using System.Runtime.CompilerServices;
+using Microsoft.Xna.Framework.Audio;
 
 namespace DotNETPvZ
 {
-    public static class Program
+    public static partial class Program
     {
         [STAThread]
         static void Main(string[] args)
@@ -22,14 +22,29 @@ namespace DotNETPvZ
                 // MOD 系统自检模式：只加载并应用补丁、输出报告，不启动游戏窗口
                 if (Array.Exists(args, a => a == "--mod-verify"))
                 {
-                    RunModVerification(baseDir);
+                    Environment.ExitCode = 2;
+                    try
+                    {
+                        RunModVerification(baseDir);
+                    }
+                    finally
+                    {
+                        // Audio tests can open OpenAL even though no Game owns the device.
+                        try { ShutdownVerificationAudio(null); }
+                        catch
+                        {
+                            Environment.ExitCode = 2;
+                            throw;
+                        }
+                    }
                     return;
                 }
 
-                var game = new Main();
+                using var game = new Main();
 #if !DEBUG
                 //MessageBox.Show(AppDomain.CurrentDomain.BaseDirectory, "Info", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                ZipFile.ExtractToDirectory(PackFileName, AppDomain.CurrentDomain.BaseDirectory, true);
+                string archive = Path.Combine(baseDir, PackFileName);
+                ZipFile.ExtractToDirectory(File.Exists(archive) ? archive : PackFileName, baseDir, true);
 #endif
                 // 加载 MOD（单个 MOD 失败不会阻塞游戏启动，明细见执行目录 mods_log.txt）
                 Lawn.Modding.ModLoader.LoadMods(baseDir, null);
@@ -61,177 +76,11 @@ namespace DotNETPvZ
 #endif
         }
 
-        /// <summary>
-        /// --mod-verify：加载全部 MOD 并应用 Harmony 补丁，输出报告后退出（不启动游戏窗口）。
-        /// 退出码：0 = 全部成功；2 = 有 MOD 加载失败。
-        /// </summary>
-        static void RunModVerification(string baseDir)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("=== PvZ.NET MOD 系统 P0 自检 ===");
-            sb.AppendLine("时间: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-            sb.AppendLine("游戏目录: " + baseDir);
-            bool displaySelfTest = Sexy.DisplaySelfTest.Run(sb);
-            Lawn.Modding.ModLoadResult result = Lawn.Modding.ModLoader.LoadMods(baseDir, null);
-            sb.AppendLine(string.Format("MOD 加载: 成功 {0} 个, 失败 {1} 个", result.LoadedCount, result.FailedCount));
-            int patchCount = 0;
-            foreach (string entry in result.AppliedPatches)
-            {
-                if (entry != null && entry.IndexOf("运行时确认", StringComparison.Ordinal) < 0)
-                {
-                    patchCount++;
-                }
-            }
-            sb.AppendLine("已应用补丁 (" + patchCount + " 个):");
-            foreach (string patch in result.AppliedPatches)
-            {
-                sb.AppendLine("  [PATCH] " + patch);
-            }
-            foreach (string error in result.Errors)
-            {
-                sb.AppendLine("  [ERROR] " + error);
-            }
-            bool selfTest = RunHarmonySelfTest();
-            sb.AppendLine("Harmony 运行时自检: " + (selfTest ? "通过（补丁钩子实际执行）" : "失败！" + (sSelfTestError ?? string.Empty)));
-            bool dynamicHooksSelfTest = RunDynamicHooksSelfTest(sb);
-            bool hostEventSelfTest = Lawn.Modding.ModHostEventSelfTest.Run(sb);
-            sb.AppendLine(result.Success && selfTest && dynamicHooksSelfTest && hostEventSelfTest && displaySelfTest ? "结果: PASS" : "结果: FAIL");
-            try
-            {
-                File.WriteAllText(Path.Combine(baseDir, "mod_verify_report.txt"), sb.ToString());
-            }
-            catch { }
-            try { Console.Out.Write(sb.ToString()); } catch { }
-            Environment.ExitCode = (result.Success && selfTest && dynamicHooksSelfTest && hostEventSelfTest && displaySelfTest) ? 0 : 2;
-        }
+        // MonoGame DesktopGL 3.8.0 exposes no public headless shutdown. Use the same
+        // internal hook as Game.Dispose. It is a no-op if no controller was created.
+        [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "PlatformShutdown")]
+        private static extern void ShutdownVerificationAudio(SoundEffect declaringType);
 
-        /// <summary>自动全量 Hook 运行时桥自检（仅当 LAWN 已由 tools\ModHooksGen 注入时执行）。</summary>
-        static bool RunDynamicHooksSelfTest(StringBuilder sb)
-        {
-            bool injected = false;
-            try
-            {
-                foreach (object attr in typeof(Lawn.Modding.ModDynamicHooks).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false))
-                {
-                    System.Reflection.AssemblyMetadataAttribute meta = attr as System.Reflection.AssemblyMetadataAttribute;
-                    if (meta != null && meta.Key == "PvZHooksGen")
-                    {
-                        injected = true;
-                        break;
-                    }
-                }
-            }
-            catch
-            {
-            }
-            if (!injected)
-            {
-                sb.AppendLine("自动全量 Hook(动态桥) 自检: 跳过（当前 LAWN.dll 未运行 ModHooksGen；Android 管线会自动注入）");
-                return true;
-            }
-            const string key = "Sexy.Common::_wtof(System.String)";
-            bool pass = true;
-            IDisposable sub = null;
-            try
-            {
-                sub = Lawn.Modding.ModDynamicHooks.AddPrefix(key, delegate(Lawn.Modding.ModDynamicHookArgs a)
-                {
-                    a.Canceled = true;
-                });
-                double canceled = CallWtofPatched();
-                sub.Dispose();
-                sub = null;
-                sub = Lawn.Modding.ModDynamicHooks.AddPostfix(key, delegate(Lawn.Modding.ModDynamicHookArgs a)
-                {
-                    a.Result = 42.5;
-                });
-                double replaced = CallWtofPatched();
-                sub.Dispose();
-                sub = null;
-                double original = CallWtofPatched();
-                sDynamicDetail = canceled + "/" + replaced + "/" + original;
-                pass = canceled == 0.0 && replaced == 42.5 && original == 1.0
-                    && Lawn.Modding.ModDynamicHooks.GetHandlerCount(key, true) == 0
-                    && Lawn.Modding.ModDynamicHooks.GetHandlerCount(key, false) == 0;
-            }
-            catch (Exception ex)
-            {
-                pass = false;
-                sb.AppendLine("  dynamic hook selftest exception: " + ex.Message);
-            }
-            finally
-            {
-                if (sub != null) sub.Dispose();
-            }
-            sb.AppendLine("自动全量 Hook(动态桥) 自检: " + (pass ? "通过（注入 IL 实际执行：Prefix 取消返回 default、Postfix 改写返回值、Dispose 后恢复）" : "失败！") + (pass ? "" : " [detail canceled/replaced/original=" + sDynamicDetail + ", hasAny=" + Lawn.Modding.ModDynamicHooks.HasAny + "]"));
-            return pass;
-        }
-
-        static string sDynamicDetail = "";
-
-        /// <summary>
-        /// Harmony 运行时自检：对本程序集内无害静态方法注入 prefix，调用后确认钩子实际触发，
-        /// 证明"加载 → 补丁 → 执行"链路在当前运行时可用。
-        /// </summary>
-        static string sSelfTestError;
-
-        static bool RunHarmonySelfTest()
-        {
-            sSelfTestError = null;
-            try
-            {
-                HarmonyLib.Harmony harmony = new HarmonyLib.Harmony("pvzmod.selftest");
-                System.Reflection.MethodInfo target = typeof(Sexy.Common).GetMethod("_wtof", new[] { typeof(string) });
-                harmony.CreateClassProcessor(typeof(PvzSelfTestPatch)).Patch();
-
-                bool registered = false;
-                var info = HarmonyLib.Harmony.GetPatchInfo(target);
-                if (info != null && info.Owners != null)
-                {
-                    foreach (string owner in info.Owners)
-                    {
-                        if (owner != null && owner.IndexOf("selftest", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            registered = true;
-                            break;
-                        }
-                    }
-                }
-
-                PvzSelfTestPatch.Fired = false;
-                double valueDirect = CallWtofPatched();
-                object valueReflect = target.Invoke(null, new object[] { "1" });
-                bool fired = PvzSelfTestPatch.Fired;
-                try { harmony.UnpatchAll("pvzmod.selftest"); }
-                catch (Exception ex) { sSelfTestError = "UnpatchAll 异常: " + ex.Message; }
-                if (!registered)
-                {
-                    sSelfTestError = "补丁未注册（CreateClassProcessor 未生效）";
-                }
-                else if (!fired)
-                {
-                    sSelfTestError = "补丁已注册但 prefix 未触发";
-                }
-                return fired
-                    && Math.Abs(valueDirect - 1.0) < 1e-9
-                    && Math.Abs(Convert.ToDouble(valueReflect) - 1.0) < 1e-9;
-            }
-            catch (Exception ex)
-            {
-                sSelfTestError = ex.ToString();
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// 以 NoInlining 方式调用被测方法：本方法在打补丁之后才被 JIT 编译，
-        /// 避免"调用方在补丁前已编译并内联旧方法体"导致钩子被绕过。
-        /// </summary>
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        static double CallWtofPatched()
-        {
-            return Sexy.Common._wtof("1");
-        }
         static void WriteErrLog(Exception err)
         {
             try

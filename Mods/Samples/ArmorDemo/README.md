@@ -11,7 +11,7 @@
 | 文件 | 作用 |
 | --- | --- |
 | `mod.json` | MOD 元数据：`id = armor_demo`、`assembly = ArmorDemoMod.dll`、`order = 50`，无 `dependencies`。 |
-| `ArmorDemoMod.csproj` | `netcoreapp3.1` 类库，仅引用 `DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj`（`Private=false`），`AssemblyName = ArmorDemoMod`。 |
+| `ArmorDemoMod.csproj` | `net10.0` 类库，仅引用 `DotNETPvZ_GL_PC\DotNETPvZ_GL_PC.csproj`（`Private=false`），`AssemblyName = ArmorDemoMod`。 |
 | `ArmorDemoMod.cs` | 入口 `OnModLoaded(ModInfo)` / `OnModUnloading(ModInfo)`：注册防具、僵尸原型、订阅事件、登记菜单、所有菜单动作与日志。 |
 | `DemoArmorBehaviour.cs` | `ModArmorBehaviour` 子类：`OnEquip` / `OnStateChange` / `OnBreak` 只读 `ModArmorContext` 并写日志。 |
 | `README.md` | 本文件。 |
@@ -25,8 +25,8 @@
 ```powershell
 # 仓库根目录；示例 MOD 只有加 -IncludeSamples 才会构建并部署（会同时构建其它样本）
 pwsh -NoProfile -File tools\build_mod_samples.ps1 -IncludeSamples
-# 部署到：DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\Mods\armor_demo\（以及 GL_PC，若其 bin 存在）
-# 自检：DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\LAWN.exe --mod-verify
+# 部署到：DotNETPvZ_DX_PC\bin\Release\net10.0-windows\Mods\armor_demo\（以及 GL_PC，若其 bin 存在）
+# 自检：DotNETPvZ_DX_PC\bin\Release\net10.0-windows\LAWN.exe --mod-verify
 ```
 
 也可以只构建本示例：`dotnet build Mods\Samples\ArmorDemo\ArmorDemoMod.csproj -c Release`，再把 `bin\Release\ArmorDemoMod.dll` 与 `mod.json` 放到运行目录的 `Mods\armor_demo\`。
@@ -179,7 +179,7 @@ pwsh -NoProfile -File tools\build_mod_samples.ps1 -IncludeSamples
 
 ## 限制与排查
 
-- **加载失败**先看 `mods_log.txt` 的 `[ModLoader]` / `[armor_demo]` / `[Armor]` 行：`mod.json` 的 `id` 与目录名建议一致（`armor_demo`）；`assembly` 必须是 `ArmorDemoMod.dll`（csproj 的 `AssemblyName`）；csproj 的 `ProjectReference` 是相对路径 `..\..\..\DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj`，移动目录后需同步调整。
+- **加载失败**先看 `mods_log.txt` 的 `[ModLoader]` / `[armor_demo]` / `[Armor]` 行：`mod.json` 的 `id` 与目录名建议一致（`armor_demo`）；`assembly` 必须是 `ArmorDemoMod.dll`（csproj 的 `AssemblyName`）；csproj 的 `ProjectReference` 是相对路径 `..\..\..\DotNETPvZ_GL_PC\DotNETPvZ_GL_PC.csproj`，移动目录后需同步调整。
 - **菜单里没有「防具 API 示例」**：确认 `-IncludeSamples` 已把 `ArmorDemoMod.dll` + `mod.json` 部署到运行目录 `Mods\armor_demo\`，且 `modMenu` 正常加载；`armor_demo_log.txt` 里若有 `已加载：...` 行说明 MOD 本身已运行。
 - **点菜单提示「跳过：当前不在关卡中」**：`LevelStarted / LevelLoaded` 尚未触发或关卡已结束；进入一个关卡后再开 F9。
 - **日志数值和上表不同**：最常见是该行植物/其它 MOD 也在打僵尸（见步骤 B 的干扰因素），或场上有多只带示例防具的僵尸；以 `ArmorAbsorbed` 行的 `吸收 / 溢出 / HP before -> after` 为准逐步核对。

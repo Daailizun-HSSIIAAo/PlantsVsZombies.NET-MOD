@@ -58,6 +58,9 @@ namespace Sexy
 		{
 			Main.SetupTileSchedule();
 			Main.graphics = Graphics.GetNew(this);
+			// Keep the existing immediate-present policy across ApplyChanges and
+			// window resizes. Game.Tick still paces updates and draws at 60 Hz.
+			GraphicsState.mGraphicsDeviceManager.SynchronizeWithVerticalRetrace = false;
 			//Main.SetLowMem();
 			Main.graphics.IsFullScreen = false;
 			//Guide.SimulateTrialMode = false;

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>PrepatchProbe</AssemblyName>
     <RootNamespace>PrepatchProbe</RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
@@ -12,7 +12,7 @@
          Android 上 Harmony 运行时补丁不可用（无 Reflection.Emit），补丁型 MOD 由
          构建期 tools\ModPrepatch 预补丁；本 MOD 是该链路的探针。
          Private=false：LAWN.dll 由游戏侧提供，不得混入 MOD 目录。 -->
-    <ProjectReference Include="..\..\..\DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj">
+    <ProjectReference Include="..\..\..\DotNETPvZ_GL_PC\DotNETPvZ_GL_PC.csproj">
       <Private>false</Private>
       <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
     </ProjectReference>

@@ -126,7 +126,7 @@
 ### 环境要求
 
 - Windows 10/11
-- .NET SDK 10（Android 工程目标 `net10.0-android`，另需 `dotnet workload install android`；构建工具 `ModPrepatch` / `ModHooksGen` 目标 `net9.0`）
+- .NET SDK 10（Android 工程目标 `net10.0-android`，另需 `dotnet workload install android`；构建工具 `ModPrepatch` / `ModHooksGen` 目标 `net10.0`）
 - Android SDK
 - PowerShell 7（`pwsh`）
 - Android 工程需要先准备 `DotNETPvZ_Android/Assets/`：从仓库根目录复制/解压 `Assets.zip` 的资产内容到该目录
@@ -141,7 +141,18 @@ dotnet build DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj -c Release
 dotnet build DotNETPvZ_GL_PC\DotNETPvZ_GL_PC.csproj -c Release
 ```
 
-产物位于对应工程的 `bin\Release\netcoreapp3.1\`。DX / GL 构建完成后会自动运行 `tools\ModHooksGen`，原地注入 `bin` 与 `obj` 的 `LAWN.dll`（带 `PvZHooksGen` 元数据标记，已注入的增量构建会跳过），并写入完整 Hook 目录 `artifacts\mod_hooks_catalog.json`；`--mod-verify` 会实际执行注入后的动态桥自检。确保运行目录有 `Assets.zip`，并按需将构建出的 `Mods\` 放到该目录。
+DX 产物位于 `bin\Release\net10.0-windows\`，GL 产物位于 `bin\Release\net10.0\`。DX / GL 构建完成后会自动运行 `tools\ModHooksGen`，原地注入 `bin` 与 `obj` 的 `LAWN.dll`（带 `PvZHooksGen` 元数据标记，已注入的增量构建会跳过），并写入完整 Hook 目录 `artifacts\mod_hooks_catalog.json`；`--mod-verify` 会实际执行注入后的动态桥自检。确保运行目录有 `Assets.zip`，并按需将构建出的 `Mods\` 放到该目录。
+
+### 升级后首次启动
+
+DX 需要 .NET 10 Desktop Runtime，GL 的目标框架是 .NET 10。升级时保留旧目录和原有 MOD 配置。新旧程序的完整路径发生变化时，Windows 隔离存储可能分成两个目录。请在第一次启动新版本前关闭游戏，用 PowerShell 7.6 或更高版本预览迁移。下面以 DX 为例。
+
+~~~powershell
+$bin = Join-Path $PWD 'DotNETPvZ_DX_PC\bin\Release'
+.\tools\Migrate-PvzUserData.ps1 -OldLawnDll "$bin\netcoreapp3.1\LAWN.dll" -NewLawnDll "$bin\net10.0-windows\LAWN.dll" -WhatIf
+~~~
+
+核对预览中的来源和目标后去掉 `-WhatIf`。GL 使用 `DotNETPvZ_GL_PC` 和 `net10.0`。工具只将指定的 `docs\userdata` 复制到空目标，校验副本后整体迁入。遇到已有进度会停止，旧数据保留在原位置。可用 `Get-Help .\tools\Migrate-PvzUserData.ps1 -Full` 查看显式目录模式。魔法版的独立档案仍存放在用户文档目录的 userdata 下，具体迁移方式见对应魔法版说明。
 
 ### 构建示例与官方 MOD
 
@@ -159,7 +170,24 @@ MOD 自检：
 # 查看 mod_verify_report.txt、mods_log.txt、Mods\p0_selftest\p0_selftest_log.txt
 ```
 
+### 验证与压力测试
+
+两端共用 `--mod-verify` 入口，验证时建议使用复制出来的运行目录。配套魔法版可运行 `..\PlantsVsZombies.NET-MagicEdition\install.ps1 -GameRoot $PWD` 部署。依赖它的第三方 MOD 应在 `mod.json` 的 `dependencies` 声明 `magic_edition`，通过 `exportedLibraries` 共享提供方实际引用的 MagicLib，避免创建两份法术注册表。
+
+以下命令从本仓库根目录运行。渲染探针需要可用的图形驱动，只创建离屏设备。
+
+~~~powershell
+$game = (Resolve-Path .\DotNETPvZ_DX_PC\bin\Release\net10.0-windows).Path
+pwsh -NoProfile -File .\tools\tests\RenderPool.Tests.ps1 -GameDir $game
+$probe = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+dotnet build .\tools\tests\RenderProbe -c Release "-p:GameDir=$game" -o $probe
+dotnet "$probe\RenderProbe.dll"
+pwsh -NoProfile -File .\tools\tests\Bundle.Tests.ps1
+~~~
+
 ### Android 完整构建（含 MOD 预补丁）
+
+默认从同级 `PlantsVsZombies.NET-MagicEdition` 构建魔法版，可用 `-MagicRoot` 指定源码目录。`-StageOnly -IncludeSamples` 只生成暂存目录，不会替换 APK 资产、连接 ADB 或安装到设备。将输出的 Stage 路径传给 `tools\tests\Bundle.Tests.ps1 -Stage <目录> -IncludeSamples` 可以验证打包和补丁清单。
 
 ```powershell
 # 实体手机：替换为 adb devices -l 显示的序列号

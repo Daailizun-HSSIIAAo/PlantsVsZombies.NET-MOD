@@ -218,7 +218,8 @@ namespace ModHooksGen
 			if (type.HasGenericParameters) return "genericType";
 			if (type.Name.StartsWith("<") || type.Name.Contains("<")) return "generatedType";
 			if (IsCompilerGenerated(type)) return "compilerGenerated";
-			if (!method.HasBody) return "noBody";
+			// UnsafeAccessor stubs are implemented by the runtime and can report HasBody with no IL.
+			if (!method.HasBody || method.RVA == 0 || method.Body.Instructions.Count == 0) return "noBody";
 			if (method.IsConstructor) return "constructor";
 			if (method.IsAbstract) return "abstract";
 			if (method.IsPInvokeImpl || method.IsInternalCall || method.IsRuntime) return "native";

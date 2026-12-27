@@ -127,7 +127,9 @@ namespace Lawn.Modding
 				ModWorldDrawRegistration reg;
 				if (!sDefs.TryGetValue(ns, out reg) || reg == null) return false;
 				reg.IsActive = false;
+				reg.Draw = null;
 				sDefs.Remove(ns);
+				sSnapshot = null;
 				sDirty = true;
 				return true;
 			}
@@ -174,11 +176,11 @@ namespace Lawn.Modding
 				for (int i = 0; i < keys.Count; i++)
 				{
 					ModWorldDrawRegistration reg = sDefs[keys[i]];
-					if (reg != null) reg.IsActive = false;
+					if (reg != null) { reg.IsActive = false; reg.Draw = null; }
 					sDefs.Remove(keys[i]);
 					n++;
 				}
-				if (n > 0) sDirty = true;
+				if (n > 0) { sDirty = true; sSnapshot = null; }
 			}
 			return n;
 		}

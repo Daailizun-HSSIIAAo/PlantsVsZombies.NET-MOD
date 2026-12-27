@@ -128,8 +128,7 @@ namespace Lawn
 				}
 				buffer.WriteString((GlobalStaticVars.gLawnApp.mPlayerInfo != null) ? GlobalStaticVars.gLawnApp.mPlayerInfo.mName : string.Empty);
 				buffer.WriteLong(555);
-				GlobalStaticVars.gSexyAppBase.WriteBufferToFile(saveFile, buffer);
-				success = true;
+				success = GlobalStaticVars.gSexyAppBase.WriteBufferToFile(saveFile, buffer);
 			}
 			catch (Exception ex)
 			{
@@ -160,10 +159,7 @@ namespace Lawn
 		
 		public PlayerInfo AddProfile(string theName)
 		{
-			if (this.mProfileMap.ContainsKey(theName))
-			{
-				return this.mProfileMap[theName];
-			}
+			if (string.IsNullOrEmpty(theName) || this.mProfileMap.ContainsKey(theName)) return null;
 			this.mProfileMap.Add(theName, new PlayerInfo());
 			PlayerInfo playerInfo = this.mProfileMap[theName];
 			playerInfo.mName = theName;
@@ -219,20 +215,20 @@ namespace Lawn
 		
 		public bool RenameProfile(string theOldName, string theNewName)
 		{
+			if (string.IsNullOrEmpty(theOldName) || string.IsNullOrEmpty(theNewName) ||
+				!this.mProfileMap.TryGetValue(theOldName, out PlayerInfo playerInfo)) return false;
 			if (theOldName == theNewName)
 			{
 				return true;
 			}
-			if (this.mProfileMap.ContainsKey(theOldName))
-			{
-				PlayerInfo playerInfo = this.mProfileMap[theOldName];
-				this.mProfileMap.Remove(theOldName);
-				playerInfo.mName = theNewName;
-				this.mProfileMap.Add(theNewName, playerInfo);
-				Lawn.Modding.ModProfileEvents.RaiseProfileRenamed(playerInfo, theOldName, theNewName, this.mProfileMap.Count);
-				return true;
-			}
-			return false;
+			// Keep the same case-sensitive semantics as the player index stored in users.dat.
+			if (this.mProfileMap.ContainsKey(theNewName)) return false;
+			this.mProfileMap.Add(theNewName, playerInfo);
+			this.mProfileMap.Remove(theOldName);
+			playerInfo.mName = theNewName;
+			if (this.activeUser == theOldName) this.activeUser = theNewName;
+			Lawn.Modding.ModProfileEvents.RaiseProfileRenamed(playerInfo, theOldName, theNewName, this.mProfileMap.Count);
+			return true;
 		}
 
 		

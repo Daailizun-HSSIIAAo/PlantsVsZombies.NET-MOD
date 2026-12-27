@@ -38,13 +38,13 @@ $kitRef = @"
 $csproj = @"
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>$asm</AssemblyName>
     <RootNamespace>$ns</RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="$relRoot\DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj">
+    <ProjectReference Include="$relRoot\DotNETPvZ_GL_PC\DotNETPvZ_GL_PC.csproj">
       <Private>false</Private>
       <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
     </ProjectReference>

@@ -124,6 +124,44 @@ namespace EliteWaves
 				bool tookFirst = EliteWavesSystem1.TryTakeForRow(p.Pending, 0, 1, rows, out remaining, null);
 				return tookSecond && picked.ArchetypeId == 2 && !noEligible && noMore == null && tookFirst && remaining.ArchetypeId == 1 && p.Pending.Count == 0;
 			});
+			Test("filtered queue consumes repeated references one slot at a time", delegate
+			{
+				var plan = new EliteWavesWavePlan();
+				var entry = Entry(1, 0, 3);
+				var other = Entry(2, 0, 1);
+				plan.Pending[0] = new Queue<EliteWavesPoolEntry>(new[] { entry, other, entry, entry, other, entry, entry });
+				int[] rows = new int[5];
+				for (int i = 0; i < rows.Length; i++)
+					if (!EliteWavesSystem1.TryTakeForRow(plan.Pending, 0, i, rows, out var picked, e => e == entry)
+						|| picked != entry || plan.Pending[0].Count != 6 - i) return false;
+				return plan.Pending[0].Dequeue() == other && plan.Pending[0].Dequeue() == other;
+			});
+			Test("sixth row and lowest eligible row ignore unusable lanes, old saves resize safely", delegate
+			{
+				var oldRows = new Newtonsoft.Json.Linq.JArray(0, 1, 2, 3, 4);
+				int[] rows = EliteWavesMod.RestoreRowPoints(6, oldRows);
+				if (rows.Length != 6 || rows[4] != 4 || rows[5] != 0 || EliteWavesMod.RestoreRowPoints(3, oldRows)[2] != 2) return false;
+				rows[5] = 2;
+				var plan = new EliteWavesWavePlan();
+				var entry = Entry(1, 0, 1);
+				plan.Pending[0] = new Queue<EliteWavesPoolEntry>(new[] { entry });
+				return !EliteWavesSystem1.TryTakeForRow(plan.Pending, 0, 5, rows, out _, null, (e, r) => r >= 1)
+					&& EliteWavesSystem1.TryTakeForRow(plan.Pending, 0, 5, rows, out var picked, null, (e, r) => r >= 3)
+					&& picked == entry && plan.Pending.Count == 0;
+			});
+			Test("post-spawn handlers and elite conversion share one budget", delegate
+			{
+				var ctx = new EliteWavesPostSpawnContext { SystemKind = 1, RemainingBudget = 5 };
+				int first = -1, second = -1;
+				int spent = EliteWavesPostSpawnHooks.InvokeSnapshot(ctx, new Func<object, int>[] {
+					c => { first = ctx.RemainingBudget; return 4; }, c => { second = ctx.RemainingBudget; return 3; } });
+				if (first != 5 || second != 1 || spent != 5 || ctx.RemainingBudget != 0) return false;
+				var plan = new EliteWavesWavePlan();
+				var entry = Entry(1, 0, 2);
+				if (plan.CanAfford(entry, second) || !plan.CanAfford(entry, 2)) return false;
+				plan.Unlimited = true;
+				return plan.CanAfford(entry, 0);
+			});
 			Test("system2 chance threshold is exactly 1/N", delegate
 			{
 				return EliteWavesSystem2.RollElite(5, Seq(0.0)) && EliteWavesSystem2.RollElite(5, Seq(0.199999))

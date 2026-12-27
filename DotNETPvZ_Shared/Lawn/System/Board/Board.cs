@@ -169,6 +169,7 @@ namespace Lawn
 					}
 				}
 				b.WriteLong(0x309);
+				SavePendingWaves();
 				if (!Lawn.Modding.ModSavePersistence.WriteSection(b, this))
 				{
 					Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, false);
@@ -275,7 +276,8 @@ namespace Lawn
 			this.SetupRenderItems();
 			this.mApp = theApp;
 			this.mApp.mBoard = this;
-			this.mZombies = new List<Zombie>(512);
+			// 两个生成入口均保留最后一格。仅提高默认容量，保留自定义棋盘的容量约束。
+			this.mZombies = new List<Zombie>(1024 + 1);
 			this.mPlants = new List<Plant>(512);
 			this.mProjectiles = new List<Projectile>(512);
 			this.mCoins = new List<Coin>(512);
@@ -526,18 +528,29 @@ namespace Lawn
 		}
 
 		
+		private int mUsedRenderItems;
+
+		private void PrepareRenderItems(int required)
+		{
+			// Only entries touched by the preceding frame can own stale references.
+			for (int i = 0; i < mUsedRenderItems; ++i) aRenderList[i].ClearPayload();
+			if (required > aRenderList.Length)
+			{
+				int old = aRenderList.Length;
+				Array.Resize(ref aRenderList, Math.Max(required, checked(old * 2)));
+				for (int i = old; i < aRenderList.Length; i++) aRenderList[i] = RenderItem.GetNewRenderItem();
+			}
+			// Conservative bound also covers interrupted collection.
+			mUsedRenderItems = required;
+		}
+
 		public void DrawGameObjects(Graphics g)
 		{
-			// aRenderList 每帧在原数组上收集并原地按 z 排序，下一帧复用这些槽位前必须清空旧实体引用；
-			// 否则上一帧排到该槽位的植物/僵尸/预览等旧 mGameObject 会被误当作当前对象的缩放锚点。
-			if (this.aRenderList != null)
-			{
-				for (int i = 0; i < this.aRenderList.Length; i++)
-				{
-					RenderItem stale = this.aRenderList[i];
-					if (stale != null) stale.ClearPayload();
-				}
-			}
+			var effects = mApp.mEffectSystem;
+			PrepareRenderItems(checked(16 + Constants.MOD_MAX_GRIDSIZEY + 3 * mPlants.Count +
+				5 * mZombies.Count + mCoins.Count + mLawnMowers.Count + 2 * mProjectiles.Count +
+				2 * mGridItems.Count + effects.mParticleHolder.mParticleSystems.Count +
+				effects.mReanimationHolder.mReanimations.Count + Lawn.Modding.ModWorldRuntime.MaxRenderItems(this)));
 			int num = 0;
 			bool flag = this.mChallenge.IsStormyNightPitchBlack();
 			if (!flag)
@@ -572,9 +585,9 @@ namespace Lawn
 					}
 				}
 			}
-			Coin theGameObject = null;
-			while (this.IterateCoins(ref theGameObject))
+			foreach (Coin theGameObject in mCoins)
 			{
+				if (theGameObject == null || theGameObject.mDead) continue;
 				GlobalMembersBoard.AddGameObjectRenderItemCoin(this.aRenderList, ref num, RenderObjectType.RENDER_ITEM_COIN, theGameObject);
 			}
 			if (!flag)
@@ -631,9 +644,9 @@ namespace Lawn
 						num++;
 					}
 				}
-				LawnMower lawnMower = null;
-				while (this.IterateLawnMowers(ref lawnMower))
+				foreach (LawnMower lawnMower in mLawnMowers)
 				{
+					if (lawnMower == null || lawnMower.mDead) continue;
 					RenderItem renderItem6 = this.aRenderList[num];
 					renderItem6.mRenderObjectType = RenderObjectType.RENDER_ITEM_MOWER;
 					renderItem6.mZPos = lawnMower.mRenderOrder;
@@ -685,6 +698,7 @@ namespace Lawn
 						renderItem10.mRenderObjectType = RenderObjectType.RENDER_ITEM_GRID_ITEM_OVERLAY;
 						renderItem10.mZPos = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_PARTICLE, 0, (int)gridItem.mPosY - 30);
 						renderItem10.mGridItem = gridItem;
+						renderItem10.id = num;
 						num++;
 					}
 				}
@@ -735,6 +749,7 @@ namespace Lawn
 			GlobalMembersBoard.AddGameObjectRenderItemCursorPreview(this.aRenderList, ref num, RenderObjectType.RENDER_ITEM_CURSOR_PREVIEW, this.mCursorPreview);
 			// MOD 世界层条目：自定义格位物品 / 金币 / 注册世界绘制回调，按各自 WorldZOrder 参与统一 z 排序。
 			Lawn.Modding.ModWorldRuntime.CollectRenderItems(this, this.aRenderList, ref num);
+			mUsedRenderItems = num;
 			if (Board.needToSortRenderList)
 			{
 				Array.Sort<RenderItem>(this.aRenderList, 0, num, null);
@@ -1077,6 +1092,7 @@ namespace Lawn
 		
 		public void SaveGame(string theFilePath)
 		{
+			if (mModSessionLevelId != null) return;
 			if (!GlobalMembersSaveGame.LawnSaveGame(this, theFilePath))
 				Lawn.Modding.ModSavePersistence.Log("关卡存档未成功保存: " + theFilePath);
 		}
@@ -1388,7 +1404,7 @@ namespace Lawn
 			Lawn.Modding.ModMapDefinition appliedMap;
 			if (!Lawn.Modding.ModMapRegistry.TryGetAppliedMap(this, out appliedMap))
 				Lawn.Modding.ModLevelRegistry.ApplyPendingLevel(this);
-			if (this.mApp.IsSurvivalMode() && this.mChallenge.mSurvivalStage > 0)
+			if (mModSessionLevelId == null && this.mApp.IsSurvivalMode() && this.mChallenge.mSurvivalStage > 0)
 			{
 				string savedGameName = LawnCommon.GetSavedGameName(this.mApp.mGameMode, (int)this.mApp.mPlayerInfo.mId);
 				this.mApp.EraseFile(savedGameName);
@@ -1415,7 +1431,13 @@ namespace Lawn
 		
 		public Plant AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, int theEntryFormIndex = -1)
 		{
-			// 固定 Hook 点（方案 A）：Prefix 可改参数/取消，Postfix 在末尾拿结果。
+			var args = PreparePlant(theGridX, theGridY, theSeedType, theImitaterType);
+			return AddPreparedPlant(theGridX, theGridY, theSeedType, theImitaterType, theEntryFormIndex, args);
+		}
+
+		// 对玩家种植先派发一次 Prefix，允许取消而不扣阳光、消耗卡片或移除升级前的植物。
+		private Lawn.Modding.ModAddPlantArgs PreparePlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType)
+		{
 			Lawn.Modding.ModAddPlantArgs hookArgs = null;
 			if (Lawn.Modding.ModHooks.HasAddPlantPrefix)
 			{
@@ -1427,10 +1449,15 @@ namespace Lawn
 				hookArgs.SeedType = (int)theSeedType;
 				hookArgs.ImitaterType = (int)theImitaterType;
 				Lawn.Modding.ModHooks.RunAddPlantPrefix(hookArgs);
-				if (hookArgs.Canceled)
-				{
-					return null;
-				}
+			}
+			return hookArgs;
+		}
+
+		private Plant AddPreparedPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, int theEntryFormIndex, Lawn.Modding.ModAddPlantArgs hookArgs)
+		{
+			if (hookArgs != null)
+			{
+				if (hookArgs.Canceled) return null;
 				theGridX = hookArgs.GridX;
 				theGridY = hookArgs.GridY;
 				theSeedType = (SeedType)hookArgs.SeedType;
@@ -1940,6 +1967,7 @@ namespace Lawn
 			{
 				this.mModSpawningPredeterminedWave = false;
 			}
+			QueueLastSpawnedWave();
 			this.mModLastSpawnedWave = this.mCurrentWave;
 			Lawn.Modding.ModLevelFlowApi.FireWavePhase(this, this.mCurrentWave, Lawn.Modding.ModWavePhase.AfterSpawn);
 			if (this.mCurrentWave == this.mNumWaves - 1 && !this.mApp.IsContinuousChallenge())
@@ -3775,6 +3803,10 @@ namespace Lawn
 		}
 
 		
+		// A custom session borrows a vanilla mode for gameplay, never its save slot.
+		// Keep the identity on the board even after OnReady consumes the pending level.
+		internal string mModSessionLevelId;
+
 		public void TryToSaveGame()
 		{
 			this.ClearCursor();
@@ -3786,6 +3818,7 @@ namespace Lawn
 					this.CompleteEndLevelSequenceForSaving();
 					return;
 				}
+				if (mModSessionLevelId != null) return;
 				Common.MkDir(GlobalStaticVars.GetDocumentsDir() + "userdata");
 				this.mApp.mMusic.GameMusicPause(true);
 				this.SaveGame(savedGameName);
@@ -4522,6 +4555,12 @@ namespace Lawn
 			this.ClearAdvice(AdviceType.ADVICE_PLANT_SEASHROOM_ON_WATER);
 			this.ClearAdvice(AdviceType.ADVICE_PLANT_POTATO_MINE_ON_LILY);
 			this.ClearAdvice(AdviceType.ADVICE_SURVIVE_FLAGS);
+			Lawn.Modding.ModAddPlantArgs planting = null;
+			if (mCursorObject.mCursorType == CursorType.CURSOR_TYPE_PLANT_FROM_BANK || mCursorObject.mCursorType == CursorType.CURSOR_TYPE_PLANT_FROM_USABLE_COIN)
+			{
+				planting = PreparePlant(num, num2, mCursorObject.mType, mCursorObject.mImitaterType);
+				if (planting != null && planting.Canceled) return;
+			}
 			if (!this.mApp.mEasyPlantingCheat && this.mCursorObject.mCursorType == CursorType.CURSOR_TYPE_PLANT_FROM_BANK && !this.HasConveyorBeltSeedBank())
 			{
 				int currentPlantCost = this.GetCurrentPlantCost(this.mCursorObject.mType, this.mCursorObject.mImitaterType);
@@ -4593,7 +4632,7 @@ namespace Lawn
 			}
 			else if (this.mCursorObject.mCursorType == CursorType.CURSOR_TYPE_PLANT_FROM_USABLE_COIN)
 			{
-				this.AddPlant(num, num2, this.mCursorObject.mType, this.mCursorObject.mImitaterType);
+				if (AddPreparedPlant(num, num2, mCursorObject.mType, mCursorObject.mImitaterType, -1, planting) == null) return;
 				Coin coin = this.mCoins[this.mCoins.IndexOf(this.mCursorObject.mCoinID)];
 				this.mCursorObject.mCoinID = null;
 				coin.Die();
@@ -4607,7 +4646,8 @@ namespace Lawn
 					SeedPacket entryPacket = this.mSeedBank.mSeedPackets[this.mCursorObject.mSeedBankIndex];
 					if (entryPacket != null) entryFormIndex = entryPacket.GetModPlantingEntryForm();
 				}
-				Plant plant = this.AddPlant(num, num2, this.mCursorObject.mType, this.mCursorObject.mImitaterType, entryFormIndex);
+				Plant plant = AddPreparedPlant(num, num2, mCursorObject.mType, mCursorObject.mImitaterType, entryFormIndex, planting);
+				if (plant == null) return;
 				if (flag)
 				{
 					plant.SetSleeping(false);
@@ -4627,6 +4667,8 @@ namespace Lawn
 				{
 					if (i != num2 && this.CanPlantAt(num, i, seedTypeInCursor) == PlantingReason.PLANTING_OK)
 					{
+						var columnPlant = PreparePlant(num, i, mCursorObject.mType, mCursorObject.mImitaterType);
+						if (columnPlant != null && columnPlant.Canceled) continue;
 						if (seedTypeInCursor == SeedType.SEED_WALLNUT || seedTypeInCursor == SeedType.SEED_TALLNUT)
 						{
 							Plant topPlantAt4 = this.GetTopPlantAt(num, i, PlantPriority.TOPPLANT_ONLY_NORMAL_POSITION);
@@ -4643,7 +4685,7 @@ namespace Lawn
 								topPlantAt5.Die();
 							}
 						}
-						this.AddPlant(num, i, this.mCursorObject.mType, this.mCursorObject.mImitaterType);
+						AddPreparedPlant(num, i, mCursorObject.mType, mCursorObject.mImitaterType, -1, columnPlant);
 					}
 				}
 			}
@@ -5172,6 +5214,28 @@ namespace Lawn
 		private bool mModSettled;
 		internal bool ModSettled => mModSettled || mLevelComplete || mLevelAwardSpawned;
 		internal bool AllowVanillaWin => !ModSettled && Lawn.Modding.ModLevelTraitsApi.VanillaWinLose(this) != false;
+
+		// 换卡与砸罐中间阶段也要锁定本次掉落，但棋盘继续使用，不能派发最终胜利。
+		internal bool TryBeginLevelAward()
+		{
+			if (!AllowVanillaWin) return false;
+			mLevelAwardSpawned = true;
+			if (IsSurvivalStageWithRepick() || IsLastStandStageWithRepick() ||
+				(mApp.IsScaryPotterLevel() && !IsFinalScaryPotterStage())) return true;
+			mApp.mBoardResult = BoardResult.BOARDRESULT_WON;
+			Lawn.Modding.ModLevelEventApi.RaiseLevelWon(this);
+			return true;
+		}
+
+		internal bool DropLevelAward(int x, int y, CoinType type, CoinMotion motion)
+		{
+			Coin award = AddCoin(x, y, type, motion);
+			if (award != null && award.IsLevelAward()) return true;
+			// 掉落被取消或被替换为普通金币时，没有拾取回调来触发关卡结束。
+			// 复用无掉落的直接结算路径，避免重复发胜利事件。
+			mLevelComplete = true;
+			return false;
+		}
 
 		internal void WinModLevel()
 		{
@@ -7583,7 +7647,7 @@ namespace Lawn
 		
 		public void InitZombieWaves()
 		{
-			Debug.ASSERT(true);
+			ResetPendingWaves();
 			if (Lawn.Modding.ModLevelRegistry.IsZombieWaveSpawningSuppressed(this))
 			{
 				// 显式声明 SuppressZombieWaves 的沙盒关卡：不规划自然波次；空白模板本身不再禁用自然出怪。
@@ -7689,16 +7753,77 @@ namespace Lawn
 			for (int i = 0; i < steps; i++) this.UpdateGame();
 		}
 
+		// 每个棋盘独立记录尚未触发清波的波号。友军与死亡动画不阻塞清波，
+		// 召唤物按实际 mFromWave 归属，负数的预览、过场等特殊来源不参与。
+		private List<int> mPendingWaves;
+		private HashSet<int> mLivingWaves;
+
+		internal void ResetPendingWaves()
+		{
+			mModLastSpawnedWave = mModLastClearedWave = -1;
+			mPendingWaves?.Clear();
+		}
+
+		private void QueueLastSpawnedWave()
+		{
+			if (mModLastSpawnedWave < 0) return;
+			if (mPendingWaves == null) mPendingWaves = new List<int>();
+			if (!mPendingWaves.Contains(mModLastSpawnedWave)) mPendingWaves.Add(mModLastSpawnedWave);
+			mModLastSpawnedWave = -1;
+		}
+
+		internal void SavePendingWaves()
+		{
+			QueueLastSpawnedWave();
+			// 非空前缀用来区分已清空和没有清波信息的旧档。
+			using (Lawn.Modding.ModContext.Activate(new Lawn.Modding.ModOwner("pvz", "PvZ Engine", null)))
+				Lawn.Modding.ModSaveApi.SetBoardData(this, "pending_waves", "v1:" + (mPendingWaves == null ? "" : string.Join(",", mPendingWaves)));
+		}
+
+		internal void RestorePendingWaves()
+		{
+			ResetPendingWaves();
+			string saved = Lawn.Modding.ModSaveApi.GetBoardData(this, "pvz", "pending_waves");
+			if (mPendingWaves == null) mPendingWaves = new List<int>();
+			if (saved != null && saved.StartsWith("v1:", StringComparison.Ordinal))
+			{
+				foreach (string part in saved.Substring(3).Split(','))
+					if (int.TryParse(part, out int wave) && wave >= 0 && wave < mCurrentWave && !mPendingWaves.Contains(wave))
+						mPendingWaves.Add(wave);
+				return;
+			}
+			// 旧档只恢复仍有敌人的波次，不补发已经结算过的奖励。
+			foreach (Zombie z in mZombies)
+				if (IsWaveEnemy(z) && z.mFromWave < mCurrentWave && !mPendingWaves.Contains(z.mFromWave))
+					mPendingWaves.Add(z.mFromWave);
+			mPendingWaves.Sort();
+		}
+
+		private static bool IsWaveEnemy(Zombie z)
+		{
+			return z != null && z.mFromWave >= 0 && !z.mMindControlled && !z.IsDeadOrDying();
+		}
+
 		/// <summary>波次清空检测、自定义胜负条件与特性胜负判定。</summary>
 		internal void UpdateModFlow()
 		{
 			if (this.mApp == null || this.mApp.mGameScene != GameScenes.SCENE_PLAYING) return;
-			int wave = this.mModLastSpawnedWave;
-			if (wave >= 0 && wave > this.mModLastClearedWave && this.mZombies.Count == 0)
+			QueueLastSpawnedWave();
+			if (mPendingWaves != null && mPendingWaves.Count != 0)
 			{
-				this.mModLastClearedWave = wave;
-				Lawn.Modding.ModLevelEventApi.RaiseWaveCleared(this, wave);
-				Lawn.Modding.ModLevelFlowApi.FireWavePhase(this, wave, Lawn.Modding.ModWavePhase.Cleared);
+				if (mLivingWaves == null) mLivingWaves = new HashSet<int>();
+				mLivingWaves.Clear();
+				foreach (Zombie z in mZombies)
+					if (IsWaveEnemy(z)) mLivingWaves.Add(z.mFromWave);
+				for (int i = 0; i < mPendingWaves.Count; )
+				{
+					int wave = mPendingWaves[i];
+					if (mLivingWaves.Contains(wave)) { i++; continue; }
+					mPendingWaves.RemoveAt(i);
+					mModLastClearedWave = wave;
+					Lawn.Modding.ModLevelEventApi.RaiseWaveCleared(this, wave);
+					Lawn.Modding.ModLevelFlowApi.FireWavePhase(this, wave, Lawn.Modding.ModWavePhase.Cleared);
+				}
 			}
 			Lawn.Modding.ModLevelTraitsApi.CheckCustomConditions(this);
 			if (!ModSettled) Lawn.Modding.ModLevelFeatureApi.CheckWinLose(this);
@@ -9376,8 +9501,13 @@ namespace Lawn
 			TodWeightedGridArray todWeightedGridArray = TodCommon.TodPickFromWeightedGridArray(theBungeeDropGrid.mGridArray, theBungeeDropGrid.mGridArrayCount);
 			todWeightedGridArray.mWeight = 1;
 			Zombie zombie = this.AddZombie(ZombieType.ZOMBIE_BUNGEE, this.mCurrentWave);
+			if (zombie == null) return;
 			Zombie zombie2 = this.AddZombie(theZombieType, this.mCurrentWave);
-			Debug.ASSERT(zombie != null && zombie2 != null);
+			if (zombie2 == null)
+			{
+				zombie.DieNoLoot(false);
+				return;
+			}
 			zombie.BungeeDropZombie(zombie2, todWeightedGridArray.mX, todWeightedGridArray.mY);
 		}
 
@@ -9622,7 +9752,7 @@ namespace Lawn
 		
 		public void AddBossRenderItem(RenderItem[] theRenderList, ref int theCurRenderItem, Zombie theBossZombie)
 		{
-			Debug.ASSERT(theCurRenderItem < 2048);
+			Debug.ASSERT(theCurRenderItem < theRenderList.Length);
 			int theRow = 1;
 			int theRow2 = 3;
 			int theRow3 = 4;
@@ -9649,22 +9779,22 @@ namespace Lawn
 			renderItem.mRenderObjectType = RenderObjectType.RENDER_ITEM_BOSS_PART;
 			renderItem.mZPos = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_BOSS, theRow, 2);
 			renderItem.mBossPart = BossPart.BOSS_PART_BACK_LEG;
-			theCurRenderItem++;
+			renderItem.id = theCurRenderItem++;
 			renderItem = theRenderList[theCurRenderItem];
 			renderItem.mRenderObjectType = RenderObjectType.RENDER_ITEM_BOSS_PART;
 			renderItem.mZPos = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_BOSS, theRow2, 2);
 			renderItem.mBossPart = BossPart.BOSS_PART_FRONT_LEG;
-			theCurRenderItem++;
+			renderItem.id = theCurRenderItem++;
 			renderItem = theRenderList[theCurRenderItem];
 			renderItem.mRenderObjectType = RenderObjectType.RENDER_ITEM_BOSS_PART;
 			renderItem.mZPos = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_BOSS, 4, 2);
 			renderItem.mBossPart = BossPart.BOSS_PART_MAIN;
-			theCurRenderItem++;
+			renderItem.id = theCurRenderItem++;
 			renderItem = theRenderList[theCurRenderItem];
 			renderItem.mRenderObjectType = RenderObjectType.RENDER_ITEM_BOSS_PART;
 			renderItem.mZPos = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_BOSS, theRow3, 3);
 			renderItem.mBossPart = BossPart.BOSS_PART_BACK_ARM;
-			theCurRenderItem++;
+			renderItem.id = theCurRenderItem++;
 			Reanimation reanimation2 = this.mApp.ReanimationTryToGet(theBossZombie.mBossFireBallReanimID);
 			if (reanimation2 != null)
 			{
@@ -9672,7 +9802,7 @@ namespace Lawn
 				renderItem.mRenderObjectType = RenderObjectType.RENDER_ITEM_BOSS_PART;
 				renderItem.mZPos = reanimation2.mRenderOrder;
 				renderItem.mBossPart = BossPart.BOSS_PART_FIREBALL;
-				theCurRenderItem++;
+				renderItem.id = theCurRenderItem++;
 			}
 		}
 
@@ -10879,6 +11009,15 @@ namespace Lawn
 			this.mGargantuarsKillsByCornCob = b.ReadLong();
 			this.mGravesCleared = b.ReadLong();
 			this.mGridCelFog = b.ReadLong2DArray();
+			// 旧档雾区只存 6 行加底边。按坐标补齐扩展地图用的行列，不能按旧步长平铺复制。
+			if (this.mGridCelFog.GetLength(0) < Constants.MOD_MAX_GRIDSIZEX || this.mGridCelFog.GetLength(1) < Constants.MOD_MAX_GRIDSIZEY + 1)
+			{
+				int[,] fog = this.mGridCelFog;
+				this.mGridCelFog = new int[Math.Max(fog.GetLength(0), Constants.MOD_MAX_GRIDSIZEX), Math.Max(fog.GetLength(1), Constants.MOD_MAX_GRIDSIZEY + 1)];
+				for (int col = 0; col < fog.GetLength(0); col++)
+					for (int row = 0; row < fog.GetLength(1); row++)
+						this.mGridCelFog[col, row] = fog[col, row];
+			}
 			this.mGridCelLook = b.ReadLong2DArray();
 			this.mGridCelOffset = b.ReadLong3DArray();
 			int num3 = b.ReadLong();
@@ -11033,13 +11172,7 @@ namespace Lawn
 					num20++;
 				}
 			}
-			long modSaveCheckPos = b.mData != null ? b.mData.Position : -1;
-			int modSaveCheckValue = b.ReadLong();
-			if (modSaveCheckValue != 0x309)
-			{
-				Lawn.Modding.ModSavePersistence.Log("原版存档校验数不匹配: position=" + modSaveCheckPos + " read=0x" + modSaveCheckValue.ToString("X8") + " expected=0x00000309 fileLength=" + (b.mData != null ? b.mData.Length : -1));
-				throw new Exception("Check number mismatch while loading.");
-			}
+			if (!HasSaveCheckNumber(b)) throw new Exception("Check number mismatch while loading.");
 			// 读取追加的 MOD 数据段（旧档/损坏段安全降级为空，不抛出）。
 			Lawn.Modding.ModSaveLoadedData modSaveLoaded = Lawn.Modding.ModSavePersistence.ReadSection(b);
 			// 按存档内命名空间稳定 Id 表，把旧数字标号重映射为本次启动 MOD 系统实际分配的新数字标号。
@@ -11070,6 +11203,7 @@ namespace Lawn
 			}
 			// 在 LoadingComplete 之后还原 MOD 数据/系统内置 mMod* 字段，修复 nextId，并广播读档完成信号。
 			Lawn.Modding.ModSavePersistence.ApplyLoaded(this, modSaveLoaded);
+			RestorePendingWaves();
 			Lawn.Modding.ModWaveApi.RestoreCustomPlanFromBoard(this);
 			Lawn.Modding.ModWaveApi.RestoreSpawnOverrideFlags(this);
 			Lawn.Modding.ModSavePersistence.EnsureEntityNextIdAbove(this);
@@ -11083,6 +11217,18 @@ namespace Lawn
 
 
 		
+		internal static bool HasSaveCheckNumber(Sexy.Buffer b)
+		{
+			// Buffer.ReadLong zero-fills short reads. A truncated 09 03 must not
+			// be accepted as a complete 09 03 00 00 marker.
+			long position = b.mData.Position;
+			bool complete = b.mData.Length - position >= sizeof(int);
+			int value = complete ? b.ReadLong() : -1;
+			if (complete && value == SAVE_CHECK_NUMBER) return true;
+			Lawn.Modding.ModSavePersistence.Log("原版存档校验数不匹配: position=" + position + " read=0x" + value.ToString("X8") + " expected=0x00000309 fileLength=" + b.mData.Length);
+			return false;
+		}
+
 		private const int SAVE_CHECK_NUMBER = 777;
 
 		
@@ -11297,7 +11443,7 @@ namespace Lawn
 		internal List<Lawn.Modding.ModCoin> mModCoins = new List<Lawn.Modding.ModCoin>();
 		/// <summary>瞬态标记：本帧是否正处于 SpawnZombieWave 按初始 mZombiesInWave 发起出怪；不存档。</summary>
 		internal bool mModSpawningPredeterminedWave;
-		/// <summary>已通过 AfterSpawn 的最近波号（-1=尚未刷怪），用于 WaveCleared 检测。</summary>
+		/// <summary>生成完毕、待加入清波检测的最新波号（-1=无）。</summary>
 		internal int mModLastSpawnedWave = -1;
 		/// <summary>已触发 WaveCleared 的最近波号（-1=尚未清空）。</summary>
 		internal int mModLastClearedWave = -1;

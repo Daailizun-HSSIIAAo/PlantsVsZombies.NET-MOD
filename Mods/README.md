@@ -64,7 +64,7 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 
 ## 编写 MOD（Mixin 式注入）
 
-1. 新建 netcoreapp3.1 类库，引用 `Lib.Harmony 2.4.3`（**ExcludeAssets="runtime"**，Harmony 由游戏侧提供，MOD 目录内不得放 `Lib.Harmony.dll`）。
+1. 新建 net10.0 类库，引用 `Lib.Harmony 2.4.3`（**ExcludeAssets="runtime"**，Harmony 由游戏侧提供，MOD 目录内不得放 `Lib.Harmony.dll`）。
 2. 用 `Type.GetType("Lawn.XXX, LAWN")` 字符串解析 internal 目标类型；补丁方法 `__instance` 声明为 `object`。
 3. `[HarmonyPatch]` + `[HarmonyPrefix]/[HarmonyPostfix]/[HarmonyTranspiler]` 声明注入点；目标方法可用静态 `TargetMethod()` 提供。
 4. 产物 dll + mod.json 放入 `<游戏目录>\Mods\<id>\`。
@@ -336,7 +336,7 @@ public static class MyMod
 `tools\ModHooksGen\DotNETPvZ.ModHooksGen.targets`，每次构建后自动对 `bin` 与 `obj` 的 `LAWN.dll` 原地注入
 （以 `AssemblyMetadata("PvZHooksGen")` 标记跳过已注入 DLL）；Android 构建管线 `tools\build_android_patched.ps1`
 会在 `ModPrepatch` 之后自动运行同一工具。手动调用方式仍可用于自定义构建：
-`dotnet tools\ModHooksGen\bin\Release\net9.0\ModHooksGen.dll <LAWN.dll> --in-place --catalog artifacts\mod_hooks_catalog.json --deps <运行目录>`
+`dotnet tools\ModHooksGen\bin\Release\net10.0\ModHooksGen.dll <LAWN.dll> --in-place --catalog artifacts\mod_hooks_catalog.json --deps <运行目录>`
 （PC 注入后 `LAWN.exe --mod-verify` 会执行「自动全量 Hook(动态桥) 自检」验证前缀取消、后缀改写与 Dispose 恢复）。
 
 运行时 MOD 只需按目录中的签名 key 注册（无需 Harmony、无需改 APK、可热重载）：

@@ -150,6 +150,7 @@ namespace Lawn
             this.mUsesClipping = false;
             this.mSurprised = false;
             this.mModZombieDefId = 0;
+            this.mModFromInitialWavePlan = false;
             this.mModShootInterval = 0;
             this.mModShootCounter = 0;
             this.mModProjectileType = -1;
@@ -1821,9 +1822,10 @@ namespace Lawn
                 if (hookArgs != null) hookArgs.Damage = theDamage;
                 return;
             }
-            if (Lawn.Modding.ModContentRegistry.DispatchZombieTakeDamage(this, ref theDamage, ref theDamageFlags))
+            if (hookArgs != null)
             {
-                return;
+                hookArgs.Damage = theDamage;
+                hookArgs.DamageFlags = theDamageFlags;
             }
             int num = theDamage;
             if (this.IsFlying())
@@ -2461,17 +2463,24 @@ namespace Lawn
 
         public Plant FindPlantTarget(Zombie.ZombieAttackType theAttackType)
         {
-            TRect zombieAttackRect = this.GetZombieAttackRect();
-            int count = this.mBoard.mPlants.Count;
+            int minOverlap = this.mZombieType == ZombieType.ZOMBIE_DIGGER ? 5 : 20;
+            var plants = this.mBoard.mPlants;
+            int count = plants.Count;
+            TRect zombieAttackRect = default;
+            bool hasRect = false;
             for (int i = 0; i < count; i++)
             {
-                Plant plant = this.mBoard.mPlants[i];
-                if (!plant.mDead && this.mRow == plant.mRow)
+                Plant plant = plants[i];
+                if (this.mRow == plant.mRow && !plant.mDead)
                 {
+                    if (!hasRect)
+                    {
+                        zombieAttackRect = this.GetZombieAttackRect();
+                        hasRect = true;
+                    }
                     TRect plantRect = plant.GetPlantRect();
                     int rectOverlap = GameConstants.GetRectOverlap(zombieAttackRect, plantRect);
-                    int num = (this.mZombieType == ZombieType.ZOMBIE_DIGGER) ? 5 : 20;
-                    if (rectOverlap >= num && this.CanTargetPlant(plant, theAttackType))
+                    if (rectOverlap >= minOverlap && this.CanTargetPlant(plant, theAttackType))
                     {
                         return plant;
                     }
@@ -3174,10 +3183,7 @@ namespace Lawn
             {
                 return false;
             }
-            if (!this.mBoard.AllowVanillaWin) return false;
-            this.mBoard.mLevelAwardSpawned = true;
-            this.mApp.mBoardResult = BoardResult.BOARDRESULT_WON;
-            Lawn.Modding.ModLevelEventApi.RaiseLevelWon(this.mBoard);
+            if (!this.mBoard.TryBeginLevelAward()) return false;
             TRect zombieRect = this.GetZombieRect();
             int num = zombieRect.mX + zombieRect.mWidth / 2;
             int theY = zombieRect.mY + zombieRect.mHeight / 2;
@@ -3280,7 +3286,7 @@ namespace Lawn
             if (coinType != CoinType.COIN_NONE)
             {
                 this.mApp.PlayFoley(FoleyType.FOLEY_SPAWN_SUN);
-                this.mBoard.AddCoin(num, theY, coinType, theCoinMotion);
+                this.mBoard.DropLevelAward(num, theY, coinType, theCoinMotion);
             }
             this.mDroppedLoot = true;
             return true;
@@ -6804,6 +6810,7 @@ namespace Lawn
             }
             this.mApp.PlayFoley(FoleyType.FOLEY_BASKETBALL);
             Projectile projectile = this.mBoard.AddProjectile((int)num, (int)num2, this.mRenderOrder, this.mRow, ProjectileType.PROJECTILE_BASKETBALL);
+            if (projectile == null) return;
             float num5 = num - (float)num3 - 20f;
             float num6 = (float)num4 - num2;
             if (num5 < 40f)
@@ -7215,24 +7222,27 @@ namespace Lawn
 
         public Zombie FindZombieTarget()
         {
-            if (this.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING)
-            {
-                return null;
-            }
-            TRect zombieAttackRect = this.GetZombieAttackRect();
-            int count = this.mBoard.mZombies.Count;
+            if (this.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING) return null;
+            // 普通僵尸每次进食都会查找敌对僵尸。没有异阵营目标时不必计算攻击框。
+            var zombies = this.mBoard.mZombies;
+            int count = zombies.Count;
+            bool hasRect = false;
+            TRect zombieAttackRect = default;
             for (int i = 0; i < count; i++)
             {
-                Zombie zombie = this.mBoard.mZombies[i];
-                if (!zombie.mDead && this.mMindControlled != zombie.mMindControlled && !zombie.IsFlying() && zombie.mZombiePhase != ZombiePhase.PHASE_DIGGER_TUNNELING && zombie.mZombiePhase != ZombiePhase.PHASE_BUNGEE_DIVING && zombie.mZombiePhase != ZombiePhase.PHASE_BUNGEE_DIVING_SCREAMING && zombie.mZombiePhase != ZombiePhase.PHASE_BUNGEE_RISING && zombie.mZombieHeight != ZombieHeight.HEIGHT_GETTING_BUNGEE_DROPPED && !zombie.IsDeadOrDying() && zombie.mRow == this.mRow)
+                Zombie zombie = zombies[i];
+                if (this.mMindControlled == zombie.mMindControlled || zombie.mRow != this.mRow || zombie.mDead) continue;
+                if (zombie.IsFlying() || zombie.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING ||
+                    zombie.mZombiePhase == ZombiePhase.PHASE_BUNGEE_DIVING || zombie.mZombiePhase == ZombiePhase.PHASE_BUNGEE_DIVING_SCREAMING ||
+                    zombie.mZombiePhase == ZombiePhase.PHASE_BUNGEE_RISING || zombie.mZombieHeight == ZombieHeight.HEIGHT_GETTING_BUNGEE_DROPPED ||
+                    zombie.IsDeadOrDying()) continue;
+                if (!hasRect)
                 {
-                    TRect zombieRect = zombie.GetZombieRect();
-                    int rectOverlap = GameConstants.GetRectOverlap(zombieAttackRect, zombieRect);
-                    if (rectOverlap >= 20 || (rectOverlap >= 0 && zombie.mIsEating))
-                    {
-                        return zombie;
-                    }
+                    zombieAttackRect = this.GetZombieAttackRect();
+                    hasRect = true;
                 }
+                int rectOverlap = GameConstants.GetRectOverlap(zombieAttackRect, zombie.GetZombieRect());
+                if (rectOverlap >= 20 || (rectOverlap >= 0 && zombie.mIsEating)) return zombie;
             }
             return null;
         }
@@ -9188,6 +9198,7 @@ namespace Lawn
             for (int i = 0; i < 3; i++)
             {
                 Zombie zombie = this.mBoard.AddZombieInRow(ZombieType.ZOMBIE_BUNGEE, 0, 0);
+                if (zombie == null) { this.mFollowerZombieID[i] = null; continue; }
                 zombie.PickBungeeZombieTarget(this.mTargetCol + i);
                 zombie.mRenderOrder = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_GRAVE_STONE, zombie.mRow, 7);
                 zombie.mAltitude = zombie.mPosY - 30f;
@@ -9289,7 +9300,7 @@ namespace Lawn
                 theZombieType = GameConstants.gBossZombieList[RandomNumbers.NextNumber(num)];
             }
             Zombie zombie = this.mBoard.AddZombieInRow(theZombieType, this.mTargetRow, 0);
-            zombie.mPosX = 600f + this.mPosX;
+            if (zombie != null) zombie.mPosX = 600f + this.mPosX;
         }
 
 
@@ -10323,7 +10334,7 @@ namespace Lawn
                         projectileType = ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL;
                     }
                     Projectile projectile = this.mBoard.AddProjectile((int)num, (int)num2, this.mRenderOrder, this.mRow, projectileType);
-                    if (!this.mMindControlled)
+                    if (projectile != null && !this.mMindControlled)
                     {
                         projectile.mMotionType = ProjectileMotion.MOTION_BACKWARDS;
                     }
@@ -10648,7 +10659,7 @@ namespace Lawn
                         projectileType = ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL;
                     }
                     Projectile projectile = this.mBoard.AddProjectile((int)num, (int)num2, this.mRenderOrder, this.mRow, projectileType);
-                    if (!this.mMindControlled)
+                    if (projectile != null && !this.mMindControlled)
                     {
                         projectile.mMotionType = ProjectileMotion.MOTION_BACKWARDS;
                     }

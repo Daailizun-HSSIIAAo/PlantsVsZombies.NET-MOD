@@ -66,6 +66,7 @@ namespace Lawn.Modding
 		public List<ModLinkInfo> Interactions;
 		/// <summary>共享契约程序集（true 时加载到默认上下文，仅向声明依赖它的 MOD 提供同一 Assembly 实例）。</summary>
 		public bool Shared;
+		internal List<string> ExportedLibraries;
 	}
 
 	/// <summary>一条联动（interaction）MOD 关系：目标 mod id + 可选说明。</summary>
@@ -306,7 +307,28 @@ namespace Lawn.Modding
 				}
 			}
 
-		protected override Assembly Load(AssemblyName theName)
+			internal void BindLibraries(List<string> dependencies)
+			{
+				if (dependencies == null) return;
+				foreach (string id in dependencies)
+				{
+					LoadedModState provider = GetLoadedState(id);
+					if (provider?.Info?.ExportedLibraries == null || provider.Context == null) continue;
+					// Resolve only actual direct references of the provider, never arbitrary files.
+					foreach (AssemblyName reference in provider.Assembly.GetReferencedAssemblies())
+					{
+						if (!provider.Info.ExportedLibraries.Exists(n => string.Equals(n, reference.Name, StringComparison.OrdinalIgnoreCase))) continue;
+						Assembly impl = provider.Context.LoadFromAssemblyName(reference);
+						if (AssemblyLoadContext.GetLoadContext(impl) != provider.Context)
+							throw new FileLoadException("Export is not owned by " + id + ": " + reference.Name);
+						if (mShared.TryGetValue(reference.Name, out var existing) && existing != impl)
+							throw new FileLoadException("Ambiguous exported library: " + reference.Name);
+						mShared[reference.Name] = impl;
+					}
+				}
+			}
+
+			protected override Assembly Load(AssemblyName theName)
 		{
 			string simpleName = theName != null ? theName.Name : null;
 			// 保留运行时/共享契约程序集绝不允许 MOD 私带副本；已声明允许的共享依赖只走引擎注册的精确程序集。
@@ -315,6 +337,11 @@ namespace Lawn.Modding
 				|| string.Equals(simpleName, "LAWN", StringComparison.OrdinalIgnoreCase)
 				|| string.Equals(simpleName, "DotNETPvZ_Shared", StringComparison.OrdinalIgnoreCase));
 			if (reserved && !this.mAllowedShared.Contains(simpleName)) return null;
+			if (!reserved && simpleName != null && mShared.TryGetValue(simpleName, out var exported))
+			{
+				if (!CompatibleReference(theName, exported.GetName())) throw new FileLoadException("Incompatible export: " + theName.FullName);
+				return exported;
+			}
 			if (this.mAllowedShared.Contains(theName.Name))
 			{
 				if (!ModLoader.TryGetSharedAssembly(theName, out Assembly shared))
@@ -348,6 +375,15 @@ namespace Lawn.Modding
 		}
 		private static readonly object sSharedLock = new object();
 
+		private static bool CompatibleReference(AssemblyName requested, AssemblyName actual)
+		{
+			if (!string.Equals(requested.Name, actual.Name, StringComparison.OrdinalIgnoreCase)) return false;
+			if (requested.Version != null && (actual.Version == null || actual.Version < requested.Version)) return false;
+			byte[] wanted = requested.GetPublicKeyToken(), offered = actual.GetPublicKeyToken();
+			if (wanted == null || wanted.Length == 0) return true;
+			return offered != null && wanted.AsSpan().SequenceEqual(offered);
+		}
+
 		internal static bool TryGetSharedAssembly(AssemblyName theRequested, out Assembly theAssembly)
 		{
 			theAssembly = null;
@@ -358,18 +394,7 @@ namespace Lawn.Modding
 				foreach (Assembly a in registered)
 				{
 					if (a == null) continue;
-					AssemblyName actual = a.GetName();
-					if (!string.Equals(actual.Name, theRequested.Name, StringComparison.OrdinalIgnoreCase)) continue;
-					byte[] wantedToken = theRequested.GetPublicKeyToken();
-					byte[] actualToken = actual.GetPublicKeyToken();
-					if (wantedToken != null && wantedToken.Length > 0)
-					{
-						if (actualToken == null || actualToken.Length != wantedToken.Length) continue;
-						bool sameToken = true;
-						for (int ti = 0; ti < wantedToken.Length; ti++) if (wantedToken[ti] != actualToken[ti]) { sameToken = false; break; }
-						if (!sameToken) continue;
-					}
-					if (theRequested.Version != null && (actual.Version == null || actual.Version < theRequested.Version)) continue;
+					if (!CompatibleReference(theRequested, a.GetName())) continue;
 					theAssembly = a;
 					return true;
 				}
@@ -619,7 +644,7 @@ namespace Lawn.Modding
 				else
 				{
 					List<string> allowedShared = new List<string>();
-					lock (sSharedAssemblyNames)
+					lock (sSharedLock)
 					{
 						if (theMod.Dependencies != null) foreach (string depId in theMod.Dependencies)
 						{
@@ -633,6 +658,7 @@ namespace Lawn.Modding
 						}
 					}
 					context = new ModAssemblyLoadContext(theMod.Id, theModDir, allowedShared);
+					((ModAssemblyLoadContext)context).BindLibraries(theMod.Dependencies);
 					using (FileStream assemblyStream = File.OpenRead(assemblyPath))
 					{
 						assembly = context.LoadFromStream(assemblyStream);
@@ -681,7 +707,7 @@ namespace Lawn.Modding
 			{
 				if (theMod.Shared)
 				{
-					lock (sSharedAssemblyNames)
+					lock (sSharedLock)
 					{
 						sSharedAssemblyNames[theMod.Id] = new List<string> { assembly.GetName().Name };
 						sSharedProviderAssemblies[theMod.Id] = new List<Assembly> { assembly };
@@ -894,6 +920,7 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "菜单项/子页", delegate { ModMenuRegistry.RemoveItemsByOwner(theOwnerId); ModMenuRegistry.RemovePagesByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "防具", delegate { ModArmorRegistry.RemoveArmorsByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "世界扩展", delegate { ModGridApi.ClearGridAttributesByOwner(theOwnerId); ModGridItemApi.ClearGridItemsByOwner(theOwnerId); ModCoinApi.ClearCoinsByOwner(theOwnerId); ModWorldRenderOrderApi.ClearByOwner(theOwnerId); });
+			if (!preserveData) RunCleanupStep(theLog, theOwnerId, "场景实例", delegate { ModWorldRuntime.FinishOwnerChange(Sexy.GlobalStaticVars.gLawnApp?.mBoard, theOwnerId, false); });
 			RunCleanupStep(theLog, theOwnerId, "轻量特效", delegate { ModEffects.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "音效", delegate { ModSoundRegistry.RemoveSoundsByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "音乐", delegate { ModMusicApi.UnloadAllByOwner(theOwnerId); });
@@ -1384,6 +1411,24 @@ namespace Lawn.Modding
 			info.Interactions = ParseInteractions(root["interactions"] ?? root["linkedMods"]);
 			JToken shared = root["shared"];
 			info.Shared = shared != null && shared.Value<bool>();
+			// Only explicitly declared dependencies may share an auxiliary assembly.
+			// Keep its lifetime in the provider's collectible context.
+			if (root["exportedLibraries"] is JArray exports)
+			{
+				foreach (JToken item in exports)
+				{
+					string name = item.Type == JTokenType.String ? ((string)item).Trim() : "";
+					if (name.Length == 0 || name.IndexOfAny(new[] { '/', '\\', ':', ',' }) >= 0)
+						throw new InvalidDataException("Invalid exported library name.");
+					(info.ExportedLibraries ??= new List<string>()).Add(name);
+				}
+			}
+			else if (string.Equals(info.Id, "magic_edition", StringComparison.OrdinalIgnoreCase)
+				&& string.Equals(info.Assembly, "MagicEdition.dll", StringComparison.OrdinalIgnoreCase))
+			{
+				// Pre-export manifests supplied with the original MagicEdition release.
+				info.ExportedLibraries = new List<string> { "MagicLib" };
+			}
 			return info;
 		}
 

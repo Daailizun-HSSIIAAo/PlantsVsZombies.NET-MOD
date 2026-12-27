@@ -39,6 +39,7 @@ namespace Lawn.Modding
 	{
 		private sealed class PendingRequest
 		{
+			internal Zombie Target;
 			internal ModZombieDamageKind Kind;
 			internal object Source;
 			internal ModZombieDamageContext Context;
@@ -71,7 +72,7 @@ namespace Lawn.Modding
 			if (z == null || z.mDead || z.IsDeadOrDying() || theAmount <= 0) return 0;
 			PendingRequest previous = tPending;
 			PendingRequest req = new PendingRequest();
-			req.Kind = theKind; req.Source = theSource;
+			req.Target = z; req.Kind = theKind; req.Source = theSource;
 			tPending = req;
 			try
 			{
@@ -93,6 +94,7 @@ namespace Lawn.Modding
 		{
 			if (theZombie == null) return false;
 			PendingRequest req = tPending;
+			if (req != null && (req.Target != theZombie || req.Context != null)) req = null;
 			ModZombieDamageContext ctx = new ModZombieDamageContext();
 			ctx.Zombie = theZombie;
 			ctx.Kind = req != null ? req.Kind : ModZombieDamageKind.Generic;
@@ -119,7 +121,14 @@ namespace Lawn.Modding
 			}
 			theDamage = ctx.Cancelled ? 0 : ctx.Amount;
 			theDamageFlags = ctx.DamageFlags;
-			return ctx.Cancelled || theDamage <= 0;
+			if (theDamage <= 0) return true;
+
+			// 原型与行为也可以拦截或改写伤害。对外返回最终的护甲前请求值。
+			ctx.Cancelled = ModContentRegistry.DispatchZombieTakeDamage(theZombie, ref theDamage, ref theDamageFlags);
+			ctx.Amount = ctx.Cancelled ? 0 : theDamage;
+			ctx.DamageFlags = theDamageFlags;
+			theDamage = ctx.Amount;
+			return theDamage <= 0;
 		}
 	}
 }

@@ -35,31 +35,26 @@ namespace Lawn.Modding
 			if (string.IsNullOrEmpty(owner) || owner == "." || owner == ".." || owner.IndexOfAny(new[] { '/', '\\', ':' }) >= 0)
 				throw new ArgumentException("Invalid MOD owner id");
 			string direct = Path.Combine(ModsRoot, owner);
-			if (Directory.Exists(direct)) return direct;
+			if (HasManifestId(direct, owner)) return direct;
 			try
 			{
 				if (Directory.Exists(ModsRoot))
 				{
 					foreach (string dir in Directory.GetDirectories(ModsRoot))
 					{
-						string manifest = Path.Combine(dir, "mod.json");
-						if (!File.Exists(manifest)) continue;
-						try
-						{
-							string json = File.ReadAllText(manifest);
-							int idPos = json.IndexOf("\"id\"", StringComparison.Ordinal);
-							if (idPos < 0) continue;
-							int colon = json.IndexOf(':', idPos + 4); if (colon < 0) continue;
-							int q1 = json.IndexOf('"', colon + 1); if (q1 < 0) continue;
-							int q2 = json.IndexOf('"', q1 + 1); if (q2 < 0) continue;
-							if (string.Equals(json.Substring(q1 + 1, q2 - q1 - 1).Trim(), owner, StringComparison.OrdinalIgnoreCase)) return dir;
-						}
-						catch { }
+						if (!string.Equals(dir, direct, StringComparison.Ordinal) && HasManifestId(dir, owner)) return dir;
 					}
 				}
 			}
 			catch { }
 			return direct;
+		}
+
+		private static bool HasManifestId(string directory, string owner)
+		{
+			if (!File.Exists(Path.Combine(directory, "mod.json"))) return false;
+			try { return string.Equals(ModLoader.ParseManifestForReload(directory).Id, owner, StringComparison.OrdinalIgnoreCase); }
+			catch { return false; }
 		}
 
 		internal static bool IsImagePath(string normalized)

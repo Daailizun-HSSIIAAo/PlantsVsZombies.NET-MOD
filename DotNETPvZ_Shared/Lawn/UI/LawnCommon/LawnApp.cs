@@ -628,7 +628,8 @@ namespace Lawn
                 this.mWidgetManager.SetFocus(userDialog);
                 return;
             }
-            bool flag = this.mProfileMgr.GetProfile(selName) == this.mPlayerInfo;
+            // Looking up through GetProfile reloads details from disk even on a rejected rename.
+            bool flag = this.mPlayerInfo != null && this.mPlayerInfo.mName == selName;
             if (!this.mProfileMgr.RenameProfile(selName, name))
             {
                 this.DoDialog(Dialogs.DIALOG_RENAMEUSERERROR, true, "[NAME_CONFLICT]", "[ENTER_UNIQUE_PLAYER_NAME]", "[DIALOG_BUTTON_OK]", 3);
@@ -637,7 +638,7 @@ namespace Lawn
             this.mProfileMgr.Save();
             if (flag)
             {
-                this.mPlayerInfo = this.mProfileMgr.GetProfile(name);
+                this.mGameSelector?.SyncProfile(true);
             }
             userDialog.FinishRenameUser(name);
             this.mWidgetManager.MarkAllDirty();
@@ -766,6 +767,7 @@ namespace Lawn
             if (this.mBoard != null)
             {
                 this.mBoard.DisposeBoard();
+                Lawn.Modding.ModLevelRegistry.EndCustomSession(this.mBoard);
                 this.mWidgetManager.RemoveWidget(this.mBoard);
                 base.SafeDeleteWidget(this.mBoard);
                 this.mBoard = null;
@@ -796,20 +798,42 @@ namespace Lawn
 
         public bool TryLoadGame()
         {
+            return LoadSavedGame() == SaveLoadResult.Loaded;
+        }
+
+        internal enum SaveLoadResult { Missing, Loaded, Failed }
+        private GameMode? mFailedSaveMode;
+
+        internal static SaveLoadResult PrepareSaveSlot(string customLevel, bool resume, Func<SaveLoadResult> load, Action erase)
+        {
+            if (customLevel != null) return SaveLoadResult.Missing;
+            if (resume) return load();
+            erase();
+            return SaveLoadResult.Missing;
+        }
+
+        private SaveLoadResult LoadSavedGame()
+        {
             string savedGameName = LawnCommon.GetSavedGameName(this.mGameMode, (int)this.mPlayerInfo.mId);
             this.mMusic.StopAllMusic();
-            if (base.FileExists(savedGameName))
+            try
             {
-                this.MakeNewBoard();
-                if (this.mBoard.LoadGame(savedGameName))
-                {
-                    this.mFirstTimeGameSelector = false;
-                    this.DoContinueDialog();
-                    return true;
-                }
-                this.KillBoard();
+                if (!base.FileExists(savedGameName)) return SaveLoadResult.Missing;
             }
-            return false;
+            catch (Exception ex)
+            {
+                Lawn.Modding.ModSavePersistence.Log("无法检查存档: " + ex.Message);
+                return SaveLoadResult.Failed;
+            }
+            this.MakeNewBoard();
+            if (!this.mBoard.LoadGame(savedGameName))
+            {
+                this.KillBoard();
+                return SaveLoadResult.Failed;
+            }
+            this.mFirstTimeGameSelector = false;
+            this.DoContinueDialog();
+            return SaveLoadResult.Loaded;
         }
 
 
@@ -817,6 +841,7 @@ namespace Lawn
         {
             this.mFirstTimeGameSelector = false;
             this.MakeNewBoard();
+            this.mBoard.mModSessionLevelId = Lawn.Modding.ModLevelRegistry.PendingLevelId;
             this.mBoard.InitLevel();
             this.mBoardResult = BoardResult.BOARDRESULT_NONE;
             this.mGameScene = GameScenes.SCENE_LEVEL_INTRO;
@@ -883,6 +908,14 @@ namespace Lawn
 
         public void PreNewGame(GameMode theGameMode, bool theLookForSavedGame, bool checkForTutorialCompletion)
         {
+            // In-game restart has already consumed the previous pending definition.
+            if (!theLookForSavedGame && this.mGameMode == theGameMode &&
+                this.mBoard?.mModSessionLevelId != null && Lawn.Modding.ModLevelRegistry.PendingLevelId == null)
+            {
+                if (!Lawn.Modding.ModLevelRegistry.LaunchCustomLevel(this.mBoard.mModSessionLevelId))
+                    this.ShowGameSelector();
+                return;
+            }
             if (this.NeedRegister())
             {
                 this.ShowGameSelector();
@@ -919,12 +952,17 @@ namespace Lawn
                 return;
             }
             this.mGameMode = theGameMode;
-            if (theLookForSavedGame && this.TryLoadGame())
+            SaveLoadResult result = PrepareSaveSlot(Lawn.Modding.ModLevelRegistry.PendingLevelId, theLookForSavedGame,
+                LoadSavedGame, () => EraseFile(LawnCommon.GetSavedGameName(this.mGameMode, (int)this.mPlayerInfo.mId)));
+            if (result == SaveLoadResult.Loaded) return;
+            if (result == SaveLoadResult.Failed)
             {
+                this.mFailedSaveMode = theGameMode;
+                this.ShowGameSelector();
+                this.LawnMessageBox(Dialogs.DIALOG_LOAD_GAME, "无法继续游戏",
+                    "原存档已保留。要备份后开始新游戏吗？取消可稍后重试。", "备份并新开", "取消", 2, null);
                 return;
             }
-            string savedGameName = LawnCommon.GetSavedGameName(this.mGameMode, (int)this.mPlayerInfo.mId);
-            base.EraseFile(savedGameName);
             this.NewGame();
             if (this.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN && !this.mPlayerInfo.mZenGardenTutorialComplete)
             {
@@ -1267,7 +1305,7 @@ namespace Lawn
             {
                 theValue = RestoreLocation.RESTORE_MAINMENU;
             }
-            else if (this.mBoard != null)
+            else if (this.mBoard != null && this.mBoard.mModSessionLevelId == null)
             {
                 theValue = RestoreLocation.RESTORE_BOARD;
                 base.RegistryWriteInteger("RestoreGameMode", (int)this.mGameMode);
@@ -1678,6 +1716,19 @@ namespace Lawn
                         this.DoRegister();
                         return;
                     case Dialogs.DIALOG_LOAD_GAME:
+                        this.KillDialog(Dialogs.DIALOG_LOAD_GAME);
+                        if (this.mFailedSaveMode.HasValue)
+                        {
+                            GameMode mode = this.mFailedSaveMode.Value;
+                            this.mFailedSaveMode = null;
+                            if (!ArchiveSaveFile(LawnCommon.GetSavedGameName(mode, (int)this.mPlayerInfo.mId)))
+                            {
+                                this.DoDialog(Dialogs.DIALOG_MESSAGE, true, "备份失败", "请稍后重试。原存档未覆盖。", "[DIALOG_BUTTON_OK]", 3);
+                                return;
+                            }
+                            this.KillGameSelector();
+                            this.PreNewGame(mode, false);
+                        }
                         return;
                     case Dialogs.DIALOG_CONFIRM_UPDATE_CHECK:
                         this.KillDialog(Dialogs.DIALOG_CONFIRM_UPDATE_CHECK);
@@ -1792,6 +1843,7 @@ namespace Lawn
                         this.Shutdown();
                         return;
                     case Dialogs.DIALOG_LOAD_GAME:
+                        this.mFailedSaveMode = null;
                         this.KillDialog(Dialogs.DIALOG_LOAD_GAME);
                         return;
                     case Dialogs.DIALOG_CONFIRM_IN_GAME_RESTART:

@@ -52,6 +52,209 @@ namespace Lawn.Modding
 			return b;
 		}
 
+		private static ModSaveLoadedData RoundTrip(Board source)
+		{
+			var buffer = new Sexy.Buffer();
+			ModSavePersistence.WriteSection(buffer, source);
+			buffer.SeekFront();
+			return ModSavePersistence.ReadSection(buffer);
+		}
+
+		private static void CheckWorldSave(Action<bool, string> check)
+		{
+			Board source = NewBoard();
+			int stale = 0, current = 0;
+			var gridId = ModGridItemApi.RegisterGridItem(new ModGridItemDefinition { Id = "survivor", UpdateCallback = _ => stale++ });
+			var coinId = ModCoinApi.RegisterCoin(new ModCoinDefinition { Id = "survivor", UpdateCallback = _ => stale++ });
+			var lostGridId = ModGridItemApi.RegisterGridItem(new ModGridItemDefinition { Id = "missing" });
+			var lostCoinId = ModCoinApi.RegisterCoin(new ModCoinDefinition { Id = "missing" });
+			var firstItem = ModGridItemApi.SpawnAtPixel(source, lostGridId, 1, 1);
+			var firstCoin = ModCoinApi.Spawn(source, lostCoinId, 1, 1);
+			ModSaveApi.SetEntityData(firstItem, "state", "wrong");
+			ModSaveApi.SetEntityData(firstCoin, "state", "wrong");
+			ModGridItemApi.SpawnAtPixel(source, gridId, 2, 2).Remove();
+			ModCoinApi.Spawn(source, coinId, 2, 2).Remove();
+			var item = ModGridItemApi.SpawnAtPixel(source, gridId, 3, 3);
+			var coin = ModCoinApi.Spawn(source, coinId, 3, 3);
+			ModSaveApi.SetEntityData(item, "state", "grid");
+			ModSaveApi.SetEntityData(coin, "state", "coin");
+			var data = RoundTrip(source);
+			check(data.ModGridItems.Count == 2 && data.ModCoins.Count == 2 && data.EntityItems.Count == 4, "R16 pending deaths excluded from records and KV ordinals");
+			ModGridItemApi.UnregisterGridItem(lostGridId);
+			ModCoinApi.UnregisterCoin(lostCoinId);
+			Board restored = NewBoard();
+			ModSavePersistence.ApplyLoaded(restored, data);
+			check(restored.mModGridItems.Count == 1 && restored.mModCoins.Count == 1 &&
+				ModSaveApi.GetEntityData(restored.mModGridItems[0], Owner, "state") == "grid" &&
+				ModSaveApi.GetEntityData(restored.mModCoins[0], Owner, "state") == "coin", "R17 missing first definition and dead middle item cannot move KV");
+
+			ModGridItemApi.UnregisterGridItem(gridId);
+			ModCoinApi.UnregisterCoin(coinId);
+			ModWorldRuntime.Update(source);
+			check(stale == 0 && !item.IsValid && !coin.IsValid, "R18 inactive world callbacks suspended");
+			ModGridItemApi.RegisterGridItem(new ModGridItemDefinition { Id = "survivor", UpdateCallback = _ => current++ });
+			ModCoinApi.RegisterCoin(new ModCoinDefinition { Id = "survivor", UpdateCallback = _ => current++ });
+			data = RoundTrip(source);
+			ModWorldRuntime.FinishOwnerChange(source, Owner, true);
+			ModWorldRuntime.Update(source);
+			check(stale == 0 && current == 2 && data.ModGridItems.Count == 1 && data.ModCoins.Count == 1 &&
+				source.mModGridItems.Count == 1 && source.mModCoins.Count == 1, "R19 rebind before first update or save, no obsolete actors");
+			item.Timer = 23;
+			coin.Timer = 57;
+			Action rollback = ModWorldRuntime.CaptureForRollback(source, Owner);
+			item.Timer = coin.Timer = -1;
+			ModWorldRuntime.FinishOwnerChange(source, Owner, false);
+			var extra = ModCoinApi.Spawn(source, coinId, 0, 0);
+			rollback();
+			ModWorldRuntime.Update(source);
+			check(!extra.IsValid && source.mModCoins.Count == 1 && item.IsValid && coin.IsValid &&
+				item.Timer == 23 && coin.Timer == 57 && current == 4, "R20 rollback restores identity and timers and removes staged instances");
+			ModWorldRuntime.FinishOwnerChange(source, Owner, false);
+			ModWorldRuntime.Update(source);
+			check(!item.IsValid && !coin.IsValid && current == 4 && source.mModGridItems.Count == 0 && source.mModCoins.Count == 0, "R21 unload detaches instances");
+		}
+
+		private static void CheckZombieSave(Action<bool, string> check)
+		{
+			var originalApp = GlobalStaticVars.gSexyAppBase;
+			var pool = typeof(Zombie).GetField("unusedObjects", StaticFlags);
+			var originalPool = pool.GetValue(null);
+			var id = typeof(GameObject).GetField("nextId", StaticFlags);
+			var originalId = id.GetValue(null);
+			const string archetype = "save_missing_probe";
+			try
+			{
+				Board src = NewBoard(), dst = NewBoard();
+				GlobalStaticVars.gSexyAppBase = dst.mApp;
+				dst.mApp.mBoard = dst;
+				pool.SetValue(null, new Stack<Zombie>());
+				var dynamicZombie = NewZombie();
+				var fixedZombie = NewZombie();
+				fixedZombie.ModSaveId = 102;
+				fixedZombie.mModFromInitialWavePlan = true;
+				src.mZombies.Add(dynamicZombie);
+				src.mZombies.Add(fixedZombie);
+				var old = Zombie.GetNewZombie();
+				old.mModFromInitialWavePlan = true;
+				old.PrepareForReuse();
+				var pooled = Zombie.GetNewZombie();
+				check(ReferenceEquals(old, pooled) && !pooled.mModFromInitialWavePlan, "R22 pooled zombie clears initial-wave marker");
+				pooled.ModSaveId = 101;
+				pooled.mModFromInitialWavePlan = true;
+				var other = Zombie.GetNewZombie();
+				other.ModSaveId = 102;
+				dst.mZombies.Add(other);
+				dst.mZombies.Add(pooled);
+				ModSavePersistence.ApplyLoaded(dst, RoundTrip(src));
+				check(!pooled.mModFromInitialWavePlan && other.mModFromInitialWavePlan, "R23 sparse marker restored by id in reverse order");
+				dynamicZombie.mModZombieDefId = ModContentRegistry.RegisterZombieArchetype(new ModZombieArchetypeDefinition { Id = archetype });
+				ModSaveApi.SetEntityData(dynamicZombie, "evict", "yes");
+				var loaded = RoundTrip(src);
+				ModContentRegistry.UnregisterZombieArchetype(Owner + ":" + archetype);
+				dst.mZombiesRow1 = new List<Zombie> { pooled };
+				ModSavePersistence.RemapLoadedContent(dst, loaded);
+				ModSavePersistence.ApplyLoaded(dst, loaded);
+				check(dst.mZombies.Count == 1 && dst.mZombies[0] == other && dst.mZombiesRow1.Count == 0 &&
+					pooled.mDead && ModSaveApi.GetEntityData(other, Owner, "evict") == null, "R24 missing zombie archetype evicted before sparse metadata and owner KV");
+			}
+			finally
+			{
+				GlobalStaticVars.gSexyAppBase = originalApp;
+				pool.SetValue(null, originalPool);
+				id.SetValue(null, originalId);
+				ModContentRegistry.UnregisterZombieArchetype(Owner + ":" + archetype);
+			}
+		}
+
+		private sealed class InterruptedFile : FileStream
+		{
+			internal InterruptedFile(string path) : base(path, FileMode.Create, FileAccess.Write, FileShare.None) { }
+			public override void Write(byte[] bytes, int offset, int count)
+			{
+				base.Write(bytes, offset, count / 2);
+				throw new IOException("Interrupted save test");
+			}
+		}
+
+		private static void CheckSaveFiles(Action<bool, string> check)
+		{
+			string root = Path.Combine(Path.GetTempPath(), "pvz-save-" + Guid.NewGuid().ToString("N"));
+			string path = Path.Combine(root, "test.dat");
+			Directory.CreateDirectory(root);
+			try
+			{
+				bool stopWrite = false, stopCommit = false;
+				var files = new SaveFileStore(File.Exists, File.Delete, (from, to) =>
+				{
+					if (stopCommit && from == path + ".writing") throw new IOException("Interrupted commit test");
+					File.Move(from, to);
+				}, (file, mode, access) => stopWrite ? new InterruptedFile(file) : new FileStream(file, mode, access, FileShare.None));
+				var longer = new Sexy.Buffer();
+				for (int i = 0; i < 500; ++i) longer.WriteLong(i);
+				var shorter = new Sexy.Buffer();
+				shorter.WriteLong(42);
+				files.Write(path, longer);
+				files.Write(path, shorter);
+				bool Intact()
+				{
+					var read = new Sexy.Buffer();
+					return files.Read(path, read) && read.mData.Length == 4 && read.ReadLong() == 42;
+				}
+				check(Intact(), "R25 shorter save truncates trailing bytes and unused capacity");
+				stopWrite = true;
+				try { files.Write(path, longer); } catch (IOException) { }
+				stopWrite = false;
+				check(Intact() && !File.Exists(path + ".writing"), "R26 interrupted write leaves old file intact");
+				stopCommit = true;
+				try { files.Write(path, longer); } catch (IOException) { }
+				stopCommit = false;
+				check(Intact(), "R27 failed promotion restores previous file");
+				File.Move(path, path + ".previous");
+				check(files.Exists(path) && Intact(), "R28 restart recovers interrupted rename");
+				int reads = 0;
+				LawnApp.SaveLoadResult BadSave()
+				{
+					reads++;
+					var read = new Sexy.Buffer();
+					return files.Read(path, read) && Board.HasSaveCheckNumber(read) ? LawnApp.SaveLoadResult.Loaded : LawnApp.SaveLoadResult.Failed;
+				}
+				LawnApp.PrepareSaveSlot(Owner + ":a", false, BadSave, () => files.Delete(path));
+				LawnApp.PrepareSaveSlot(Owner + ":b", true, BadSave, () => files.Delete(path));
+				check(reads == 0 && Intact(), "R29 custom templates bypass native slot");
+				var result = LawnApp.PrepareSaveSlot(null, true, BadSave, () => files.Delete(path));
+				check(result == LawnApp.SaveLoadResult.Failed && reads == 1 && Intact(), "R30 failed read does not delete or start over");
+				var truncated = new Sexy.Buffer { Data = new byte[] { 9, 3 } };
+				var valid = new Sexy.Buffer { Data = new byte[] { 9, 3, 0, 0 } };
+				check(!Board.HasSaveCheckNumber(truncated) && Board.HasSaveCheckNumber(valid), "R34 reject partial vanilla check number only");
+				check(files.Archive(path) && !files.Exists(path) && !files.Read(path, new Sexy.Buffer()) &&
+					Directory.GetFiles(root, "test.dat.recovery-*").Length == 1 && !File.Exists(path), "R31 explicit archive retains failed save and read never creates missing file");
+			}
+			finally
+			{
+				foreach (string file in Directory.GetFiles(root, "test.dat*")) File.Delete(file);
+				Directory.Delete(root);
+			}
+		}
+
+		private static void CheckProfiles(Action<bool, string> check)
+		{
+			var counter = typeof(ProfileMgr).GetField("mNextProfileId", StaticFlags);
+			var original = counter.GetValue(null);
+			try
+			{
+				var manager = new ProfileMgr();
+				var a = manager.AddProfile("A");
+				var b = manager.AddProfile("B");
+				var map = manager.GetProfileMap();
+				uint id = a.mId;
+				check(manager.AddProfile("B") == null && !manager.RenameProfile("A", "B") &&
+					map.Count == 2 && map["A"] == a && map["B"] == b, "R32 duplicate create and rename preserve both profiles");
+				check(manager.RenameProfile("A", "A") && manager.RenameProfile("A", "a") &&
+					manager.RenameProfile("a", "C") && map["C"] == a && a.mId == id && a.mName == "C", "R33 same name and case changes retain profile id");
+			}
+			finally { counter.SetValue(null, original); }
+		}
+
 		internal static bool Run(StringBuilder theReport)
 		{
 			int passed = 0, failed = 0;
@@ -162,12 +365,18 @@ namespace Lawn.Modding
 					ModGridItemApi.ClearGridItemsByOwner(Owner); ModCoinApi.ClearCoinsByOwner(Owner); ModGridApi.ClearGridAttributesByOwner(Owner); ModMapRegistry.UnregisterByOwner(Owner);
 					ModStatusRegistry.UnregisterStatusesByOwner(Owner);
 					check(ModGridItemApi.GetGridItemDefinition(itemId) == null && ModCoinApi.GetCoinDefinition(coinId) == null && ModGridApi.GetGridAttribute(attrId) == null && ModMapRegistry.GetMap(mapDef.Id) == null, "R15 owner cleanup removes registered runtime content cleanly");
+					CheckWorldSave(check);
+					CheckZombieSave(check);
+					CheckSaveFiles(check);
+					CheckProfiles(check);
 				}
 			}
 			catch (Exception ex) { failed++; fails.Add("exception: " + ex.GetType().Name + ": " + ex.Message); ModSavePersistence.Log("v4 运行时持久化自检异常: " + ex); }
 			finally
 			{
 				try { ModStatusRegistry.UnregisterStatus(PersistZ); ModStatusRegistry.UnregisterStatus(PersistP); ModStatusRegistry.UnregisterStatus(NonPersist); } catch { }
+				ModGridItemApi.ClearGridItemsByOwner(Owner);
+				ModCoinApi.ClearCoinsByOwner(Owner);
 				if (patched) { Constants.GRIDSIZEX = oldGX; Constants.MAX_GRIDSIZEY = oldGY; Constants.LAWN_XMIN = oldLX; Constants.LAWN_YMIN = oldLY; Constants.HIGH_GROUND_HEIGHT = oldHG; }
 			}
 			theReport.AppendLine("MOD 运行时存档 v4 自检: " + (failed == 0 ? "通过" : "失败") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " — " + string.Join(", ", fails) : "（版本4写入 / ModStatus 实例持久 / 自定义GridItem与Coin / 实体KV / 格位属性 / 地图恢复 / v3兼容 / 卸载清理）"));

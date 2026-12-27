@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -130,7 +131,6 @@ namespace Lawn.ResourcePacks
 		private static readonly Dictionary<string, Font> sFontWrappers = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, SoundEffect> sSounds = new Dictionary<string, SoundEffect>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, ReanimatorDefinition> sReanims = new Dictionary<string, ReanimatorDefinition>(StringComparer.OrdinalIgnoreCase);
-		private static readonly Dictionary<string, Image> sAtlasOriginalFields = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, Image> sAtlasOverriddenFields = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, Font> sFontOriginalFields = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, Font> sFontOverriddenFields = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
@@ -350,8 +350,8 @@ namespace Lawn.ResourcePacks
 							foreach (string n in entries.Keys) { int slash = n.IndexOf('/'); if (slash > 0 && string.Equals(n.Substring(slash + 1), "pack.json", StringComparison.OrdinalIgnoreCase)) { found = n; break; } }
 							if (found != null) { manifestName = found; prefix = found.Substring(0, found.Length - "pack.json".Length); }
 						}
-						if (manifestName == null || !zs.TryRead(manifestName, out mb)) { info.Error = "pack.json not found in zip"; Log("invalid zip pack " + zip + ": " + info.Error); continue; }
-						if (!ParseManifest(mb, fallback, info)) { Log("invalid zip pack " + zip + ": " + info.Error); continue; }
+						if (manifestName == null || !zs.TryRead(manifestName, out mb)) { info.Error = "pack.json not found in zip"; Log("invalid zip pack " + zip + ": " + info.Error); zs.Dispose(); continue; }
+						if (!ParseManifest(mb, fallback, info)) { Log("invalid zip pack " + zip + ": " + info.Error); zs.Dispose(); continue; }
 						ScanZipAssets(info, prefix);
 						info.AssetCount = info.Assets.Count;
 						RegisterDiscoveredPack(info);
@@ -695,6 +695,21 @@ namespace Lawn.ResourcePacks
 		}
 
 		// ================= typed resolvers =================
+		internal static bool PremultiplyPixels(Span<Color> pixels)
+		{
+			bool changed = false;
+			foreach (ref Color pixel in pixels)
+			{
+				int alpha = pixel.A;
+				if (alpha == 255) continue;
+				pixel.R = (byte)((pixel.R * alpha + 127) / 255);
+				pixel.G = (byte)((pixel.G * alpha + 127) / 255);
+				pixel.B = (byte)((pixel.B * alpha + 127) / 255);
+				changed = true;
+			}
+			return changed;
+		}
+
 		internal static bool TryGetImage(string logicalId, out Image image)
 		{
 			EnsureInitialized(); image = null;
@@ -711,14 +726,25 @@ namespace Lawn.ResourcePacks
 					if (!a.Pack.Source.TryRead(a.RelativePath, out byte[] bytes)) return false;
 					using (MemoryStream ms = new MemoryStream(bytes)) tex = Texture2D.FromStream(device, ms);
 					if (tex == null) return false;
-					Color[] pixels = new Color[tex.Width * tex.Height]; tex.GetData(pixels);
-					for (int i = 0; i < pixels.Length; i++) { Color c = pixels[i]; c.R = (byte)((c.R * c.A + 127) / 255); c.G = (byte)((c.G * c.A + 127) / 255); c.B = (byte)((c.B * c.A + 127) / 255); pixels[i] = c; }
-					tex.SetData(pixels);
+					int count = checked(tex.Width * tex.Height);
+					var pixels = ArrayPool<Color>.Shared.Rent(count);
+					try
+					{
+						tex.GetData(pixels, 0, count);
+						if (PremultiplyPixels(pixels.AsSpan(0, count))) tex.SetData(pixels, 0, count);
+					}
+					finally { ArrayPool<Color>.Shared.Return(pixels); }
 					image = new Image(tex);
 					sImages[key] = image; return true;
 				}
 				catch (Exception ex) { try { if (tex != null) tex.Dispose(); } catch { } Log("image decode failed " + key + ": " + ex.Message); sImages[key] = null; return false; }
 			}
+		}
+
+		// Hex distinguishes "mod:duck" from "mod_duck" on case-insensitive filesystems.
+		private static string CacheComponent(string id)
+		{
+			return BitConverter.ToString(Encoding.UTF8.GetBytes(id)).Replace("-", "");
 		}
 
 		internal static bool TryGetFont(string logicalId, out Font font)
@@ -729,19 +755,30 @@ namespace Lawn.ResourcePacks
 			{
 				ResourcePackAsset a; if (!sResolved.TryGetValue(key, out a) || (a.Extension != ".ttf" && a.Extension != ".otf" && a.Extension != ".xnb")) return false;
 				if (sFonts.TryGetValue(key, out font)) return font != null;
-				if (!a.Pack.Source.TryRead(a.RelativePath, out byte[] bytes)) { sFonts[key] = null; return false; }
-				float size = a.Pack.DefaultFontSize;
-				float configured;
-				if (a.Pack.FontSizes.TryGetValue(key, out configured) || a.Pack.FontSizes.TryGetValue(key.Substring(key.IndexOf(':') + 1), out configured)) size = configured;
-				string xnbPath = null;
-				ModFontKind kind = a.Extension == ".xnb" ? ModFontKind.SpriteFontXnb : ModFontKind.TrueType;
-				if (kind == ModFontKind.SpriteFontXnb)
+				Font generated;
+				try
 				{
-					string dir = Path.Combine(sCacheRoot, "fonts", a.Pack.Id); Directory.CreateDirectory(dir);
-					xnbPath = Path.Combine(dir, key.Replace(':', '_').Replace('/', '_') + "." + sGeneration + ".xnb");
-					File.WriteAllBytes(xnbPath, bytes);
+					if (!a.Pack.Source.TryRead(a.RelativePath, out byte[] bytes)) throw new IOException("cannot read font");
+					float size = a.Pack.DefaultFontSize;
+					float configured;
+					if (a.Pack.FontSizes.TryGetValue(key, out configured) || a.Pack.FontSizes.TryGetValue(key.Substring(key.IndexOf(':') + 1), out configured)) size = configured;
+					string xnbPath = null;
+					ModFontKind kind = a.Extension == ".xnb" ? ModFontKind.SpriteFontXnb : ModFontKind.TrueType;
+					if (kind == ModFontKind.SpriteFontXnb)
+					{
+						string dir = Path.Combine(sCacheRoot, "fonts", CacheComponent(a.Pack.Id));
+						Directory.CreateDirectory(dir);
+						xnbPath = Path.Combine(dir, CacheComponent(key) + "." + sGeneration + ".xnb");
+						File.WriteAllBytes(xnbPath, bytes);
+					}
+					generated = ModFontRegistry.CreatePackFont(key, kind, bytes, xnbPath, size);
 				}
-				Font generated = ModFontRegistry.CreatePackFont(key, kind, bytes, xnbPath, size);
+				catch (Exception ex)
+				{
+					Log("font load failed " + key + " from " + a.Pack.Id + ": " + ex.Message);
+					sFonts[key] = null;
+					return false;
+				}
 				if (generated == null) { sFonts[key] = null; return false; }
 				Font stable;
 				if (!sFontWrappers.TryGetValue(key, out stable) || stable == null)
@@ -1022,7 +1059,19 @@ namespace Lawn.ResourcePacks
 					if (fi == null || fi.FieldType != typeof(Image) || sAtlasOverriddenFields.ContainsKey(name)) continue;
 					Image current = fi.GetValue(null) as Image; if (current == null) continue; // atlas group not loaded yet
 					Image replacement; if (!TryGetImage(key, out replacement) || replacement == null) continue;
-					sAtlasOriginalFields[name] = current; sAtlasOverriddenFields[name] = current; fi.SetValue(null, replacement);
+					// Some native sheets (e.g. PEA_SHADOWS, 33px / 2) have trailing padding.
+					// Keep their native layout, but reject replacements that introduce a partial cel.
+					int cols = current.mNumCols, rows = current.mNumRows;
+					if (cols < 1 || rows < 1 || replacement.mWidth < cols || replacement.mHeight < rows ||
+						(replacement.mWidth != current.mWidth && replacement.mWidth % cols != 0) ||
+						(replacement.mHeight != current.mHeight && replacement.mHeight % rows != 0))
+					{
+						Log("invalid atlas grid " + key + " " + replacement.mWidth + "x" + replacement.mHeight + " for " + rows + "x" + cols);
+						sImages[key] = null;
+						continue;
+					}
+					replacement.CopyAttributes(current);
+					sAtlasOverriddenFields[name] = current; fi.SetValue(null, replacement);
 				}
 				// Built-in FONT_*：不再替换 Resources 字段指针，而是把替换 renderer 绑定到原版 Font 实例本身。
 				// LawnDialog/GameButton/ContinueDialog 等会在启动早期缓存 Font 引用；若只替换静态字段，这些缓存会一直指向未覆盖的原版字体，造成读档确认框等场景字体突然变小/不受资源包控制。

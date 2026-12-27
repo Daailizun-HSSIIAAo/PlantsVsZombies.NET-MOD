@@ -24,6 +24,7 @@ namespace Lawn.ResourcePacks
 			string modOwnerRoot = Path.Combine(ModLoader.ModsDirectory ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods"), Owner);
 			string cachedRoot = ResourcePackManager.ResourcePacksRoot;
 			int oldTapId = Resources.SOUND_TAP;
+			Image oldSeedPackets = AtlasResources.IMAGE_SEEDPACKETS;
 			try
 			{
 				// 无头自检未启动原版 ResourceManager 时这些静态采样 ID 仍为 0；给被测槽位一个独立值以验证真实 ID→字段名映射。
@@ -46,6 +47,8 @@ namespace Lawn.ResourcePacks
 				string testModDir = Path.Combine(root, "test_mods", "asset_mod");
 				Write(testModDir, "assets/pvz/text/mod_only.txt", "MOD_ONLY");
 				Write(testModDir, "assets/pvz/text/msg.txt", "MOD_ASSET_LOW");
+				WriteBytes(testModDir, "assets/pvz/font/ProbeFont.xnb", new byte[] { 1 });
+				WriteBytes(testModDir, "assets/pvz/image/IMAGE_SEEDPACKETS.png", new byte[] { 1 });
 				Write(testModDir, "assets/pvz/reanim/REANIM_CATTAIL.json", "{\"id\":\"mod_cat\",\"fps\":17,\"tracks\":[{\"name\":\"mod_pack_anim\",\"frames\":[{}]}]}");
 				string sysFont = null;
 				foreach (string c in new[] { @"C:\Windows\Fonts\arial.ttf", @"C:\Windows\Fonts\segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" }) if (File.Exists(c)) { sysFont = c; break; }
@@ -132,7 +135,34 @@ namespace Lawn.ResourcePacks
 					ReanimatorDefinition modVanilla = ResourcePackManager.ResolveVanillaReanim((int)ReanimationType.REANIM_CATTAIL);
 					Expect(modVanilla != null && Math.Abs(modVanilla.mFPS - 17f) < 0.01f && modVanilla.mTracks[0].mName == "mod_pack_anim", "MOD built-in assets can override vanilla ReanimationType definition");
 					Expect(!ResourcePackManager.SetPackEnabled("mod:asset_mod", false) && ResourcePackManager.MovePack("mod:asset_mod", -1) == false && modPack.Enabled, "MOD built-in resource overlay is read-only and follows MOD lifecycle");
+					// An invalid payload exercises the cache path without requiring a graphics device.
+					ResourcePackManager.TryGetFont("pvz:font/ProbeFont", out _);
+					string fonts = Path.Combine(root, ".cache", "fonts");
+					string[] cached = Directory.Exists(fonts) ? Directory.GetFiles(fonts, "*.xnb", SearchOption.AllDirectories) : Array.Empty<string>();
+					Expect(cached.Length == 1 && !Path.GetRelativePath(fonts, cached[0]).Contains(':'), "MOD font cache accepts namespaced ids");
+					var native = new Image { mWidth = 324, mHeight = 689, mNumRows = 13, mNumCols = 4 };
+					AtlasResources.IMAGE_SEEDPACKETS = native;
+					var images = (Dictionary<string, Image>)typeof(ResourcePackManager).GetField("sImages",
+						System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+					const string seedKey = "pvz:image/image_seedpackets";
+					images[seedKey] = new Image { mWidth = 325, mHeight = 689 };
+					ResourcePackManager.EnsureBuiltinOverridesApplied();
+					Expect(AtlasResources.IMAGE_SEEDPACKETS == native, "reject partial atlas cells");
+					var replacement = new Image { mWidth = 324, mHeight = 689 };
+					replacement.GetCelWidth();
+					replacement.GetCelHeight();
+					images[seedKey] = replacement;
+					ResourcePackManager.EnsureBuiltinOverridesApplied();
+					var last = replacement.GetCelRect(51);
+					Expect(AtlasResources.IMAGE_SEEDPACKETS == replacement && replacement.mNumRows == 13 && replacement.mNumCols == 4 &&
+						replacement.GetCelWidth() == 81 && replacement.GetCelHeight() == 53 &&
+						last.mX == 243 && last.mY == 636, "atlas override preserves 52 cells after cached 1x1 dimensions");
 					ResourcePackManager.SetModPackRootsForSelfTest(null, root);
+					Expect(AtlasResources.IMAGE_SEEDPACKETS == native, "unmount restores native atlas image");
+					var pixels = new[] { new Microsoft.Xna.Framework.Color(100, 50, 0, 255), new Microsoft.Xna.Framework.Color(200, 100, 50, 128) };
+					Expect(!ResourcePackManager.PremultiplyPixels(pixels.AsSpan(0, 1)) && ResourcePackManager.PremultiplyPixels(pixels) &&
+						pixels[0].R == 100 && pixels[1].R == 100 && pixels[1].G == 50 && pixels[1].B == 25 && pixels[1].A == 128,
+						"resource texture premultiplication skips opaque uploads and ignores rented tail");
 					Expect(ResourcePackManager.GetPack("mod:asset_mod") == null && !ResourcePackManager.TryResolveFile("pvz:text/mod_only", out bytes, out winner, out rel) && !ResourcePackManager.TryGetReanim("pvz:reanim/REANIM_CATTAIL", out modVanilla), "removing MOD unloads its built-in assets and restores vanilla resolution");
 				}
 			}
@@ -145,6 +175,7 @@ namespace Lawn.ResourcePacks
 				try { if (Directory.Exists(modOwnerRoot)) Directory.Delete(modOwnerRoot, true); } catch { }
 				try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
 				try { ResourcePackManager.ResetForSelfTest(cachedRoot); } catch { }
+				AtlasResources.IMAGE_SEEDPACKETS = oldSeedPackets;
 			}
 			theReport.AppendLine("资源包系统自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fail != null ? " [" + fail + "]" : "（目录/ZIP 发现 / 逻辑 Id 解析 / 优先级与热切换 / 冲突链 / 持久化 / MOD重动画·字体覆盖 / 原版动画与字体映射）"));
 			return failed == 0;

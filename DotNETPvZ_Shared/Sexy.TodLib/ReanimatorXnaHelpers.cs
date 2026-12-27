@@ -199,6 +199,12 @@ namespace Sexy.TodLib
 		public static void BlendTransform(out ReanimatorTransform theResult, ref ReanimatorTransform theTransform1, ref ReanimatorTransform theTransform2, float theBlendFactor)
 		{
 			theResult = ReanimatorTransform.GetNewReanimatorTransform();
+			BlendTransformInto(theResult, theTransform1, theTransform2, theBlendFactor);
+		}
+
+		// Each channel is read before it is written, so the current sample can be blended in place.
+		internal static void BlendTransformInto(ReanimatorTransform theResult, ReanimatorTransform theTransform1, ReanimatorTransform theTransform2, float theBlendFactor)
+		{
 			theResult.mTransX = TodCommon.FloatLerp(theTransform1.mTransX, theTransform2.mTransX, theBlendFactor);
 			theResult.mTransY = TodCommon.FloatLerp(theTransform1.mTransY, theTransform2.mTransY, theBlendFactor);
 			theResult.mScaleX = TodCommon.FloatLerp(theTransform1.mScaleX, theTransform2.mScaleX, theBlendFactor);
@@ -228,14 +234,31 @@ namespace Sexy.TodLib
 			}
 			theResult.mSkewX = TodCommon.FloatLerp(theTransform1.mSkewX, num, theBlendFactor);
 			theResult.mSkewY = TodCommon.FloatLerp(theTransform1.mSkewY, num2, theBlendFactor);
-			theResult.mSkewXCos = (float)Math.Cos((double)(theResult.mSkewX * -(double)TodCommon.DEG_TO_RAD));
-			theResult.mSkewXSin = (float)Math.Sin((double)(theResult.mSkewX * -(double)TodCommon.DEG_TO_RAD));
-			theResult.mSkewYCos = (float)Math.Cos((double)(theResult.mSkewY * -(double)TodCommon.DEG_TO_RAD));
-			theResult.mSkewYSin = (float)Math.Sin((double)(theResult.mSkewY * -(double)TodCommon.DEG_TO_RAD));
-			theResult.mFrame = theTransform1.mFrame;
-			theResult.mFont = theTransform1.mFont;
-			theResult.mText = theTransform1.mText;
-			theResult.mImage = theTransform1.mImage;
+			ComputeSkew(theResult.mSkewX, theResult.mSkewY, out theResult.mSkewXCos, out theResult.mSkewXSin, out theResult.mSkewYCos, out theResult.mSkewYSin);
+			if (theResult != theTransform1)
+			{
+				theResult.mFrame = theTransform1.mFrame;
+				theResult.mFont = theTransform1.mFont;
+				theResult.mText = theTransform1.mText;
+				theResult.mImage = theTransform1.mImage;
+			}
+		}
+
+		internal static void ComputeSkew(float x, float y, out float cosX, out float sinX, out float cosY, out float sinY)
+		{
+			double radiansX = x * -(double)TodCommon.DEG_TO_RAD;
+			cosX = (float)Math.Cos(radiansX);
+			sinX = (float)Math.Sin(radiansX);
+			// A pure rotation has equal axes. Preserve the sign of zero for reflected tracks.
+			if (BitConverter.SingleToInt32Bits(x) == BitConverter.SingleToInt32Bits(y))
+			{
+				cosY = cosX;
+				sinY = sinX;
+				return;
+			}
+			double radiansY = y * -(double)TodCommon.DEG_TO_RAD;
+			cosY = (float)Math.Cos(radiansY);
+			sinY = (float)Math.Sin(radiansY);
 		}
 
 		

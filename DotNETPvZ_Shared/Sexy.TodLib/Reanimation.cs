@@ -73,6 +73,7 @@ namespace Sexy.TodLib
             this.mFrameStart = 0;
             this.mFrameCount = 0;
             this.mFrameBasePose = -1;
+            this.inverseBasePoseKey = null;
             this.mOverlayMatrix.LoadIdentity();
             this.mColorOverride = new SexyColor(Color.White);
             this.mExtraAdditiveColor = new SexyColor(Color.White);
@@ -343,56 +344,66 @@ namespace Sexy.TodLib
             DrawRenderGroup(g, theRenderGroup, true);
         }
 
-            public void DrawRenderGroup(Graphics g, int theRenderGroup, bool isHardwareClipRequired)
+        public void DrawRenderGroup(Graphics g, int theRenderGroup, bool isHardwareClipRequired)
         {
             if (this.mDead)
             {
                 return;
             }
-            for (int i = 0; i < (int)this.mDefinition.mTrackCount; i++)
+            // One temporary per active draw call. Nested attachment draws get their own sample.
+            ReanimatorTransform scratch = null;
+            try
             {
-                ReanimatorTrackInstance reanimatorTrackInstance = this.mTrackInstances[i];
-                if (reanimatorTrackInstance.mRenderGroup == theRenderGroup)
+                for (int i = 0; i < (int)this.mDefinition.mTrackCount; i++)
                 {
-                    bool flag = this.DrawTrack(g, i, theRenderGroup, isHardwareClipRequired);
-                    if (reanimatorTrackInstance.mAttachmentID != null)
+                    ReanimatorTrackInstance reanimatorTrackInstance = this.mTrackInstances[i];
+                    if (reanimatorTrackInstance.mRenderGroup != theRenderGroup)
                     {
-                        Attachment mAttachmentID = reanimatorTrackInstance.mAttachmentID;
-                        for (int j = 0; j < mAttachmentID.mNumEffects; j++)
-                        {
-                            AttachEffect attachEffect = mAttachmentID.mEffectArray[j];
-                            if (attachEffect.mEffectType == EffectType.EFFECT_REANIM)
-                            {
-                                Reanimation reanimation = (Reanimation)attachEffect.mEffectID;
-                                reanimation.mColorOverride = this.mColorOverride;
-                                reanimation.mExtraAdditiveColor = this.mExtraAdditiveColor;
-                                reanimation.mExtraOverlayColor = this.mExtraOverlayColor;
-                            }
-                        }
-                        GlobalMembersAttachment.AttachmentDraw(reanimatorTrackInstance.mAttachmentID, g, !flag, false);
+                        continue;
                     }
+                    bool drawn = this.DrawTrack(g, i, isHardwareClipRequired, ref scratch);
+                    Attachment mAttachmentID = reanimatorTrackInstance.mAttachmentID;
+                    if (mAttachmentID == null)
+                    {
+                        continue;
+                    }
+                    for (int j = 0; j < mAttachmentID.mNumEffects; j++)
+                    {
+                        AttachEffect attachEffect = mAttachmentID.mEffectArray[j];
+                        if (attachEffect.mEffectType == EffectType.EFFECT_REANIM)
+                        {
+                            Reanimation reanimation = (Reanimation)attachEffect.mEffectID;
+                            reanimation.mColorOverride = this.mColorOverride;
+                            reanimation.mExtraAdditiveColor = this.mExtraAdditiveColor;
+                            reanimation.mExtraOverlayColor = this.mExtraOverlayColor;
+                        }
+                    }
+                    GlobalMembersAttachment.AttachmentDraw(mAttachmentID, g, !drawn, false);
                 }
+            }
+            finally
+            {
+                scratch?.PrepareForReuse();
             }
         }
 
 
-        private bool DrawTrack(Graphics g, int theTrackIndex, int theRenderGroup, bool isHardwareClipRequired)
+        private bool DrawTrack(Graphics g, int theTrackIndex, bool isHardwareClipRequired, ref ReanimatorTransform scratch)
         {
-            ReanimatorTransform reanimatorTransform;
-            this.GetCurrentTransform(theTrackIndex, out reanimatorTransform, true);
+            this.SampleCurrentTransform(theTrackIndex, out ReanimatorTransform reanimatorTransform, true, scratch);
             if (reanimatorTransform == null)
             {
                 return false;
             }
+            scratch = reanimatorTransform;
             if (reanimatorTransform.mFrame < 0f)
             {
-                reanimatorTransform.PrepareForReuse();
                 return false;
             }
             int i = (int)(reanimatorTransform.mFrame + 0.5f);
             ReanimatorTrackInstance reanimatorTrackInstance = this.mTrackInstances[theTrackIndex];
             SexyColor mTrackColor = reanimatorTrackInstance.mTrackColor;
-            if (!reanimatorTrackInstance.mIgnoreColorOverride)
+            if (!reanimatorTrackInstance.mIgnoreColorOverride && this.mColorOverride.Color.PackedValue != uint.MaxValue)
             {
                 mTrackColor.Color.R = (byte)((float)(this.mColorOverride.mRed * mTrackColor.mRed) / 255f);
                 mTrackColor.Color.G = (byte)((float)(this.mColorOverride.mGreen * mTrackColor.mGreen) / 255f);
@@ -409,7 +420,6 @@ namespace Sexy.TodLib
             int num = TodCommon.ClampInt((int)(reanimatorTransform.mAlpha * (float)mTrackColor.mAlpha + 0.5f), 0, 255);
             if (num <= 0)
             {
-                reanimatorTransform.PrepareForReuse();
                 return false;
             }
             mTrackColor.mAlpha = num;
@@ -439,12 +449,14 @@ namespace Sexy.TodLib
             bool flag = false;
             float num2 = 0f;
             float num3 = 0f;
+            int celWidth = 0;
+            int celHeight = 0;
             if (image != null)
             {
-                float num4 = (float)image.GetCelWidth();
-                float num5 = (float)image.GetCelHeight();
-                num2 = num4 * 0.5f;
-                num3 = num5 * 0.5f;
+                celWidth = image.GetCelWidth();
+                celHeight = image.GetCelHeight();
+                num2 = celWidth * 0.5f;
+                num3 = celHeight * 0.5f;
             }
             else if (reanimatorTransform.mFont != null && !string.IsNullOrEmpty(reanimatorTransform.mText))
             {
@@ -456,7 +468,6 @@ namespace Sexy.TodLib
             {
                 if (!(this.mDefinition.mTracks[theTrackIndex].mName == "fullscreen"))
                 {
-                    reanimatorTransform.PrepareForReuse();
                     return false;
                 }
                 flag = true;
@@ -505,11 +516,6 @@ namespace Sexy.TodLib
                 Reanimation.tempMatrix.M41 = g.mEntityAnchorX + s * (Reanimation.tempMatrix.M41 - g.mEntityAnchorX);
                 Reanimation.tempMatrix.M42 = g.mEntityAnchorY + s * (Reanimation.tempMatrix.M42 - g.mEntityAnchorY);
             }
-            if (theTrackIndex == 9)
-            {
-                int num13 = 0;
-                num13++;
-            }
             if (reanimAtlasImage == null)
             {
                 if (image != null)
@@ -517,15 +523,14 @@ namespace Sexy.TodLib
                     if (reanimatorTrackInstance.mImageOverride != null)
                     {
                         image = reanimatorTrackInstance.mImageOverride;
+                        celWidth = image.GetCelWidth();
+                        celHeight = image.GetCelHeight();
                     }
                     while (i >= image.mNumCols)
                     {
                         i -= image.mNumCols;
                     }
-                    int num14 = 0;
-                    int celWidth = image.GetCelWidth();
-                    int celHeight = image.GetCelHeight();
-                    TRect theSrcRect = new TRect(celWidth * i, celHeight * num14, celWidth, celHeight);
+                    TRect theSrcRect = new TRect(celWidth * i, 0, celWidth, celHeight);
                     this.ReanimBltMatrix(g, image, ref Reanimation.tempMatrix, ref trect, mTrackColor, Graphics.DrawMode.DRAWMODE_NORMAL, theSrcRect, isHardwareClipRequired);
                     if (this.mEnableExtraAdditiveDraw)
                     {
@@ -552,16 +557,20 @@ namespace Sexy.TodLib
                     g.SetColor(color);
                 }
             }
-            reanimatorTransform.PrepareForReuse();
             return true;
         }
 
 
         public void GetCurrentTransform(int theTrackIndex, out ReanimatorTransform aTransformCurrent, bool nullIfInvalidFrame)
         {
+            this.SampleCurrentTransform(theTrackIndex, out aTransformCurrent, nullIfInvalidFrame, null);
+        }
+
+        private void SampleCurrentTransform(int theTrackIndex, out ReanimatorTransform aTransformCurrent, bool nullIfInvalidFrame, ReanimatorTransform scratch)
+        {
             ReanimatorFrameTime theFrameTime;
             this.GetFrameTime(out theFrameTime);
-            this.GetTransformAtTime(theTrackIndex, out aTransformCurrent, theFrameTime, nullIfInvalidFrame);
+            this.SampleTransformAtTime(theTrackIndex, out aTransformCurrent, theFrameTime, nullIfInvalidFrame, scratch);
             if (aTransformCurrent == null)
             {
                 return;
@@ -571,15 +580,9 @@ namespace Sexy.TodLib
             if (num >= 0 && reanimatorTrackInstance.mBlendCounter > 0)
             {
                 float theBlendFactor = (float)reanimatorTrackInstance.mBlendCounter / (float)reanimatorTrackInstance.mBlendTime;
-                ReanimatorTransform reanimatorTransform;
-                ReanimatorXnaHelpers.BlendTransform(out reanimatorTransform, ref aTransformCurrent, ref reanimatorTrackInstance.mBlendTransform, theBlendFactor);
-                if (aTransformCurrent != null)
-                {
-                    aTransformCurrent.PrepareForReuse();
-                }
-                aTransformCurrent = reanimatorTransform;
+                ReanimatorXnaHelpers.BlendTransformInto(aTransformCurrent, aTransformCurrent, reanimatorTrackInstance.mBlendTransform, theBlendFactor);
             }
-            if (aTransformCurrent != null && reanimatorTrackInstance.mModHasTransformOverride)
+            if (reanimatorTrackInstance.mModHasTransformOverride)
             {
                 // MOD 运行时单轨调节：平移直接叠加到轨道局部坐标；旋转/缩放围绕轨道自身原点。
                 aTransformCurrent.mTransX += reanimatorTrackInstance.mModOffsetX;
@@ -595,8 +598,13 @@ namespace Sexy.TodLib
         }
 
 
-		public void GetTransformAtTime(int theTrackIndex, out ReanimatorTransform aTransform, ReanimatorFrameTime theFrameTime, bool nullIfInvalidFrame)
-		{
+        public void GetTransformAtTime(int theTrackIndex, out ReanimatorTransform aTransform, ReanimatorFrameTime theFrameTime, bool nullIfInvalidFrame)
+        {
+            this.SampleTransformAtTime(theTrackIndex, out aTransform, theFrameTime, nullIfInvalidFrame, null);
+        }
+
+        private void SampleTransformAtTime(int theTrackIndex, out ReanimatorTransform aTransform, ReanimatorFrameTime theFrameTime, bool nullIfInvalidFrame, ReanimatorTransform scratch)
+        {
 			ReanimatorTrack reanimatorTrack = this.mDefinition.mTracks[theTrackIndex];
 			int maxFrame = reanimatorTrack.mTransforms.Length - 1;
 			int beforeFrame = Math.Max(0, Math.Min(maxFrame, (int)theFrameTime.mAnimFrameBeforeInt));
@@ -606,13 +614,14 @@ namespace Sexy.TodLib
 			// 原版/资源包重动画的 IMAGE_* 图集图片在首次真正采样时解析，避免定义在 AtlasResources 就绪前加载导致图片永久为 null（僵尸整体不可见）。
 			if (reanimatorTransform.mImage == null && !string.IsNullOrEmpty(reanimatorTransform.mImageName)) { try { reanimatorTransform.ExtractImages(); } catch { } }
 			if (reanimatorTransform2 != reanimatorTransform && reanimatorTransform2.mImage == null && !string.IsNullOrEmpty(reanimatorTransform2.mImageName)) { try { reanimatorTransform2.ExtractImages(); } catch { } }
-            if (nullIfInvalidFrame && (reanimatorTransform.mFrame == -1f || (reanimatorTransform.mFrame != -1f && reanimatorTransform2.mFrame == -1f && theFrameTime.mFraction > 0f && this.mTrackInstances[theTrackIndex].mTruncateDisappearingFrames)))
+            bool hidden = reanimatorTransform.mFrame == -1f || (reanimatorTransform2.mFrame == -1f && theFrameTime.mFraction > 0f && this.mTrackInstances[theTrackIndex].mTruncateDisappearingFrames);
+            if (nullIfInvalidFrame && hidden)
             {
                 aTransform = null;
                 return;
             }
             float mFraction = theFrameTime.mFraction;
-            aTransform = ReanimatorTransform.GetNewReanimatorTransform();
+            aTransform = scratch ?? ReanimatorTransform.GetNewReanimatorTransform();
             if (Reanimation.mInterpolate)
             {
                 aTransform.mTransX = reanimatorTransform.mTransX + mFraction * (reanimatorTransform2.mTransX - reanimatorTransform.mTransX);
@@ -644,12 +653,7 @@ namespace Sexy.TodLib
             aTransform.mImage = reanimatorTransform.mImage;
             aTransform.mFont = reanimatorTransform.mFont;
             aTransform.mText = reanimatorTransform.mText;
-            if (reanimatorTransform.mFrame != -1f && reanimatorTransform2.mFrame == -1f && theFrameTime.mFraction > 0f && this.mTrackInstances[theTrackIndex].mTruncateDisappearingFrames)
-            {
-                aTransform.mFrame = -1f;
-                return;
-            }
-            aTransform.mFrame = reanimatorTransform.mFrame;
+            aTransform.mFrame = hidden ? -1f : reanimatorTransform.mFrame;
         }
 
 
@@ -690,10 +694,11 @@ namespace Sexy.TodLib
 
         public int FindTrackIndex(string theTrackName)
         {
+            if (this.mDefinition.mTrackCount == 0) return 0;
+            string text = Reanimation.ToLower(theTrackName);
             for (int i = 0; i < (int)this.mDefinition.mTrackCount; i++)
             {
                 string mName = this.mDefinition.mTracks[i].mName;
-                string text = Reanimation.ToLower(theTrackName);
                 if (mName == text)
                 {
                     return i;
@@ -729,9 +734,15 @@ namespace Sexy.TodLib
             float num4 = reanimatorTransform.mSkewYCos * reanimatorTransform.mScaleY;
             float mTransX = reanimatorTransform.mTransX;
             float mTransY = reanimatorTransform.mTransY;
-            reanimatorTransform.PrepareForReuse();
-            this.GetTrackBasePoseMatrix(theTrackIndex, out this.basePose);
-            Matrix.Invert(ref this.basePose.mMatrix, out this.aBasePoseMatrix);
+            try
+            {
+                // The six current-pose values above are the only ones needed below.
+                this.UpdateInverseBasePose(theTrackIndex, reanimatorTransform);
+            }
+            finally
+            {
+                reanimatorTransform.PrepareForReuse();
+            }
             theOverlayMatrix = Reanimation.identity;
             this.tempOverlayMatrix = new Matrix
             {
@@ -793,14 +804,15 @@ namespace Sexy.TodLib
 
         public static void MatrixFromTransform(ReanimatorTransform theTransform, out Matrix theMatrix)
         {
+            ReanimatorXnaHelpers.ComputeSkew(theTransform.mSkewX, theTransform.mSkewY, out float cosX, out float sinX, out float cosY, out float sinY);
             theMatrix = new Matrix
             {
-                M11 = (float)Math.Cos((double)(theTransform.mSkewX * -(double)TodCommon.DEG_TO_RAD)) * theTransform.mScaleX,
-                M12 = (float)(-(float)Math.Sin((double)(theTransform.mSkewX * -(double)TodCommon.DEG_TO_RAD))) * theTransform.mScaleX,
+                M11 = cosX * theTransform.mScaleX,
+                M12 = -sinX * theTransform.mScaleX,
                 M13 = 0f,
                 M14 = 0f,
-                M21 = (float)Math.Sin((double)(theTransform.mSkewY * -(double)TodCommon.DEG_TO_RAD)) * theTransform.mScaleY,
-                M22 = (float)Math.Cos((double)(theTransform.mSkewY * -(double)TodCommon.DEG_TO_RAD)) * theTransform.mScaleY,
+                M21 = sinY * theTransform.mScaleY,
+                M22 = cosY * theTransform.mScaleY,
                 M23 = 0f,
                 M24 = 0f,
                 M31 = 0f,
@@ -994,33 +1006,10 @@ namespace Sexy.TodLib
             this.mGetFrameTime = true;
             ReanimatorTransform reanimatorTransform;
             this.GetCurrentTransform(theTrackIndex, out reanimatorTransform, false);
-            int num = TodCommon.FloatRoundToInt(reanimatorTransform.mFrame);
-            Image image = reanimatorTransform.mImage;
-            if (this.mDefinition.mReanimAtlas != null && image != null)
-            {
-                ReanimAtlasImage encodedReanimAtlas = this.mDefinition.mReanimAtlas.GetEncodedReanimAtlas(image);
-                if (encodedReanimAtlas != null)
-                {
-                    image = encodedReanimAtlas.mOriginalImage;
-                }
-            }
+            // The translation-only result never uses the image centre, rotation or scale.
             theMatrix.LoadIdentity();
-            Reanimation.tempMatrix = Matrix.Identity;
-            if (image != null && num >= 0)
-            {
-                int celWidth = image.GetCelWidth();
-                int celHeight = image.GetCelHeight();
-                Matrix.CreateTranslation((float)celWidth * 0.5f, (float)celHeight * 0.5f, 0f, out Reanimation.tempMatrix);
-            }
-            else if (reanimatorTransform.mFont != null && !string.IsNullOrEmpty(reanimatorTransform.mText))
-            {
-                Matrix.CreateTranslation(0f, (float)reanimatorTransform.mFont.mAscent, 0f, out Reanimation.tempMatrix);
-            }
-            SexyTransform2D sexyTransform2D = default(SexyTransform2D);
-            Reanimation.MatrixFromTransform(reanimatorTransform, out sexyTransform2D.mMatrix);
-            Reanimation.tempMatrix.M41 = sexyTransform2D.mMatrix.M41 + this.mOverlayMatrix.mMatrix.M41 + reanimatorTrackInstance.mShakeX - 0.5f;
-            Reanimation.tempMatrix.M42 = sexyTransform2D.mMatrix.M42 + this.mOverlayMatrix.mMatrix.M42 + reanimatorTrackInstance.mShakeY - 0.5f;
-            theMatrix.mMatrix = Reanimation.tempMatrix;
+            theMatrix.mMatrix.M41 = reanimatorTransform.mTransX + this.mOverlayMatrix.mMatrix.M41 + reanimatorTrackInstance.mShakeX - 0.5f;
+            theMatrix.mMatrix.M42 = reanimatorTransform.mTransY + this.mOverlayMatrix.mMatrix.M42 + reanimatorTrackInstance.mShakeY - 0.5f;
             reanimatorTransform.PrepareForReuse();
         }
 
@@ -1137,25 +1126,59 @@ namespace Sexy.TodLib
         public void GetTrackBasePoseMatrix(int theTrackIndex, out SexyTransform2D theBasePoseMatrix)
         {
             theBasePoseMatrix = default(SexyTransform2D);
-            if (this.mFrameBasePose == ReanimatorXnaHelpers.NO_BASE_POSE)
+            ReanimatorTransform pose = this.SampleBasePose(theTrackIndex, null);
+            if (pose == null)
             {
                 theBasePoseMatrix.LoadIdentity();
                 return;
+            }
+            Reanimation.MatrixFromTransform(pose, out theBasePoseMatrix.mMatrix);
+            pose.PrepareForReuse();
+        }
+
+        private ReanimatorTransform SampleBasePose(int theTrackIndex, ReanimatorTransform scratch)
+        {
+            if (this.mFrameBasePose == ReanimatorXnaHelpers.NO_BASE_POSE)
+            {
+                return null;
             }
             short num = this.mFrameBasePose;
             if (num == -1)
             {
                 num = this.mFrameStart;
             }
-            ReanimatorTransform reanimatorTransform;
-            this.GetTransformAtTime(theTrackIndex, out reanimatorTransform, new ReanimatorFrameTime
+            this.SampleTransformAtTime(theTrackIndex, out ReanimatorTransform pose, new ReanimatorFrameTime
             {
                 mFraction = 0f,
                 mAnimFrameBeforeInt = num,
                 mAnimFrameAfterInt = (short)(num + 1)
-            }, false);
-            Reanimation.MatrixFromTransform(reanimatorTransform, out theBasePoseMatrix.mMatrix);
-            reanimatorTransform.PrepareForReuse();
+            }, false, scratch);
+            return pose;
+        }
+
+        private void UpdateInverseBasePose(int theTrackIndex, ReanimatorTransform scratch)
+        {
+            ReanimatorTransform pose = this.SampleBasePose(theTrackIndex, scratch);
+            if (pose == null)
+            {
+                this.inverseBasePoseKey = null;
+                this.aBasePoseMatrix = inverseIdentity;
+                return;
+            }
+
+            // Definitions are mutable. Compare the exact matrix inputs, even after a track
+            // replacement or a changed base frame, without retaining any animation assets.
+            var key = (BitConverter.SingleToInt32Bits(pose.mTransX), BitConverter.SingleToInt32Bits(pose.mTransY),
+                       BitConverter.SingleToInt32Bits(pose.mSkewX), BitConverter.SingleToInt32Bits(pose.mSkewY),
+                       BitConverter.SingleToInt32Bits(pose.mScaleX), BitConverter.SingleToInt32Bits(pose.mScaleY),
+                       BitConverter.SingleToInt32Bits(TodCommon.DEG_TO_RAD));
+            if (this.inverseBasePoseKey.HasValue && this.inverseBasePoseKey.Value == key)
+            {
+                return;
+            }
+            Reanimation.MatrixFromTransform(pose, out Matrix matrix);
+            Matrix.Invert(ref matrix, out this.aBasePoseMatrix);
+            this.inverseBasePoseKey = key;
         }
 
 
@@ -1263,7 +1286,15 @@ namespace Sexy.TodLib
             ReanimatorTransform reanimatorTransform;
             this.GetCurrentTransform(theTrackIndex, out reanimatorTransform, false);
             AttacherInfo attacherInfo;
-            Reanimation.ParseAttacherTrack(reanimatorTransform, out attacherInfo);
+            float alpha = reanimatorTransform.mAlpha;
+            try
+            {
+                Reanimation.ParseAttacherTrack(reanimatorTransform, out attacherInfo);
+            }
+            finally
+            {
+                reanimatorTransform.PrepareForReuse();
+            }
             ReanimationType reanimationType = ReanimationType.REANIM_NONE;
             if (attacherInfo.mReanimName.Length != 0)
             {
@@ -1316,7 +1347,7 @@ namespace Sexy.TodLib
                 reanimation.mLoopType = attacherInfo.mLoopType;
             }
             SexyColor theColor = TodCommon.ColorsMultiply(this.mColorOverride, reanimatorTrackInstance.mTrackColor);
-            theColor.mAlpha = TodCommon.ClampInt(TodCommon.FloatRoundToInt(reanimatorTransform.mAlpha * (float)theColor.mAlpha), 0, 255);
+            theColor.mAlpha = TodCommon.ClampInt(TodCommon.FloatRoundToInt(alpha * (float)theColor.mAlpha), 0, 255);
             GlobalMembersAttachment.AttachmentPropogateColor(reanimatorTrackInstance.mAttachmentID, theColor, this.mEnableExtraAdditiveDraw, this.mExtraAdditiveColor, this.mEnableExtraOverlayDraw, this.mExtraOverlayColor);
         }
 
@@ -1433,6 +1464,7 @@ namespace Sexy.TodLib
             ReanimatorTransform reanimatorTransform5;
             theAttachReanim.GetCurrentTransform(num6, out reanimatorTransform5, false);
             float num9 = reanimatorTransform5.mTransX - reanimatorTransform3.mTransX;
+            reanimatorTransform5.PrepareForReuse();
             float num10 = num7 * theAttachReanim.mAnimTime;
             ReanimatorTrackInstance reanimatorTrackInstance = this.mTrackInstances[theTrackIndex];
             AttachEffect attachEffect = GlobalMembersAttachment.FindFirstAttachment(reanimatorTrackInstance.mAttachmentID);
@@ -1658,7 +1690,8 @@ namespace Sexy.TodLib
         private Matrix tempOverlayMatrix = default(Matrix);
 
 
-        private SexyTransform2D basePose;
+        private (int x, int y, int skewX, int skewY, int scaleX, int scaleY, int radians)? inverseBasePoseKey;
+        private static readonly Matrix inverseIdentity = Matrix.Invert(Matrix.Identity);
 
 
         private static readonly SexyTransform2D identity = new SexyTransform2D(true);

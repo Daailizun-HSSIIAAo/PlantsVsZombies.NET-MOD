@@ -124,26 +124,8 @@ namespace DotNETPvZ_Android
             }
             if (bundledEntries == null || bundledEntries.Length == 0) return;
 
-            // 版本未变且所有内置目录都在时直接跳过，避免每次启动重复解压
-            if (!upgrade)
-            {
-                bool allPresent = true;
-                foreach (string entry in bundledEntries)
-                {
-                    if (entry.IndexOf('.') >= 0) continue;
-                    if (!System.IO.Directory.Exists(System.IO.Path.Combine(theModsDir, entry)))
-                    {
-                        allPresent = false;
-                        break;
-                    }
-                }
-                if (allPresent)
-                {
-                    log.WriteLine("[PVZ-MOD] 内置 MOD 已是当前 APK 版本 " + apkVersion + "，跳过解压");
-                    return;
-                }
-            }
-
+            bool complete = true;
+            int bundledCount = 0;
             // 记录设备侧已有外置 MOD 的目录名 -> mod.json id，用于同 id 冲突避让
             System.Collections.Generic.Dictionary<string, string> deviceIds =
                 new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -172,18 +154,27 @@ namespace DotNETPvZ_Android
                 if (entry.IndexOf('.') >= 0) continue; // bundled_version.txt 等非目录条目
                 string assetDir = assetRoot + "/" + entry;
                 string bundledId = null;
+                string entryDll = null;
+                bundledCount++;
                 try
                 {
                     using (System.IO.Stream s = assets.Open(assetDir + "/mod.json"))
                     using (System.IO.StreamReader r = new System.IO.StreamReader(s))
                     {
-                        bundledId = ReadModId(JObject.Parse(r.ReadToEnd()));
+                        JObject manifest = JObject.Parse(r.ReadToEnd());
+                        bundledId = ReadModId(manifest);
+                        entryDll = (string)manifest["assembly"];
                     }
                 }
                 catch
                 {
                 }
-                if (string.IsNullOrEmpty(bundledId)) continue;
+                if (string.IsNullOrEmpty(bundledId) || string.IsNullOrWhiteSpace(entryDll))
+                {
+                    complete = false;
+                    log.WriteLine("[PVZ-MOD] Invalid bundled manifest " + entry);
+                    continue;
+                }
 
                 bool replacedByExternal = false;
                 foreach (System.Collections.Generic.KeyValuePair<string, string> kv in deviceIds)
@@ -202,51 +193,40 @@ namespace DotNETPvZ_Android
                 }
 
                 string targetDir = System.IO.Path.Combine(theModsDir, entry);
-                if (!upgrade && System.IO.Directory.Exists(targetDir)) continue;
+                string stage = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(theModsDir),
+                    ".pvz-update", Guid.NewGuid().ToString("N"));
                 try
                 {
-                    // 升级时清空旧内置目录，避免已移除的旧 DLL/资源残留；玩家配置单独保留
-                    if (upgrade && System.IO.Directory.Exists(targetDir)) CleanBundledDirectory(targetDir);
-                    ExtractAssetDirectory(assets, assetDir, targetDir, log);
-                    log.WriteLine("[PVZ-MOD] 已解压内置 MOD " + bundledId + " -> " + entry);
+                    if (deviceIds.TryGetValue(entry, out string installedId) &&
+                        !string.Equals(installedId, bundledId, StringComparison.OrdinalIgnoreCase))
+                        throw new System.IO.IOException("Directory belongs to " + installedId);
+                    if (!upgrade && PvZBundleInstaller.Complete(targetDir)) continue;
+                    ExtractAssetDirectory(assets, assetDir, stage, log);
+                    PvZBundleInstaller.Install(stage, targetDir, entryDll);
+                    log.WriteLine("[PVZ-MOD] Installed " + bundledId);
                 }
                 catch (Exception ex)
                 {
-                    log.WriteLine("[PVZ-MOD] 解压内置 MOD 失败 " + entry + ": " + ex.Message);
+                    complete = false;
+                    log.WriteLine("[PVZ-MOD] Bundle update failed " + entry + ": " + ex.Message);
+                }
+                finally
+                {
+                    try { if (System.IO.Directory.Exists(stage)) System.IO.Directory.Delete(stage, true); }
+                    catch (Exception ex) { log.WriteLine("[PVZ-MOD] Staging cleanup: " + ex.Message); }
                 }
             }
 
+            if (!complete || !upgrade || bundledCount == 0) return;
             try
             {
-                System.IO.File.WriteAllText(installedVersionPath, apkVersion);
+                string tmp = installedVersionPath + ".tmp";
+                System.IO.File.WriteAllText(tmp, apkVersion);
+                System.IO.File.Move(tmp, installedVersionPath, true);
             }
-            catch
+            catch (Exception ex)
             {
-            }
-        }
-
-        private static void CleanBundledDirectory(string theTargetDir)
-        {
-            string configPath = System.IO.Path.Combine(theTargetDir, "mod_config.ini");
-            string configBackup = null;
-            if (System.IO.File.Exists(configPath))
-            {
-                try { configBackup = System.IO.File.ReadAllText(configPath); }
-                catch { }
-            }
-            try
-            {
-                System.IO.Directory.Delete(theTargetDir, true);
-            }
-            catch
-            {
-                return;
-            }
-            System.IO.Directory.CreateDirectory(theTargetDir);
-            if (configBackup != null)
-            {
-                try { System.IO.File.WriteAllText(configPath, configBackup); }
-                catch { }
+                log.WriteLine("[PVZ-MOD] Version write failed, will retry: " + ex.Message);
             }
         }
 
@@ -261,7 +241,7 @@ namespace DotNETPvZ_Android
         {
             System.IO.Directory.CreateDirectory(theTargetDir);
             string[] children = theAssets.List(theAssetDir);
-            if (children == null) return;
+            if (children == null) throw new System.IO.IOException("Cannot enumerate " + theAssetDir);
             foreach (string child in children)
             {
                 string assetPath = theAssetDir + "/" + child;

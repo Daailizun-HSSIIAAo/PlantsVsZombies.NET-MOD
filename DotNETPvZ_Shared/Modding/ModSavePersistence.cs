@@ -123,7 +123,9 @@ namespace Lawn.Modding
 			try { Console.WriteLine("[mod_save] " + theMessage); } catch { }
 			try
 			{
-				string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+				// Headless verification keeps its logs beside the test installation.
+				string docs = Array.IndexOf(Environment.GetCommandLineArgs(), "--mod-verify") >= 0
+					? null : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 				if (!string.IsNullOrEmpty(docs))
 				{
 					string dir = Path.Combine(docs, "userdata");
@@ -329,7 +331,7 @@ namespace Lawn.Modding
 					}
 				}
 				// 2) 实体级数据 + 3) 系统内置 mMod* 字段（仅非默认值逐项写入）
-				List<ModSaveEntityRef> entities = CollectEntities(theBoard);
+				List<ModSaveEntityRef> entities = CollectEntities(theBoard, saveActiveOnly: true);
 				for (int e = 0; e < entities.Count; e++)
 				{
 					ModSaveEntityRef entityRef = entities[e];
@@ -424,7 +426,7 @@ namespace Lawn.Modding
 					for (int i = 0; i < theBoard.mModGridItems.Count; i++)
 					{
 						ModGridItem item = theBoard.mModGridItems[i];
-						if (item == null || item.IsDead || item.mDefinition == null || !item.mDefinition.IsActive) continue;
+						if (!ModWorldRuntime.IsLive(item)) continue;
 						SavedModGridItemState s = new SavedModGridItemState();
 						s.DefinitionId = item.mDefinition.NamespacedId;
 						s.GridX = item.GridX; s.GridY = item.GridY; s.X = item.X; s.Y = item.Y;
@@ -439,7 +441,7 @@ namespace Lawn.Modding
 					for (int i = 0; i < theBoard.mModCoins.Count; i++)
 					{
 						ModCoin coin = theBoard.mModCoins[i];
-						if (coin == null || coin.IsDead || coin.mDefinition == null || !coin.mDefinition.IsActive) continue;
+						if (!ModWorldRuntime.IsLive(coin)) continue;
 						SavedModCoinState s = new SavedModCoinState();
 						s.DefinitionId = coin.mDefinition.NamespacedId;
 						s.X = coin.X; s.Y = coin.Y; s.VelocityX = coin.VelocityX; s.VelocityY = coin.VelocityY;
@@ -547,7 +549,10 @@ namespace Lawn.Modding
 			theWriter.Write(bytes, 0, bytes.Length);
 		}
 
-		private static List<ModSaveEntityRef> CollectEntities(Board theBoard)
+		private const int GridSaveKey = -3000000;
+		private const int CoinSaveKey = -4000000;
+
+		private static List<ModSaveEntityRef> CollectEntities(Board theBoard, bool includeWorld = true, bool saveActiveOnly = false)
 		{
 			List<ModSaveEntityRef> list = new List<ModSaveEntityRef>();
 			Action<object> addRange = delegate(object theCollection)
@@ -589,26 +594,30 @@ namespace Lawn.Modding
 						list.Add(item);
 					}
 				}
-				// v4：MOD 自定义格位物品/金币也拥有 owner 隔离的实体 KV；合成键与读档重建时的列表序号对应。
+				if (!includeWorld) return list;
+				// v4 keys are positions in the serialized blocks, not the board lists. Use
+				// the same filter as the writer, including objects waiting for cleanup.
 				if (theBoard.mModGridItems != null)
 				{
+					int key = GridSaveKey;
 					for (int i = 0; i < theBoard.mModGridItems.Count; i++)
 					{
 						ModGridItem modItem = theBoard.mModGridItems[i];
-						if (modItem == null || modItem.IsDead) continue;
+						if (modItem == null || modItem.IsDead || (saveActiveOnly && !ModWorldRuntime.IsLive(modItem))) continue;
 						ModSaveEntityRef item = new ModSaveEntityRef();
-						item.Target = modItem; item.KeyId = -3000000 - i; item.Data = modItem.mModData;
+						item.Target = modItem; item.KeyId = key--; item.Data = modItem.mModData;
 						list.Add(item);
 					}
 				}
 				if (theBoard.mModCoins != null)
 				{
+					int key = CoinSaveKey;
 					for (int i = 0; i < theBoard.mModCoins.Count; i++)
 					{
 						ModCoin modCoin = theBoard.mModCoins[i];
-						if (modCoin == null || modCoin.IsDead) continue;
+						if (modCoin == null || modCoin.IsDead || (saveActiveOnly && !ModWorldRuntime.IsLive(modCoin))) continue;
 						ModSaveEntityRef item = new ModSaveEntityRef();
-						item.Target = modCoin; item.KeyId = -4000000 - i; item.Data = modCoin.mModData;
+						item.Target = modCoin; item.KeyId = key--; item.Data = modCoin.mModData;
 						list.Add(item);
 					}
 				}
@@ -881,8 +890,12 @@ namespace Lawn.Modding
 				// 植物：缺失自定义植物整株安全淘汰；形态缺失回退 0 号形态并清计数。
 				Dictionary<int, int> plantOldSeeds = new Dictionary<int, int>();
 				var savedForms = new Dictionary<int, int>();
+				var savedZombieDefs = new Dictionary<int, int>();
 				foreach (var field in theData.SysItems)
+				{
 					if (field.FieldIndex == 4) savedForms[field.EntityId] = field.Value;
+					else if (field.FieldIndex == 0) savedZombieDefs[field.EntityId] = field.Value;
+				}
 				for (int i = theBoard.mPlants.Count - 1; i >= 0; i--)
 				{
 					Plant plant = theBoard.mPlants[i];
@@ -939,7 +952,8 @@ namespace Lawn.Modding
 				{
 					Zombie zombie = theBoard.mZombies[i];
 					if (zombie == null) continue;
-					int oldDef = zombie.mModZombieDefId;
+					// The vanilla record has no archetype. Field 0 is authoritative before ApplyLoaded.
+					if (!savedZombieDefs.TryGetValue(zombie.ModSaveId, out int oldDef)) oldDef = zombie.mModZombieDefId;
 					if (oldDef > 0 && missingTypes[2].Contains(oldDef))
 					{
 						string missingId; missingNames[2].TryGetValue(oldDef, out missingId);
@@ -1057,8 +1071,19 @@ namespace Lawn.Modding
 				if (rows[i] == null) continue;
 				try { rows[i].RemoveAll(delegate(Zombie z) { return object.ReferenceEquals(z, theZombie); }); } catch { }
 			}
-			try { theZombie.mDead = true; } catch { }
-			try { theZombie.PrepareForReuse(); } catch { }
+			theZombie.mDead = true;
+			// LoadFromFile has already called ZombieInitialize. Release its visual
+			// state without dispatching gameplay deaths, rewards or achievements.
+			try
+			{
+				ModArmorApi.ReleaseOrphanedReferencesOnReset(theZombie);
+				theZombie.mApp?.RemoveReanimation(ref theZombie.mBodyReanimID);
+				theZombie.mApp?.RemoveReanimation(ref theZombie.mMoweredReanimID);
+				theZombie.mApp?.RemoveReanimation(ref theZombie.mSpecialHeadReanimID);
+				theZombie.mApp?.RemoveReanimation(ref theZombie.mBossFireBallReanimID);
+				theZombie.Dispose();
+			}
+			catch (Exception ex) { Log("淘汰僵尸时清理特效失败: " + ex.Message); }
 		}
 
 		internal static void ApplyLoaded(Board theBoard, ModSaveLoadedData theData)
@@ -1067,9 +1092,13 @@ namespace Lawn.Modding
 			try
 			{
 				ModLevelTraitsApi.RestoreCounters(theBoard, 0, 0);
-				RestoreRuntimeState(theBoard, theData);
+				// Field 4 is sparse. An absent field means a dynamically spawned zombie.
+				if (theBoard.mZombies != null)
+					foreach (Zombie z in theBoard.mZombies) if (z != null) z.mModFromInitialWavePlan = false;
 				Dictionary<int, ModSaveEntityRef> lookup = new Dictionary<int, ModSaveEntityRef>();
-				List<ModSaveEntityRef> entities = CollectEntities(theBoard);
+				// Keep holes for missing definitions. OnSpawn can also insert additional objects.
+				RestoreRuntimeState(theBoard, theData, lookup);
+				List<ModSaveEntityRef> entities = CollectEntities(theBoard, includeWorld: false);
 				for (int i = 0; i < entities.Count; i++)
 				{
 					ModSaveEntityRef g = entities[i];
@@ -1191,7 +1220,7 @@ namespace Lawn.Modding
 		/// v4 还原：状态实例、格位属性、生效地图、自定义格位物品、自定义金币。
 		/// 各处独立隔离：单个定义缺失/回调抛异常不会阻断其余记录与后面的 KV/防具还原。
 		/// </summary>
-		private static void RestoreRuntimeState(Board theBoard, ModSaveLoadedData theData)
+		private static void RestoreRuntimeState(Board theBoard, ModSaveLoadedData theData, Dictionary<int, ModSaveEntityRef> lookup)
 		{
 			// 1) 状态实例：只重建当前仍注册且允许持久化的定义。
 			try
@@ -1229,6 +1258,7 @@ namespace Lawn.Modding
 						if (item == null) { Log("还原自定义格位物品跳过：定义未注册或已停用 " + s.DefinitionId); continue; }
 						if (!item.IsDead && item.IsValid)
 						{
+							lookup[GridSaveKey - i] = new ModSaveEntityRef { Target = item, KeyId = GridSaveKey - i, Data = item.mModData };
 							item.GridX = s.GridX; item.GridY = s.GridY;
 							item.X = FiniteOr(s.X, item.X); item.Y = FiniteOr(s.Y, item.Y);
 							item.Width = Math.Max(0, s.Width); item.Height = Math.Max(0, s.Height);
@@ -1255,6 +1285,7 @@ namespace Lawn.Modding
 						if (coin == null) { Log("还原自定义金币跳过：定义未注册或已停用 " + s.DefinitionId); continue; }
 						if (!coin.IsDead && coin.IsValid)
 						{
+							lookup[CoinSaveKey - i] = new ModSaveEntityRef { Target = coin, KeyId = CoinSaveKey - i, Data = coin.mModData };
 							coin.X = FiniteOr(s.X, coin.X); coin.Y = FiniteOr(s.Y, coin.Y);
 							coin.VelocityX = FiniteOr(s.VelocityX, 0f); coin.VelocityY = FiniteOr(s.VelocityY, 0f);
 							coin.Width = Math.Max(1, s.Width); coin.Height = Math.Max(1, s.Height);

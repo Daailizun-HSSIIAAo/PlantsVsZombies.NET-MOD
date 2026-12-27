@@ -666,6 +666,8 @@ namespace Lawn.Modding
 
 			bool replacing = old != null && string.Equals(oldId, preview.Id, StringComparison.OrdinalIgnoreCase);
 			Action restoreData = old == null ? null : ModSavePersistence.CaptureOwnerData(oldId);
+			var reloadBoard = Sexy.GlobalStaticVars.gLawnApp?.mBoard;
+			Action restoreWorld = old == null ? null : ModWorldRuntime.CaptureForRollback(reloadBoard, oldId);
 			// 退役旧版的活动副作用（保留旧 ALC/程序集与状态对象，提交失败可回滚恢复）。
 			if (old != null)
 			{
@@ -697,6 +699,7 @@ namespace Lawn.Modding
 				{
 					restoreData();
 					bool restored = ModLoader.ReactivateState(old, theLog);
+					if (restored && ReferenceEquals(reloadBoard, Sexy.GlobalStaticVars.gLawnApp?.mBoard)) restoreWorld?.Invoke();
 					restoreData();
 					if (restored) error += "；已恢复旧版 v" + old.Info.Version;
 					else
@@ -714,6 +717,7 @@ namespace Lawn.Modding
 
 			// 提交成功：卸载旧 ALC、清理旧 Id 状态/元数据、刷新清单，再传播下游依赖重载。
 			string oldMetaId = old != null ? oldId : null;
+			if (old != null) ModWorldRuntime.FinishOwnerChange(reloadBoard, oldId, replacing);
 			if (old != null) ModLoader.FinalizeReplacedState(old, preview.Id, theLog);
 			ModLoader.ReplaceLoadedModInfo(oldMetaId, preview);
 			sSuccessCount++;

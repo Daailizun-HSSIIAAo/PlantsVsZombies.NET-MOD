@@ -28,82 +28,100 @@
 param(
     [string]$Device = '127.0.0.1:16384',
     [string]$Adb = 'D:\AndroidSDK\platform-tools\adb.exe',
-    [switch]$IncludeSamples
+    [switch]$IncludeSamples,
+    [string]$SourceMods
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $pkg = 'net.mnjs.pvzcsharp.mod'
-$srcMods = Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\Mods'
-$remoteRoot = "/sdcard/Android/data/$pkg/files/Mods"
+if (!$SourceMods) { $SourceMods = Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\net10.0-windows\Mods' }
+if (!(Test-Path -LiteralPath $SourceMods -PathType Container)) { throw "找不到 MOD 产物 $SourceMods" }
 
-if (-not (Test-Path $srcMods)) {
-    throw "未找到 MOD 产物，请先运行 tools\build_mod_samples.ps1：$srcMods"
+function Invoke-CheckedAdb {
+    & $Adb -s $Device @args
+    if ($LASTEXITCODE -ne 0) { throw "adb $($args[0]) failed ($LASTEXITCODE). Deployment stopped." }
 }
-& $Adb -s $Device get-state | Out-Null
-
-$manifestFile = Join-Path $root 'tools\android_bundled_mods.txt'
-$magicSource = [string][char]0x9B54 + [char]0x6CD5 + [char]0x7248
-$bundledSources = @()
-if (Test-Path $manifestFile) {
-    foreach ($line in Get-Content $manifestFile -Encoding UTF8) {
-        $t = $line.Trim()
-        if ($t.Length -eq 0 -or $t.StartsWith('#')) { continue }
-        $key = $t.Split('=')[0].Trim()
-        $bundledSources += $(if ($key -eq 'magic') { $magicSource } else { $key })
+function Send-PvzTree([IO.FileSystemInfo]$Item, [string]$Category) {
+    $name = $Item.Name
+    if ($name -match "['\r\n/\\]" -or $name.StartsWith('.')) { throw "Unsupported install name $name" }
+    $files = "/sdcard/Android/data/$pkg/files"
+    $token = [guid]::NewGuid().ToString('N')
+    $temp = "/data/local/tmp/pvz-$token"
+    $swap = "$files/.pvz-update/$token"
+    $old = "$swap/previous"
+    $next = "$swap/next"
+    $target = "$files/$Category/$name"
+    Invoke-CheckedAdb shell "mkdir -p '$temp' '$swap' '$files/$Category'" | Out-Null
+    try {
+        Invoke-CheckedAdb push $Item.FullName "$temp/" | Out-Null
+        $inputPath = "$temp/$name"
+        if ($Item.PSIsContainer) {
+            # Preserve extra files and edits. Refresh binaries separately. A complete previous
+            # version remains outside the loader's search path even after successful activation.
+            $prepare = "set -e; mkdir '$next'; if [ -d '$target' ]; then cp -R '$target/.' '$next/'; fi; cp -Rn '$inputPath/.' '$next/'"
+            if ($Category -eq 'Mods') {
+                $manifest = Get-Content -LiteralPath (Join-Path $Item.FullName 'mod.json') -Raw | ConvertFrom-Json
+                $entry = $manifest.assembly
+                if (!$entry -or $entry -match "['\r\n/\\]" -or $entry -notlike '*.dll') { throw "Invalid entry DLL $entry" }
+                $localDll = Join-Path $Item.FullName $entry
+                if (!(Test-Path -LiteralPath $localDll -PathType Leaf) -or (Get-Item -LiteralPath $localDll).Length -eq 0) { throw "Missing entry DLL $entry" }
+                # An edited live manifest wins when its entry still exists. Changing the entry name
+                # needs a matching new manifest. Never keep launching a stale DLL after a successful push.
+                $prior = Invoke-CheckedAdb shell "set -e; if [ -f '$target/mod.json' ]; then cat '$target/mod.json'; fi"
+                if ($prior) {
+                    $installed = ($prior -join [Environment]::NewLine) | ConvertFrom-Json
+                    if ($installed.id -ne $manifest.id) { throw "Unrelated MOD already installed at $target" }
+                    if ($installed.assembly -cne $entry) { $prepare += "; cp -f '$inputPath/mod.json' '$next/mod.json'" }
+                }
+                $prepare += "; for f in '$inputPath'/*.dll; do test -f ""`$f"" && cp -f ""`$f"" '$next/'; done; test -s '$next/$entry'; test -s '$next/mod.json'"
+            }
+        } else {
+            $prepare = "set -e; cp '$inputPath' '$next'; test -f '$next'"
+        }
+        Invoke-CheckedAdb shell $prepare | Out-Null
+        $children = if ($Item.PSIsContainer) { @(Get-ChildItem -LiteralPath $Item.FullName -File -Recurse -Force) } else { @($Item) }
+        # Verify every uploaded file, and the staged launch binaries, before touching the live path.
+        $checks = [Collections.Generic.List[string]]::new()
+        foreach ($file in $children) {
+            $suffix = if ($Item.PSIsContainer) { '/' + [IO.Path]::GetRelativePath($Item.FullName, $file.FullName).Replace('\','/') } else { '' }
+            if ($suffix -match "['\r\n]") { throw "Unsupported asset name $suffix" }
+            $sum = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $checks.Add("echo '$sum  $inputPath$suffix' | sha256sum -c - >/dev/null")
+            if (!$Item.PSIsContainer -or ($Category -eq 'Mods' -and $suffix -match '^/[^/]+\.dll$')) {
+                $checks.Add("echo '$sum  $next$suffix' | sha256sum -c - >/dev/null")
+            } else { $checks.Add("test -f '$next$suffix'") }
+            if ($checks.Count -ge 12) { Invoke-CheckedAdb shell ('set -e; ' + ($checks -join '; ')) | Out-Null; $checks.Clear() }
+        }
+        if ($checks.Count) { Invoke-CheckedAdb shell ('set -e; ' + ($checks -join '; ')) | Out-Null }
+        $commit = "if [ -e '$target' ]; then mv '$target' '$old' || exit 1; fi; if ! mv '$next' '$target'; then if [ -e '$old' ]; then mv '$old' '$target' || exit 2; fi; exit 1; fi"
+        Invoke-CheckedAdb shell $commit | Out-Null
+        Write-Host "已验证并部署 $target，原版本如存在则保存在 $old"
+    } finally {
+        # Only the uniquely named scratch upload is disposable.
+        try { Invoke-CheckedAdb shell "rm -rf '$temp'" | Out-Null } catch { Write-Warning "临时上传未清理 $temp" }
     }
 }
-$dirs = Get-ChildItem $srcMods -Directory | Where-Object { $bundledSources -notcontains $_.Name }
-Write-Host "已排除 APK 内置 MOD 源目录：$($bundledSources -join ', ')" -ForegroundColor DarkGray
-if (-not $dirs) { Write-Host '没有需要外置推送的 MOD（内置 MOD 已随 APK）。' -ForegroundColor Yellow }
-$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','anim_track_demo','plant_zombie_plus','custom_world_demo','spell_ui_demo','extra_levels')
-if (-not $IncludeSamples) {
-    # 默认只部署官方运行 MOD；清理设备上旧版本遗留的示例/演示 MOD（不影响玩家自行安装的其它 MOD）。
-    foreach ($id in $sampleIds) { & $Adb -s $Device shell "rm -rf '$remoteRoot/$id'" | Out-Null }
+Invoke-CheckedAdb get-state | Out-Null
+$bundled = @{}
+foreach ($line in Get-Content -LiteralPath (Join-Path $root 'tools\android_bundled_mods.txt')) {
+    if ($line.Trim() -match '^[\w.-]+=([\w.-]+)$') { $bundled[$Matches[1]] = $true }
 }
-foreach ($dir in $dirs) {
-    if (-not $IncludeSamples -and ($sampleIds -contains $dir.Name)) { continue }
-    $remote = "$remoteRoot/$($dir.Name)"
-    & $Adb -s $Device shell "mkdir -p '$remote'"
-    Get-ChildItem $dir.FullName -File | Where-Object { $_.Name -notmatch '_log\.txt$' } | ForEach-Object {
-        # adb push 直接写应用目录会因 fchown 被拒（Android 12+ 限制）：
-        # 先推 /data/local/tmp staging，再 shell cp 到目标（umask 宽松环境）
-        $staged = "/data/local/tmp/pvzmods_deploy/$($_.Name)"
-        & $Adb -s $Device shell "mkdir -p '/data/local/tmp/pvzmods_deploy'" | Out-Null
-        & $Adb -s $Device push $_.FullName "$staged" | Out-Null
-        & $Adb -s $Device shell "cp '$staged' '$remote/' && rm -f '$staged'" | Out-Null
-        Write-Host "已推送 $($_.Name) -> $remote" -ForegroundColor Green
-    }
-    # 同步 MOD 自有资源子目录（art/fonts、art/images、config 等；不部署源码 bin/obj）
-    Get-ChildItem $dir.FullName -Directory | Where-Object { $_.Name -notin @('bin','obj','src') } | ForEach-Object {
-        $sub = $_.Name
-        $stageRoot = '/data/local/tmp/pvzmods_deploy_sub'
-        & $Adb -s $Device shell "rm -rf '$stageRoot'; mkdir -p '$stageRoot'" | Out-Null
-        & $Adb -s $Device push $_.FullName "$stageRoot/" | Out-Null
-        & $Adb -s $Device shell "rm -rf '$remote/$sub'; cp -R '$stageRoot/$sub' '$remote/$sub'; rm -rf '$stageRoot'" | Out-Null
-        Write-Host "已推送目录 $sub -> $remote/$sub" -ForegroundColor Green
-    }
+$samples = @{}
+foreach ($json in Get-ChildItem -LiteralPath (Join-Path $root 'Mods\Samples') -Recurse -Filter 'mod.json' -File) {
+    $samples[(Get-Content -LiteralPath $json.FullName -Raw | ConvertFrom-Json).id] = $true
 }
-
-# adb(shell) 创建的目录/文件权限受 umask 影响可能过严，应用进程读不到；统一放开
-& $Adb -s $Device shell "chmod -R 777 '$remoteRoot'" 2>&1 | Out-Null
-
-# 资源包系统独立于 MOD：同步工作区 ResourcePacks/ 到设备 files/ResourcePacks/（不放入 Mods/，不覆盖 enabled.json）
+foreach ($dir in Get-ChildItem -LiteralPath $SourceMods -Directory) {
+    $json = Join-Path $dir.FullName 'mod.json'
+    if (!(Test-Path -LiteralPath $json -PathType Leaf)) { continue }
+    $id = (Get-Content -LiteralPath $json -Raw | ConvertFrom-Json).id
+    if (!$id -or $bundled.ContainsKey($id) -or (!$IncludeSamples -and $samples.ContainsKey($id))) { continue }
+    Send-PvzTree $dir 'Mods'
+}
 $packSrc = Join-Path $root 'ResourcePacks'
-$remotePacks = "/sdcard/Android/data/$pkg/files/ResourcePacks"
-if (Test-Path $packSrc) {
-    & $Adb -s $Device shell "mkdir -p '$remotePacks'" | Out-Null
-    Get-ChildItem $packSrc -Force | Where-Object { $_.Name -notmatch '^\.' -and $_.Name -ne 'enabled.json' -and $_.Name -ne 'README.md' } | ForEach-Object {
-        $stageRoot = '/data/local/tmp/pvzrps_deploy'
-        & $Adb -s $Device shell "rm -rf '$stageRoot'; mkdir -p '$stageRoot'" | Out-Null
-        & $Adb -s $Device push $_.FullName "$stageRoot/" | Out-Null
-        $staged = "$stageRoot/$($_.Name)"
-        & $Adb -s $Device shell "rm -rf '$remotePacks/$($_.Name)'; cp -R '$staged' '$remotePacks/' && rm -rf '$stageRoot'" | Out-Null
-        Write-Host "已推送资源包 $($_.Name) -> $remotePacks" -ForegroundColor Green
+if (Test-Path -LiteralPath $packSrc) {
+    foreach ($item in Get-ChildItem -LiteralPath $packSrc -Force) {
+        if ($item.Name -notmatch '^\.' -and $item.Name -notin 'enabled.json','README.md') { Send-PvzTree $item 'ResourcePacks' }
     }
-    & $Adb -s $Device shell "chmod -R 777 '$remotePacks'" 2>&1 | Out-Null
 }
-
-Write-Host "`n重启应用使 MOD 生效..." -ForegroundColor Cyan
-& $Adb -s $Device shell am force-stop $pkg
-& $Adb -s $Device shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 | Out-Null
-Write-Host "完成。验证加载日志：`n  & $Adb -s $Device logcat -d | Select-String PVZ-MOD" -ForegroundColor Cyan
+Invoke-CheckedAdb shell am force-stop $pkg
+Invoke-CheckedAdb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 | Out-Null

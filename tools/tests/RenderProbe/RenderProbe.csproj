@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+   <TargetFramework>net10.0-windows</TargetFramework>
+   <UseWindowsForms>true</UseWindowsForms>
+   <OutputType>Exe</OutputType>
+   <TieredCompilation>false</TieredCompilation>
+ </PropertyGroup>
+ <ItemGroup>
+   <Reference Include="$(GameDir)/*.dll" Condition="'$(GameDir)' != ''" />
+   <None Include="$(GameDir)/runtimes/win-x64/native/*" Condition="'$(GameDir)' != ''" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+ </ItemGroup>
+</Project>

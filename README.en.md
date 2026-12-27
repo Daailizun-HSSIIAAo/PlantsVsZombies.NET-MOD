@@ -33,7 +33,7 @@ The new package ID can coexist with the original `net.mnjs.pvzcsharp` app and ke
 
 ## Build
 
-Requirements: Windows, .NET SDK 10 (the Android project targets `net10.0-android`, and the `ModPrepatch` / `ModHooksGen` tools target `net9.0`), PowerShell 7; for Android also `dotnet workload install android` and Android SDK. Prepare `DotNETPvZ_Android/Assets/` from `Assets.zip` first.
+Requirements: Windows, .NET SDK 10 (the Android project targets `net10.0-android`, and the `ModPrepatch` / `ModHooksGen` tools target `net10.0`), PowerShell 7; for Android also `dotnet workload install android` and Android SDK. Prepare `DotNETPvZ_Android/Assets/` from `Assets.zip` first.
 
 ```powershell
 # PC

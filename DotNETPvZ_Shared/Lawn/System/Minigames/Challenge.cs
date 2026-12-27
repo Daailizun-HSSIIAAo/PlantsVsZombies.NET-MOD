@@ -1995,7 +1995,7 @@ namespace Lawn
 					}
 					this.mBoard.DisplayAdvice("[ADVICE_SLOT_MACHINE_2_OF_A_KIND]", MessageStyle.MESSAGE_STYLE_SLOT_MACHINE, AdviceType.ADVICE_NONE);
 					Coin coin = this.mBoard.AddCoin(360, 85, CoinType.COIN_USABLE_SEED_PACKET, CoinMotion.COIN_MOTION_COIN);
-					coin.mUsableSeedType = seedType;
+					if (coin != null) coin.mUsableSeedType = seedType;
 				}
 				return;
 			}
@@ -2028,7 +2028,7 @@ namespace Lawn
 			{
 				int theX4 = 320 + l * 60 / num5;
 				Coin coin2 = this.mBoard.AddCoin(theX4, 85, CoinType.COIN_USABLE_SEED_PACKET, CoinMotion.COIN_MOTION_COIN);
-				coin2.mUsableSeedType = mPacketType;
+				if (coin2 != null) coin2.mUsableSeedType = mPacketType;
 			}
 		}
 
@@ -2568,12 +2568,9 @@ namespace Lawn
 			{
 				theCoinType = CoinType.COIN_TROPHY;
 			}
-			if (!this.mBoard.AllowVanillaWin) return;
-			this.mBoard.mLevelAwardSpawned = true;
-			this.mApp.mBoardResult = BoardResult.BOARDRESULT_WON;
-			Lawn.Modding.ModLevelEventApi.RaiseLevelWon(this.mBoard);
+			if (!this.mBoard.TryBeginLevelAward()) return;
 			this.mApp.PlayFoley(FoleyType.FOLEY_SPAWN_SUN);
-			this.mBoard.AddCoin((int)num, (int)num2, theCoinType, CoinMotion.COIN_MOTION_COIN);
+			if (!this.mBoard.DropLevelAward((int)num, (int)num2, theCoinType, CoinMotion.COIN_MOTION_COIN)) return;
 			this.mApp.AddTodParticle(400f, 300f, 400000, ParticleEffect.PARTICLE_SCREEN_FLASH);
 			if (!this.mApp.IsIZombieLevel())
 			{
@@ -2699,6 +2696,7 @@ namespace Lawn
 			this.mChallengeStateCounter = 500 + RandomNumbers.NextNumber(500);
 			int theX = 100 + RandomNumbers.NextNumber(550);
 			Coin coin = this.mBoard.AddCoin(theX, 60, CoinType.COIN_USABLE_SEED_PACKET, CoinMotion.COIN_MOTION_FROM_SKY_SLOW);
+			if (coin == null) return;
 			do
 			{
 				coin.mUsableSeedType = (SeedType)RandomNumbers.NextNumber(this.mApp.GetSeedsAvailable());
@@ -3606,6 +3604,7 @@ namespace Lawn
 		public Zombie ZombiquariumSpawnSnorkel()
 		{
 			Zombie zombie = this.mBoard.AddZombieInRow(ZombieType.ZOMBIE_SNORKEL, 0, 0);
+			if (zombie == null) return null;
 			zombie.mPosX = TodCommon.RandRangeFloat(50f, 650f);
 			zombie.mPosY = TodCommon.RandRangeFloat(100f, 400f);
 			return zombie;
@@ -3626,13 +3625,14 @@ namespace Lawn
 				{
 					return;
 				}
+				Zombie zombie = this.ZombiquariumSpawnSnorkel();
+				if (zombie == null) return;
 				if (this.mBoard.mTutorialState == TutorialState.TUTORIAL_ZOMBIQUARIUM_BUY_SNORKEL)
 				{
 					this.mBoard.ClearAdvice(AdviceType.ADVICE_ZOMBIQUARIUM_BUY_SNORKEL);
 					this.mBoard.TutorialArrowRemove();
 					this.mBoard.mTutorialState = TutorialState.TUTORIAL_ZOMBIQUARIUM_BOUGHT_SNORKEL;
 				}
-				Zombie zombie = this.ZombiquariumSpawnSnorkel();
 				this.mApp.PlayFoley(FoleyType.FOLEY_ZOMBIESPLASH);
 				this.mApp.AddTodParticle(zombie.mPosX + 60f, zombie.mPosY + 20f, 400000, ParticleEffect.PARTICLE_PLANTING_POOL);
 			}
@@ -3832,13 +3832,13 @@ namespace Lawn
 			case ScaryPotType.SCARYPOT_SEED:
 			{
 				Coin coin = this.mBoard.AddCoin(num + 20, num2, CoinType.COIN_USABLE_SEED_PACKET, CoinMotion.COIN_MOTION_FROM_PLANT);
-				coin.mUsableSeedType = theScaryPot.mSeedType;
+				if (coin != null) coin.mUsableSeedType = theScaryPot.mSeedType;
 				break;
 			}
 			case ScaryPotType.SCARYPOT_ZOMBIE:
 			{
 				Zombie zombie = this.mBoard.AddZombieInRow(theScaryPot.mZombieType, theScaryPot.mGridY, 0);
-				zombie.mPosX = (float)num;
+				if (zombie != null) zombie.mPosX = (float)num;
 				break;
 			}
 			case ScaryPotType.SCARYPOT_SUN:
@@ -4953,7 +4953,7 @@ namespace Lawn
 			if (theSquirrel.mGridItemState == GridItemState.GRIDITEM_STATE_SQUIRREL_ZOMBIE)
 			{
 				Zombie zombie = this.mBoard.AddZombieInRow(ZombieType.ZOMBIE_NORMAL, theSquirrel.mGridY, 0);
-				zombie.mPosX = (float)this.mBoard.GridToPixelX(theSquirrel.mGridX, theSquirrel.mGridY);
+				if (zombie != null) zombie.mPosX = (float)this.mBoard.GridToPixelX(theSquirrel.mGridX, theSquirrel.mGridY);
 				theSquirrel.GridItemDie();
 				this.mBoard.DisplayAdvice("[ADVICE_SQUIRREL_ZOMBIE]", MessageStyle.MESSAGE_STYLE_HINT_FAST, AdviceType.ADVICE_NONE);
 				return;
@@ -5701,7 +5701,8 @@ namespace Lawn
 				}
 				float num2 = (float)(this.mBoard.GridToPixelX(theGridX, theGridY) + 40);
 				float num3 = (float)(this.mBoard.GridToPixelY(theGridX, theGridY) + 40);
-				this.mBoard.AddCoin((int)num2, (int)num3, theCoinType, CoinMotion.COIN_MOTION_COIN);
+				Coin award = this.mBoard.AddCoin((int)num2, (int)num3, theCoinType, CoinMotion.COIN_MOTION_COIN);
+				if (award == null || !award.IsLevelAward()) this.mBoard.FadeOutLevel();
 				return;
 			}
 			this.mBoard.FadeOutLevel();
@@ -5711,6 +5712,7 @@ namespace Lawn
 		public void IZombiePlaceZombie(ZombieType theZombieType, int theGridX, int theGridY)
 		{
 			Zombie zombie = this.mBoard.AddZombieInRow(theZombieType, theGridY, 0);
+			if (zombie == null) return;
 			if (theZombieType == ZombieType.ZOMBIE_BUNGEE)
 			{
 				zombie.mTargetCol = theGridX;

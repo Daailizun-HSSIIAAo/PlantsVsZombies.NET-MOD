@@ -83,7 +83,7 @@ Mod 防具是挂在僵尸身上的**独立于原版护具**的两槽数据：
    - 运行时直接调用 `ModArmorApi.EquipToSlot(zombie, ModArmorSlot.Head, "my_armor_mod:iron_helm")` 或 `ModArmorApi.Equip(zombie, "my_armor_mod:iron_helm")`。
 3. **接事件/行为**（可选）：订阅 `ModArmorEvents.*`，或给定义的 `Behaviour` 赋一个 `ModArmorBehaviour` 子类实例。
 
-入口约定：本引擎没有 `[ModEntry]` 特性，程序集内的 `public static void OnModLoaded(ModInfo)` 由加载器反射调用；热重载卸载旧版本时可实现 `public static void OnModUnloading(ModInfo)` 做显式退订。工程引用可参考 [`ArmorDemoMod.csproj`](../Mods/Samples/ArmorDemo/ArmorDemoMod.csproj)：`TargetFramework` 为 `netcoreapp3.1`，`ProjectReference` 指向 `DotNETPvZ_DX_PC.csproj`。
+入口约定：本引擎没有 `[ModEntry]` 特性，程序集内的 `public static void OnModLoaded(ModInfo)` 由加载器反射调用；热重载卸载旧版本时可实现 `public static void OnModUnloading(ModInfo)` 做显式退订。工程引用可参考 [`ArmorDemoMod.csproj`](../Mods/Samples/ArmorDemo/ArmorDemoMod.csproj)：`TargetFramework` 为 `net10.0`，`ProjectReference` 指向 `DotNETPvZ_GL_PC.csproj`。
 
 > 下文示例一假定 `mod.json` 的 `id` 为 `my_armor_mod`。实际 Id 以你的 `mod.json` 为准；`my_armor_mod:iron_helm` 这类**全名**在不同 MOD 之间、事件回调、伤害结算里始终可用；**本地 Id**（`iron_helm`）只在注册/装备调用当时处于本 MOD 的上下文（`OnModLoaded` 等）时才会被补全为 `my_armor_mod:iron_helm`。拿不准时一律传 `NamespacedId`。
 
@@ -242,7 +242,7 @@ ModArmorInfo info = ModArmorApi.GetArmor(zombie, ModArmorSlot.Hand);
 | --- | --- |
 | [`ArmorDemoMod.cs`](../Mods/Samples/ArmorDemo/ArmorDemoMod.cs) | 入口 `OnModLoaded` / `OnModUnloading`、注册两件防具与原型 `demo_guard`、6 个游戏内菜单项、事件日志 |
 | [`DemoArmorBehaviour.cs`](../Mods/Samples/ArmorDemo/DemoArmorBehaviour.cs) | `ModArmorBehaviour` 子类，演示 `OnEquip` / `OnStateChange` / `OnBreak` |
-| [`ArmorDemoMod.csproj`](../Mods/Samples/ArmorDemo/ArmorDemoMod.csproj) | `netcoreapp3.1` 工程，引用游戏项目 |
+| [`ArmorDemoMod.csproj`](../Mods/Samples/ArmorDemo/ArmorDemoMod.csproj) | `net10.0` 工程，引用游戏项目 |
 | [`mod.json`](../Mods/Samples/ArmorDemo/mod.json) | `id = armor_demo`、`assembly = ArmorDemoMod.dll`、`order = 50` |
 | [`README.md`](../Mods/Samples/ArmorDemo/README.md) | 游戏内观察步骤、预期日志顺序、API 清单与排查 |
 

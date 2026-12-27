@@ -88,7 +88,7 @@ namespace Sexy
 			}
 			if (transform != null)
 			{
-				Matrix value = transform.Value * GlobalStaticVars.gSexyAppBase.mScreenScales.IdentityMatrix;
+				Matrix value = transform.Value;
 				value.M41 += value.M11 * -center.X + value.M21 * -center.Y;
 				value.M42 += value.M12 * -center.X + value.M22 * -center.Y;
 				this.Transform = value;
@@ -96,11 +96,13 @@ namespace Sexy
 			}
 			else
 			{
-				//this.mHasTransform = false;
-				this.Transform = GlobalStaticVars.gSexyAppBase.mScreenScales.IdentityMatrix;
-				this.mHasTransform = true;
+				this.Transform = Matrix.Identity;
+				this.mHasTransform = false;
 			}
 			this.Texture = img;
+			// Reserve the quad as a whole. A flush between its vertices and indices
+			// would leave the new batch pointing into the previous vertex buffer.
+			Reserve(4, 6);
 			this.vertex.Color = colour;
 			if (extraOffset)
 			{
@@ -126,28 +128,24 @@ namespace Sexy
 			this.vertex.Position.Z = z;
 			this.vertex.TextureCoordinate.X = x;
 			this.vertex.TextureCoordinate.Y = y;
-			this.AddVertex(ref this.vertex);
+			this.WriteVertex(ref this.vertex);
 			short num = (short)(this.positionInBuffer - 1);
 			this.vertex.Position.X = (float)(destination.mX + destination.mWidth);
 			this.vertex.Position.Y = (float)destination.mY;
 			this.vertex.TextureCoordinate.X = x2;
-			this.AddVertex(ref this.vertex);
+			this.WriteVertex(ref this.vertex);
 			short num2 = (short)(this.positionInBuffer - 1);
 			this.vertex.Position.X = (float)destination.mX;
 			this.vertex.Position.Y = (float)(destination.mY + destination.mHeight);
 			this.vertex.TextureCoordinate.X = x;
 			this.vertex.TextureCoordinate.Y = y2;
-			this.AddVertex(ref this.vertex);
+			this.WriteVertex(ref this.vertex);
 			short num3 = (short)(this.positionInBuffer - 1);
 			this.vertex.Position.X = (float)(destination.mX + destination.mWidth);
 			this.vertex.Position.Y = (float)(destination.mY + destination.mHeight);
 			this.vertex.TextureCoordinate.X = x2;
-			this.AddVertex(ref this.vertex);
+			this.WriteVertex(ref this.vertex);
 			short num4 = (short)(this.positionInBuffer - 1);
-			if (this.positionInIndexBuffer + 6 >= this.indices.Length)
-			{
-				this.Flush();
-			}
 			this.indices[this.positionInIndexBuffer++] = num;
 			this.indices[this.positionInIndexBuffer++] = num2;
 			this.indices[this.positionInIndexBuffer++] = num3;
@@ -172,6 +170,7 @@ namespace Sexy
 				if (this.basicEffect != null)
 				{
 					this.basicEffect.Dispose();
+					this.rasterizerState.Dispose();
 				}
 				this.isDisposed = true;
 			}
@@ -186,7 +185,7 @@ namespace Sexy
 		
 		public void Begin(PrimitiveType primitiveType, int offsetX, int offsetY, Matrix? transform, Image texture, SamplerState st)
 		{
-			GlobalStaticVars.g.GraphicsDevice.RasterizerState = this.rasterizerState;
+			this.device.RasterizerState = this.rasterizerState;
 			if (this.hasBegun)
 			{
 				throw new InvalidOperationException("End must be called before Begin can be called again.");
@@ -211,7 +210,10 @@ namespace Sexy
 			}
 			this.primitiveType = primitiveType;
 			this.numVertsPerPrimitive = PrimitiveBatch.NumVertsPerPrimitive(primitiveType);
+			// Texture changes also apply the effect; do not apply it twice at Begin.
+			bool switched = !ReferenceEquals(this.texture?.Texture, texture?.Texture);
 			this.Texture = texture;
+			this.mHasTransform = transform.HasValue;
 			this.OffsetX = offsetX;
 			this.OffsetY = offsetY;
 			if (transform != null)
@@ -222,39 +224,46 @@ namespace Sexy
 			{
 				this.Transform = Matrix.Identity;
 			}
-			this.basicEffect.CurrentTechnique.Passes[0].Apply();
+			if (!switched) this.basicEffect.CurrentTechnique.Passes[0].Apply();
 		}
 
 		
-		public void AddTriVertices(TriVertex[,] vertices, int triangleCount, Color? theColor)
+		private void Reserve(int vertexCount, int indexCount)
 		{
+			if (!this.hasBegun) throw new InvalidOperationException("Begin must precede geometry.");
+			if (positionInBuffer > VerticesLength - vertexCount || positionInIndexBuffer > indices.Length - indexCount)
+				Flush();
+		}
+
+		public void AddTriVertices(TriVertex[,] vertices, int triangleCount, Color? theColor, Image atlas = null)
+		{
+			int w = atlas?.GetWidth() ?? 0, h = atlas?.GetHeight() ?? 0;
+			int tw = atlas?.Texture.Width ?? 1, th = atlas?.Texture.Height ?? 1;
 			for (int i = 0; i < triangleCount; i++)
 			{
+				Reserve(3, 3);
 				for (int j = 0; j < 3; j++)
 				{
-					if (theColor != null)
+					// Offset/transform a local copy. The source vertex may be reused by a trail.
+					var v = vertices[i, j].mVert;
+					if (atlas != null)
 					{
-						vertices[i, j].color = theColor.Value;
+						v.TextureCoordinate.X = (v.TextureCoordinate.X * w + atlas.mS) / tw;
+						v.TextureCoordinate.Y = (v.TextureCoordinate.Y * h + atlas.mT) / th;
 					}
-					this.AddVertex(ref vertices[i, j].mVert);
+					if (theColor.HasValue) v.Color = theColor.Value;
+					this.WriteVertex(ref v);
 					this.indices[this.positionInIndexBuffer++] = (short)(this.positionInBuffer - 1);
-					this.primitiveCount++;
 				}
+				this.primitiveCount++;
 			}
 		}
 
-		
 		public void AddVertex(Vector2 vertex, Color color)
 		{
-			if (!this.hasBegun)
-			{
-				throw new InvalidOperationException("Begin must be called before AddVertex can be called.");
-			}
-			bool flag = this.positionInBuffer % this.numVertsPerPrimitive == 0;
-			if (flag && this.positionInBuffer + this.numVertsPerPrimitive >= this.VerticesLength)
-			{
-				this.Flush();
-			}
+			// Solid primitives arrive one vertex at a time.
+			if (!hasBegun) throw new InvalidOperationException("Begin must precede geometry.");
+			if (positionInBuffer % numVertsPerPrimitive == 0) Reserve(numVertsPerPrimitive, numVertsPerPrimitive);
 			vertex.X += (float)this.OffsetX;
 			vertex.Y += (float)this.OffsetY;
 			if (this.mHasTransform)
@@ -272,21 +281,20 @@ namespace Sexy
 				this.texturedVertices[this.positionInBuffer].Color = color;
 				this.texturedVertices[this.positionInBuffer].TextureCoordinate = Vector2.Zero;
 			}
-			this.positionInBuffer++;
+			indices[positionInIndexBuffer++] = (short)positionInBuffer++;
+			if (positionInBuffer % numVertsPerPrimitive == 0) primitiveCount++;
 		}
 
 		
 		public void AddVertex(ref VertexPositionColorTexture vertex)
 		{
-			if (!this.hasBegun)
-			{
-				throw new InvalidOperationException("Begin must be called before AddVertex can be called.");
-			}
-			bool flag = this.positionInBuffer % this.numVertsPerPrimitive == 0;
-			if (flag && this.positionInBuffer + this.numVertsPerPrimitive >= this.VerticesLength)
-			{
-				this.Flush();
-			}
+			Reserve(1, 0);
+			WriteVertex(ref vertex);
+		}
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+		private void WriteVertex(ref VertexPositionColorTexture vertex)
+		{
 			vertex.Position.X = vertex.Position.X + (float)this.OffsetX;
 			vertex.Position.Y = vertex.Position.Y + (float)this.OffsetY;
 			if (this.mHasTransform)
@@ -331,7 +339,7 @@ namespace Sexy
 		}
 
 		
-		private void Flush()
+		internal void Flush()
 		{
 			if (!this.hasBegun)
 			{
@@ -339,6 +347,11 @@ namespace Sexy
 			}
 			if (this.positionInBuffer == 0)
 			{
+				return;
+			}
+			if (this.primitiveCount == 0)
+			{
+				positionInBuffer = positionInIndexBuffer = 0;
 				return;
 			}
 			if (this.texture == null)
@@ -411,9 +424,12 @@ namespace Sexy
 
 		private VertexPositionColor[] vertices = new VertexPositionColor[1024];
 
-		private VertexPositionColorTexture[] texturedVertices = new VertexPositionColorTexture[16384];
+		private const int TexturedVertexCapacity = 16384;
+		private VertexPositionColorTexture[] texturedVertices = new VertexPositionColorTexture[TexturedVertexCapacity];
 
-		private short[] indices = new short[16384];
+		// A textured quad uses four vertices but six indices. Do not force a
+		// mid-stream upload when there is still room in the vertex array.
+		private short[] indices = new short[TexturedVertexCapacity / 4 * 6];
 
 		private int positionInBuffer;
 

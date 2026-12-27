@@ -127,6 +127,18 @@ namespace Lawn.Modding
 		private static readonly Dictionary<ModLevelCategory, string> sPageOwners = new Dictionary<ModLevelCategory, string>();
 		private static readonly object sLock = new object();
 		private static ModLevelDefinition sPending;
+		// A definition can remain pending until StartLevel. Only the synchronous
+		// launch that staged it can claim the next board or bypass native saves.
+		private static bool sLaunching;
+		internal static string PendingLevelId => sLaunching ? sPending?.Id : null;
+
+		internal static void EndCustomSession(Board board)
+		{
+			if (sLaunching || board?.mModSessionLevelId == null) return;
+			if (sPending?.Id == board.mModSessionLevelId) sPending = null;
+			if (sActiveDef?.Id == board.mModSessionLevelId) sActiveDef = null;
+			if (CurrentLevelId == board.mModSessionLevelId) CurrentLevelId = null;
+		}
 		private static ModLevelDefinition sActiveDef;
 		private static readonly HashSet<string> sAdventureCompleted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		private static bool sProgressLoaded;
@@ -803,8 +815,24 @@ namespace Lawn.Modding
 			// 自定义关卡复用原版 QuickPlay 模板模式，但该模式的存档属于完全无关的原版关卡：
 			// 若允许 TryLoadGame，会弹出「继续之前保存的游戏?」，并恢复旧关卡的植物/小推车/传送带，
 			// 与随后注入的自定义地图地形错位。自定义关卡每次都必须从干净的新局开始。
-			app.PreNewGame(launchMode, false);
-			return true;
+			var previousBoard = app.mBoard;
+			bool launching = sLaunching;
+			sLaunching = true;
+			try
+			{
+				app.PreNewGame(launchMode, false, false);
+				return app.mBoard != previousBoard && app.mBoard?.mModSessionLevelId == def.Id;
+			}
+			finally
+			{
+				sLaunching = launching;
+				if ((app.mBoard == null || app.mBoard == previousBoard) && ReferenceEquals(sPending, def))
+				{
+					sPending = null;
+					sActiveDef = null;
+					CurrentLevelId = null;
+				}
+			}
 		}
 
 		/// <summary>原版冒险入口扩展：主线通关后进入下一个未通关的自定义冒险关卡；无可用关卡时返回 false 回退原版。</summary>

@@ -455,6 +455,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Generic\FrameworkConstants.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Generic\GlobalStaticVars.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Generic\SexyAppBase.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Sexy\Generic\SaveFileStore.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Generic\SexyAppBaseInterface.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Generic\SexyAppFrameworkConstants.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\GlobalMembersFlags.cs" />

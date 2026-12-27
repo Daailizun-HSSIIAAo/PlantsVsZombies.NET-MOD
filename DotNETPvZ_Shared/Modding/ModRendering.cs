@@ -12,7 +12,7 @@ namespace Lawn.Modding
 {
 	internal static class ModRendering
 	{
-		internal enum CommandKind { Quad, Text }
+		internal enum CommandKind { Quad, Text, Glyph }
 
 		private sealed class RenderState
 		{
@@ -23,9 +23,64 @@ namespace Lawn.Modding
 			public RenderState Clone() { return (RenderState)MemberwiseClone(); }
 		}
 
+		// Local, reusable geometry. Capture never retains a MOD delegate or an input array.
+		internal readonly struct GlyphPart
+		{
+			internal readonly Vector2 Position, Origin, Scale;
+			internal readonly float Angle;
+
+			internal GlyphPart(float x, float y, float a, float b, int width)
+			{
+				if (width == 0)
+				{
+					Position = new Vector2(x, y);
+					Origin = Vector2.Zero;
+					Scale = new Vector2(a, b);
+					Angle = 0;
+					return;
+				}
+				float dx = a - x, dy = b - y;
+				float length = (float)Math.Sqrt(dx * dx + dy * dy);
+				if (length < 0.001f)
+				{
+					Position = new Vector2(x - width / 2f, y - width / 2f);
+					Origin = Vector2.Zero;
+					Scale = new Vector2(width, width);
+					Angle = 0;
+					return;
+				}
+				Position = new Vector2(x, y);
+				Origin = new Vector2(0, 0.5f);
+				Scale = new Vector2(length, width);
+				Angle = (float)Math.Atan2(dy, dx);
+			}
+		}
+
+		// A group of lines and fills takes one queue slot and one render-state snapshot.
+		// Submit it in its original position using the same blend, clip and SpriteBatch.
+		internal static void DrawGlyph(GlyphPart[] glyph, int x, int y, Color tint)
+		{
+			if (tint.A == 0 || sDepth > 4) return;
+			GraphicsDevice device = Device;
+			if (device == null || device.IsDisposed) return;
+			EnsureResources(device);
+			BeginOperation();
+			try
+			{
+				DrawCommand command = NewCommand(tint);
+				command.Kind = CommandKind.Glyph;
+				command.Texture = sWhite;
+				command.Position = new Vector2(x, y);
+				command.Glyph = glyph;
+				sCommands.Add(command);
+			}
+			finally { EndOperation(); }
+		}
+
 		internal struct DrawCommand
 		{
 			public CommandKind Kind;
+			internal GlyphPart[] Glyph;
 			public Texture2D Texture;
 			public Vector2 Position;
 			public Rectangle Source;
@@ -415,7 +470,8 @@ namespace Lawn.Modding
 				while (i < commands.Count)
 				{
 					int end = i + 1;
-					while (end < commands.Count && SameGroup(commands[i], commands[end])) end++;
+					var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(commands);
+					while (end < span.Length && SameGroup(in span[i], in span[end])) end++;
 					if (batchOpen) { sBatch.End(); batchOpen = false; }
 					BeginGroup(d, commands[i], postMatrix);
 					batchOpen = true; batches++;
@@ -424,6 +480,14 @@ namespace Lawn.Modding
 						DrawCommand c = commands[k];
 						try
 						{
+							if (c.Kind == CommandKind.Glyph)
+							{
+								foreach (ref readonly var part in c.Glyph.AsSpan())
+									sBatch.Draw(c.Texture, c.Position + part.Position, null, c.Tint, part.Angle,
+										part.Origin, part.Scale, SpriteEffects.None, 0f);
+								drawn += c.Glyph.Length;
+								continue;
+							}
 							if (c.Kind == CommandKind.Text) c.TextFont.DrawStringToBatch(sBatch, c.TextX, c.TextY, c.Text, c.Tint, c.TextScale);
 							else if (c.HasSource) sBatch.Draw(c.Texture, c.Position, c.Source, c.Tint, c.Rotation, c.Origin, c.Scale, c.Effects, 0f);
 							else sBatch.Draw(c.Texture, c.Position, (Rectangle?)null, c.Tint, c.Rotation, c.Origin, c.Scale, c.Effects, 0f);
@@ -494,7 +558,7 @@ namespace Lawn.Modding
 			finally { EndOperation(); }
 		}
 
-		private static bool SameGroup(DrawCommand a, DrawCommand b)
+		private static bool SameGroup(in DrawCommand a, in DrawCommand b)
 		{
 			if (a.Additive != b.Additive || a.HasClip != b.HasClip || !a.Matrix.Equals(b.Matrix)) return false;
 			return !a.HasClip || a.Clip.Equals(b.Clip);

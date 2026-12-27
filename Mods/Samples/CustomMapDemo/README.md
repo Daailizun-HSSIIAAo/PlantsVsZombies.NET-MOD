@@ -14,6 +14,6 @@
 pwsh -NoProfile -File tools\build_mod_samples.ps1 -IncludeSamples
 ```
 
-部署目标为 `DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\Mods\custom_map_demo\`。启动游戏后在 MOD 功能菜单选择其中一张地图即可。
+部署目标为 `DotNETPvZ_DX_PC\bin\Release\net10.0-windows\Mods\custom_map_demo\`。启动游戏后在 MOD 功能菜单选择其中一张地图即可。
 
 完整字段、限制（整幅主题背景不会按格拼接、混合水陆行的原版行级移动规则）见 [MOD_MAP_API.md](../../../docs/MOD_MAP_API.md)。

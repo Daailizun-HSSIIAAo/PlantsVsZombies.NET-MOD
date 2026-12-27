@@ -232,7 +232,6 @@ namespace Lawn.Modding
 			List<string> ids = new List<string>();
 			Probe probe = new Probe();
 			probe.Attach();
-			string resetNote = string.Empty;
 			try
 			{
 				using (ModContext.Activate(new ModOwner(OwnerId, "ArmorSelfTest", typeof(ModArmorSelfTest).Assembly)))
@@ -785,43 +784,45 @@ namespace Lawn.Modding
 					ModSavePersistence.ApplyLoaded(v2Board, v2Loaded);
 					expect(!ModArmorApi.HasArmor(v2z, ModArmorSlot.Head) && !ModArmorApi.HasArmor(v2z, ModArmorSlot.Hand) && ModArmorApi.GetArmorHealth(v2z, ModArmorSlot.Head) == -1 && ModArmorApi.GetArmorHealth(v2z, ModArmorSlot.Hand) == -1 && probe.Equipped.Count == 0 && probe.Broken.Count == 0, "H27 ApplyLoaded with v2 data leaves zombie armor slots empty and emits no armor events");
 
-					// I) 池复用补充：直接调用 Zombie.Reset()（需补 mFollowerZombieID 数组；失败则记录为未测风险，不影响 H 之前断言）
+					// I) 真实入池/出池。GameObject.Reset 从全局应用读取棋盘，使用独立夹具避免复用玩家实体。
+					const BindingFlags poolFlags = BindingFlags.Static | BindingFlags.NonPublic;
+					FieldInfo pool = typeof(Zombie).GetField("unusedObjects", poolFlags);
+					FieldInfo nextId = typeof(GameObject).GetField("nextId", poolFlags);
+					var originalPool = pool.GetValue(null);
+					var originalId = nextId.GetValue(null);
+					var originalApp = Sexy.GlobalStaticVars.gSexyAppBase;
+					Zombie zReset = null;
 					try
 					{
-						Zombie zReset = NewZombie();
-						ModArmorApi.EquipToSlot(zReset, ModArmorSlot.Head, "helm_a");
-						ModArmorApi.EquipToSlot(zReset, ModArmorSlot.Hand, "shield_a");
-						ModArmorApi.SetArmorHealth(zReset, ModArmorSlot.Head, 31);
-						FieldInfo followerField = typeof(Zombie).GetField("mFollowerZombieID", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-						MethodInfo resetMethod = typeof(Zombie).GetMethod("Reset", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-						if (followerField == null || resetMethod == null)
-						{
-							resetNote = "Zombie.Reset headless skipped: reflection member unavailable";
-						}
-						else
-						{
-							followerField.SetValue(zReset, new Zombie[4]);
-							probe.Clear();
-							recKillH.Calls.Clear();
-							recKillS.Calls.Clear();
-							bool resetInvoked = false;
-							try { resetMethod.Invoke(zReset, null); resetInvoked = true; }
-							catch (TargetInvocationException tie)
-							{
-								Exception inner = tie.InnerException ?? tie;
-								resetNote = "Zombie.Reset headless skipped: " + inner.GetType().Name + ": " + inner.Message;
-							}
-							catch (Exception rex) { resetNote = "Zombie.Reset headless skipped: " + rex.GetType().Name + ": " + rex.Message; }
-							if (resetInvoked)
-							{
-								expect(!ModArmorApi.HasArmor(zReset, ModArmorSlot.Head) && !ModArmorApi.HasArmor(zReset, ModArmorSlot.Hand) && ModArmorApi.GetArmorHealth(zReset, ModArmorSlot.Head) == -1 && ModArmorApi.GetArmorHealth(zReset, ModArmorSlot.Hand) == -1, "I01 Zombie.Reset() clears both armor slots");
-								expect(probe.Broken.Count == 0 && probe.State.Count == 0 && probe.Equipped.Count == 0 && probe.Absorbed.Count == 0, "I02 Zombie.Reset() clears armor silently (no armor events)");
-								bool reEq = ModArmorApi.EquipToSlot(zReset, ModArmorSlot.Head, "helm_a");
-								expect(reEq && ModArmorApi.GetArmorHealth(zReset, ModArmorSlot.Head) == 100 && ModArmorApi.GetArmorStateIndex(zReset, ModArmorSlot.Head) == 0 && !ModArmorApi.HasArmor(zReset, ModArmorSlot.Hand), "I03 pooled zombie re-equipped after Reset starts fresh Head 100/state 0, no stale Hand armor");
-							}
-						}
+						Board board = NewBoard();
+						board.mApp = (LawnApp)RuntimeHelpers.GetUninitializedObject(typeof(LawnApp));
+						board.mApp.mBoard = board;
+						Sexy.GlobalStaticVars.gSexyAppBase = board.mApp;
+						pool.SetValue(null, new Stack<Zombie>());
+						zReset = Zombie.GetNewZombie();
+						bool equipped = ModArmorApi.EquipToSlot(zReset, ModArmorSlot.Head, "helm_a")
+							&& ModArmorApi.EquipToSlot(zReset, ModArmorSlot.Hand, "shield_a")
+							&& ModArmorApi.SetArmorHealth(zReset, ModArmorSlot.Head, 31);
+						expect(equipped && ModArmorApi.GetArmorHealth(zReset, ModArmorSlot.Head) == 31 && ModArmorApi.HasArmor(zReset, ModArmorSlot.Hand), "I00 pooled zombie has both armor slots before Reset");
+						probe.Clear();
+						recKillH.Calls.Clear();
+						recKillS.Calls.Clear();
+						zReset.PrepareForReuse();
+						Zombie reused = Zombie.GetNewZombie();
+						expect(ReferenceEquals(reused, zReset) && reused.mBoard == board &&
+							!ModArmorApi.HasArmor(reused, ModArmorSlot.Head) && !ModArmorApi.HasArmor(reused, ModArmorSlot.Hand) &&
+							ModArmorApi.GetArmorHealth(reused, ModArmorSlot.Head) == -1 && ModArmorApi.GetArmorHealth(reused, ModArmorSlot.Hand) == -1, "I01 Zombie.Reset() clears both armor slots");
+						expect(probe.Broken.Count == 0 && probe.State.Count == 0 && probe.Equipped.Count == 0 && probe.Absorbed.Count == 0, "I02 Zombie.Reset() clears armor silently (no armor events)");
+						bool reEq = ModArmorApi.EquipToSlot(reused, ModArmorSlot.Head, "helm_a");
+						expect(reEq && ModArmorApi.GetArmorHealth(reused, ModArmorSlot.Head) == 100 && ModArmorApi.GetArmorStateIndex(reused, ModArmorSlot.Head) == 0 && !ModArmorApi.HasArmor(reused, ModArmorSlot.Hand), "I03 pooled zombie re-equipped after Reset starts fresh Head 100/state 0, no stale Hand armor");
 					}
-					catch (Exception rex) { resetNote = "Zombie.Reset optional test error: " + rex.GetType().Name + ": " + rex.Message; }
+					finally
+					{
+						Sexy.GlobalStaticVars.gSexyAppBase = originalApp;
+						pool.SetValue(null, originalPool);
+						nextId.SetValue(null, originalId);
+						ModArmorApi.ReleaseOrphanedReferencesOnReset(zReset);
+					}
 
 					// ============================================================
 					// J) 同 Id 热替换回归（sRetired 已移除）：对已有装备的 active Id 再次 RegisterArmor
@@ -929,7 +930,7 @@ namespace Lawn.Modding
 				UnregisterAll(ids);
 			}
 
-			theReport.AppendLine("MOD 防具 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failDetail != null ? " [" + failDetail + "]" : "（注册注销 / 双槽与替换 / 改血升降档与耗尽 / 伤害分池 Hand·bit0·bit4 / Killed清池 / Reset池复用 / 事件隔离 / 孤儿与重注册 / 存档v3·v2 / 同Id热替换 / 归零重入治疗）") + (resetNote.Length > 0 ? " {" + resetNote + "}" : string.Empty));
+			theReport.AppendLine("MOD 防具 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failDetail != null ? " [" + failDetail + "]" : "（注册注销 / 双槽与替换 / 改血升降档与耗尽 / 伤害分池 Hand·bit0·bit4 / Killed清池 / Reset池复用 / 事件隔离 / 孤儿与重注册 / 存档v3·v2 / 同Id热替换 / 归零重入治疗）"));
 			return failed == 0;
 		}
 
