@@ -5,14 +5,14 @@
 #   pwsh -File tools\build_mod_samples.ps1
 #
 # 部署目标（存在才部署）：
-#   DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\Mods\<modId>\{<dll>, mod.json}
-#   DotNETPvZ_GL_PC\bin\Release\netcoreapp3.1\Mods\<modId>\{<dll>, mod.json}
+#   DotNETPvZ_DX_PC\bin\Release\net10.0-windows\Mods\<modId>\{<dll>, mod.json}
+#   DotNETPvZ_GL_PC\bin\Release\net10.0\Mods\<modId>\{<dll>, mod.json}
 #
 # 部署后自检：
-#   .\DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\LAWN.exe --mod-verify
+#   .\DotNETPvZ_DX_PC\bin\Release\net10.0-windows\LAWN.exe --mod-verify
 #   报告见同目录 mod_verify_report.txt / mods_log.txt
 # ============================================================================
-param([switch]$IncludeSamples)
+param([switch]$IncludeSamples, [string]$StageRoot, [string]$Feed)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
@@ -44,78 +44,74 @@ $mods = @(
     @{ Id = 'spell_ui_demo'; Proj = 'Mods\Samples\SpellUIDemo\SpellUIDemoMod.csproj'; Dll = 'SpellUIDemoMod.dll' }
 )
 
-$targets = @(
-    (Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1'),
-    (Join-Path $root 'DotNETPvZ_GL_PC\bin\Release\netcoreapp3.1')
-) | Where-Object { Test-Path $_ }
-if (-not $targets) {
-    $targets = @((Join-Path $root 'DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1'))
-}
 
-$sampleIds = @('add_all_demo','armor_demo','auto_hooks_demo','content_pack_demo','elite_forms','hot_hooks_demo','optional_api_demo','p0_selftest','prepatch_probe','sunflower_boost','zombie_damage_log','formpool_demo_local','plant_status_demo','art_fx_demo','anim_track_demo','plant_zombie_plus','custom_world_demo','custom_map_demo','seed_packet_style_demo','spell_ui_demo','extra_levels')
-if (-not $IncludeSamples) {
-    foreach ($t in $targets) {
-        foreach ($id in $sampleIds) {
-            $stale = Join-Path $t ('Mods\' + $id)
-            if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
-        }
+# First build and validate the entire selected set. A failed build must never clean an installed MOD.
+$selected = @($mods | Where-Object { $IncludeSamples -or -not $_.Proj.StartsWith('Mods\Samples\') })
+$pack = Join-Path ([IO.Path]::GetTempPath()) ('PvZ-build-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($pack)
+$solution = Join-Path $pack 'desktop.slnx'
+$projects = @('DotNETPvZ_DX_PC\DotNETPvZ_DX_PC.csproj', 'DotNETPvZ_GL_PC\DotNETPvZ_GL_PC.csproj') + $selected.Proj
+$entries = foreach ($p in $projects) {
+    '<Project Path="' + [Security.SecurityElement]::Escape((Join-Path $root $p)) + '" />'
+}
+@('<Solution>') + $entries + @('</Solution>') | Set-Content -LiteralPath $solution -Encoding utf8
+$restoreArgs = @()
+if ($Feed) { $restoreArgs = @('--source', $Feed, '-p:NuGetAudit=false') }
+dotnet build $solution -c Release -m:1 -p:UseSharedCompilation=false -v:q @restoreArgs
+if ($LASTEXITCODE -ne 0) { throw '构建失败，原有 MOD 未更改' }
+
+foreach ($m in $selected) {
+    $project = Split-Path (Join-Path $root $m.Proj) -Parent
+    $binary = Join-Path $project 'bin\Release'
+    $dst = Join-Path $pack $m.Id
+    [void][IO.Directory]::CreateDirectory($dst)
+    $manifest = Get-Content -LiteralPath (Join-Path $project 'mod.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($manifest.id -ne $m.Id -or $manifest.assembly -ne $m.Dll -or
+        !(Test-Path -LiteralPath (Join-Path $binary $m.Dll) -PathType Leaf)) { throw "无效的 MOD 产物 $($m.Id)" }
+    # Only ship the entry assembly and private kit libraries, never a second LAWN/Harmony.
+    Copy-Item -LiteralPath (Join-Path $binary $m.Dll) -Destination $dst
+    if ((Get-Content -Raw -LiteralPath (Join-Path $root $m.Proj)) -match 'addAllKit[\\/]') {
+        Copy-Item -LiteralPath (Join-Path $binary 'AddAllKit.dll') -Destination $dst
     }
-}
-foreach ($m in $mods) {
-    $isSample = $m.Proj.StartsWith('Mods\Samples\')
-    if ($isSample -and -not $IncludeSamples) { continue }
-    Write-Host "=== 构建 $($m.Proj) ===" -ForegroundColor Cyan
-    # Keep nested project-reference evaluation on one node. Some SDK/terminal
-    # combinations fail silently when restore and reference discovery fan out.
-    dotnet build (Join-Path $root $m.Proj) -c Release -v q -m:1 -p:UseSharedCompilation=false
-    if ($LASTEXITCODE -ne 0) { throw "构建失败: $($m.Proj)" }
-
-    $projDir = Split-Path (Join-Path $root $m.Proj) -Parent
-    $srcDll = Join-Path (Join-Path $projDir 'bin\Release') $m.Dll
-    $srcJson = Join-Path $projDir 'mod.json'
-    if (-not (Test-Path $srcDll)) { throw "未找到产物: $srcDll" }
-
-    foreach ($t in $targets) {
-        $modsRoot = Join-Path $t 'Mods'
-        $dest = Join-Path $modsRoot $m.Id
-        # 已手工安装到与 mod.json id 不同大小写/名称的目录时更新原目录，避免产生重复 id 的第二份副本。
-        if (-not (Test-Path (Join-Path $dest 'mod.json')) -and (Test-Path $modsRoot)) {
-            $existing = Get-ChildItem $modsRoot -Directory | Where-Object {
-                $candidateManifest = Join-Path $_.FullName 'mod.json'
-                if (-not (Test-Path $candidateManifest)) { return $false }
-                try { $manifest = Get-Content $candidateManifest -Raw -Encoding UTF8 | ConvertFrom-Json; return ($manifest.id -eq $m.Id) } catch { return $false }
-            } | Select-Object -First 1
-            if ($null -ne $existing) { $dest = $existing.FullName }
-        }
-        New-Item -ItemType Directory -Path $dest -Force | Out-Null
-        Copy-Item $srcDll $dest -Force
-        Copy-Item $srcJson $dest -Force
-        # 非 shared 的编译期工具库（如 add_all_kit）：随依赖它的 MOD 目录一起部署。
-        Get-ChildItem (Join-Path $projDir 'bin\Release') -Filter '*.dll' -File | Where-Object { $_.Name -ne $m.Dll -and $_.Name -notmatch '^LAWN\.dll$' } | ForEach-Object {
-            Copy-Item $_.FullName $dest -Force
-        }
-        # 数据驱动内容包（例如 content_pack.json）属于内容 MOD 自身，随 mod.json 一同部署。
-        Get-ChildItem $projDir -Filter '*.json' -File | Where-Object { $_.Name -ne 'mod.json' } | ForEach-Object {
-            Copy-Item $_.FullName $dest -Force
-        }
-        # MOD-owned art/audio resources use the same relative layout as in the source project.
-        $artDir = Join-Path $projDir 'art'
-        if (Test-Path $artDir) {
-            $destArt = Join-Path $dest 'art'
-            if (Test-Path $destArt) { Remove-Item $destArt -Recurse -Force }
-            Copy-Item $artDir $destArt -Recurse -Force
-        }
-        # MOD 内置原版资源覆盖（与资源包相同的 assets/<namespace>/<type>/... 布局）。
-        $assetsDir = Join-Path $projDir 'assets'
-        if (Test-Path $assetsDir) {
-            $destAssets = Join-Path $dest 'assets'
-            if (Test-Path $destAssets) { Remove-Item $destAssets -Recurse -Force }
-            Copy-Item $assetsDir $destAssets -Recurse -Force
-        }
-        Write-Host "已部署 -> $dest" -ForegroundColor Green
+    Get-ChildItem -LiteralPath $project -Filter '*.json' -File | Copy-Item -Destination $dst
+    foreach ($sub in @('art','assets')) {
+        $dir = Join-Path $project $sub
+        if (Test-Path -LiteralPath $dir -PathType Container) { Copy-Item -LiteralPath $dir -Destination $dst -Recurse }
     }
 }
 
-if ($IncludeSamples) { Write-Host "`n官方 MOD + 示例 MOD 构建部署完成。自检命令：" -ForegroundColor Cyan }
-else { Write-Host "`n官方运行 MOD 构建部署完成（示例/演示 MOD 默认不部署，源码仍保留在 Mods\Samples 供 GitHub 阅读；开发时追加 -IncludeSamples 才部署样本）。自检命令：" -ForegroundColor Cyan }
-Write-Host "  .\DotNETPvZ_DX_PC\bin\Release\netcoreapp3.1\LAWN.exe --mod-verify"
+if ($StageRoot) {
+    # Android packaging uses an empty release tree, not a player's Mods directory.
+    if ((Test-Path -LiteralPath $StageRoot) -and (Get-ChildItem -Force -LiteralPath $StageRoot)) { throw 'StageRoot 必须是空目录' }
+    [void][IO.Directory]::CreateDirectory($StageRoot)
+    foreach ($m in $selected) { Copy-Item -LiteralPath (Join-Path $pack $m.Id) -Destination $StageRoot -Recurse }
+} else {
+    if (-not ('PvZBundleInstaller' -as [type])) { Add-Type -Path (Join-Path $root 'DotNETPvZ_Android\PvZBundleInstaller.cs') }
+    $targets = @('DotNETPvZ_DX_PC\bin\Release\net10.0-windows\Mods', 'DotNETPvZ_GL_PC\bin\Release\net10.0\Mods')
+    foreach ($target in $targets) {
+        $modsRoot = Join-Path $root $target
+        [void][IO.Directory]::CreateDirectory($modsRoot)
+        $installed = @{}
+        foreach ($folder in Get-ChildItem -LiteralPath $modsRoot -Directory) {
+            $json = Join-Path $folder.FullName 'mod.json'
+            if (Test-Path -LiteralPath $json) {
+                try { $existing = Get-Content -Raw -LiteralPath $json | ConvertFrom-Json } catch { continue }
+                if ($existing.id) { $installed[$existing.id] = $folder.FullName }
+            }
+        }
+        foreach ($m in $selected) {
+            $dest = $installed[$m.Id]
+            if (!$dest) {
+                $dest = Join-Path $modsRoot $m.Id
+                if ((Test-Path -LiteralPath $dest) -and (Get-ChildItem -LiteralPath $dest -Force)) {
+                    throw "同名目录不属于此 MOD，保留原有内容 $dest"
+                }
+            }
+            [PvZBundleInstaller]::Install((Join-Path $pack $m.Id), $dest, $m.Dll)
+            Write-Host "已部署 $dest"
+        }
+    }
+}
+# Only remove the fresh, generated staging directory, never a destination directory.
+if ([IO.Path]::GetDirectoryName($pack) -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and
+    [IO.Path]::GetFileName($pack) -match '^PvZ-build-[a-f0-9]{32}$') { Remove-Item -LiteralPath $pack -Force -Recurse }

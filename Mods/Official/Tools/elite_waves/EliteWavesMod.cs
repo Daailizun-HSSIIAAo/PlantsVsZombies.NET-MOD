@@ -38,7 +38,8 @@ namespace EliteWaves
 		private static EliteWavesEffective sEffective = EliteWavesEffective.Disabled;
 		private static EliteWavesWavePlan sCurrentPlan;
 		private static int sWaveEliteBudgetRemaining; // 本波剩余精英预算池（实际精英转化与抽法术共同从中真扣；区别于 PlanWave 预留后的剩余零头）
-		private static int[] sRowPoints = new int[5];
+		private static int[] sRowPoints = Array.Empty<int>();
+		private static string sModDirectory;
 		private static int sCurrentWave = -1;
 		private static string sLastSummary = "尚未进入关卡";
 		private static Random sRng = new Random();
@@ -50,19 +51,17 @@ namespace EliteWaves
 		{
 			if (sLoaded) return;
 			sLoaded = true;
-			string modsRoot = ModLoader.ModsDirectory;
-			if (string.IsNullOrEmpty(modsRoot)) modsRoot = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods");
-			string modDir = Path.Combine(modsRoot, "elite_waves");
-			EliteWavesLog.Configure(Path.Combine(modDir, "elite_waves_log.txt"));
+			sModDirectory = !string.IsNullOrEmpty(theInfo?.Directory) ? theInfo.Directory : ModLoader.GetModDirectory("elite_waves");
+			EliteWavesLog.Configure(Path.Combine(sModDirectory, "elite_waves_log.txt"));
 			EliteWavesLog.Info("=== elite_waves v1.0.0 初始化 ===");
 			sRng = new Random(unchecked(Environment.TickCount * 397 ^ (int)DateTime.UtcNow.Ticks));
-			sConfig = EliteWavesConfig.LoadOrFallback(Path.Combine(modDir, "config.json"));
+			sConfig = EliteWavesConfig.LoadOrFallback(Path.Combine(sModDirectory, "config.json"));
 			sPool.Clear();
 			sBoard = null;
 			sEffective = EliteWavesEffective.Disabled;
 			sCurrentPlan = null;
 			sWaveEliteBudgetRemaining = 0;
-			sRowPoints = new int[5];
+			sRowPoints = Array.Empty<int>();
 			sCurrentWave = -1;
 			sPoolRetryCooldown = 0;
 			sEliteBudgetCarry = 0.0;
@@ -98,7 +97,7 @@ namespace EliteWaves
 			sBoard = null;
 			sEffective = EliteWavesEffective.Disabled;
 			sPool.Clear();
-			sRowPoints = new int[5];
+			sRowPoints = Array.Empty<int>();
 			sCurrentWave = -1;
 			sLastSummary = "尚未进入关卡";
 			sLoaded = false;
@@ -237,7 +236,7 @@ namespace EliteWaves
 			ModSaveApi.ClearOwnerBoardData(sBoard);
 			sCurrentWave = -1;
 			sWaveEliteBudgetRemaining = 0;
-			sRowPoints = new int[5];
+			sRowPoints = new int[ModNativeWorldApi.GetGridRows(sBoard)];
 			int gm = ModSceneQuery.GameMode(sBoard);
 			int waves = ModWaveApi.GetNumWaves(sBoard);
 			sEffective = ResolveEffectiveSystem(gm, waves, GetConfiguredSystemIndex());
@@ -260,7 +259,7 @@ namespace EliteWaves
 			if (sEffective != EliteWavesEffective.System1) return;
 			int wave = e.Level; // WaveStarted 的 args.Level 承载波次号
 			CleanupPending("WaveStarted 清理上一波");
-			sRowPoints = new int[5];
+			sRowPoints = new int[ModNativeWorldApi.GetGridRows(sBoard)];
 			sCurrentWave = wave;
 			if (sPool.Count == 0)
 			{
@@ -348,19 +347,29 @@ namespace EliteWaves
 			if (sCurrentPlan == null) { RunPostSpawnHooks(e, 1, initialArchetypeId, 0, false); return; }
 			RefreshPoolDynamicPoints();
 			EliteWavesPoolEntry entry;
-			if (!EliteWavesSystem1.TryTakeForRow(sCurrentPlan.Pending, e.ZombieType, e.Row, sRowPoints, out entry,
-				delegate(EliteWavesPoolEntry elite) { return ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, e.Row); }))
+			EliteWavesWavePlan plan = sCurrentPlan;
+			if (!EliteWavesSystem1.TryTakeForRow(plan.Pending, e.ZombieType, e.Row, sRowPoints, out entry,
+				elite => plan.CanAfford(elite, sWaveEliteBudgetRemaining),
+				(elite, row) => ModPoolSpawnApi.CanArchetypeSpawnInRow(e.Board, elite.ArchetypeId, row)))
 			{
 				// 未排到精英转化的普通波次僵尸：仍触发系统1后处理钩子（若外部配置抽取，消耗当前波剩余预算）。
 				RunPostSpawnHooks(e, 1, initialArchetypeId, 0, false);
 				return;
 			}
-			bool converted = ModContentRegistry.TransformZombie(e.Zombie, entry.ArchetypeId, true, false);
+			// TransformZombie 可在回调中触发新的出怪。先留出本次费用，失败只退本次预留。
+			int reserved = Math.Min(sWaveEliteBudgetRemaining, Math.Max(0, entry.ElitePoints));
+			sWaveEliteBudgetRemaining -= reserved;
+			bool converted = false;
+			try { converted = ModContentRegistry.TransformZombie(e.Zombie, entry.ArchetypeId, true, false); }
+			finally
+			{
+				if (!converted && ReferenceEquals(plan, sCurrentPlan)) sWaveEliteBudgetRemaining += reserved;
+			}
+			if (!ReferenceEquals(plan, sCurrentPlan)) return;
 			if (converted)
 			{
 				sRowPoints[e.Row] += entry.ElitePoints;
-				sWaveEliteBudgetRemaining = Math.Max(0, sWaveEliteBudgetRemaining - Math.Max(0, entry.ElitePoints));
-				string msg = "[系统1 转化] wave=" + sCurrentWave + " " + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + entry.Id + "(" + entry.ElitePoints + "点) 当前行点数=[" + sRowPoints[0] + "," + sRowPoints[1] + "," + sRowPoints[2] + "," + sRowPoints[3] + "," + sRowPoints[4] + "]";
+				string msg = "[系统1 转化] wave=" + sCurrentWave + " " + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + entry.Id + "(" + entry.ElitePoints + "点) 当前行点数=[" + string.Join(",", sRowPoints) + "]";
 				sLastSummary = msg;
 				EliteWavesLog.Info(msg);
 			}
@@ -400,13 +409,25 @@ namespace EliteWaves
 				FinalArchetypeId = theFinalArchetypeId,
 				RemainingBudget = (sEffective == EliteWavesEffective.System1) ? Math.Max(0, sWaveEliteBudgetRemaining) : 0
 			};
-			int spent = EliteWavesPostSpawnHooks.InvokeAll(ctx);
-			if (theSystemKind == 1 && spent > 0 && sEffective == EliteWavesEffective.System1)
+			if (theSystemKind != 1 || sEffective != EliteWavesEffective.System1)
 			{
-				// 真扣本波剩余精英预算池：后续同波僵尸/精英抽取看到的剩余容量随之减少；不混入 sRowPoints 行精英均衡权重。
-				sWaveEliteBudgetRemaining = Math.Max(0, sWaveEliteBudgetRemaining - spent);
-				if (sCurrentPlan != null) sCurrentPlan.Remaining = sWaveEliteBudgetRemaining;
-				SaveStateToBoard();
+				EliteWavesPostSpawnHooks.InvokeAll(ctx);
+				return;
+			}
+			// 整个钩子链独占调用前的余额。嵌套出怪不能再支取同一笔预算。
+			var plan = sCurrentPlan;
+			int available = sWaveEliteBudgetRemaining;
+			sWaveEliteBudgetRemaining = 0;
+			int spent = 0;
+			try { spent = EliteWavesPostSpawnHooks.InvokeAll(ctx); }
+			finally
+			{
+				if (ReferenceEquals(plan, sCurrentPlan) && ReferenceEquals(e.Board, sBoard))
+				{
+					sWaveEliteBudgetRemaining = Math.Max(0, available - spent);
+					if (plan != null) plan.Remaining = sWaveEliteBudgetRemaining;
+					if (spent > 0) SaveStateToBoard();
+				}
 			}
 		}
 
@@ -446,7 +467,7 @@ namespace EliteWaves
 			CleanupPending("读档前清理旧棋盘状态");
 			sBoard = e.Board;
 			sCurrentWave = -1;
-			sRowPoints = new int[5];
+			sRowPoints = new int[ModNativeWorldApi.GetGridRows(sBoard)];
 			sCurrentPlan = null;
 			sPoolRetryCooldown = 0;
 			sEliteBudgetCarry = 0.0;
@@ -505,7 +526,8 @@ namespace EliteWaves
 				}
 				root["pending"] = pending;
 				root["poolBudget"] = sCurrentPlan.PoolPointsBudget;
-					root["waveEliteRemaining"] = sWaveEliteBudgetRemaining;
+				root["waveEliteRemaining"] = sWaveEliteBudgetRemaining;
+				root["unlimited"] = sCurrentPlan.Unlimited;
 				root["remaining"] = sCurrentPlan.Remaining;
 				root["spent"] = sCurrentPlan.Spent;
 				root["eliteBudgetCarry"] = sEliteBudgetCarry;
@@ -532,11 +554,8 @@ namespace EliteWaves
 				}
 				EliteWavesWavePlan plan = new EliteWavesWavePlan();
 				JArray rows = root["rowPoints"] as JArray;
-				int[] restoredRows = new int[5];
-				if (rows != null)
-				{
-					for (int i = 0; i < 5 && i < rows.Count; i++) restoredRows[i] = (int)rows[i];
-				}
+				int[] restoredRows = RestoreRowPoints(ModNativeWorldApi.GetGridRows(sBoard), rows);
+				plan.Unlimited = root["unlimited"] != null ? (bool)root["unlimited"] : GetUnlimited();
 				JArray pending = root["pending"] as JArray;
 				int restoredCount = 0;
 				if (pending != null)
@@ -559,7 +578,7 @@ namespace EliteWaves
 								continue;
 							}
 							EliteWavesPoolEntry entry = new EliteWavesPoolEntry();
-							entry.Id = def.Id; entry.ArchetypeId = archetypeId; entry.BaseZombieType = ModContentRegistry.GetZombieEffectiveBaseType(archetypeId); entry.ElitePoints = def.ElitePoints;
+							entry.Id = def.NamespacedId ?? def.Id; entry.ArchetypeId = archetypeId; entry.BaseZombieType = ModContentRegistry.GetZombieEffectiveBaseType(archetypeId); entry.ElitePoints = Math.Max(0, (int)(item["points"] ?? def.ElitePoints));
 							queue.Enqueue(entry); plan.Selected.Add(entry); restoredCount++;
 						}
 						if (queue.Count > 0) plan.Pending[baseType] = queue;
@@ -568,7 +587,7 @@ namespace EliteWaves
 				plan.PoolPointsBudget = root["poolBudget"] != null ? (int)root["poolBudget"] : 0;
 				plan.Spent = root["spent"] != null ? (int)root["spent"] : 0;
 				plan.Remaining = root["remaining"] != null ? (int)root["remaining"] : Math.Max(0, plan.PoolPointsBudget - plan.Spent);
-					sWaveEliteBudgetRemaining = root["waveEliteRemaining"] != null ? Math.Max(0, (int)root["waveEliteRemaining"]) : Math.Max(0, plan.PoolPointsBudget);
+				sWaveEliteBudgetRemaining = Math.Clamp((int)(root["waveEliteRemaining"] ?? plan.PoolPointsBudget), 0, Math.Max(0, plan.PoolPointsBudget));
 				sCurrentPlan = plan;
 				sCurrentWave = (int)(root["wave"] ?? -1);
 				sRowPoints = restoredRows;
@@ -585,10 +604,18 @@ namespace EliteWaves
 			}
 		}
 
+		internal static int[] RestoreRowPoints(int count, JArray rows)
+		{
+			int[] restored = new int[count];
+			if (rows != null)
+				for (int i = 0; i < restored.Length && i < rows.Count; i++) restored[i] = Math.Max(0, (int)rows[i]);
+			return restored;
+		}
+
 		private static void OnLevelEnded(object sender, ModBoardEventArgs e)
 		{
 			if (sBoard == null || e == null || !object.ReferenceEquals(e.Board, sBoard)) return;
-			EliteWavesLog.Info("[关卡结束] wave=" + sCurrentWave + " rowElitePoints=[" + sRowPoints[0] + "," + sRowPoints[1] + "," + sRowPoints[2] + "," + sRowPoints[3] + "," + sRowPoints[4] + "] effective=" + sEffective);
+			EliteWavesLog.Info("[关卡结束] wave=" + sCurrentWave + " rowElitePoints=[" + string.Join(",", sRowPoints) + "] effective=" + sEffective);
 			CleanupPending("关卡结束");
 			sBoard = null;
 			sEffective = EliteWavesEffective.Disabled;
@@ -611,7 +638,7 @@ namespace EliteWaves
 				sCurrentPlan = null;
 			}
 			sWaveEliteBudgetRemaining = 0;
-			sRowPoints = new int[5];
+			sRowPoints = Array.Empty<int>();
 			if (sBoard != null) ModSaveApi.RemoveBoardData(sBoard, StateKey);
 		}
 
@@ -634,9 +661,7 @@ namespace EliteWaves
 
 		private static void OnMenuReload()
 		{
-			string modsRoot = ModLoader.ModsDirectory;
-			if (string.IsNullOrEmpty(modsRoot)) modsRoot = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods");
-			string path = Path.Combine(modsRoot, "elite_waves", "config.json");
+			string path = Path.Combine(sModDirectory, "config.json");
 			sConfig = EliteWavesConfig.LoadOrFallback(path);
 			if (sBoard != null && sEffective != EliteWavesEffective.Disabled) ResolvePoolForBoard(ModSceneQuery.GameMode(sBoard), "菜单重载配置");
 			OnMenuInspect();

@@ -57,6 +57,8 @@ namespace Sexy.TodLib
 			this.mSpinPosition = 0f;
 			this.mSpinVelocity = 0f;
 			this.mCrossFadeParticleID = null;
+			unchecked { Generation++; }
+			CrossFadeGeneration = 0;
 			this.mCrossFadeDuration = 0;
 			for (int i = 0; i < this.mParticleInterp.Length; i++)
 			{
@@ -106,6 +108,9 @@ namespace Sexy.TodLib
 
 		
 		public TodParticle mCrossFadeParticleID;
+		// A pooled object may already represent a different particle on the next tick.
+		internal uint Generation;
+		internal uint CrossFadeGeneration;
 
 		
 		public int mCrossFadeDuration;

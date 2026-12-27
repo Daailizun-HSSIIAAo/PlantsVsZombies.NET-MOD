@@ -917,38 +917,32 @@ namespace Lawn
 		
 		public Zombie FindCollisionTarget()
 		{
-			if (this.PeaAboutToHitTorchwood())
-			{
-				return null;
-			}
+			if (this.PeaAboutToHitTorchwood()) return null;
 			TRect projectileRect = this.GetProjectileRect();
-			Zombie zombie = null;
-			int num = 0;
+			Zombie target = null;
+			int bestX = 0;
 			bool ignoreRow = this.IgnoresZombieRowForCollision();
-			int count = this.mBoard.mZombies.Count;
+			bool skipDigger = this.mProjectileType == ProjectileType.PROJECTILE_STAR && this.mProjectileAge < 25 && !(this.mVelX < 0f);
+			var zombies = this.mBoard.mZombies;
+			// 沿用主列表的生成顺序，同 X 保留首个命中。行列表会按绘制位置重排。
+			int count = zombies.Count;
 			for (int i = 0; i < count; i++)
 			{
-				Zombie zombie2 = this.mBoard.mZombies[i];
-				if (!zombie2.mDead && (zombie2.mZombiePhase != ZombiePhase.PHASE_SNORKEL_WALKING_IN_POOL || this.mPosZ > 45f) && (this.mProjectileType != ProjectileType.PROJECTILE_STAR || this.mProjectileAge >= 25 || this.mVelX < 0f || zombie2.mZombieType != ZombieType.ZOMBIE_DIGGER) && zombie2.EffectedByDamage((uint)this.mDamageRangeFlags))
-				{
-					int num2 = ignoreRow ? 0 : zombie2.mRow - this.mRow;
-					if (!ignoreRow && zombie2.mZombieType == ZombieType.ZOMBIE_BOSS)
-					{
-						num2 = 0;
-					}
-					if (num2 == 0)
-					{
-						TRect zombieRect = zombie2.GetZombieRect();
-						int rectOverlap = GameConstants.GetRectOverlap(projectileRect, zombieRect);
-						if (rectOverlap >= 0 && (zombie == null || zombie2.mX < num))
-						{
-							zombie = zombie2;
-							num = zombie2.mX;
-						}
-					}
-				}
+				Zombie candidate = zombies[i];
+				if (!ignoreRow && candidate.mRow != this.mRow && candidate.mZombieType != ZombieType.ZOMBIE_BOSS) continue;
+				if (candidate.mDead || (target != null && candidate.mX >= bestX)) continue;
+				if (candidate.mZombiePhase == ZombiePhase.PHASE_SNORKEL_WALKING_IN_POOL && !(this.mPosZ > 45f)) continue;
+				if (skipDigger && candidate.mZombieType == ZombieType.ZOMBIE_DIGGER) continue;
+
+				// 已缓存的命中框可先排除不相交的目标。首次求框时仍先检查伤害条件。
+				bool cached = candidate.cachedZombieRectUpToDate;
+				if (cached && GameConstants.GetRectOverlap(projectileRect, candidate.GetZombieRect()) < 0) continue;
+				if (!candidate.EffectedByDamage((uint)this.mDamageRangeFlags)) continue;
+				if (!cached && GameConstants.GetRectOverlap(projectileRect, candidate.GetZombieRect()) < 0) continue;
+				target = candidate;
+				bestX = candidate.mX;
 			}
-			return zombie;
+			return target;
 		}
 
 		
@@ -1303,11 +1297,9 @@ namespace Lawn
 		
 		public TRect GetProjectileRect()
 		{
-			if (Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
-			{
-				return new TRect(this.mX - 15, this.mY, this.mWidth + 15, this.mHeight);
-			}
-			if (this.mProjectileType == ProjectileType.PROJECTILE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA || this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL)
+			if (this.mProjectileType == ProjectileType.PROJECTILE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA ||
+				this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL ||
+				Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
 			{
 				return new TRect(this.mX - 15, this.mY, this.mWidth + 15, this.mHeight);
 			}
@@ -1590,38 +1582,18 @@ namespace Lawn
 		
 		public bool IsZombieHitBySplash(Zombie theZombie)
 		{
+			// 伤害回调可改变后续目标。每次仍读取当前行、阵营与矩形，不复用前一遍的命中集合。
+			bool fireball = this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL;
+			if (!this.IgnoresZombieRowForCollision() && theZombie.mZombieType != ZombieType.ZOMBIE_BOSS)
+			{
+				int offset = theZombie.mRow - this.mRow;
+				if (fireball ? offset != 0 : (offset > 1 || offset < -1)) return false;
+			}
+			if (fireball && theZombie.IsFireResistant()) return false;
 			TRect projectileRect = this.GetProjectileRect();
-			if (this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL)
-			{
-				projectileRect.mWidth = 100;
-			}
-			int num = this.IgnoresZombieRowForCollision() ? 0 : theZombie.mRow - this.mRow;
-			TRect zombieRect = theZombie.GetZombieRect();
-			if (theZombie.IsFireResistant() && this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL)
-			{
-				return false;
-			}
-			if (theZombie.mZombieType == ZombieType.ZOMBIE_BOSS)
-			{
-				num = 0;
-			}
-			if (this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL)
-			{
-				if (num != 0)
-				{
-					return false;
-				}
-			}
-			else if (num > 1 || num < -1)
-			{
-				return false;
-			}
-			if (!theZombie.EffectedByDamage((uint)this.mDamageRangeFlags))
-			{
-				return false;
-			}
-			int rectOverlap = GameConstants.GetRectOverlap(projectileRect, zombieRect);
-			return rectOverlap >= 0;
+			if (fireball) projectileRect.mWidth = 100;
+			if (GameConstants.GetRectOverlap(projectileRect, theZombie.GetZombieRect()) < 0) return false;
+			return theZombie.EffectedByDamage((uint)this.mDamageRangeFlags);
 		}
 
 		

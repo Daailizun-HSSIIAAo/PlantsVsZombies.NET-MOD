@@ -9,7 +9,7 @@ namespace Lawn
 		
 		public static void AddGameObjectRenderItem(RenderItem[] theRenderList, ref int theCurRenderItem, RenderObjectType theRenderObjectType, GameObject theGameObject)
 		{
-			Debug.ASSERT(theCurRenderItem < 2048);
+			Debug.ASSERT(theCurRenderItem < theRenderList.Length);
 			RenderItem renderItem = theRenderList[theCurRenderItem];
 			renderItem.mRenderObjectType = theRenderObjectType;
 			renderItem.mZPos = theGameObject.mRenderOrder;
@@ -21,7 +21,7 @@ namespace Lawn
 		
 		public static void AddGameObjectRenderItemCursorPreview(RenderItem[] theRenderList, ref int theCurRenderItem, RenderObjectType theRenderObjectType, GameObject theGameObject)
 		{
-			Debug.ASSERT(theCurRenderItem < 2048);
+			Debug.ASSERT(theCurRenderItem < theRenderList.Length);
 			RenderItem renderItem = theRenderList[theCurRenderItem];
 			renderItem.mRenderObjectType = theRenderObjectType;
 			renderItem.mZPos = theGameObject.mRenderOrder;
@@ -34,7 +34,7 @@ namespace Lawn
 		
 		public static void AddGameObjectRenderItemPlant(RenderItem[] theRenderList, ref int theCurRenderItem, RenderObjectType theRenderObjectType, GameObject theGameObject)
 		{
-			Debug.ASSERT(theCurRenderItem < 2048);
+			Debug.ASSERT(theCurRenderItem < theRenderList.Length);
 			RenderItem renderItem = theRenderList[theCurRenderItem];
 			renderItem.mRenderObjectType = theRenderObjectType;
 			renderItem.mZPos = theGameObject.mRenderOrder;
@@ -47,7 +47,7 @@ namespace Lawn
 		
 		public static void AddGameObjectRenderItemZombie(RenderItem[] theRenderList, ref int theCurRenderItem, RenderObjectType theRenderObjectType, GameObject theGameObject)
 		{
-			Debug.ASSERT(theCurRenderItem < 2048);
+			Debug.ASSERT(theCurRenderItem < theRenderList.Length);
 			RenderItem renderItem = theRenderList[theCurRenderItem];
 			renderItem.mRenderObjectType = theRenderObjectType;
 			renderItem.mZPos = theGameObject.mRenderOrder;
@@ -60,7 +60,7 @@ namespace Lawn
 		
 		public static void AddGameObjectRenderItemProjectile(RenderItem[] theRenderList, ref int theCurRenderItem, RenderObjectType theRenderObjectType, GameObject theGameObject)
 		{
-			Debug.ASSERT(theCurRenderItem < 2048);
+			Debug.ASSERT(theCurRenderItem < theRenderList.Length);
 			RenderItem renderItem = theRenderList[theCurRenderItem];
 			renderItem.mRenderObjectType = theRenderObjectType;
 			renderItem.mZPos = theGameObject.mRenderOrder;
@@ -73,7 +73,7 @@ namespace Lawn
 		
 		public static void AddGameObjectRenderItemCoin(RenderItem[] theRenderList, ref int theCurRenderItem, RenderObjectType theRenderObjectType, GameObject theGameObject)
 		{
-			Debug.ASSERT(theCurRenderItem < 2048);
+			Debug.ASSERT(theCurRenderItem < theRenderList.Length);
 			RenderItem renderItem = theRenderList[theCurRenderItem];
 			renderItem.mRenderObjectType = theRenderObjectType;
 			renderItem.mZPos = theGameObject.mRenderOrder;
@@ -86,7 +86,7 @@ namespace Lawn
 		
 		public static void AddUIRenderItem(RenderItem[] theRenderList, ref int theCurRenderItem, RenderObjectType theRenderObjectType, int thePosZ)
 		{
-			Debug.ASSERT(theCurRenderItem < 2048);
+			Debug.ASSERT(theCurRenderItem < theRenderList.Length);
 			RenderItem renderItem = theRenderList[theCurRenderItem];
 			renderItem.mRenderObjectType = theRenderObjectType;
 			renderItem.mZPos = thePosZ;

@@ -78,12 +78,17 @@ namespace Lawn.Modding
 		{
 			private readonly Entry mEntry;
 			public Subscription(Entry theEntry) { mEntry = theEntry; }
-			public void Dispose() { if (mEntry != null) lock (sLock) sEntries.Remove(mEntry); }
+			public void Dispose()
+			{
+				lock (sLock) if (sEntries.Remove(mEntry)) sSnapshot = null;
+			}
 		}
 
 		private static readonly object sLock = new object();
 		private static readonly List<Entry> sEntries = new List<Entry>();
 		private static long sNextSequence;
+		private static string sSnapshotLevel;
+		private static Entry[] sSnapshot;
 
 		public static int IsolatedExceptionCount;
 
@@ -94,10 +99,14 @@ namespace Lawn.Modding
 			{
 				OwnerId = ModContext.ResolveSubscriberOwner() ?? "unknown",
 				LevelKey = string.IsNullOrWhiteSpace(theLevelKey) ? ModLevelEventApi.AllLevelsKey : theLevelKey.Trim(),
-				Feature = theFeature,
-				Sequence = ++sNextSequence
+				Feature = theFeature
 			};
-			lock (sLock) sEntries.Add(e);
+			lock (sLock)
+			{
+				e.Sequence = ++sNextSequence;
+				sEntries.Add(e);
+				sSnapshot = null;
+			}
 			return new Subscription(e);
 		}
 
@@ -107,7 +116,7 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				for (int i = sEntries.Count - 1; i >= 0; i--)
-					if (string.Equals(sEntries[i].LevelKey, theLevelKey.Trim(), StringComparison.OrdinalIgnoreCase)) sEntries.RemoveAt(i);
+					if (string.Equals(sEntries[i].LevelKey, theLevelKey.Trim(), StringComparison.OrdinalIgnoreCase)) { sEntries.RemoveAt(i); sSnapshot = null; }
 			}
 		}
 
@@ -118,7 +127,7 @@ namespace Lawn.Modding
 			{
 				int n = 0;
 				for (int i = sEntries.Count - 1; i >= 0; i--)
-					if (string.Equals(sEntries[i].OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) { sEntries.RemoveAt(i); n++; }
+					if (string.Equals(sEntries[i].OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) { sEntries.RemoveAt(i); sSnapshot = null; n++; }
 				return n;
 			}
 		}
@@ -131,34 +140,54 @@ namespace Lawn.Modding
 				for (int i = sEntries.Count - 1; i >= 0; i--)
 				{
 					Type t = sEntries[i].Feature.GetType();
-					if (t.Assembly == theAssembly) sEntries.RemoveAt(i);
+					if (t.Assembly == theAssembly) { sEntries.RemoveAt(i); sSnapshot = null; }
 				}
 			}
 		}
 
-		private static Entry[] Snapshot(Board theBoard)
+		// 仅缓存当前关卡的成员。注册变更只更换快照，不修改正在派发的数组。
+		private static Entry[] EntriesForBoard(Board board)
 		{
-			string key = ModLevelSpawnApi.GetLevelKeyForBoard(theBoard);
-			if (string.IsNullOrEmpty(key)) return new Entry[0];
+			if (board == null) return Array.Empty<Entry>();
 			lock (sLock)
 			{
-				List<Entry> list = null;
-				for (int i = 0; i < sEntries.Count; i++)
+				if (sEntries.Count == 0) return Array.Empty<Entry>();
+				string key = ModLevelSpawnApi.GetLevelKeyForBoard(board);
+				if (string.IsNullOrEmpty(key)) return Array.Empty<Entry>();
+				if (sSnapshot != null && string.Equals(sSnapshotLevel, key, StringComparison.OrdinalIgnoreCase)) return sSnapshot;
+				List<Entry> matches = null;
+				foreach (var e in sEntries)
 				{
-					Entry e = sEntries[i];
 					if (!string.Equals(e.LevelKey, ModLevelEventApi.AllLevelsKey, StringComparison.Ordinal)
 						&& !string.Equals(e.LevelKey, key, StringComparison.OrdinalIgnoreCase)) continue;
-					if (list == null) list = new List<Entry>();
-					list.Add(e);
+					(matches ??= new List<Entry>()).Add(e);
 				}
-				if (list == null) return new Entry[0];
-				list.Sort(delegate(Entry a, Entry b)
-				{
-					int c = b.Feature.Priority.CompareTo(a.Feature.Priority);
-					return c != 0 ? c : a.Sequence.CompareTo(b.Sequence);
-				});
-				return list.ToArray();
+				sSnapshotLevel = key;
+				return sSnapshot = matches?.ToArray() ?? Array.Empty<Entry>();
 			}
+		}
+
+		internal static bool HasEventListener(Board board) => EntriesForBoard(board).Length != 0;
+
+		private static int CompareEntries(Entry a, Entry b)
+		{
+			int c = b.Feature.Priority.CompareTo(a.Feature.Priority);
+			return c != 0 ? c : a.Sequence.CompareTo(b.Sequence);
+		}
+
+		private static Entry[] Snapshot(Board board)
+		{
+			Entry[] snapshot = EntriesForBoard(board);
+			// Priority 是 MOD 实现的属性，可动态变化。锁外读取，仅当排序变化时复制。
+			for (int i = 1; i < snapshot.Length; i++)
+			{
+				if (CompareEntries(snapshot[i - 1], snapshot[i]) <= 0) continue;
+				Entry[] sorted = (Entry[])snapshot.Clone();
+				Array.Sort(sorted, CompareEntries);
+				lock (sLock) if (ReferenceEquals(sSnapshot, snapshot)) sSnapshot = sorted;
+				return sorted;
+			}
+			return snapshot;
 		}
 
 		private static ModLevelFlowContext MakeContext(Board theBoard, object target = null, int x = 0, int y = 0)
@@ -194,6 +223,7 @@ namespace Lawn.Modding
 		{
 			if (theBoard == null) return;
 			Entry[] list = Snapshot(theBoard);
+			if (list.Length == 0) return;
 			ModLevelFlowContext ctx = MakeContext(theBoard);
 			for (int i = 0; i < list.Length; i++) Safe(list[i], delegate(IModLevelFeature f, ModLevelFlowContext c) { f.OnLevelStart(c); }, ctx);
 		}
@@ -202,6 +232,7 @@ namespace Lawn.Modding
 		{
 			if (theBoard == null) return;
 			Entry[] list = Snapshot(theBoard);
+			if (list.Length == 0) return;
 			ModLevelFlowContext ctx = MakeContext(theBoard);
 			for (int i = 0; i < list.Length; i++) Safe(list[i], delegate(IModLevelFeature f, ModLevelFlowContext c) { f.OnLevelEnd(c); }, ctx);
 		}

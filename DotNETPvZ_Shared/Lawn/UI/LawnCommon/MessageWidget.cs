@@ -395,6 +395,7 @@ namespace Lawn
                     int num = TodCommon.ClampInt(TodCommon.FloatRoundToInt(reanimatorTransform.mAlpha * (float)theColor.mAlpha), 0, 255);
                     if (num <= 0)
                     {
+                        reanimatorTransform.PrepareForReuse();
                         return;
                     }
                     SexyColor theColor2 = theColor;

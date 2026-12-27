@@ -10,6 +10,23 @@ namespace Lawn.Modding
 	/// <summary>Overlay drawing, MOD art, text and local transforms for MOD UI.</summary>
 	public static class ModDrawApi
 	{
+		// Optional internal fast path. Each record describes a line (x1,y1,x2,y2,width)
+		// or a filled rectangle (x,y,w,h,0). All coordinates are local to the glyph.
+		internal static Action<int, int, SexyColor> CompileLineGlyph(int[] parts)
+		{
+			if (parts == null || parts.Length == 0 || parts.Length % 5 != 0)
+				throw new ArgumentException("Expected groups of five integers.", nameof(parts));
+			var shape = new ModRendering.GlyphPart[parts.Length / 5];
+			for (int i = 0; i < parts.Length; i += 5)
+			{
+				int width = parts[i + 4];
+				if (width < 0 || (width == 0 && (parts[i + 2] <= 0 || parts[i + 3] <= 0)))
+					throw new ArgumentOutOfRangeException(nameof(parts));
+				shape[i / 5] = new ModRendering.GlyphPart(parts[i], parts[i + 1], parts[i + 2], parts[i + 3], width);
+			}
+			return (x, y, color) => ModRendering.DrawGlyph(shape, x, y, color.Color);
+		}
+
 		public static void FillRect(int theX, int theY, int theWidth, int theHeight, SexyColor theColor)
 		{
 			ModRendering.FillRect(theX, theY, theWidth, theHeight, theColor.Color);

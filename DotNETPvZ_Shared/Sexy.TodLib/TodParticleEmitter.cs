@@ -201,10 +201,12 @@ namespace Sexy.TodLib
 			{
 				return;
 			}
+			if (this.mParticleList.Count == 0) return;
+			var sample = SampleEmitter(this);
 			for (int i = 0; i < this.mParticleList.Count; i++)
 			{
 				TodParticle theParticle = this.mParticleList[i];
-				this.DrawParticle(g, theParticle, doScale);
+				DrawParticleCore(g, theParticle, doScale, in sample);
 			}
 		}
 
@@ -233,10 +235,17 @@ namespace Sexy.TodLib
 		}
 
 		
-		public static bool GetRenderParams(TodParticle theParticle, ref ParticleRenderParams theParams)
+		// Only flags and system tracks are constant during one emitter draw.
+		private struct EmitterSample
 		{
-			TodParticleEmitter mParticleEmitter = theParticle.mParticleEmitter;
-			TodEmitterDefinition todEmitterDefinition = mParticleEmitter.mEmitterDef;
+			internal ParticleRenderParams Flags;
+			internal float Red, Green, Blue, Alpha, Brightness;
+		}
+
+		private static EmitterSample SampleEmitter(TodParticleEmitter mParticleEmitter)
+		{
+			var todEmitterDefinition = mParticleEmitter.mEmitterDef;
+			ParticleRenderParams theParams = default;
 			theParams.mRedIsSet = false;
 			theParams.mRedIsSet |= Definition.FloatTrackIsSet(ref todEmitterDefinition.mSystemRed);
 			theParams.mRedIsSet |= Definition.FloatTrackIsSet(ref todEmitterDefinition.mParticleRed);
@@ -274,6 +283,28 @@ namespace Sexy.TodLib
 			float num3 = mParticleEmitter.SystemTrackEvaluate(ref todEmitterDefinition.mSystemBlue, ParticleSystemTracks.TRACK_SYSTEM_BLUE);
 			float num4 = mParticleEmitter.SystemTrackEvaluate(ref todEmitterDefinition.mSystemAlpha, ParticleSystemTracks.TRACK_SYSTEM_ALPHA);
 			float num5 = mParticleEmitter.SystemTrackEvaluate(ref todEmitterDefinition.mSystemBrightness, ParticleSystemTracks.TRACK_SYSTEM_BRIGHTNESS);
+			return new EmitterSample { Flags = theParams, Red = num, Green = num2, Blue = num3, Alpha = num4, Brightness = num5 };
+		}
+
+		private static TodParticle CrossFadeTarget(TodParticle particle)
+		{
+			var target = particle.mCrossFadeParticleID;
+			if (target == null || target.Generation != particle.CrossFadeGeneration || target.mParticleEmitter == null) return null;
+			return particle.mParticleEmitter.mParticleSystem.mParticleHolder.mParticles.Contains(target) ? target : null;
+		}
+
+		public static bool GetRenderParams(TodParticle theParticle, ref ParticleRenderParams theParams)
+		{
+			var sample = SampleEmitter(theParticle.mParticleEmitter);
+			return EvaluateParticle(theParticle, ref theParams, in sample);
+		}
+
+		private static bool EvaluateParticle(TodParticle theParticle, ref ParticleRenderParams theParams, in EmitterSample sample)
+		{
+			var mParticleEmitter = theParticle.mParticleEmitter;
+			var todEmitterDefinition = mParticleEmitter.mEmitterDef;
+			theParams = sample.Flags;
+			float num = sample.Red, num2 = sample.Green, num3 = sample.Blue, num4 = sample.Alpha, num5 = sample.Brightness;
 			float num6 = mParticleEmitter.ParticleTrackEvaluate(ref todEmitterDefinition.mParticleRed, theParticle, ParticleTracks.TRACK_PARTICLE_RED);
 			float num7 = mParticleEmitter.ParticleTrackEvaluate(ref todEmitterDefinition.mParticleGreen, theParticle, ParticleTracks.TRACK_PARTICLE_GREEN);
 			float num8 = mParticleEmitter.ParticleTrackEvaluate(ref todEmitterDefinition.mParticleBlue, theParticle, ParticleTracks.TRACK_PARTICLE_BLUE);
@@ -290,11 +321,7 @@ namespace Sexy.TodLib
 			theParams.mParticleStretch = mParticleEmitter.ParticleTrackEvaluate(ref todEmitterDefinition.mParticleStretch, theParticle, ParticleTracks.TRACK_PARTICLE_STRETCH);
 			theParams.mParticleScale *= mParticleEmitter.mScaleOverride;
 			theParams.mSpinPosition = theParticle.mSpinPosition;
-			TodParticle todParticle = null;
-			if (mParticleEmitter.mParticleSystem.mParticleHolder.mParticles.Contains(theParticle.mCrossFadeParticleID))
-			{
-				todParticle = mParticleEmitter.mParticleSystem.mParticleHolder.mParticles[mParticleEmitter.mParticleSystem.mParticleHolder.mParticles.IndexOf(theParticle.mCrossFadeParticleID)];
-			}
+			TodParticle todParticle = CrossFadeTarget(theParticle);
 			if (todParticle != null)
 			{
 				ParticleRenderParams particleRenderParams = default(ParticleRenderParams);
@@ -326,12 +353,19 @@ namespace Sexy.TodLib
 		
 		public void DrawParticle(Graphics g, TodParticle theParticle, bool doScale)
 		{
+			if (theParticle.mCrossFadeDuration > 0) return;
+			var sample = SampleEmitter(theParticle.mParticleEmitter);
+			DrawParticleCore(g, theParticle, doScale, in sample);
+		}
+
+		private void DrawParticleCore(Graphics g, TodParticle theParticle, bool doScale, in EmitterSample sample)
+		{
 			if (theParticle.mCrossFadeDuration > 0)
 			{
 				return;
 			}
 			ParticleRenderParams particleRenderParams = default(ParticleRenderParams);
-			if (!TodParticleEmitter.GetRenderParams(theParticle, ref particleRenderParams))
+			if (!EvaluateParticle(theParticle, ref particleRenderParams, in sample))
 			{
 				return;
 			}
@@ -354,7 +388,7 @@ namespace Sexy.TodLib
 			}
 			else
 			{
-				TodParticle mCrossFadeParticleID = theParticle.mCrossFadeParticleID;
+				TodParticle mCrossFadeParticleID = CrossFadeTarget(theParticle);
 				if (mCrossFadeParticleID == null)
 				{
 					return;
@@ -443,7 +477,7 @@ namespace Sexy.TodLib
 					}
 				}
 			}
-			if (theParticle.mCrossFadeParticleID != null && this.mParticleSystem.mParticleHolder.mParticles[this.mParticleSystem.mParticleHolder.mParticles.IndexOf(theParticle.mCrossFadeParticleID)] == null)
+			if (theParticle.mCrossFadeParticleID != null && CrossFadeTarget(theParticle) == null)
 			{
 				return false;
 			}
@@ -661,6 +695,7 @@ namespace Sexy.TodLib
 				todParticle.mParticleDuration = theParticle.mCrossFadeDuration;
 			}
 			todParticle.mCrossFadeParticleID = theParticle;
+			todParticle.CrossFadeGeneration = theParticle.Generation;
 			return true;
 		}
 
@@ -862,11 +897,7 @@ namespace Sexy.TodLib
 		
 		public void DeleteParticle(TodParticle theParticle)
 		{
-			TodParticle todParticle = null;
-			if (this.mParticleSystem.mParticleHolder.mParticles.Contains(theParticle.mCrossFadeParticleID))
-			{
-				todParticle = this.mParticleSystem.mParticleHolder.mParticles[this.mParticleSystem.mParticleHolder.mParticles.IndexOf(theParticle.mCrossFadeParticleID)];
-			}
+			TodParticle todParticle = CrossFadeTarget(theParticle);
 			if (todParticle != null)
 			{
 				todParticle.mParticleEmitter.DeleteParticle(todParticle);

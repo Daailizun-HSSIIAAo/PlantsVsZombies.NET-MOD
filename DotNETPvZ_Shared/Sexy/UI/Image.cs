@@ -90,9 +90,12 @@ namespace Sexy
 		
 		public void CopyAttributes(Image from)
 		{
+			if (ReferenceEquals(from, this)) return;
 			this.mNumCols = from.mNumCols;
 			this.mNumRows = from.mNumRows;
-			this.mAnimInfo.Dispose();
+			this.celWidth = -1;
+			this.celHeight = -1;
+			this.mAnimInfo?.Dispose();
 			this.mAnimInfo = null;
 			if (from.mAnimInfo != null)
 			{
@@ -184,6 +187,7 @@ namespace Sexy
 		
 		public void Reset(Texture2D theTexture, int s, int t, int theWidth, int theHeight)
 		{
+			this.celWidth = this.celHeight = -1;
 			this.mNumRows = 1;
 			this.mNumCols = 1;
 			this.mAnimInfo = null;

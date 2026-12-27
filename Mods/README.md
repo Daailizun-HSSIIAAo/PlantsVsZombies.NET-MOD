@@ -64,7 +64,7 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 
 ## 编写 MOD（Mixin 式注入）
 
-1. 新建 netcoreapp3.1 类库，引用 `Lib.Harmony 2.4.3`（**ExcludeAssets="runtime"**，Harmony 由游戏侧提供，MOD 目录内不得放 `Lib.Harmony.dll`）。
+1. 新建 net10.0 类库，引用 `Lib.Harmony 2.4.3`（**ExcludeAssets="runtime"**，Harmony 由游戏侧提供，MOD 目录内不得放 `Lib.Harmony.dll`）。
 2. 用 `Type.GetType("Lawn.XXX, LAWN")` 字符串解析 internal 目标类型；补丁方法 `__instance` 声明为 `object`。
 3. `[HarmonyPatch]` + `[HarmonyPrefix]/[HarmonyPostfix]/[HarmonyTranspiler]` 声明注入点；目标方法可用静态 `TargetMethod()` 提供。
 4. 产物 dll + mod.json 放入 `<游戏目录>\Mods\<id>\`。
@@ -318,7 +318,7 @@ public static class MyMod
 之后自动运行 `tools\ModHooksGen`：用 Cecil 扫描 `LAWN.dll` 全部类型（含嵌套类型），为所有「安全可注入」的
 方法在入口注入动态 Prefix、每个正常 `ret` 前注入动态 Postfix（短分支自动加宽、原 ret 分支重定向到 Postfix 块），
 并生成完整目录 `artifacts\mod_hooks_catalog.json`。PC 端如需同一能力，可执行
-`dotnet tools\ModHooksGen\bin\Release\net9.0\ModHooksGen.dll <LAWN.dll> --in-place --catalog artifacts\mod_hooks_catalog.json`
+`dotnet tools\ModHooksGen\bin\Release\net10.0\ModHooksGen.dll <LAWN.dll> --in-place --catalog artifacts\mod_hooks_catalog.json`
 （PC 仍优先推荐 Harmony；动态桥在 PC 同样可用）。
 
 运行时 MOD 只需按目录中的签名 key 注册（无需 Harmony、无需改 APK、可热重载）：

@@ -207,11 +207,25 @@ namespace Lawn.Modding
 			public int Priority;
 			public long Sequence;
 			/// <summary>强类型事件桥接槽：由 InvokeStrongEvent 单独调用，不参与普通 On 派发。</summary>
-			public bool IsBridge;
+			public Func<bool> HasTypedSubscribers;
+			public bool IsBridge => HasTypedSubscribers != null;
 		}
 
 		private static readonly object sLock = new object();
 		private static readonly List<HandlerEntry> sHandlers = new List<HandlerEntry>();
+		// 快照按事件类型共享。关卡键在使用时匹配，不为任意自定义关卡累积缓存。
+		private sealed class HandlerSnapshot
+		{
+			public readonly HandlerEntry[] Regular;
+			public readonly HandlerEntry Bridge;
+
+			public HandlerSnapshot(HandlerEntry[] regular, HandlerEntry bridge)
+			{
+				Regular = regular;
+				Bridge = bridge;
+			}
+		}
+		private static readonly Dictionary<ModLevelEventKind, HandlerSnapshot> sSnapshots = new Dictionary<ModLevelEventKind, HandlerSnapshot>();
 		private static long sNextSequence;
 
 		public static int IsolatedExceptionCount;
@@ -239,7 +253,8 @@ namespace Lawn.Modding
 			public void Dispose()
 			{
 				if (mEntry == null) return;
-				lock (sLock) sHandlers.Remove(mEntry);
+				lock (sLock)
+					if (sHandlers.Remove(mEntry)) sSnapshots.Remove(mEntry.Kind);
 			}
 		}
 
@@ -254,10 +269,9 @@ namespace Lawn.Modding
 				LevelKey = key,
 				Kind = theKind,
 				Handler = theHandler,
-				Priority = thePriority,
-				Sequence = ++sNextSequence
+				Priority = thePriority
 			};
-			lock (sLock) sHandlers.Add(entry);
+			AddHandler(entry);
 			return new Subscription(entry);
 		}
 
@@ -274,7 +288,12 @@ namespace Lawn.Modding
 				int n = 0;
 				foreach (IModOwnedEvent slot in sTypedEvents) n += slot.RemoveByOwner(theOwnerId);
 				for (int i = sHandlers.Count - 1; i >= 0; i--)
-					if (!sHandlers[i].IsBridge && string.Equals(sHandlers[i].OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) { sHandlers.RemoveAt(i); n++; }
+					if (!sHandlers[i].IsBridge && string.Equals(sHandlers[i].OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase))
+					{
+						sSnapshots.Remove(sHandlers[i].Kind);
+						sHandlers.RemoveAt(i);
+						n++;
+					}
 				return n;
 			}
 		}
@@ -285,7 +304,11 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				for (int i = sHandlers.Count - 1; i >= 0; i--)
-					if (!sHandlers[i].IsBridge && string.Equals(sHandlers[i].LevelKey, theLevelKey.Trim(), StringComparison.OrdinalIgnoreCase)) sHandlers.RemoveAt(i);
+					if (!sHandlers[i].IsBridge && string.Equals(sHandlers[i].LevelKey, theLevelKey.Trim(), StringComparison.OrdinalIgnoreCase))
+					{
+						sSnapshots.Remove(sHandlers[i].Kind);
+						sHandlers.RemoveAt(i);
+					}
 			}
 		}
 
@@ -298,7 +321,11 @@ namespace Lawn.Modding
 				for (int i = sHandlers.Count - 1; i >= 0; i--)
 				{
 					Delegate d = sHandlers[i].Handler;
-					if (d != null && d.Method != null && d.Method.DeclaringType != null && d.Method.DeclaringType.Assembly == theAssembly) sHandlers.RemoveAt(i);
+					if (!sHandlers[i].IsBridge && d?.Method.DeclaringType?.Assembly == theAssembly)
+					{
+						sSnapshots.Remove(sHandlers[i].Kind);
+						sHandlers.RemoveAt(i);
+					}
 				}
 			}
 		}
@@ -309,39 +336,58 @@ namespace Lawn.Modding
 				|| string.Equals(theRegisteredKey, theLevelKey, StringComparison.OrdinalIgnoreCase);
 		}
 
-		private static HandlerEntry[] Snapshot(string theLevelKey, ModLevelEventKind theKind)
+		private static void AddHandler(HandlerEntry entry)
 		{
 			lock (sLock)
 			{
-				List<HandlerEntry> result = null;
-				for (int i = 0; i < sHandlers.Count; i++)
+				entry.Sequence = ++sNextSequence;
+				sHandlers.Add(entry);
+				sSnapshots.Remove(entry.Kind);
+			}
+		}
+
+		private static HandlerSnapshot Snapshot(ModLevelEventKind kind)
+		{
+			lock (sLock)
+			{
+				if (sSnapshots.TryGetValue(kind, out var cached)) return cached;
+				HandlerEntry bridge = null;
+				int count = 0;
+				foreach (HandlerEntry e in sHandlers)
 				{
-					HandlerEntry e = sHandlers[i];
-					if (e.IsBridge || e.Kind != theKind || !Matches(theLevelKey, e.LevelKey)) continue;
-					if (result == null) result = new List<HandlerEntry>();
-					result.Add(e);
+					if (e.Kind != kind) continue;
+					if (e.IsBridge) bridge = e;
+					else count++;
 				}
-				if (result == null) return new HandlerEntry[0];
-				result.Sort(delegate(HandlerEntry a, HandlerEntry b)
+				HandlerEntry[] regular = count == 0 ? Array.Empty<HandlerEntry>() : new HandlerEntry[count];
+				if (count != 0)
 				{
-					int c = b.Priority.CompareTo(a.Priority);
-					return c != 0 ? c : a.Sequence.CompareTo(b.Sequence);
-				});
-				return result.ToArray();
+					int index = 0;
+					foreach (HandlerEntry e in sHandlers)
+						if (e.Kind == kind && !e.IsBridge) regular[index++] = e;
+					Array.Sort(regular, static (a, b) =>
+					{
+						int c = b.Priority.CompareTo(a.Priority);
+						return c != 0 ? c : a.Sequence.CompareTo(b.Sequence);
+					});
+				}
+				return sSnapshots[kind] = new HandlerSnapshot(regular, bridge);
 			}
 		}
 
 		private static void Invoke(HandlerEntry[] theHandlers, ModLevelFlowContext theContext)
 		{
+			string key = theContext.LevelKey ?? AllLevelsKey;
 			for (int i = 0; i < theHandlers.Length; i++)
 			{
+				if (!Matches(key, theHandlers[i].LevelKey)) continue;
 				try
 				{
 					theHandlers[i].Handler(theContext);
 				}
 				catch (Exception ex)
 				{
-					IsolatedExceptionCount++;
+					System.Threading.Interlocked.Increment(ref IsolatedExceptionCount);
 					try { ModDiagnostics.Log("ModLevelEventApi.Isolated", theHandlers[i].OwnerId + "/" + theContext.Kind + ": " + ex.GetType().Name + ": " + ex.Message); } catch { }
 				}
 			}
@@ -349,10 +395,31 @@ namespace Lawn.Modding
 
 		private static ModLevelFlowContext NewContext(Board theBoard, ModLevelEventKind theKind)
 		{
+			return CreateContext(theBoard, theKind, ModLevelSpawnApi.GetLevelKeyForBoard(theBoard));
+		}
+
+		// 高频实体更新没有观察者时跳过整个上下文。死亡计数由 RecordEvent 维护，不能跳过。
+		private static ModLevelFlowContext ObservedContext(Board board, ModLevelEventKind kind, out HandlerSnapshot snapshot)
+		{
+			EnsureBridges();
+			snapshot = Snapshot(kind);
+			if (kind == ModLevelEventKind.PlantDied || kind == ModLevelEventKind.ZombieDied ||
+				kind == ModLevelEventKind.LevelStarted || snapshot.Bridge?.HasTypedSubscribers() == true ||
+				ModLevelFeatureApi.HasEventListener(board))
+				return NewContext(board, kind);
+			if (snapshot.Regular.Length == 0) return null;
+			string levelKey = ModLevelSpawnApi.GetLevelKeyForBoard(board);
+			foreach (HandlerEntry entry in snapshot.Regular)
+				if (Matches(levelKey ?? AllLevelsKey, entry.LevelKey)) return CreateContext(board, kind, levelKey);
+			return null;
+		}
+
+		private static ModLevelFlowContext CreateContext(Board theBoard, ModLevelEventKind theKind, string key)
+		{
 			ModLevelFlowContext ctx = new ModLevelFlowContext();
 			ctx.Board = theBoard;
 			ctx.Kind = theKind;
-			ctx.LevelKey = ModLevelSpawnApi.GetLevelKeyForBoard(theBoard);
+			ctx.LevelKey = key;
 			ctx.Frame = theBoard != null ? theBoard.mMainCounter : 0;
 			ctx.Cancellable = IsCancellable(theKind);
 			if (theBoard != null) ctx.Level = theBoard.mLevel;
@@ -361,13 +428,19 @@ namespace Lawn.Modding
 
 		internal static ModLevelFlowContext Dispatch(ModLevelFlowContext theContext)
 		{
-			if (theContext == null) return null;
-			string key = theContext.LevelKey ?? AllLevelsKey;
-			ModLevelTraitsApi.RecordEvent(theContext);
-			Invoke(Snapshot(key, theContext.Kind), theContext);
-			InvokeStrongEvent(theContext);
-			ModLevelFeatureApi.OnEvent(theContext);
-			return theContext;
+			return theContext == null ? null : DispatchSnapshot(theContext, Snapshot(theContext.Kind));
+		}
+
+		private static ModLevelFlowContext DispatchSnapshot(ModLevelFlowContext context, HandlerSnapshot snapshot)
+		{
+			var kind = context.Kind;
+			ModLevelTraitsApi.RecordEvent(context);
+			Invoke(snapshot.Regular, context);
+			// 普通订阅允许改写 Kind，并在当前派发期间增删强类型事件。桥接槽仍按调用时读取。
+			var bridge = (kind == context.Kind ? snapshot : Snapshot(context.Kind)).Bridge;
+			if (bridge != null) InvokeBridge(bridge, context);
+			ModLevelFeatureApi.OnEvent(context);
+			return context;
 		}
 
 		// ================= 强类型事件桥接（单一派发链） =================
@@ -384,35 +457,13 @@ namespace Lawn.Modding
 			return null;
 		}
 
-		private static HandlerEntry[] SnapshotBridges(ModLevelEventKind theKind)
+		private static void InvokeBridge(HandlerEntry entry, ModLevelFlowContext context)
 		{
-			lock (sLock)
+			try { entry.Handler(context); }
+			catch (Exception ex)
 			{
-				List<HandlerEntry> result = null;
-				for (int i = 0; i < sHandlers.Count; i++)
-				{
-					HandlerEntry e = sHandlers[i];
-					if (!e.IsBridge || e.Kind != theKind) continue;
-					if (result == null) result = new List<HandlerEntry>();
-					result.Add(e);
-				}
-				return result != null ? result.ToArray() : new HandlerEntry[0];
-			}
-		}
-
-		private static void InvokeStrongEvent(ModLevelFlowContext c)
-		{
-			HandlerEntry[] entries = SnapshotBridges(c.Kind);
-			for (int i = 0; i < entries.Length; i++)
-			{
-				HandlerEntry e = entries[i];
-				if (e.Handler == null) continue;
-				try { e.Handler(c); }
-				catch (Exception ex)
-				{
-					IsolatedExceptionCount++;
-					try { ModDiagnostics.Log("ModLevelEventApi.Isolated", e.OwnerId + "/" + c.Kind + ": " + ex.GetType().Name + ": " + ex.Message); } catch { }
-				}
+				System.Threading.Interlocked.Increment(ref IsolatedExceptionCount);
+				try { ModDiagnostics.Log("ModLevelEventApi.Isolated", entry.OwnerId + "/" + context.Kind + ": " + ex.GetType().Name + ": " + ex.Message); } catch { }
 			}
 		}
 
@@ -426,8 +477,7 @@ namespace Lawn.Modding
 				LevelKey = AllLevelsKey,
 				Kind = theKind,
 				Priority = 0,
-				Sequence = ++sNextSequence,
-				IsBridge = true
+				HasTypedSubscribers = () => theSlot().Count != 0
 			};
 			entry.Handler = delegate(ModLevelFlowContext c)
 			{
@@ -436,7 +486,7 @@ namespace Lawn.Modding
 				T args = theFactory != null ? theFactory(c) : null;
 				for (int i = 0; i < list.Length; i++)
 				{
-					foreach (EventHandler<T> single in list[i].Key.GetInvocationList())
+					foreach (EventHandler<T> single in Delegate.EnumerateInvocationList(list[i].Key))
 					{
 						try
 						{
@@ -450,14 +500,14 @@ namespace Lawn.Modding
 						}
 						catch (Exception ex)
 						{
-							IsolatedExceptionCount++;
+							System.Threading.Interlocked.Increment(ref IsolatedExceptionCount);
 							try { ModDiagnostics.Log("ModLevelEventApi.Isolated", "bridge/" + c.Kind + ": " + ex.GetType().Name + ": " + ex.Message); } catch { }
 						}
 					}
 				}
 				if (theWriteBack != null) theWriteBack(c, args);
 			};
-			lock (sLock) sHandlers.Add(entry);
+			AddHandler(entry);
 			return new Subscription(entry);
 		}
 
@@ -467,12 +517,20 @@ namespace Lawn.Modding
 		private static IDisposable sSubProjectileAdded, sSubProjectileHit, sSubProjectileRemoved, sSubProjectileUpdated;
 		private static IDisposable sSubCoinAdded, sSubCoinCollected, sSubCoinRemoved, sSubLawnMowerTriggered;
 
-		private static bool sBridgesReady;
+		private static volatile bool sBridgesReady;
 		private static void EnsureBridges()
 		{
 			if (sBridgesReady) return;
-			sBridgesReady = true;
-			try {
+			lock (sLock)
+			{
+				if (sBridgesReady) return;
+				InitializeBridges();
+				sBridgesReady = true;
+			}
+		}
+
+		private static void InitializeBridges()
+		{
 			Func<ModLevelFlowContext, ModBoardEventArgs> boardArgs = delegate(ModLevelFlowContext c) { return new ModBoardEventArgs { Board = c.Board, Level = c.Level }; };
 			Func<ModLevelFlowContext, ModPlantEventArgs> plantArgs = delegate(ModLevelFlowContext c)
 			{
@@ -535,7 +593,6 @@ namespace Lawn.Modding
 			sSubCoinCollected = Bridge(ModLevelEventKind.CoinCollected, () => sCoinCollected, coinArgs, null);
 			sSubCoinRemoved = Bridge(ModLevelEventKind.CoinRemoved, () => sCoinRemoved, coinArgs, null);
 			sSubLawnMowerTriggered = Bridge(ModLevelEventKind.LawnMowerTriggered, () => sLawnMowerTriggered, boardArgs, null);
-			} catch { sBridgesReady = false; throw; }
 		}
 
 		// 强类型事件代理字段与公开事件：只是 On("*", kind, ...) 的薄外壳。
@@ -682,25 +739,16 @@ namespace Lawn.Modding
 		internal static ModLevelFlowContext RaiseSunChanged(int theOldSun, int theNewSun)
 		{
 			Board b = ModDebugApi.CurrentBoard as Board;
-			ModLevelFlowContext c = NewContext(b, ModLevelEventKind.SunChanged);
+			ModLevelFlowContext c = ObservedContext(b, ModLevelEventKind.SunChanged, out var snapshot);
+			if (c == null) return null;
 			c.IntA = theNewSun; c.IntB = theOldSun;
-			EnsureBridges();
-			return Dispatch(c);
-		}
-
-		private static ModPlantEventArgs NewPlantArgs(Board theBoard, Plant thePlant)
-		{
-			ModPlantEventArgs args = new ModPlantEventArgs();
-			args.Board = theBoard;
-			args.Plant = thePlant;
-			if (theBoard != null) args.Level = theBoard.mLevel;
-			if (thePlant != null) { args.SeedType = (int)thePlant.mSeedType; args.Row = thePlant.mRow; args.Col = thePlant.mPlantCol; }
-			return args;
+			return DispatchSnapshot(c, snapshot);
 		}
 
 		internal static ModLevelFlowContext RaisePlant(Board theBoard, Plant thePlant, ModLevelEventKind theKind, int theWeapon = -1, ProjectileType theProjectileType = ProjectileType.PROJECTILE_PEA)
 		{
-			ModLevelFlowContext c = NewContext(theBoard, theKind);
+			ModLevelFlowContext c = ObservedContext(theBoard, theKind, out var snapshot);
+			if (c == null) return null;
 			c.Target = thePlant;
 			if (theKind == ModLevelEventKind.PlantFired)
 			{
@@ -710,13 +758,13 @@ namespace Lawn.Modding
 				c.FloatA = (int)theProjectileType;
 				c.SecondaryTarget = thePlant;
 			}
-			else
+			else if (thePlant != null)
 			{
-				ModPlantEventArgs a = NewPlantArgs(theBoard, thePlant);
-				c.IntA = a.SeedType; c.IntB = theKind == ModLevelEventKind.PlantProducedSun ? 0 : a.Row; c.Flags = (uint)a.Col;
+				c.IntA = (int)thePlant.mSeedType;
+				c.IntB = theKind == ModLevelEventKind.PlantProducedSun ? 0 : thePlant.mRow;
+				c.Flags = (uint)thePlant.mPlantCol;
 			}
-			EnsureBridges();
-			return Dispatch(c);
+			return DispatchSnapshot(c, snapshot);
 		}
 
 		internal static int RaisePlantProducedSun(Board theBoard, Plant thePlant)
@@ -727,98 +775,65 @@ namespace Lawn.Modding
 
 		internal static ModLevelFlowContext RaisePlantFormChanged(Board theBoard, Plant thePlant, int theOldFormIndex, int theNewFormIndex, string theFormName, string theMechanic)
 		{
-			ModLevelFlowContext c = NewContext(theBoard, ModLevelEventKind.PlantFormChanged);
+			ModLevelFlowContext c = ObservedContext(theBoard, ModLevelEventKind.PlantFormChanged, out var snapshot);
+			if (c == null) return null;
 			c.Target = thePlant;
 			c.IntA = thePlant != null ? (int)thePlant.mSeedType : -1;
 			c.IntB = theOldFormIndex;
 			c.Flags = (uint)theNewFormIndex;
 			c.Text = theFormName;
 			c.SecondaryTarget = theMechanic;
-			EnsureBridges();
-			return Dispatch(c);
-		}
-
-		private static ModZombieEventArgs NewZombieArgs(Board theBoard, Zombie theZombie)
-		{
-			ModZombieEventArgs args = new ModZombieEventArgs();
-			args.Board = theBoard;
-			args.Zombie = theZombie;
-			if (theBoard != null) args.Level = theBoard.mLevel;
-			if (theZombie != null) { args.ZombieType = (int)theZombie.mZombieType; args.Row = theZombie.mRow; }
-			return args;
+			return DispatchSnapshot(c, snapshot);
 		}
 
 		internal static ModLevelFlowContext RaiseZombie(Board theBoard, Zombie theZombie, ModLevelEventKind theKind)
 		{
-			ModZombieEventArgs a = NewZombieArgs(theBoard, theZombie);
-			ModLevelFlowContext c = NewContext(theBoard, theKind);
-			c.Target = theZombie; c.IntA = a.ZombieType; c.IntB = a.Row;
-			EnsureBridges();
-			return Dispatch(c);
+			ModLevelFlowContext c = ObservedContext(theBoard, theKind, out var snapshot);
+			if (c == null) return null;
+			c.Target = theZombie;
+			if (theZombie != null) { c.IntA = (int)theZombie.mZombieType; c.IntB = theZombie.mRow; }
+			return DispatchSnapshot(c, snapshot);
 		}
 
 		internal static ModLevelFlowContext RaiseZombieDamaged(Board theBoard, Zombie theZombie, int theDamage, uint theDamageFlags)
 		{
-			ModZombieEventArgs a = NewZombieArgs(theBoard, theZombie);
-			ModLevelFlowContext c = NewContext(theBoard, ModLevelEventKind.ZombieDamaged);
-			c.Target = theZombie; c.IntA = theDamage; c.IntB = a.ZombieType; c.Flags = theDamageFlags;
-			c.FloatA = a.Row;
-			EnsureBridges();
-			return Dispatch(c);
-		}
-
-		private static ModProjectileEventArgs NewProjectileArgs(Board theBoard, Projectile theProjectile, Zombie theTargetZombie)
-		{
-			ModProjectileEventArgs args = new ModProjectileEventArgs();
-			args.Board = theBoard;
-			args.Projectile = theProjectile;
-			args.TargetZombie = theTargetZombie;
-			if (theBoard != null) args.Level = theBoard.mLevel;
-			if (theProjectile != null)
-			{
-				args.ProjectileType = (int)theProjectile.mProjectileType;
-				args.Row = theProjectile.mRow;
-				args.FromZombie = ModProjectileSlopeRules.IsZombieProjectile(theProjectile.mProjectileType);
-			}
-			return args;
+			ModLevelFlowContext c = ObservedContext(theBoard, ModLevelEventKind.ZombieDamaged, out var snapshot);
+			if (c == null) return null;
+			c.Target = theZombie; c.IntA = theDamage; c.Flags = theDamageFlags;
+			if (theZombie != null) { c.IntB = (int)theZombie.mZombieType; c.FloatA = theZombie.mRow; }
+			return DispatchSnapshot(c, snapshot);
 		}
 
 		internal static ModLevelFlowContext RaiseProjectile(Board theBoard, Projectile theProjectile, Zombie theTargetZombie, ModLevelEventKind theKind)
 		{
-			ModProjectileEventArgs a = NewProjectileArgs(theBoard, theProjectile, theTargetZombie);
-			ModLevelFlowContext c = NewContext(theBoard, theKind);
-			c.Target = theProjectile; c.IntA = a.ProjectileType; c.IntB = a.Row;
+			ModLevelFlowContext c = ObservedContext(theBoard, theKind, out var snapshot);
+			if (c == null) return null;
+			c.Target = theProjectile;
 			c.SecondaryTarget = theTargetZombie;
-			c.Flags = a.FromZombie ? 1u : 0u;
-			EnsureBridges();
-			return Dispatch(c);
-		}
-
-		private static ModCoinEventArgs NewCoinArgs(Board theBoard, Coin theCoin)
-		{
-			ModCoinEventArgs args = new ModCoinEventArgs();
-			args.Board = theBoard;
-			args.Coin = theCoin;
-			if (theBoard != null) args.Level = theBoard.mLevel;
-			if (theCoin != null) { args.CoinType = (int)theCoin.mType; args.CoinMotion = (int)theCoin.mCoinMotion; }
-			return args;
+			if (theProjectile != null)
+			{
+				c.IntA = (int)theProjectile.mProjectileType;
+				c.IntB = theProjectile.mRow;
+				c.Flags = ModProjectileSlopeRules.IsZombieProjectile(theProjectile.mProjectileType) ? 1u : 0u;
+			}
+			return DispatchSnapshot(c, snapshot);
 		}
 
 		internal static ModLevelFlowContext RaiseCoin(Board theBoard, Coin theCoin, ModLevelEventKind theKind)
 		{
-			ModCoinEventArgs a = NewCoinArgs(theBoard, theCoin);
-			ModLevelFlowContext c = NewContext(theBoard, theKind);
-			c.Target = theCoin; c.IntA = a.CoinType; c.IntB = a.CoinMotion;
-			EnsureBridges();
-			return Dispatch(c);
+			ModLevelFlowContext c = ObservedContext(theBoard, theKind, out var snapshot);
+			if (c == null) return null;
+			c.Target = theCoin;
+			if (theCoin != null) { c.IntA = (int)theCoin.mType; c.IntB = (int)theCoin.mCoinMotion; }
+			return DispatchSnapshot(c, snapshot);
 		}
 
 		internal static ModLevelFlowContext RaiseLawnMowerTriggered(Board theBoard, int theRow)
 		{
-			ModLevelFlowContext c = NewContext(theBoard, ModLevelEventKind.LawnMowerTriggered);
+			ModLevelFlowContext c = ObservedContext(theBoard, ModLevelEventKind.LawnMowerTriggered, out var snapshot);
+			if (c == null) return null;
 			c.IntA = theRow;
-			EnsureBridges();
-			return Dispatch(c);
+			return DispatchSnapshot(c, snapshot);
 		}
 
 		/// <summary>测试/诊断用：直接派发任意局内事件（不会触发游戏副作用）。</summary>

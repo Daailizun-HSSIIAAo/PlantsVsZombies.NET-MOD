@@ -27,9 +27,72 @@ namespace Lawn.Modding
 			return p;
 		}
 
+		private static void CheckTargetSelection(Action<bool, string> expect)
+		{
+			var board = (Board)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Board));
+			board.mZombies = new List<Zombie>();
+			board.mPlants = new List<Plant>();
+			board.mBackground = BackgroundType.BACKGROUND_3_POOL;
+			var shot = MakeProjectile((int)ProjectileType.PROJECTILE_PEA, board, 300, 300, 2);
+			board.mApp = shot.mApp;
+			board.mApp.mBoard = board;
+			board.mApp.mGameMode = GameMode.GAMEMODE_CHALLENGE_LAST_STAND;
+			shot.mDamageRangeFlags = 1;
+
+			Zombie Target(int x)
+			{
+				var z = (Zombie)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Zombie));
+				z.mApp = board.mApp; z.mBoard = board; z.mRow = 2; z.mX = x; z.mY = 300;
+				z.mPosX = x; z.mPosY = 300; z.mHasHead = true; z.mBodyHealth = 270;
+				z.mZombieType = ZombieType.ZOMBIE_NORMAL; z.mZombieHeight = ZombieHeight.HEIGHT_ZOMBIE_NORMAL;
+				z.mZombiePhase = ZombiePhase.PHASE_ZOMBIE_NORMAL;
+				z.mWidth = 80; z.mHeight = 100;
+				z.mZombieAttackRect = z.mZombieRect = new TRect(0, 0, 80, 100);
+				board.mZombies.Add(z);
+				return z;
+			}
+
+			Zombie edge = Target(340), first = Target(310), second = Target(310);
+			expect(shot.FindCollisionTarget() == first && shot.FindCollisionTarget() == first,
+				"cold and warm projectile collision select leftmost then insertion order");
+			first.mRow = 3;
+			expect(shot.FindCollisionTarget() == second, "same-frame row mutation remains visible");
+			second.mMindControlled = true;
+			expect(shot.FindCollisionTarget() == edge && edge.FindZombieTarget() == second,
+				"touching projectile edge and opposing mind-controlled zombie");
+			second.mMindControlled = false;
+			expect(edge.FindZombieTarget() == null, "same-frame faction change clears melee target");
+
+			board.mZombies.Remove(edge);
+			first.mRow = 2;
+			var plant = (Plant)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Plant));
+			plant.mBoard = board; plant.mApp = board.mApp; plant.mRow = 2; plant.mX = 230;
+			plant.mSeedType = SeedType.SEED_PEASHOOTER;
+			var kelp = (Plant)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Plant));
+			kelp.mSeedType = SeedType.SEED_TANGLEKELP;
+			kelp.mTargetZombieID = first;
+			board.mPlants.Add(kelp);
+			expect(plant.FindTargetZombie(2, PlantWeapon.WEAPON_PRIMARY) == first, "ordinary pea still targets a kelp victim");
+			plant.mSeedType = SeedType.SEED_CHOMPER;
+			expect(plant.FindTargetZombie(2, PlantWeapon.WEAPON_PRIMARY) == second, "chomper excludes kelp victim");
+			first.mRow = 3;
+			second.mDead = true;
+			plant.mSeedType = SeedType.SEED_GLOOMSHROOM;
+			expect(plant.FindTargetZombie(2, PlantWeapon.WEAPON_PRIMARY) == first, "gloom-shroom accepts adjacent lane");
+			shot.mProjectileType = ProjectileType.PROJECTILE_MELON;
+			expect(shot.IsZombieHitBySplash(first), "melon splash covers adjacent lane");
+			shot.mProjectileType = ProjectileType.PROJECTILE_FIREBALL;
+			expect(!shot.IsZombieHitBySplash(first), "fire splash restricted to current lane");
+			first.mRow = 2;
+			expect(shot.IsZombieHitBySplash(first), "fire splash sees changed lane");
+			first.mZombieType = ZombieType.ZOMBIE_CATAPULT;
+			expect(!shot.IsZombieHitBySplash(first), "fire resistance still applies");
+		}
+
 		internal static bool Run(StringBuilder theReport)
 		{
 			int passed = 0, failed = 0; List<string> fails = new List<string>();
+			int oldWideBoardWidth = Constants.WIDE_BOARD_WIDTH;
 			Action<bool, string> Expect = (ok, name) => { if (ok) passed++; else { failed++; fails.Add(name); } };
 			try
 			{
@@ -131,7 +194,6 @@ namespace Lawn.Modding
 					"projectile definition exposes lob/rotation fields");
 
 				// 行标记开关：僵尸与弹体坐标重叠但行不同（row0 vs projectile row2）；默认只打本行，IgnoreZombieRow=true 时只看当前坐标矩形重叠。
-				int oldWideBoardWidth = Constants.WIDE_BOARD_WIDTH;
 				if (Constants.WIDE_BOARD_WIDTH < 900) Constants.WIDE_BOARD_WIDTH = 900; // 纯算法自检未走游戏常量初始化；正常运行时为宽屏边界，非0
 				Zombie crossRow = (Zombie)FormatterServices.GetUninitializedObject(typeof(Zombie));
 				crossRow.mRow = 0; crossRow.mX = 310; crossRow.mY = 300; crossRow.mDead = false; crossRow.mWidth = 80; crossRow.mHeight = 100;
@@ -167,11 +229,12 @@ namespace Lawn.Modding
 				crossRow.mMindControlled = false;
 				Expect(mcMethod != null && lockedMc == null && object.ReferenceEquals(freeMc, crossRow),
 					"IgnoreZombieRow applies to mind-controlled zombie target collision as well");
-				Constants.WIDE_BOARD_WIDTH = oldWideBoardWidth;
+				CheckTargetSelection(Expect);
 			}
 			catch (Exception ex) { failed++; fails.Add("exception: " + ex.GetType().Name + ": " + ex.Message + " @ " + ex.StackTrace); }
 			finally
 			{
+				Constants.WIDE_BOARD_WIDTH = oldWideBoardWidth;
 				try { using (ModContext.Activate(new ModOwner(Owner, "ProjectileLobSelfTest", typeof(ModProjectileLobSelfTest).Assembly))) { ModContentRegistry.UnregisterByOwner(Owner); } } catch { }
 			}
 			theReport.AppendLine("自定义子弹抛射行为自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (fails.Count > 0 ? " [failed: " + string.Join(", ", fails.ToArray()) + "]" : "（僵尸阵营自动瞄准左侧最近植物 / 目标偏移与初速度重力 / 前10tick上升抛物线运动 / 自定义初始角与旋转速度 / 无目标兜底距离 / 植物阵营自动瞄准右侧最近存活僵尸 / Lob初始化先于Behaviour.OnInitialize / 定义字段）"));

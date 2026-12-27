@@ -6,6 +6,7 @@
 // 三套系统都只由公开数据/回调驱动；无回调的空白定义不会产生任何原版行为，便于完全自定义。
 // ============================================================================
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Reflection;
 using Lawn;
@@ -519,7 +520,27 @@ namespace Lawn.Modding
 		public object Data;
 		public bool IsDead { get; private set; }
 		/// <summary>是否仍存在棋盘的自定义物品列表。</summary>
-		public bool IsValid { get { return !this.IsDead && this.mBoard != null && this.mBoard.mModGridItems != null && this.mBoard.mModGridItems.Contains(this); } }
+		public bool IsValid { get { return ModWorldRuntime.IsLive(this) && this.mBoard?.mModGridItems?.Contains(this) == true; } }
+		internal void Retire()
+		{
+			IsDead = true;
+			mDeathDispatched = true;
+			Data = null;
+			mDefinition = null;
+			mBoard = null;
+		}
+		internal Action CaptureForRollback()
+		{
+			var saved = (ModGridItem)MemberwiseClone();
+			return () =>
+			{
+				mBoard = saved.mBoard; mDefinition = saved.mDefinition; Data = saved.Data;
+				IsDead = saved.IsDead; mDeathDispatched = saved.mDeathDispatched;
+				GridX = saved.GridX; GridY = saved.GridY; X = saved.X; Y = saved.Y;
+				Width = saved.Width; Height = saved.Height; LayerOrder = saved.LayerOrder; WorldZOrder = saved.WorldZOrder;
+				Age = saved.Age; Timer = saved.Timer; Timer2 = saved.Timer2; CustomFloat = saved.CustomFloat;
+			};
+		}
 		public void MoveToCell(int theGridX, int theGridY)
 		{
 			this.GridX = theGridX; this.GridY = theGridY;
@@ -619,7 +640,7 @@ namespace Lawn.Modding
 		public static ModGridItem[] GetAll(object theBoard)
 		{
 			Board board = theBoard as Board; if (board == null || board.mModGridItems == null) return new ModGridItem[0];
-			List<ModGridItem> list = new List<ModGridItem>(); for (int i = 0; i < board.mModGridItems.Count; i++) { ModGridItem it = board.mModGridItems[i]; if (it != null && !it.IsDead) list.Add(it); }
+			List<ModGridItem> list = new List<ModGridItem>(); for (int i = 0; i < board.mModGridItems.Count; i++) { ModGridItem it = board.mModGridItems[i]; if (ModWorldRuntime.IsLive(it)) list.Add(it); }
 			return list.ToArray();
 		}
 		public static int Count(object theBoard) { return GetAll(theBoard).Length; }
@@ -640,7 +661,7 @@ namespace Lawn.Modding
 			for (int i = 0; i < theBoard.mModGridItems.Count; i++)
 			{
 				ModGridItem it = theBoard.mModGridItems[i];
-				if (it == null || it.IsDead || it.mDefinition == null) continue;
+				if (!ModWorldRuntime.IsLive(it)) continue;
 				ModGridItemBehaviour b = it.mDefinition.Behaviour;
 				if (b == null) continue;
 				try { if (b.BlocksPlantingAt(it, theGridX, theGridY)) return true; }
@@ -719,15 +740,36 @@ namespace Lawn.Modding
 		public object Data;
 		public bool IsDead { get; private set; }
 		public bool IsCollected { get; private set; }
-		public bool IsValid { get { return !this.IsDead && this.mBoard != null && this.mBoard.mModCoins != null && this.mBoard.mModCoins.Contains(this); } }
+		public bool IsValid { get { return ModWorldRuntime.IsLive(this) && this.mBoard?.mModCoins?.Contains(this) == true; } }
+		internal void Retire()
+		{
+			IsDead = true;
+			mDeathDispatched = true;
+			Data = null;
+			mDefinition = null;
+			mBoard = null;
+		}
+		internal Action CaptureForRollback()
+		{
+			var saved = (ModCoin)MemberwiseClone();
+			return () =>
+			{
+				mBoard = saved.mBoard; mDefinition = saved.mDefinition; Data = saved.Data;
+				IsDead = saved.IsDead; IsCollected = saved.IsCollected; mDeathDispatched = saved.mDeathDispatched;
+				X = saved.X; Y = saved.Y; VelocityX = saved.VelocityX; VelocityY = saved.VelocityY;
+				Width = saved.Width; Height = saved.Height; LayerOrder = saved.LayerOrder; WorldZOrder = saved.WorldZOrder;
+				Age = saved.Age; Timer = saved.Timer; Timer2 = saved.Timer2; CustomFloat = saved.CustomFloat;
+				UseDefaultMotion = saved.UseDefaultMotion;
+			};
+		}
 		public void MoveTo(float theX, float theY) { this.X = theX; this.Y = theY; }
 		/// <summary>收集：触发 OnCollect/CollectCallback，按定义自动结算阳光/金币，然后移除（触发一次死亡回调）。</summary>
 		public void Collect()
 		{
-			if (this.IsDead || this.IsCollected) return;
+			if (this.IsCollected || !ModWorldRuntime.IsLive(this)) return;
 			this.IsCollected = true;
 			ModWorldRuntime.FireCoinCollect(this);
-			if (!this.IsDead && this.mDefinition != null && this.mDefinition.AutoAwardOnCollect)
+			if (ModWorldRuntime.IsLive(this) && this.mDefinition.AutoAwardOnCollect)
 			{
 				try
 				{
@@ -810,7 +852,7 @@ namespace Lawn.Modding
 		public static ModCoin[] GetAll(object theBoard)
 		{
 			Board board = theBoard as Board; if (board == null || board.mModCoins == null) return new ModCoin[0];
-			List<ModCoin> list = new List<ModCoin>(); for (int i = 0; i < board.mModCoins.Count; i++) { ModCoin c = board.mModCoins[i]; if (c != null && !c.IsDead) list.Add(c); }
+			List<ModCoin> list = new List<ModCoin>(); for (int i = 0; i < board.mModCoins.Count; i++) { ModCoin c = board.mModCoins[i]; if (ModWorldRuntime.IsLive(c)) list.Add(c); }
 			return list.ToArray();
 		}
 		public static int Count(object theBoard) { return GetAll(theBoard).Length; }
@@ -826,59 +868,193 @@ namespace Lawn.Modding
 	/// <summary>引擎内部驱动：只分发已注册的回调/空白行为，异常逐个隔离；清空列表时不销毁仍由 MOD 持有的对象。</summary>
 	internal static class ModWorldRuntime
 	{
+		private static bool OwnedBy(string id, string owner) =>
+			!string.IsNullOrEmpty(owner) && string.Equals(id, owner, StringComparison.OrdinalIgnoreCase);
+
+		// Reload runs synchronously on the game thread. Keep the old instance identities
+		// and list positions so callbacks from a failed entry cannot leave extra actors.
+		internal static Action CaptureForRollback(Board board, string owner)
+		{
+			if (board == null) return null;
+			var restores = new List<Action>();
+			if (board.mModGridItems != null)
+				for (int i = 0; i < board.mModGridItems.Count; ++i)
+				{
+					var item = board.mModGridItems[i];
+					if (!IsLive(item) || !OwnedBy(item.mDefinition.OwnerId, owner)) continue;
+					int index = i;
+					var restore = item.CaptureForRollback();
+					restores.Add(() => { restore(); board.mModGridItems.Insert(Math.Min(index, board.mModGridItems.Count), item); });
+				}
+			if (board.mModCoins != null)
+				for (int i = 0; i < board.mModCoins.Count; ++i)
+				{
+					var coin = board.mModCoins[i];
+					if (!IsLive(coin) || !OwnedBy(coin.mDefinition.OwnerId, owner)) continue;
+					int index = i;
+					var restore = coin.CaptureForRollback();
+					restores.Add(() => { restore(); board.mModCoins.Insert(Math.Min(index, board.mModCoins.Count), coin); });
+				}
+			return () =>
+			{
+				FinishOwnerChange(board, owner, false);
+				foreach (Action restore in restores) restore();
+				FinishOwnerChange(board, owner, true);
+			};
+		}
+
+		internal static void FinishOwnerChange(Board board, string owner, bool rebind)
+		{
+			if (board == null) return;
+			board.mModGridItems?.RemoveAll(item =>
+			{
+				if (!OwnedBy(item?.mDefinition?.OwnerId, owner) || (rebind && IsLive(item))) return false;
+				item.Retire();
+				return true;
+			});
+			board.mModCoins?.RemoveAll(coin =>
+			{
+				if (!OwnedBy(coin?.mDefinition?.OwnerId, owner) || (rebind && IsLive(coin))) return false;
+				coin.Retire();
+				return true;
+			});
+		}
+
+		// A replacement is looked up only after its predecessor is deactivated.
+		// The same lookup protects save-before-first-update and rollback.
+		internal static bool IsLive(ModGridItem item)
+		{
+			if (item == null || item.IsDead || item.mDefinition == null) return false;
+			if (item.mDefinition.IsActive) return true;
+			var current = ModGridItemApi.GetGridItemDefinition(item.DefinitionId);
+			if (current == null || !current.IsActive) return false;
+			item.mDefinition = current;
+			return true;
+		}
+
+		internal static bool IsLive(ModCoin coin)
+		{
+			if (coin == null || coin.IsDead || coin.mDefinition == null) return false;
+			if (coin.mDefinition.IsActive) return true;
+			var current = ModCoinApi.GetCoinDefinition(coin.DefinitionId);
+			if (current == null || !current.IsActive) return false;
+			coin.mDefinition = current;
+			return true;
+		}
+
+		internal static int MaxRenderItems(Board theBoard)
+		{
+			if (theBoard == null) return 0;
+			return (theBoard.mModGridItems?.Count ?? 0) + (theBoard.mModCoins?.Count ?? 0)
+				+ ModWorldRenderOrderApi.SnapshotActive().Length;
+		}
+
 		private static void LogError(string where, Exception ex) { try { ModDiagnostics.Log("World", where + ": " + ex.Message); } catch { } }
 		internal static void FireGridItemSpawn(ModGridItem theItem)
 		{
-			try { ModGridItemDefinition d = theItem.mDefinition; if (d.Behaviour != null) d.Behaviour.OnSpawn(theItem); if (d.SpawnCallback != null) d.SpawnCallback(theItem); } catch (Exception ex) { LogError("GridItem.OnSpawn", ex); }
+			var d = theItem.mDefinition;
+			if (d?.IsActive != true) return;
+			try
+			{
+				d.Behaviour?.OnSpawn(theItem);
+				if (d.IsActive) d.SpawnCallback?.Invoke(theItem);
+			}
+			catch (Exception ex) { LogError("GridItem.OnSpawn", ex); }
 		}
 		internal static void FireGridItemDeath(ModGridItem theItem)
 		{
-			try { ModGridItemDefinition d = theItem.mDefinition; if (d.Behaviour != null) d.Behaviour.OnDeath(theItem); if (d.DeathCallback != null) d.DeathCallback(theItem); } catch (Exception ex) { LogError("GridItem.OnDeath", ex); }
+			var d = theItem.mDefinition;
+			if (d?.IsActive != true) return;
+			try
+			{
+				d.Behaviour?.OnDeath(theItem);
+				if (d.IsActive) d.DeathCallback?.Invoke(theItem);
+			}
+			catch (Exception ex) { LogError("GridItem.OnDeath", ex); }
 		}
 		internal static void FireCoinSpawn(ModCoin theCoin)
 		{
-			try { ModCoinDefinition d = theCoin.mDefinition; if (d.Behaviour != null) d.Behaviour.OnSpawn(theCoin); if (d.SpawnCallback != null) d.SpawnCallback(theCoin); } catch (Exception ex) { LogError("Coin.OnSpawn", ex); }
+			var d = theCoin.mDefinition;
+			if (d?.IsActive != true) return;
+			try
+			{
+				d.Behaviour?.OnSpawn(theCoin);
+				if (d.IsActive) d.SpawnCallback?.Invoke(theCoin);
+			}
+			catch (Exception ex) { LogError("Coin.OnSpawn", ex); }
 		}
 		internal static void FireCoinCollect(ModCoin theCoin)
 		{
-			try { ModCoinDefinition d = theCoin.mDefinition; if (d.Behaviour != null) d.Behaviour.OnCollect(theCoin); if (d.CollectCallback != null) d.CollectCallback(theCoin); } catch (Exception ex) { LogError("Coin.OnCollect", ex); }
+			var d = theCoin.mDefinition;
+			if (d?.IsActive != true) return;
+			try
+			{
+				d.Behaviour?.OnCollect(theCoin);
+				if (d.IsActive) d.CollectCallback?.Invoke(theCoin);
+			}
+			catch (Exception ex) { LogError("Coin.OnCollect", ex); }
 		}
 		internal static void FireCoinDeath(ModCoin theCoin)
 		{
-			try { ModCoinDefinition d = theCoin.mDefinition; if (d.Behaviour != null) d.Behaviour.OnDeath(theCoin); if (d.DeathCallback != null) d.DeathCallback(theCoin); } catch (Exception ex) { LogError("Coin.OnDeath", ex); }
+			var d = theCoin.mDefinition;
+			if (d?.IsActive != true) return;
+			try
+			{
+				d.Behaviour?.OnDeath(theCoin);
+				if (d.IsActive) d.DeathCallback?.Invoke(theCoin);
+			}
+			catch (Exception ex) { LogError("Coin.OnDeath", ex); }
+		}
+
+		// A callback can mutate its list. Keep the same tick boundaries without
+		// keeping references to old boards in the shared pool.
+		private static void UpdateSnapshot<T>(List<T> live, Action<T> update, Predicate<T> remove)
+		{
+			int count = live?.Count ?? 0;
+			if (count == 0) return;
+			var snapshot = ArrayPool<T>.Shared.Rent(count);
+			try
+			{
+				live.CopyTo(snapshot);
+				for (int i = 0; i < count; ++i) update(snapshot[i]);
+				live.RemoveAll(remove);
+			}
+			finally { ArrayPool<T>.Shared.Return(snapshot, clearArray: true); }
 		}
 
 		internal static void Update(Board theBoard)
 		{
 			if (theBoard == null) return;
-			if (theBoard.mModGridItems != null)
+			UpdateSnapshot(theBoard.mModGridItems, static it =>
 			{
-				ModGridItem[] items = theBoard.mModGridItems.ToArray();
-				for (int i = 0; i < items.Length; i++)
+				if (!IsLive(it)) return;
+				it.Age++;
+				var d = it.mDefinition;
+				try
 				{
-					ModGridItem it = items[i]; if (it == null || it.IsDead) continue;
-					it.Age++;
-					try { if (it.mDefinition.Behaviour != null) it.mDefinition.Behaviour.OnUpdate(it); if (!it.IsDead && it.mDefinition.UpdateCallback != null) it.mDefinition.UpdateCallback(it); } catch (Exception ex) { LogError("GridItem.OnUpdate", ex); }
+					d.Behaviour?.OnUpdate(it);
+					if (!it.IsDead && d.IsActive) d.UpdateCallback?.Invoke(it);
 				}
-				theBoard.mModGridItems.RemoveAll(delegate(ModGridItem it) { return it == null || it.IsDead; });
-			}
-			if (theBoard.mModCoins != null)
+				catch (Exception ex) { LogError("GridItem.OnUpdate", ex); }
+			}, static it => it == null || it.IsDead);
+			UpdateSnapshot(theBoard.mModCoins, static coin =>
 			{
-				ModCoin[] coins = theBoard.mModCoins.ToArray();
-				for (int i = 0; i < coins.Length; i++)
+				if (!IsLive(coin)) return;
+				coin.Age++;
+				var d = coin.mDefinition;
+				if (coin.UseDefaultMotion)
 				{
-					ModCoin coin = coins[i]; if (coin == null || coin.IsDead) continue;
-					coin.Age++;
-					if (coin.UseDefaultMotion && coin.mDefinition != null)
-					{
-						coin.VelocityY += coin.mDefinition.Gravity;
-						coin.X += coin.VelocityX; coin.Y += coin.VelocityY;
-					}
-					try { if (coin.mDefinition.Behaviour != null) coin.mDefinition.Behaviour.OnUpdate(coin); if (!coin.IsDead && coin.mDefinition.UpdateCallback != null) coin.mDefinition.UpdateCallback(coin); } catch (Exception ex) { LogError("Coin.OnUpdate", ex); }
-					if (!coin.IsDead && coin.mDefinition != null && coin.mDefinition.LifetimeTicks > 0 && coin.Age >= coin.mDefinition.LifetimeTicks) coin.Remove();
+					coin.VelocityY += d.Gravity;
+					coin.X += coin.VelocityX; coin.Y += coin.VelocityY;
 				}
-				theBoard.mModCoins.RemoveAll(delegate(ModCoin c) { return c == null || c.IsDead; });
-			}
+				try
+				{
+					d.Behaviour?.OnUpdate(coin);
+					if (!coin.IsDead && d.IsActive) d.UpdateCallback?.Invoke(coin);
+				}
+				catch (Exception ex) { LogError("Coin.OnUpdate", ex); }
+				if (!coin.IsDead && d.IsActive && d.LifetimeTicks > 0 && coin.Age >= d.LifetimeTicks) coin.Remove();
+			}, static c => c == null || c.IsDead);
 		}
 
 		// ---- 关卡内渲染顺序：自定义格位物品 / 金币 / 注册绘制回调按 WorldZOrder 参与棋盘统一 z 排序 ----
@@ -903,7 +1079,7 @@ namespace Lawn.Modding
 				for (int i = 0; i < theBoard.mModGridItems.Count; i++)
 				{
 					ModGridItem it = theBoard.mModGridItems[i];
-					if (it == null || it.IsDead) continue;
+					if (!IsLive(it)) continue;
 					theOut.Add(new WorldDrawEntry { Z = it.WorldZOrder, LayerOrder = it.LayerOrder, Seq = seq++, GridItem = it });
 				}
 			}
@@ -912,7 +1088,7 @@ namespace Lawn.Modding
 				for (int i = 0; i < theBoard.mModCoins.Count; i++)
 				{
 					ModCoin coin = theBoard.mModCoins[i];
-					if (coin == null || coin.IsDead) continue;
+					if (!IsLive(coin)) continue;
 					theOut.Add(new WorldDrawEntry { Z = coin.WorldZOrder, LayerOrder = coin.LayerOrder, Seq = seq++, Coin = coin });
 				}
 			}
@@ -924,15 +1100,16 @@ namespace Lawn.Modding
 				if (!reg.DrawInNonLevelScenes && !ModUIApi.IsLevelScene()) continue;
 				theOut.Add(new WorldDrawEntry { Z = reg.ZOrder, LayerOrder = 0, Seq = seq++, Registration = reg });
 			}
-			// 插入排序：按 (Z, LayerOrder, 注册/生成顺序) 升序。
+			// Already ordered lists need no sort. Seq breaks ties in registration/spawn order.
 			for (int i = 1; i < theOut.Count; i++)
 			{
-				WorldDrawEntry key = theOut[i];
-				int j = i - 1;
-				while (j >= 0 && CompareEntry(theOut[j], key) > 0) { theOut[j + 1] = theOut[j]; j--; }
-				theOut[j + 1] = key;
+				if (CompareEntry(theOut[i - 1], theOut[i]) <= 0) continue;
+				theOut.Sort(sEntryComparison);
+				break;
 			}
 		}
+
+		private static readonly Comparison<WorldDrawEntry> sEntryComparison = CompareEntry;
 
 		private static int CompareEntry(WorldDrawEntry a, WorldDrawEntry b)
 		{
@@ -963,18 +1140,19 @@ namespace Lawn.Modding
 				}
 			}
 			catch (Exception ex) { LogError("CollectRenderItems", ex); }
+			finally { sWorldEntries.Clear(); }
 		}
 
 		internal static void DrawGridItem(Graphics g, Board theBoard, ModGridItem theItem)
 		{
-			if (g == null || theBoard == null || theItem == null || theItem.IsDead) return;
+			if (g == null || theBoard == null || !IsLive(theItem)) return;
 			ModGridItemDefinition d = theItem.mDefinition; if (d == null) return;
 			BeginWorldDraw();
 			try
 			{
 				ModDrawContext ctx = new ModDrawContext(g, theBoard, d.OwnerId, theItem);
 				if (d.Behaviour != null) d.Behaviour.OnDraw(theItem, ctx);
-				if (d.DrawCallback != null) d.DrawCallback(theItem, ctx);
+				if (d.IsActive && d.DrawCallback != null) d.DrawCallback(theItem, ctx);
 			}
 			catch (Exception ex) { LogError("GridItem.OnDraw", ex); }
 			finally { EndWorldDraw(); }
@@ -982,14 +1160,14 @@ namespace Lawn.Modding
 
 		internal static void DrawCoin(Graphics g, Board theBoard, ModCoin theCoin)
 		{
-			if (g == null || theBoard == null || theCoin == null || theCoin.IsDead) return;
+			if (g == null || theBoard == null || !IsLive(theCoin)) return;
 			ModCoinDefinition d = theCoin.mDefinition; if (d == null) return;
 			BeginWorldDraw();
 			try
 			{
 				ModDrawContext ctx = new ModDrawContext(g, theBoard, d.OwnerId, theCoin);
 				if (d.Behaviour != null) d.Behaviour.OnDraw(theCoin, ctx);
-				if (d.DrawCallback != null) d.DrawCallback(theCoin, ctx);
+				if (d.IsActive && d.DrawCallback != null) d.DrawCallback(theCoin, ctx);
 			}
 			catch (Exception ex) { LogError("Coin.OnDraw", ex); }
 			finally { EndWorldDraw(); }
@@ -1035,6 +1213,7 @@ namespace Lawn.Modding
 				}
 			}
 			catch (Exception ex) { LogError("Draw", ex); }
+			finally { sWorldEntries.Clear(); }
 		}
 	}
 }

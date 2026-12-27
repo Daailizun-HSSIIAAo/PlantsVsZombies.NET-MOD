@@ -213,7 +213,7 @@ namespace Lawn.Modding
 			if (b == null) return FallbackRows;
 			ModMapGeometry geo;
 			if (ModMapRegistry.TryGetGeometry(b, out geo) && geo.Rows > 0) return geo.Rows;
-			return FallbackRows;
+			return NativeHas6Rows(b) ? 6 : 5;
 		}
 
 		/// <summary>格位左上角的设计像素坐标（原版 Board.GridToPixelX 坐标系）。</summary>

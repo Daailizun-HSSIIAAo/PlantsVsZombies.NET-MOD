@@ -1,7 +1,7 @@
-<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <PublishReadyToRun>false</PublishReadyToRun>
     <TieredCompilation>false</TieredCompilation>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -17,12 +17,8 @@
     <DefineConstants>TRACE</DefineConstants>
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>
-  <ItemGroup>
-
-	  <TrimmerRootAssembly Include="mscorlib" />
-  </ItemGroup>
 	<ItemGroup>
-		<PackageReference Include="MonoGame.Content.Builder.Task" Version="3.8.0.1641" />
+		<PackageReference Condition="'$(BuildLegacyContent)' == 'true'" Include="MonoGame.Content.Builder.Task" Version="3.8.0.1641" />
 		<PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.0.1641" />
 		<PackageReference Include="MonoGame.IMEHelper.DesktopGL" Version="0.10.0" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
@@ -30,12 +26,16 @@
 		<PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
 	</ItemGroup>
   <ItemGroup>
-    <MonoGameContentReference Include="Content\Content.mgcb" />
+    <None Include="..\Assets.zip" Link="Assets.zip" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\Assets.zip')" />
+    <MonoGameContentReference Include="Content\Content.mgcb" Condition="'$(BuildLegacyContent)' == 'true' and '$(SkipContentBuild)' != 'true'" />
   </ItemGroup>
   <ItemGroup>
     <None Update="Contents\AppManifest.xaml">
       <Generator>MSBuild:Compile</Generator>
     </None>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\DotNETPvZ_Shared\Modding\DesktopVerification.cs" Link="DesktopVerification.cs" />
   </ItemGroup>
   <Import Project="..\DotNETPvZ_Shared\DotNETPvZ_Shared.projitems" Label="Shared" />
 </Project>

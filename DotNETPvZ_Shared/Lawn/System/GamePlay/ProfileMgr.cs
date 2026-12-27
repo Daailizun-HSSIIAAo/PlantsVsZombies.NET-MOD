@@ -153,10 +153,7 @@ namespace Lawn
 		
 		public PlayerInfo AddProfile(string theName)
 		{
-			if (this.mProfileMap.ContainsKey(theName))
-			{
-				return this.mProfileMap[theName];
-			}
+			if (string.IsNullOrEmpty(theName) || this.mProfileMap.ContainsKey(theName)) return null;
 			this.mProfileMap.Add(theName, new PlayerInfo());
 			PlayerInfo playerInfo = this.mProfileMap[theName];
 			playerInfo.mName = theName;
@@ -208,19 +205,19 @@ namespace Lawn
 		
 		public bool RenameProfile(string theOldName, string theNewName)
 		{
+			if (string.IsNullOrEmpty(theOldName) || string.IsNullOrEmpty(theNewName) ||
+				!this.mProfileMap.TryGetValue(theOldName, out PlayerInfo playerInfo)) return false;
 			if (theOldName == theNewName)
 			{
 				return true;
 			}
-			if (this.mProfileMap.ContainsKey(theOldName))
-			{
-				PlayerInfo playerInfo = this.mProfileMap[theOldName];
-				this.mProfileMap.Remove(theOldName);
-				playerInfo.mName = theNewName;
-				this.mProfileMap.Add(theNewName, playerInfo);
-				return true;
-			}
-			return false;
+			// Keep the same case-sensitive semantics as the player index stored in users.dat.
+			if (this.mProfileMap.ContainsKey(theNewName)) return false;
+			this.mProfileMap.Add(theNewName, playerInfo);
+			this.mProfileMap.Remove(theOldName);
+			playerInfo.mName = theNewName;
+			if (this.activeUser == theOldName) this.activeUser = theNewName;
+			return true;
 		}
 
 		

@@ -6,7 +6,7 @@ using Sexy.TodLib;
 namespace Lawn
 {
 	
-	internal class RenderItem : IComparable
+	internal class RenderItem : IComparable, IComparable<RenderItem>
 	{
 		
 		public static void PreallocateMemory()
@@ -125,7 +125,16 @@ namespace Lawn
 		
 		int IComparable.CompareTo(object toCompare)
 		{
-			RenderItem renderItem = (RenderItem)toCompare;
+			return CompareDepth((RenderItem)toCompare);
+		}
+
+		int IComparable<RenderItem>.CompareTo(RenderItem other)
+		{
+			return other == null ? 1 : CompareDepth(other);
+		}
+
+		private int CompareDepth(RenderItem renderItem)
+		{
 			if (this.mZPos == renderItem.mZPos)
 			{
 				return this.id.CompareTo(renderItem.id);

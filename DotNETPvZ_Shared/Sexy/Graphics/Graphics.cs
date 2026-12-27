@@ -319,9 +319,8 @@ namespace Sexy
 
 		private void EndFrameCore()
 		{
-			this.EndDrawImageTransformed();
-			Graphics.spriteBatch.End();
-			Graphics.spritebatchBegan = false;
+			// No need to open and immediately end a dummy sprite batch.
+			this.EndOuterBatch();
 		}
 
 		
@@ -346,7 +345,12 @@ namespace Sexy
 			}
 			else if (Graphics.primitiveBatch.HasBegun)
 			{
-				Graphics.DrawMode currentlyActiveDrawMode = this.currentlyActiveDrawMode;
+				// Do not submit pending quads under a later blend mode.
+				if (theDrawingMode != this.currentlyActiveDrawMode && Graphics.additiveState != BlendState.AlphaBlend)
+				{
+					Graphics.primitiveBatch.Flush();
+					this.GraphicsDevice.BlendState = add ? Graphics.additiveState : BlendState.AlphaBlend;
+				}
 				if (Graphics.hardwareClippingEnabled)
 				{
 					this.GraphicsDevice.RasterizerState = Graphics.hardwareClipState;
@@ -679,6 +683,7 @@ namespace Sexy
 				transform = new Matrix?(Graphics.gTransformStack.Peek().mMatrix);
 			}
 			Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, null, Graphics.NormalSamplerState);
+			if (Graphics.hardwareClippingEnabled) this.GraphicsDevice.RasterizerState = Graphics.hardwareClipState;
 			this.polyFillBegun = true;
 		}
 
@@ -754,6 +759,7 @@ namespace Sexy
 				Matrix? transform;
 				Graphics.GetTransform(out transform);
 				Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, texture, Graphics.NormalSamplerState);
+				if (Graphics.hardwareClippingEnabled) this.GraphicsDevice.RasterizerState = Graphics.hardwareClipState;
 			}
 			else
 			{
@@ -786,6 +792,7 @@ namespace Sexy
 			if (Graphics.primitiveBatch.HasBegun)
 			{
 				Graphics.primitiveBatch.End();
+				if (Graphics.hardwareClipDeferredRestore) this.SettleDeferredHardwareClip();
 				if (startSpritebatch)
 				{
 					this.BeginFrameCore(SpriteSortMode.Deferred);
@@ -1046,6 +1053,7 @@ namespace Sexy
 				transform = new Matrix?(Graphics.gTransformStack.Peek().mMatrix);
 			}
 			Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, null, Graphics.NormalSamplerState);
+			if (Graphics.hardwareClippingEnabled) this.GraphicsDevice.RasterizerState = Graphics.hardwareClipState;
 			Graphics.primitiveBatch.AddVertex(new Vector2(p1.x, p1.y), theColor);
 			Graphics.primitiveBatch.AddVertex(new Vector2(p2.x, p2.y), theColor);
 			Graphics.primitiveBatch.AddVertex(new Vector2(p3.x, p3.y), theColor);
@@ -1073,10 +1081,10 @@ namespace Sexy
 				transform = (Graphics.gTransformStack.Peek().mMatrix == null) ? GlobalStaticVars.gSexyAppBase.mScreenScales.IdentityMatrix : new Matrix?(Graphics.gTransformStack.Peek().mMatrix) * GlobalStaticVars.gSexyAppBase.mScreenScales.IdentityMatrix;
 			}
 			Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, null, Graphics.NormalSamplerState);
+			if (Graphics.hardwareClippingEnabled) this.GraphicsDevice.RasterizerState = Graphics.hardwareClipState;
 			Graphics.primitiveBatch.AddVertex(new Vector2(p1.x, p1.y), c1);
 			Graphics.primitiveBatch.AddVertex(new Vector2(p2.x, p2.y), c2);
 			Graphics.primitiveBatch.AddVertex(new Vector2(p3.x, p3.y), c3);
-			Graphics.primitiveBatch.primitiveCount = 1;
 			Graphics.primitiveBatch.End();
 			if (spritebatchBegan)
 			{
@@ -1540,28 +1548,15 @@ namespace Sexy
 				this.EndFrame();
 			}
 			this.EndDrawImageTransformed(false);
-			for (int i = 0; i < theNumTriangles; i++)
-			{
-				for (int j = 0; j < 3; j++)
-				{
-					int width = theTexture.Texture.Width;
-					int height = theTexture.Texture.Height;
-					theVertices[i, j].u = (theVertices[i, j].u * (float)theTexture.GetWidth() + (float)theTexture.mS) / (float)width;
-					theVertices[i, j].v = (theVertices[i, j].v * (float)theTexture.GetHeight() + (float)theTexture.mT) / (float)height;
-				}
-			}
 			this.SetupDrawMode(theDrawMode);
 			Matrix? transform = default(Matrix?);
 			if (Graphics.gTransformStack.Count > 0)
 			{
 				transform = new Matrix?(Graphics.gTransformStack.Peek().mMatrix);
 			}
-			if (st != null)
-			{
-				this.GraphicsDevice.SamplerStates[0] = st;
-			}
-			Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, theTexture, Graphics.NormalSamplerState);
-			Graphics.primitiveBatch.AddTriVertices(theVertices, theNumTriangles, theColor);
+			Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, theTexture, st ?? Graphics.NormalSamplerState);
+			if (Graphics.hardwareClippingEnabled) this.GraphicsDevice.RasterizerState = Graphics.hardwareClipState;
+			Graphics.primitiveBatch.AddTriVertices(theVertices, theNumTriangles, theColor, theTexture);
 			Graphics.primitiveBatch.End();
 			if (spritebatchBegan)
 			{
@@ -1577,34 +1572,22 @@ namespace Sexy
 			{
 				this.EndFrame();
 			}
+			this.EndDrawImageTransformed(false);
 			this.SetupDrawMode(theDrawMode);
 			Matrix? transform = default(Matrix?);
 			if (Graphics.gTransformStack.Count > 0)
 			{
 				transform = new Matrix?(Graphics.gTransformStack.Peek().mMatrix);
 			}
-			if (st != null)
-			{
-				this.GraphicsDevice.SamplerStates[0] = st;
-			}
-			Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, theTexture, Graphics.NormalSamplerState);
+			Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, theTexture, st ?? Graphics.NormalSamplerState);
+			if (Graphics.hardwareClippingEnabled) this.GraphicsDevice.RasterizerState = Graphics.hardwareClipState;
 			this.triangleBatchTexture = theTexture;
 		}
 
 		
 		public void DrawTrianglesTexBatch(TriVertex[,] theVertices, int theNumTriangles, Color? theColor)
 		{
-			for (int i = 0; i < theNumTriangles; i++)
-			{
-				for (int j = 0; j < 3; j++)
-				{
-					int width = this.triangleBatchTexture.Texture.Width;
-					int height = this.triangleBatchTexture.Texture.Height;
-					theVertices[i, j].u = (theVertices[i, j].u * (float)this.triangleBatchTexture.GetWidth() + (float)this.triangleBatchTexture.mS) / (float)width;
-					theVertices[i, j].v = (theVertices[i, j].v * (float)this.triangleBatchTexture.GetHeight() + (float)this.triangleBatchTexture.mT) / (float)height;
-				}
-			}
-			Graphics.primitiveBatch.AddTriVertices(theVertices, theNumTriangles, theColor);
+			Graphics.primitiveBatch.AddTriVertices(theVertices, theNumTriangles, theColor, this.triangleBatchTexture);
 		}
 
 		
@@ -1706,7 +1689,8 @@ namespace Sexy
 			aRect = aRect.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
 			Graphics.hardwareClipRects.Push(aRect);
 			// Repeated/nested clips with the same rect reuse the already-open clipped batch.
-			if (Graphics.hardwareClippingEnabled && Graphics.hardwareClippedRectangle == aRect && Graphics.spritebatchBegan)
+			if (Graphics.hardwareClippingEnabled && Graphics.hardwareClippedRectangle == aRect &&
+				(Graphics.spritebatchBegan || (spriteSortMode == SpriteSortMode.Deferred && HasPrimitiveBatchBegun)))
 			{
 				Graphics.hardwareClipDeferredRestore = false;
 				return;
@@ -1731,7 +1715,7 @@ namespace Sexy
 			if (Graphics.hardwareClipRects.Count > 0)
 			{
 				TRect parent = Graphics.hardwareClipRects.Peek();
-				if (Graphics.hardwareClippingEnabled && Graphics.hardwareClippedRectangle == parent && Graphics.spritebatchBegan)
+				if (Graphics.hardwareClippingEnabled && Graphics.hardwareClippedRectangle == parent && (Graphics.spritebatchBegan || HasPrimitiveBatchBegun))
 				{
 					Graphics.hardwareClipDeferredRestore = false;
 					return;
@@ -1744,10 +1728,9 @@ namespace Sexy
 				this.BeginFrameCore(Graphics.hardwareClipState, SpriteSortMode.Deferred);
 				return;
 			}
-			if (!Graphics.spritebatchBegan)
+			if (!Graphics.spritebatchBegan && !HasPrimitiveBatchBegun)
 			{
-				// A PrimitiveBatch block (or an already-ended frame) followed the clip;
-				// there is no clipped SpriteBatch to keep open, so restore immediately.
+				// No live batch to reuse.
 				Graphics.hardwareClipDeferredRestore = false;
 				Graphics.hardwareClippingEnabled = false;
 				Graphics.hardwareClippedRectangle = TRect.Empty;
@@ -1756,7 +1739,7 @@ namespace Sexy
 				this.BeginFrameCore(SpriteSortMode.Deferred);
 				return;
 			}
-			// Keep the current clipped SpriteBatch open until the next draw needs an
+			// Keep the current clipped batch open until the next draw needs an
 			// unclipped batch (or another HardwareClip with the same rect). This lets
 			// consecutive text runs share one batch instead of EndFrame/BeginFrame per call.
 			Graphics.hardwareClipDeferredRestore = true;
@@ -1767,7 +1750,7 @@ namespace Sexy
 		{
 			if (!Graphics.hardwareClipDeferredRestore) return;
 			Graphics.hardwareClipDeferredRestore = false;
-			bool hadBatch = Graphics.spritebatchBegan;
+			bool hadBatch = Graphics.spritebatchBegan || HasPrimitiveBatchBegun;
 			if (hadBatch) this.EndFrameCore();
 			Graphics.hardwareClippingEnabled = false;
 			Graphics.hardwareClippedRectangle = TRect.Empty;

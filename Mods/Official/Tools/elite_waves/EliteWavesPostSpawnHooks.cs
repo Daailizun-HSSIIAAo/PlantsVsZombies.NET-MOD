@@ -19,7 +19,7 @@ namespace EliteWaves
 		public int InitialArchetypeId { get; set; }
 		/// <summary>系统转化后的精英原型数字 Id（未转化为精英为 0）。</summary>
 		public int FinalArchetypeId { get; set; }
-		/// <summary>系统1当前波剩余点数预算（尚未扣除本次钩子返回值）。</summary>
+		/// <summary>系统1当前波剩余点数预算（已扣除此前监听者的实际花费，当前监听者应在此额度内执行效果）。</summary>
 		public int RemainingBudget { get; set; }
 	}
 
@@ -36,12 +36,13 @@ namespace EliteWaves
 			public void Dispose()
 			{
 				int t = System.Threading.Interlocked.Exchange(ref this.mToken, 0);
-				if (t != 0) lock (sGate) sHandlers.Remove(t);
+				if (t != 0) lock (sGate) if (sHandlers.Remove(t)) sSnapshot = null;
 			}
 		}
 
 		private static readonly object sGate = new object();
-		private static readonly Dictionary<int, Func<object, int>> sHandlers = new Dictionary<int, Func<object, int>>();
+		private static readonly SortedDictionary<int, Func<object, int>> sHandlers = new SortedDictionary<int, Func<object, int>>();
+		private static Func<object, int>[] sSnapshot;
 		private static int sNextToken;
 
 		public static IDisposable Register(Func<object, int> theHandler)
@@ -51,6 +52,7 @@ namespace EliteWaves
 			{
 				int token = ++sNextToken;
 				sHandlers[token] = theHandler;
+				sSnapshot = null;
 				return new Handle(token);
 			}
 		}
@@ -59,29 +61,47 @@ namespace EliteWaves
 
 		internal static int InvokeAll(EliteWavesPostSpawnContext theContext)
 		{
-			KeyValuePair<int, Func<object, int>>[] snapshot;
+			Func<object, int>[] snapshot;
 			lock (sGate)
 			{
 				if (sHandlers.Count == 0) return 0;
-				KeyValuePair<int, Func<object, int>>[] arr = new KeyValuePair<int, Func<object, int>>[sHandlers.Count];
-				int i = 0;
-				foreach (KeyValuePair<int, Func<object, int>> kv in sHandlers) arr[i++] = kv;
-				snapshot = arr;
+				if (sSnapshot == null)
+				{
+					sSnapshot = new Func<object, int>[sHandlers.Count];
+					sHandlers.Values.CopyTo(sSnapshot, 0);
+				}
+				snapshot = sSnapshot;
 			}
-			Array.Sort(snapshot, delegate(KeyValuePair<int, Func<object, int>> a, KeyValuePair<int, Func<object, int>> b) { return a.Key.CompareTo(b.Key); });
+			return InvokeSnapshot(theContext, snapshot);
+		}
+
+		internal static int InvokeSnapshot(EliteWavesPostSpawnContext theContext, Func<object, int>[] snapshot)
+		{
+			int system = theContext.SystemKind;
+			int available = Math.Max(0, theContext.RemainingBudget);
 			long total = 0;
 			for (int i = 0; i < snapshot.Length; i++)
 			{
 				try
 				{
-					int r = snapshot[i].Value(theContext);
-					if (r > 0) total += r;
+					theContext.SystemKind = system;
+					theContext.RemainingBudget = available;
+					int r = snapshot[i](theContext);
+					if (r <= 0) continue;
+					if (system == 1)
+					{
+						r = Math.Min(available, r);
+						available -= r;
+					}
+					total += r;
 				}
 				catch (Exception ex)
 				{
 					EliteWavesLog.Warn("PostSpawn hook 异常已隔离: " + ex.Message);
 				}
 			}
+			theContext.SystemKind = system;
+			theContext.RemainingBudget = available;
 			return total > int.MaxValue ? int.MaxValue : (int)total;
 		}
 	}

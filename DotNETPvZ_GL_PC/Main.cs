@@ -58,6 +58,9 @@ namespace Sexy
 		{
 			Main.SetupTileSchedule();
 			Main.graphics = Graphics.GetNew(this);
+			// Apply the immediate interval before SDL creates (or resets) its swap chain.
+			// Game.Tick still paces the game at the existing fixed 60 Hz.
+			GraphicsState.mGraphicsDeviceManager.SynchronizeWithVerticalRetrace = false;
 			//Main.SetLowMem();
 			Main.graphics.IsFullScreen = false;
 			//Guide.SimulateTrialMode = false;

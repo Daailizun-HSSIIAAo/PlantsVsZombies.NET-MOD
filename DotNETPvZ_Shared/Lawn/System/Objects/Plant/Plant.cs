@@ -1213,6 +1213,7 @@ namespace Lawn
                 this.mApp.AddTodParticle((float)(num + 8), (float)(num2 + 13), aRenderOrder, ParticleEffect.PARTICLE_SNOWPEA_PUFF);
             }
             Projectile projectile = this.mBoard.AddProjectile(num, num2, this.mRenderOrder + -1, theRow, projectileType);
+            if (projectile == null) return;
             projectile.mDamageRangeFlags = this.GetDamageRangeFlags(thePlantWeapon);
             if (this.mSeedType == SeedType.SEED_CABBAGEPULT || this.mSeedType == SeedType.SEED_KERNELPULT || this.mSeedType == SeedType.SEED_MELONPULT || this.mSeedType == SeedType.SEED_WINTERMELON)
             {
@@ -1321,47 +1322,27 @@ namespace Lawn
             TRect plantAttackRect = this.GetPlantAttackRect(thePlantWeapon);
             int num = 0;
             Zombie result = null;
-            int count = this.mBoard.mZombies.Count;
+            bool requiresHead = this.mSeedType == SeedType.SEED_POTATOMINE || this.mSeedType == SeedType.SEED_CHOMPER || this.mSeedType == SeedType.SEED_TANGLEKELP;
+            bool portalModeAndLinearBullet = this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_PORTAL_COMBAT &&
+                (this.mSeedType == SeedType.SEED_PEASHOOTER || this.mSeedType == SeedType.SEED_CACTUS || this.mSeedType == SeedType.SEED_REPEATER);
+            var zombies = this.mBoard.mZombies;
+            int count = zombies.Count;
             for (int i = 0; i < count; i++)
             {
-                Zombie it = this.mBoard.mZombies[i];
-                if (it.mDead)
+                Zombie it = zombies[i];
+                if (it.mDead) continue;
+                if (portalModeAndLinearBullet)
                 {
-                    continue;
+                    if (!this.mBoard.mChallenge.CanTargetZombieWithPortals(this, it)) continue;
                 }
-                int diffInRow = it.mRow - theRow;
-                if (it.mZombieType == ZombieType.ZOMBIE_BOSS)
+                else if (this.mSeedType != SeedType.SEED_CATTAIL && it.mZombieType != ZombieType.ZOMBIE_BOSS)
                 {
-                    diffInRow = 0;
+                    int diffInRow = it.mRow - theRow;
+                    if (this.mSeedType == SeedType.SEED_GLOOMSHROOM ? (diffInRow < -1 || diffInRow > 1) : diffInRow != 0) continue;
                 }
-                if ((it.mHasHead && !it.IsTangleKelpTarget()) || (this.mSeedType != SeedType.SEED_POTATOMINE && this.mSeedType != SeedType.SEED_CHOMPER && this.mSeedType != SeedType.SEED_TANGLEKELP))
+                // 泳池中 IsTangleKelpTarget 需要遍历植物。仅这三种植物依赖其结果。
+                if (!requiresHead || (it.mHasHead && !it.IsTangleKelpTarget()))
                 {
-                    bool portalModeAndLinearBullet = false;
-                    if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_PORTAL_COMBAT && (this.mSeedType == SeedType.SEED_PEASHOOTER || this.mSeedType == SeedType.SEED_CACTUS || this.mSeedType == SeedType.SEED_REPEATER))
-                    {
-                        portalModeAndLinearBullet = true;
-                    }
-                    if (this.mSeedType != SeedType.SEED_CATTAIL)
-                    {
-                        if (this.mSeedType == SeedType.SEED_GLOOMSHROOM)
-                        {
-                            if (diffInRow < -1 || diffInRow > 1)
-                            {
-                                continue;
-                            }
-                        }
-                        else if (portalModeAndLinearBullet)
-                        {
-                            if (!this.mBoard.mChallenge.CanTargetZombieWithPortals(this, it))
-                            {
-                                continue;
-                            }
-                        }
-                        else if (diffInRow != 0)
-                        {
-                            continue;
-                        }
-                    }
                     if (it.EffectedByDamage((uint)damageRangeFlags))
                     {
                         int num3 = 0;
@@ -4587,6 +4568,7 @@ namespace Lawn
                 int theX = this.mX + 25;
                 int theY = this.mY + 25;
                 Projectile projectile = this.mBoard.AddProjectile(theX, theY, this.mRenderOrder + -1, this.mRow, ProjectileType.PROJECTILE_STAR);
+                if (projectile == null) continue;
                 projectile.mDamageRangeFlags = this.GetDamageRangeFlags(PlantWeapon.WEAPON_PRIMARY);
                 projectile.mMotionType = ProjectileMotion.MOTION_STAR;
                 float mVelX = (float)Math.Cos((double)TodCommon.DegToRad(30f)) * 3.33f;
@@ -5307,6 +5289,7 @@ namespace Lawn
         {
             this.Die();
             Plant plant = this.mBoard.AddPlant(this.mPlantCol, this.mRow, this.mImitaterType, SeedType.SEED_IMITATER);
+            if (plant == null) return;
             FilterEffectType mFilterEffect = FilterEffectType.FILTER_EFFECT_WASHED_OUT;
             if (this.mImitaterType == SeedType.SEED_HYPNOSHROOM || this.mImitaterType == SeedType.SEED_SQUASH || this.mImitaterType == SeedType.SEED_POTATOMINE || this.mImitaterType == SeedType.SEED_GARLIC || this.mImitaterType == SeedType.SEED_LILYPAD)
             {

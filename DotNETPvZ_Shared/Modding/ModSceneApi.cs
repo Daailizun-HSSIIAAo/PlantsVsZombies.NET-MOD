@@ -137,28 +137,54 @@ namespace Lawn.Modding
 	{
 		private static Board Resolve(object theBoard) { return (theBoard ?? ModSceneQuery.CurrentBoard()) as Board; }
 
+		// Give each caller its own snapshot. In the usual all-live case the result
+		// itself is the only allocation, without a temporary list and second array.
 		public static ModPlantView[] GetPlants(object theBoard = null, bool includeDead = false)
 		{
-			Board b = Resolve(theBoard); if (b == null) return new ModPlantView[0];
-			List<ModPlantView> list = new List<ModPlantView>(b.mPlants.Count);
-			for (int i = 0; i < b.mPlants.Count; i++) { Plant p = b.mPlants[i]; if (p != null && (includeDead || !p.mDead)) list.Add(new ModPlantView { mPlant = p }); }
-			return list.ToArray();
+			Board b = Resolve(theBoard);
+			if (b == null || b.mPlants.Count == 0) return Array.Empty<ModPlantView>();
+			var items = b.mPlants;
+			var result = new ModPlantView[items.Count];
+			int n = 0;
+			for (int i = 0; i < result.Length; ++i)
+			{
+				Plant item = items[i];
+				if (item != null && (includeDead || !item.mDead)) result[n++].mPlant = item;
+			}
+			if (n != result.Length) Array.Resize(ref result, n);
+			return result;
 		}
 
 		public static ModZombieView[] GetZombies(object theBoard = null, bool includeDead = false)
 		{
-			Board b = Resolve(theBoard); if (b == null) return new ModZombieView[0];
-			List<ModZombieView> list = new List<ModZombieView>(b.mZombies.Count);
-			for (int i = 0; i < b.mZombies.Count; i++) { Zombie z = b.mZombies[i]; if (z != null && (includeDead || !z.mDead)) list.Add(new ModZombieView { mZombie = z }); }
-			return list.ToArray();
+			Board b = Resolve(theBoard);
+			if (b == null || b.mZombies.Count == 0) return Array.Empty<ModZombieView>();
+			var items = b.mZombies;
+			var result = new ModZombieView[items.Count];
+			int n = 0;
+			for (int i = 0; i < result.Length; ++i)
+			{
+				Zombie item = items[i];
+				if (item != null && (includeDead || !item.mDead)) result[n++].mZombie = item;
+			}
+			if (n != result.Length) Array.Resize(ref result, n);
+			return result;
 		}
 
 		public static ModProjectileView[] GetProjectiles(object theBoard = null, bool includeDead = false)
 		{
-			Board b = Resolve(theBoard); if (b == null) return new ModProjectileView[0];
-			List<ModProjectileView> list = new List<ModProjectileView>(b.mProjectiles.Count);
-			for (int i = 0; i < b.mProjectiles.Count; i++) { Projectile p = b.mProjectiles[i]; if (p != null && (includeDead || !p.mDead)) list.Add(new ModProjectileView { mProjectile = p }); }
-			return list.ToArray();
+			Board b = Resolve(theBoard);
+			if (b == null || b.mProjectiles.Count == 0) return Array.Empty<ModProjectileView>();
+			var items = b.mProjectiles;
+			var result = new ModProjectileView[items.Count];
+			int n = 0;
+			for (int i = 0; i < result.Length; ++i)
+			{
+				Projectile item = items[i];
+				if (item != null && (includeDead || !item.mDead)) result[n++].mProjectile = item;
+			}
+			if (n != result.Length) Array.Resize(ref result, n);
+			return result;
 		}
 
 		public static ModPlantView[] GetPlantsInRow(object theBoard, int theRow, bool includeDead = false)

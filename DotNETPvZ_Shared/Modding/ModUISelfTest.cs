@@ -31,6 +31,39 @@ namespace Lawn.Modding
 						OnDraw = delegate(ModCustomWidget c, ModDrawContext d) { ModUIPaint.RoundedRect(c.Rect, 4, new SexyColor(1, 2, 3, 255)); }
 					});
 					Expect(ModUIApi.IsWidgetAlive(widget.Handle) && widget.Handle > 0 && widget.PanelHandle == panel.Handle && widget.Rect.X == 112 && widget.Rect.Y == 110, "custom widget belongs to panel and inherits panel origin");
+					Expect(Array.FindAll(ModUIApi.GetPanels(), p => p.Handle == panel.Handle).Length == 1, "panel not duplicated by child");
+					panel.PauseGame = false;
+					Expect(!ModUIApi.IsGamePausedByUI, "PauseGame mutation releases pause immediately");
+					panel.PauseGame = true;
+					bool show = false;
+					panel.Spec.When = () => show;
+					Expect(!ModUIApi.IsGamePausedByUI, "dynamically hidden panel cannot pause");
+					show = true;
+					Expect(ModUIApi.IsGamePausedByUI, "dynamically visible panel pauses again");
+					panel.Spec.When = null;
+					int panelDraws = 0, childDraws = 0;
+					var originalDraw = widget.OnDraw;
+					panel.Spec.CacheToRenderTarget = false;
+					panel.Spec.OnDraw = delegate { panelDraws++; };
+					widget.OnDraw = delegate { childDraws++; };
+					ModUIFramework.DrawAll(System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Graphics)));
+					Expect(panelDraws == 1 && childDraws == 1, "single panel and child draw per frame");
+					panel.Spec.OnDraw = null;
+					panel.Spec.CacheToRenderTarget = true;
+					widget.OnDraw = originalDraw;
+					int topClicks = 0, popupClicks = 0;
+					var unrelatedHud = ModUIApi.AddCustomWidget(new ModCustomWidget { DrawInNonLevelScenes = true, Rect = new ModUIRect(500, 500, 20, 20) });
+					var top = ModUIApi.AddPanel(new ModPanelSpec { X = 100, Y = 80, Width = 120, Height = 80, Modal = true, ZOrder = 6 });
+					ModUIApi.AddCustomWidget(top.Handle, new ModCustomWidget { Rect = new ModUIRect(10, 20, 80, 36), OnClick = delegate { topClicks++; } });
+					ModUIApi.HandlePointerDown(120, 120); ModUIApi.HandlePointerUp(120, 120);
+					Expect(topClicks == 1 && down == 0, "non-overlapping global HUD does not block top modal button");
+					var popup = ModUIApi.AddCustomWidget(new ModCustomWidget { DrawInNonLevelScenes = true, AllowAboveModal = true,
+						Rect = new ModUIRect(110, 110, 60, 60), OnClick = delegate { popupClicks++; } });
+					ModUIApi.HandlePointerDown(120, 120); ModUIApi.HandlePointerUp(120, 120);
+					Expect(topClicks == 1 && popupClicks == 1, "only explicit popup can intercept top modal");
+					Expect(ModUIApi.RemoveWidgetByHandle(popup.Handle), "popup removed");
+					top.Close();
+					Expect(ModUIApi.RemoveWidgetByHandle(unrelatedHud.Handle), "HUD removed");
 					Expect(ModUIApi.HandlePointerDown(5000f, 5000f) && down == 0, "modal panel intercepts pointer input outside panel");
 					Expect(ModUIApi.HandlePointerDown(112f, 110f) && down == 1 && widget.IsPressed && widget.IsFocused, "custom widget receives pointer down and focus");
 					ModUIApi.HandlePointerMove(130f, 120f); ModUIApi.HandlePointerMove(150f, 135f);
@@ -187,7 +220,7 @@ namespace Lawn.Modding
 						&& levelOnlyDraws == 0 && alwaysDraws == 1 && sceneClicks == 10,
 						"non-level draw option defaults false for global widgets and UIDraw subscriptions, opt-in draws/clicks still work");
 					unsubLevelOnly(); unsubAlways();
-					ModUIApi.RemoveWidget(levelOnly.Handle); ModUIApi.RemoveWidget(nonLevelAllowed.Handle);
+					ModUIApi.RemoveWidgetByHandle(levelOnly.Handle); ModUIApi.RemoveWidgetByHandle(nonLevelAllowed.Handle);
 					string worldDrawId = ModWorldRenderOrderApi.Register("scene_gate", 0, delegate { });
 					ModWorldDrawRegistration worldReg = null;
 					foreach (ModWorldDrawRegistration r in ModWorldRenderOrderApi.SnapshotActive()) if (r != null && r.NamespacedId == worldDrawId) worldReg = r;

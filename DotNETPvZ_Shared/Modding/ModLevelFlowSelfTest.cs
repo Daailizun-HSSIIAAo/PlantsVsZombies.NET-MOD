@@ -26,6 +26,131 @@ namespace Lawn.Modding
 			return board;
 		}
 
+		private static void CheckBoardCallbacks(Action<bool, string> expect)
+		{
+			Board board = MakeBoard();
+			board.mApp.mGameScene = GameScenes.SCENE_PLAYING;
+			board.mApp.mBoard = board;
+			board.mApp.mMuteSoundsForCutscene = true;
+			board.mZombies = new List<Zombie>(10);
+			board.mCoins = new List<Coin>();
+			// Challenge 静态初始化会创建 GridItem，依赖 gSexyAppBase。
+			var previousApp = Sexy.GlobalStaticVars.gSexyAppBase;
+			try
+			{
+				if (previousApp == null) Sexy.GlobalStaticVars.gSexyAppBase = board.mApp;
+				board.mChallenge = (Challenge)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Challenge));
+			}
+			finally { Sexy.GlobalStaticVars.gSexyAppBase = previousApp; }
+			board.mApp.mGameMode = GameMode.GAMEMODE_CHALLENGE_LAST_STAND;
+			var intro = (CutScene)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(CutScene));
+			intro.mBoard = board;
+			intro.mApp = board.mApp;
+			int previews = 0, shots = 0;
+			using (ModSpawnApi.OnSpawning(e => { previews++; e.Cancel(); }))
+				intro.PlaceAZombie(ZombieType.ZOMBIE_NORMAL, 0, 0);
+			Plant star = (Plant)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Plant));
+			star.mBoard = board;
+			star.mApp = board.mApp;
+			using (ModHooks.AddPrefix<ModAddProjectileArgs>(ModHookNames.AddProjectile, a => { shots++; a.Canceled = true; }))
+				star.StarFruitFire();
+			expect(previews == 1 && shots == 5 && board.mZombies.Count == 0, "canceled preview and five starfruit shots");
+
+			expect(board.TryBeginLevelAward() && !board.TryBeginLevelAward() &&
+				board.mApp.mBoardResult != BoardResult.BOARDRESULT_WON, "intermediate stage locks award without ending the level");
+			board.mLevelAwardSpawned = false;
+			board.mChallenge.mSurvivalStage = 4;
+			expect(board.TryBeginLevelAward() && board.mApp.mBoardResult == BoardResult.BOARDRESULT_WON,
+				"final stage reports victory");
+			using (ModHooks.AddPrefix<ModAddCoinArgs>(ModHookNames.AddCoin, a => a.Canceled = true))
+				expect(!board.DropLevelAward(0, 0, CoinType.COIN_TROPHY, CoinMotion.COIN_MOTION_COIN)
+					&& board.mLevelComplete && board.mCoins.Count == 0, "canceled final reward cannot block completion");
+
+			board.mLevelComplete = board.mLevelAwardSpawned = false;
+			board.mCurrentWave = 2;
+			var first = (Zombie)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Zombie));
+			var second = (Zombie)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Zombie));
+			first.mFromWave = 0;
+			second.mFromWave = 1;
+			var cleared = new List<int>();
+			using (ModLevelFlowApi.OnEveryWave(LevelId, ModWavePhase.Cleared, c => cleared.Add(c.Wave)))
+			{
+				board.mZombies.Add(first);
+				board.mModLastSpawnedWave = 0;
+				board.UpdateModFlow();
+				board.mZombies.Add(second);
+				board.mModLastSpawnedWave = 1;
+				board.UpdateModFlow();
+				second.mMindControlled = true;
+				board.UpdateModFlow();
+				board.SavePendingWaves();
+				board.RestorePendingWaves();
+				first.mZombiePhase = ZombiePhase.PHASE_ZOMBIE_DYING;
+				board.UpdateModFlow();
+				board.UpdateModFlow();
+				expect(string.Join(",", cleared) == "1,0", "overlap and load clear each wave once, ignoring friendly/dying zombies");
+				board.ResetPendingWaves();
+				board.mModLastSpawnedWave = 0;
+				board.UpdateModFlow();
+				expect(string.Join(",", cleared) == "1,0,0", "empty first wave of the next stage");
+			}
+		}
+
+		private static void CheckEventSnapshots(Board board, Action<bool, string> expect)
+		{
+			const ModLevelEventKind updated = ModLevelEventKind.ZombieUpdated;
+			var outer = (Zombie)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Zombie));
+			var inner = (Zombie)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Zombie));
+			outer.mBoard = inner.mBoard = board;
+			outer.mRow = 1;
+			inner.mRow = 2;
+			var calls = new List<string>();
+			ModLevelFlowContext nested = null;
+			ModZombieEventArgs retained = null;
+			IDisposable old = null;
+			bool ownersCorrect = true;
+			using (ModContext.Activate(Own(Owner)))
+			{
+				using (ModLevelEventApi.On(LevelId, updated, c =>
+				{
+					calls.Add("first" + c.IntB);
+					if (c.Target != outer) return;
+					old.Dispose();
+					using (ModContext.Activate(Own(Owner2)))
+						ModLevelEventApi.ZombieUpdated += (s, e) =>
+						{
+							ownersCorrect &= ModContext.Current?.Id == Owner2;
+							calls.Add("typed" + e.Row);
+							if (e.Zombie == inner) retained = e;
+						};
+					using (ModLevelEventApi.On(updated, n => calls.Add("new" + n.IntB)))
+						nested = ModLevelEventApi.RaiseZombie(board, inner, updated);
+				}))
+				{
+					old = ModLevelEventApi.On(updated, c => calls.Add("old" + c.IntB));
+					var current = ModLevelEventApi.RaiseZombie(board, outer, updated);
+					expect(string.Join(",", calls) == "first1,first2,new2,typed2,old1,typed1",
+						"reentry sees new subscriptions, outer dispatch retains original order and reads current typed slot");
+					expect(nested != null && nested.Target == inner && current != null && current.Target == outer &&
+						retained != null && retained.Zombie == inner && retained.Row == 2,
+						"nested contexts and typed args remain distinct after returning");
+					expect(ownersCorrect && ModContext.Current?.Id == Owner, "typed subscriber owner scope restored");
+					calls.Clear();
+					int removed = ModLevelEventApi.RemoveByOwner(Owner2);
+					ModLevelEventApi.RaiseZombie(board, inner, updated);
+					expect(removed == 1 && string.Join(",", calls) == "first2", "typed unload and Dispose invalidate only their subscriptions");
+				}
+
+				int seen = 0;
+				var onlyFeature = new ModLevelFeatureCallbacks("event_only");
+				onlyFeature.Event = c => { if (c.Kind == updated && c.Target == outer) seen++; };
+				using (ModLevelFeatureApi.Register(LevelId, onlyFeature))
+					ModLevelEventApi.RaiseZombie(board, outer, updated);
+				ModLevelEventApi.RaiseZombie(board, outer, updated);
+				expect(seen == 1 && calls.Count == 1, "feature alone receives entity update until disposed");
+			}
+		}
+
 		internal static bool Run(StringBuilder theReport)
 		{
 			int passed = 0, failed = 0;
@@ -44,6 +169,7 @@ namespace Lawn.Modding
 				ModLevelFeatureApi.RemoveByOwner(Owner2);
 				ModLevelRegistry.CurrentLevelId = LevelId;
 
+				using (ModContext.Activate(Own(Owner))) CheckBoardCallbacks(Expect);
 				Board board = MakeBoard();
 				Expect(ModLevelSpawnApi.GetLevelKeyForBoard(board) == LevelId, "board level key resolves custom id");
 
@@ -137,6 +263,7 @@ namespace Lawn.Modding
 				ModLevelEventApi.RaiseZombieDamaged(board, target, 10, 16u);
 				Expect(damageRow == 3 && ModLevelEventApi.RaisePlantProducedSun(board, producer) == 2, "typed event payloads");
 				Expect(ModLevelEventApi.RemoveByOwner(Owner) == 2 && ModLevelEventApi.RaisePlantProducedSun(board, producer) == 0, "typed event unload");
+				CheckEventSnapshots(board, Expect);
 				Expect(ModVanillaObjectApi.MarkInitializedOnce(producer) && !ModVanillaObjectApi.MarkInitializedOnce(producer), "initialize once");
 				Expect(ModVanillaObjectApi.MarkInitializedOnce(producer, 2) && !ModVanillaObjectApi.MarkInitializedOnce(producer, 2), "registration change reinitializes once");
 				ModContentRegistry.ClearEntityRuntimeForReuse(producer);

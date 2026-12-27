@@ -1428,6 +1428,7 @@ namespace Lawn
 				float num2 = this.mPosX + 20f;
 				float num3 = this.mPosY;
 				Coin coin = this.mBoard.AddCoin((int)num2, (int)num3, theCoinType, CoinMotion.COIN_MOTION_FROM_PRESENT);
+				if (coin == null) continue;
 				coin.mVelX = 5f * (float)Math.Sin((double)num);
 				coin.mVelY = 5f * (float)Math.Cos((double)num);
 			}
