@@ -182,6 +182,8 @@ namespace Sexy.TodLib
             this.mActive = true;
             this.mAnimTime = 0f;
             this.mLastFrameTime = -1f;
+            // 定义已替换：作废缓冲的帧时间（可能来自旧定义/池复用对象，帧号可能超出新轨道长度）。
+            this.mGetFrameTime = true;
             this.mAnimRate = theDefinition.mFPS;
             this.mLoopType = ReanimLoopType.REANIM_LOOP;
             this.mLoopCount = 0;
@@ -596,8 +598,11 @@ namespace Sexy.TodLib
 		public void GetTransformAtTime(int theTrackIndex, out ReanimatorTransform aTransform, ReanimatorFrameTime theFrameTime, bool nullIfInvalidFrame)
 		{
 			ReanimatorTrack reanimatorTrack = this.mDefinition.mTracks[theTrackIndex];
-			ReanimatorTransform reanimatorTransform = reanimatorTrack.mTransforms[(int)theFrameTime.mAnimFrameBeforeInt];
-			ReanimatorTransform reanimatorTransform2 = reanimatorTrack.mTransforms[(int)theFrameTime.mAnimFrameAfterInt];
+			int maxFrame = reanimatorTrack.mTransforms.Length - 1;
+			int beforeFrame = Math.Max(0, Math.Min(maxFrame, (int)theFrameTime.mAnimFrameBeforeInt));
+			int afterFrame = Math.Max(0, Math.Min(maxFrame, (int)theFrameTime.mAnimFrameAfterInt));
+			ReanimatorTransform reanimatorTransform = reanimatorTrack.mTransforms[beforeFrame];
+			ReanimatorTransform reanimatorTransform2 = reanimatorTrack.mTransforms[afterFrame];
 			// 原版/资源包重动画的 IMAGE_* 图集图片在首次真正采样时解析，避免定义在 AtlasResources 就绪前加载导致图片永久为 null（僵尸整体不可见）。
 			if (reanimatorTransform.mImage == null && !string.IsNullOrEmpty(reanimatorTransform.mImageName)) { try { reanimatorTransform.ExtractImages(); } catch { } }
 			if (reanimatorTransform2 != reanimatorTransform && reanimatorTransform2.mImage == null && !string.IsNullOrEmpty(reanimatorTransform2.mImageName)) { try { reanimatorTransform2.ExtractImages(); } catch { } }
@@ -771,6 +776,8 @@ namespace Sexy.TodLib
 
         public void SetFramesForLayer(string theTrackName)
         {
+            // 切换动画段（如 anim_walk -> anim_swim）后旧的帧号区间失效，必须让下一次 GetFrameTime 重新计算。
+            this.mGetFrameTime = true;
             if (this.mAnimRate >= 0f)
             {
                 this.mAnimTime = 0f;
@@ -893,9 +900,16 @@ namespace Sexy.TodLib
         {
             ReanimatorFrameTime reanimatorFrameTime;
             this.GetFrameTime(out reanimatorFrameTime);
+            if (this.mDefinition == null || this.mDefinition.mTracks == null || aTrackIndex < 0 || aTrackIndex >= this.mDefinition.mTracks.Length) return 0f;
             ReanimatorTrack reanimatorTrack = this.mDefinition.mTracks[aTrackIndex];
-            ReanimatorTransform reanimatorTransform = reanimatorTrack.mTransforms[(int)reanimatorFrameTime.mAnimFrameBeforeInt];
-            ReanimatorTransform reanimatorTransform2 = reanimatorTrack.mTransforms[(int)reanimatorFrameTime.mAnimFrameAfterInt];
+            if (reanimatorTrack == null || reanimatorTrack.mTransforms == null || reanimatorTrack.mTransforms.Length == 0) return 0f;
+            // 防御式钳制：自定义/MOD 重动画轨道帧数可能与时间线不一致，或缓存帧号来自替换前定义。
+            int maxFrame = reanimatorTrack.mTransforms.Length - 1;
+            int beforeFrame = Math.Max(0, Math.Min(maxFrame, (int)reanimatorFrameTime.mAnimFrameBeforeInt));
+            int afterFrame = Math.Max(0, Math.Min(maxFrame, (int)reanimatorFrameTime.mAnimFrameAfterInt));
+            ReanimatorTransform reanimatorTransform = reanimatorTrack.mTransforms[beforeFrame];
+            ReanimatorTransform reanimatorTransform2 = reanimatorTrack.mTransforms[afterFrame];
+            if (reanimatorTransform == null || reanimatorTransform2 == null) return 0f;
             return (reanimatorTransform2.mTransX - reanimatorTransform.mTransX) * ReanimatorXnaHelpers.SECONDS_PER_UPDATE * this.mAnimRate;
         }
 
