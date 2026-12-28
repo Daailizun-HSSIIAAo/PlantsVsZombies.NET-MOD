@@ -3839,7 +3839,7 @@ namespace Lawn
 			this.MarkDirty();
 		}
 
-		/// <summary>高级暂停期间仅推进纯玩家交互/界面表现：已存在的阳光金币可收取、卡牌冷却与光标预览继续工作；波次、植物、僵尸、子弹、小推车、粒子等均不推进。</summary>
+		/// <summary>高级暂停期间只处理玩家交互：菜单按钮响应、光标跟随鼠标、多形态卡长按判定、已被玩家点击的阳光/金币入账。所有被动动画与计时一律冻结，包括阳光漂移/过期、金币旋转淡出、卡牌冷却与槽位机滚动。</summary>
 		private void UpdateAdvancedPauseUi()
 		{
 			bool mDisabled = !this.CanInteractWithBoardButtons() || this.mIgnoreMouseUp;
@@ -3854,13 +3854,12 @@ namespace Lawn
 				this.mStoreButton.Update();
 			}
 			Coin coin = null;
-			while (this.IterateCoins(ref coin)) coin.Update();
-			this.mCursorPreview.Update();
-			this.mCursorObject.Update();
+			while (this.IterateCoins(ref coin)) coin.UpdateCollectedInteraction();
+			this.mCursorObject.UpdatePointerInteraction();
 			for (int i = 0; i < this.mSeedBank.mNumPackets; i++)
 			{
 				SeedPacket seedPacket = this.mSeedBank.mSeedPackets[i];
-				seedPacket.Update();
+				seedPacket.UpdateInteractionOnly();
 			}
 			this.mPrevMouseX = this.mApp.mWidgetManager.mLastMouseX;
 			this.mPrevMouseY = this.mApp.mWidgetManager.mLastMouseY;

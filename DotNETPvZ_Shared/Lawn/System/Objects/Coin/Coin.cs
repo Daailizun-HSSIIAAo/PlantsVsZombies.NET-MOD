@@ -479,6 +479,13 @@ namespace Lawn
 		}
 
 		
+		/// <summary>高级暂停交互专用：仅推进玩家已经点击收集的阳光/金币完成入账，不增加年龄、不淡出，也不更新未收取金币的漂移/旋转动画。</summary>
+		internal void UpdateCollectedInteraction()
+		{
+			if (this.mDead || !this.mIsBeingCollected || this.mFadeCount != 0) return;
+			this.UpdateCollected();
+		}
+
 		public void Draw(Graphics g)
 		{
 			g.SetColor(this.GetColor());

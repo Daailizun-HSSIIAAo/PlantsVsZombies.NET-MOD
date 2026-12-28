@@ -58,6 +58,24 @@ namespace Lawn
             this.mY = this.mBoard.mLastToolY;
         }
 
+        /// <summary>高级暂停交互专用：只同步鼠标位置与可见性，不推进光标重动画帧；保证拿卡/铲子鼠标指针可继续操作。</summary>
+        internal void UpdatePointerInteraction()
+        {
+            if (this.mApp.mGameScene != GameScenes.SCENE_PLAYING && !this.mBoard.mCutScene.IsInShovelTutorial())
+            {
+                this.mVisible = false;
+                return;
+            }
+            if (!this.mApp.mWidgetManager.mMouseIn)
+            {
+                this.mVisible = false;
+                return;
+            }
+            this.mVisible = true;
+            this.mX = this.mBoard.mLastToolX;
+            this.mY = this.mBoard.mLastToolY;
+        }
+
 
         public override bool LoadFromFile(Sexy.Buffer b)
         {

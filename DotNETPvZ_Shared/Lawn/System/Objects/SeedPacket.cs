@@ -153,6 +153,12 @@ namespace Lawn
 		}
 
 		
+		/// <summary>高级暂停交互专用：只推进多形态卡槽的指针按下/长按/松开判定，不推进冷却、刷新、槽位机滚动或其他计时。</summary>
+		internal void UpdateInteractionOnly()
+		{
+			if (this.mModBankPointerDown) this.UpdateModBankPointerLongPress();
+		}
+
 		public void DrawBackground(Graphics g)
 		{
 			float num = 0f;
