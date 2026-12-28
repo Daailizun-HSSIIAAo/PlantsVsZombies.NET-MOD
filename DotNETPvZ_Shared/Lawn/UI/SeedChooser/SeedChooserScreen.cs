@@ -1145,7 +1145,7 @@ namespace Lawn
 		{
 			for (int i = 0; i < this.mBoard.mNumWaves; i++)
 			{
-				for (int j = 0; j < 50; j++)
+				for (int j = 0; j < GameConstants.MAX_ZOMBIES_IN_WAVE; j++)
 				{
 					ZombieType zombieType = this.mBoard.mZombiesInWave[i, j];
 					if (zombieType == ZombieType.ZOMBIE_INVALID)

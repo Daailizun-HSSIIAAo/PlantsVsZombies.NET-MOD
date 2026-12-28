@@ -60,7 +60,7 @@ namespace Lawn.Modding
 				if (merged.Length == 3 && merged[0].Name == "A 主改" && merged[1].Name == "B 冰" && merged[2].Name == "B 分支") passed++; else failed++;
 				Board board = (Board)FormatterServices.GetUninitializedObject(typeof(Board));
 				board.mPlants = new List<Plant>(); board.mProjectiles = new List<Projectile>(); board.mZombies = new List<Zombie>();
-				board.mModWaveArchetypes = new int[100, 50];
+        board.mModWaveArchetypes = new int[100, GameConstants.ZOMBIE_WAVE_SLOT_CAPACITY];
 				board.mModWaveArchetypes[0, 0] = zA;
 				board.mModWaveArchetypes[3, 2] = zB;
 				ModWaveApi.SaveCustomPlanToBoard(board);

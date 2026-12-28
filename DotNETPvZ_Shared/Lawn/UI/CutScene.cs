@@ -754,7 +754,7 @@ namespace Lawn
 			Debug.ASSERT(this.mBoard.mNumWaves <= 100);
 			for (int j = 0; j < this.mBoard.mNumWaves; j++)
 			{
-				for (int k = 0; k < 50; k++)
+				for (int k = 0; k < GameConstants.MAX_ZOMBIES_IN_WAVE; k++)
 				{
 					ZombieType zombieType = this.mBoard.mZombiesInWave[j, k];
 					if (zombieType == ZombieType.ZOMBIE_INVALID)
@@ -1395,7 +1395,7 @@ namespace Lawn
 			perfTimer.Start();
 			for (int i = 0; i < this.mBoard.mNumWaves; i++)
 			{
-				for (int j = 0; j < 50; j++)
+				for (int j = 0; j < GameConstants.MAX_ZOMBIES_IN_WAVE; j++)
 				{
 					ZombieType zombieType = this.mBoard.mZombiesInWave[i, j];
 					if (zombieType == ZombieType.ZOMBIE_INVALID)

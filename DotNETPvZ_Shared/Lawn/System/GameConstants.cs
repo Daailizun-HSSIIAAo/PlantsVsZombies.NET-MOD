@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -1910,7 +1910,11 @@ namespace Lawn
         public const int MAX_ZOMBIE_WAVES = 100;
 
 
-        public const int MAX_ZOMBIES_IN_WAVE = 50;
+        /// <summary>每一波预计划僵尸数量上限（原版为 50，MOD 版提升到 128）。</summary>
+        public const int MAX_ZOMBIES_IN_WAVE = 128;
+
+        /// <summary>波次计划槽位总列数：128 个有效僵尸槽 + 末尾 1 个 ZOMBIE_INVALID 终止哨兵。</summary>
+        public const int ZOMBIE_WAVE_SLOT_CAPACITY = MAX_ZOMBIES_IN_WAVE + 1;
 
 
         public const int MAX_ZOMBIE_TYPES = 100;

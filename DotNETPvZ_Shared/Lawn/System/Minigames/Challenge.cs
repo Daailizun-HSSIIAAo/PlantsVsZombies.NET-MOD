@@ -2446,7 +2446,7 @@ namespace Lawn
 			if (this.mApp.IsContinuousChallenge() && this.mBoard.mCurrentWave == this.mBoard.mNumWaves)
 			{
 				this.mBoard.mCurrentWave = this.mBoard.mNumWaves - 1;
-				for (int i = 0; i < 50; i++)
+				for (int i = 0; i < GameConstants.MAX_ZOMBIES_IN_WAVE; i++)
 				{
 					ZombieType zombieType = this.mBoard.mZombiesInWave[this.mBoard.mCurrentWave, i];
 					if (zombieType == ZombieType.ZOMBIE_INVALID)

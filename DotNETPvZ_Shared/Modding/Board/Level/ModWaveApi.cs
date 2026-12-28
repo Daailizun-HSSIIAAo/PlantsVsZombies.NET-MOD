@@ -242,7 +242,7 @@ namespace Lawn.Modding
 				List<WaveCandidate> candidates = new List<WaveCandidate>();
 				if (!BuildCandidates(theBoard, plan, candidates)) return false;
 				int guard = 0;
-				while (thePicker.mZombiePoints > 0 && thePicker.mZombieCount < 50 && guard++ < 5000)
+				while (thePicker.mZombiePoints > 0 && thePicker.mZombieCount < GameConstants.MAX_ZOMBIES_IN_WAVE && guard++ < 5000)
 				{
 					long totalWeight = 0;
 					for (int i = 0; i < candidates.Count; i++)
@@ -275,11 +275,11 @@ namespace Lawn.Modding
 					else
 					{
 						int slot = thePicker.mZombieCount;
-						if (slot >= 50) break;
+						if (slot >= GameConstants.MAX_ZOMBIES_IN_WAVE) break;
 						theBoard.mZombiesInWave[theWaveIndex, slot] = (ZombieType)ModContentRegistry.GetZombieSpawnBaseType(chosen.ArchetypeId);
 						theBoard.mModWaveArchetypes[theWaveIndex, slot] = chosen.ArchetypeId;
 						thePicker.mZombieCount++;
-						if (thePicker.mZombieCount < 50) theBoard.mZombiesInWave[theWaveIndex, thePicker.mZombieCount] = ZombieType.ZOMBIE_INVALID;
+						if (thePicker.mZombieCount <= GameConstants.MAX_ZOMBIES_IN_WAVE) theBoard.mZombiesInWave[theWaveIndex, thePicker.mZombieCount] = ZombieType.ZOMBIE_INVALID;
 						thePicker.mZombiePoints -= chosen.Cost;
 					}
 				}
@@ -303,7 +303,7 @@ namespace Lawn.Modding
 				StringBuilder slots = new StringBuilder();
 				int customCount = 0;
 				int waves = Math.Min(100, theBoard.mModWaveArchetypes.GetLength(0));
-				int maxSlots = Math.Min(50, theBoard.mModWaveArchetypes.GetLength(1));
+				int maxSlots = Math.Min(GameConstants.MAX_ZOMBIES_IN_WAVE, theBoard.mModWaveArchetypes.GetLength(1));
 				for (int w = 0; w < waves; w++)
 				{
 					bool wroteWave = false;
@@ -331,7 +331,8 @@ namespace Lawn.Modding
 				if (!theBoard.mModData.TryGetValue(PlanOwner, out map) || map == null) { map = new Dictionary<string, string>(StringComparer.Ordinal); theBoard.mModData[PlanOwner] = map; }
 				if (customCount == 0) { map.Remove(PlanKey); return; }
 				string data = mapLines.ToString() + slots.ToString();
-				if (Encoding.UTF8.GetByteCount(data) > 60000) { map.Remove(PlanKey); return; }
+				// 128 个自定义槽 × 100 波的计划文本会超过旧的 60000 字节预算，扩容以允许完整恢复满槽计划。
+				if (Encoding.UTF8.GetByteCount(data) > 262144) { map.Remove(PlanKey); return; }
 				map[PlanKey] = data;
 			}
 			catch { }
@@ -340,7 +341,7 @@ namespace Lawn.Modding
 		internal static void RestoreCustomPlanFromBoard(Board theBoard)
 		{
 			if (theBoard == null) return;
-			theBoard.mModWaveArchetypes = new int[100, 50];
+			theBoard.mModWaveArchetypes = new int[100, GameConstants.ZOMBIE_WAVE_SLOT_CAPACITY];
 			try
 			{
 				Dictionary<string, string> map;
@@ -373,12 +374,12 @@ namespace Lawn.Modding
 						int e = parts[pi].IndexOf('=');
 						if (e <= 0) continue;
 						int slot, id;
-						if (!int.TryParse(parts[pi].Substring(0, e), out slot) || slot < 0 || slot >= 50) continue;
+						if (!int.TryParse(parts[pi].Substring(0, e), out slot) || slot < 0 || slot >= GameConstants.MAX_ZOMBIES_IN_WAVE) continue;
 						if (tokens.TryGetValue(parts[pi].Substring(e + 1), out id)) theBoard.mModWaveArchetypes[wave, slot] = id;
 					}
 				}
 			}
-			catch { theBoard.mModWaveArchetypes = new int[100, 50]; }
+			catch { theBoard.mModWaveArchetypes = new int[100, GameConstants.ZOMBIE_WAVE_SLOT_CAPACITY]; }
 		}
 
 		// 出怪覆盖开关（自定义出怪表/出怪计划是否已接管运行时选怪）：随关卡初始化写入 Board KV，
@@ -460,7 +461,7 @@ namespace Lawn.Modding
 			Board board = theBoard as Board;
 			if (board == null || theWaveIndex < 0 || theWaveIndex >= board.mNumWaves || theWaveIndex >= 100 || board.mZombiesInWave == null) return new int[0];
 			int length = 0;
-			int max = Math.Min(50, board.mZombiesInWave.GetLength(1));
+			int max = Math.Min(GameConstants.MAX_ZOMBIES_IN_WAVE, board.mZombiesInWave.GetLength(1));
 			while (length < max && board.mZombiesInWave[theWaveIndex, length] != ZombieType.ZOMBIE_INVALID) length++;
 			int[] result = new int[length];
 			for (int i = 0; i < length; i++) result[i] = (int)board.mZombiesInWave[theWaveIndex, i];
@@ -476,7 +477,7 @@ namespace Lawn.Modding
 			Board board = theBoard as Board;
 			if (board == null || theWaveIndex < 0 || theWaveIndex >= board.mNumWaves || theWaveIndex >= 100 || board.mZombiesInWave == null) return new int[0];
 			System.Collections.Generic.List<int> list = new System.Collections.Generic.List<int>();
-			int max = Math.Min(50, board.mZombiesInWave.GetLength(1));
+			int max = Math.Min(GameConstants.MAX_ZOMBIES_IN_WAVE, board.mZombiesInWave.GetLength(1));
 			for (int i = 0; i < max; i++)
 			{
 				ZombieType z = board.mZombiesInWave[theWaveIndex, i];
@@ -500,7 +501,7 @@ namespace Lawn.Modding
 			Board board = theBoard as Board;
 			if (board == null || theWaveIndex < 0 || theWaveIndex >= board.mNumWaves || theWaveIndex >= 100 || board.mZombiesInWave == null || board.mModWaveArchetypes == null) return new int[0];
 			int length = 0;
-			int max = Math.Min(50, board.mZombiesInWave.GetLength(1));
+			int max = Math.Min(GameConstants.MAX_ZOMBIES_IN_WAVE, board.mZombiesInWave.GetLength(1));
 			while (length < max && board.mZombiesInWave[theWaveIndex, length] != ZombieType.ZOMBIE_INVALID) length++;
 			int[] result = new int[length];
 			int arrMax = Math.Min(length, board.mModWaveArchetypes.GetLength(1));

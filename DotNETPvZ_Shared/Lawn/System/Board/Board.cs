@@ -1918,7 +1918,7 @@ namespace Lawn
 				{
 					BungeeDropGrid theBungeeDropGrid = new BungeeDropGrid();
 					this.SetupBungeeDrop(theBungeeDropGrid);
-					for (int i = 0; i < 50; i++)
+					for (int i = 0; i < GameConstants.MAX_ZOMBIES_IN_WAVE; i++)
 					{
 						ZombieType zombieType = this.mZombiesInWave[this.mCurrentWave, i];
 						if (zombieType == ZombieType.ZOMBIE_INVALID)
@@ -1938,7 +1938,7 @@ namespace Lawn
 				else
 				{
 					Debug.ASSERT(this.mCurrentWave >= 0 && this.mCurrentWave < 100 && this.mCurrentWave < this.mNumWaves);
-					for (int j = 0; j < 50; j++)
+					for (int j = 0; j < GameConstants.MAX_ZOMBIES_IN_WAVE; j++)
 					{
 						ZombieType zombieType2 = this.mZombiesInWave[this.mCurrentWave, j];
 						if (zombieType2 == ZombieType.ZOMBIE_INVALID)
@@ -5749,7 +5749,8 @@ namespace Lawn
 		public int NumberZombiesInWave(int theWaveIndex)
 		{
 			Debug.ASSERT(theWaveIndex >= 0 && theWaveIndex < 100 && theWaveIndex < this.mNumWaves);
-			for (int i = 0; i < 50; i++)
+			int maxSlots = Math.Min(GameConstants.MAX_ZOMBIES_IN_WAVE, this.mZombiesInWave.GetLength(1));
+			for (int i = 0; i < maxSlots; i++)
 			{
 				ZombieType zombieType = this.mZombiesInWave[theWaveIndex, i];
 				if (zombieType == ZombieType.ZOMBIE_INVALID)
@@ -5757,8 +5758,8 @@ namespace Lawn
 					return i;
 				}
 			}
-			Debug.ASSERT(false);
-			return 0;
+			// 满槽（没有剩余 INVALID 哨兵可读）时返回实际扫描到的完整数量。
+			return maxSlots;
 		}
 
 		
@@ -6621,7 +6622,7 @@ namespace Lawn
 		public void PickZombieWaves()
 		{
 			this.ResetWaveZombiePoints();
-			this.mModWaveArchetypes = new int[100, 50];
+			this.mModWaveArchetypes = new int[100, GameConstants.ZOMBIE_WAVE_SLOT_CAPACITY];
 			this.ApplyLevelAllowedZombieTypes();
 			// 空白模板没有原版 mZombieAllowed：未显式配置允许出怪表时保持全 false，
 			// 并严格按该表过滤预置僵尸，避免旗波自动塞入普通/旗帜僵尸。
@@ -6835,7 +6836,7 @@ namespace Lawn
 				this.StoreWaveZombiePoints(i, zombiePicker.mZombiePoints);
 				if (!Lawn.Modding.ModWaveApi.TryPlanConfiguredWave(this, i, zombiePicker))
 				{
-					while (zombiePicker.mZombiePoints > 0 && zombiePicker.mZombieCount < 50)
+				while (zombiePicker.mZombiePoints > 0 && zombiePicker.mZombieCount < GameConstants.MAX_ZOMBIES_IN_WAVE)
 					{
 						ZombieType theZombieType = this.PickZombieType(zombiePicker.mZombiePoints, i, zombiePicker);
 						if (theZombieType == ZombieType.ZOMBIE_INVALID) break;
@@ -6896,7 +6897,7 @@ namespace Lawn
 			bool hasBroad = Lawn.Modding.ModLevelSpawnApi.TryGetZombieTypesForBoard(this, out overrideTypes, out winner);
 			if (this.mZombiesInWave == null) return;
 			int waves = Math.Min(this.mNumWaves, Math.Min(100, this.mZombiesInWave.GetLength(0)));
-			int max = Math.Min(50, this.mZombiesInWave.GetLength(1));
+			int max = Math.Min(GameConstants.MAX_ZOMBIES_IN_WAVE, this.mZombiesInWave.GetLength(1));
 			int exactWaves = 0;
 			for (int w = 0; w < waves; w++)
 			{
@@ -6909,7 +6910,7 @@ namespace Lawn
 				for (int i = 0; i < length; i++) original[i] = (int)this.mZombiesInWave[w, i];
 				int[] rewritten = Lawn.Modding.ModLevelSpawnApi.ResolveWavePlan(original, hasBroad ? overrideTypes : null, w, hasExact ? exactPlan : null);
 				if (hasExact) exactWaves++;
-				int keep = Math.Min(rewritten.Length, max - 1);
+				int keep = Math.Min(rewritten.Length, max);
 				for (int i = 0; i < keep; i++) this.mZombiesInWave[w, i] = (ZombieType)rewritten[i];
 				this.mZombiesInWave[w, keep] = ZombieType.ZOMBIE_INVALID;
 				this.mModSpawnPlanOverridden = true;
@@ -7064,7 +7065,7 @@ namespace Lawn
 
 		private void SimulateWavePickerPut(ZombiePicker thePicker, ZombieType theType)
 		{
-			if (thePicker.mZombieCount >= 50) return;
+			if (thePicker.mZombieCount >= GameConstants.MAX_ZOMBIES_IN_WAVE) return;
 			thePicker.mZombieCount++;
 			ZombieDefinition zombieDefinition = Zombie.GetZombieDefinition(theType);
 			thePicker.mZombiePoints -= Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue);
@@ -7343,7 +7344,7 @@ namespace Lawn
 			}
 			for (int j = 0; j < this.mNumWaves; j++)
 			{
-				for (int k = 0; k < 50; k++)
+				for (int k = 0; k < GameConstants.MAX_ZOMBIES_IN_WAVE; k++)
 				{
 					ZombieType zombieType = this.mZombiesInWave[j, k];
 					if (zombieType == ZombieType.ZOMBIE_INVALID)
@@ -9602,10 +9603,10 @@ namespace Lawn
 			}
 			// 本关没有任何行允许该类型（自定义格子属性默认禁止等）时不写入预先计划，避免出怪槽位最终无行可选。
 			if (!Lawn.Modding.ModGridSpawnApi.HasAnySpawnRow(this, theZombieType, 0)) return;
-			Debug.ASSERT(theWaveNumber < 100 && theZombiePicker.mZombieCount < 50);
+			Debug.ASSERT(theWaveNumber < 100 && theZombiePicker.mZombieCount < GameConstants.MAX_ZOMBIES_IN_WAVE);
 			this.mZombiesInWave[theWaveNumber, theZombiePicker.mZombieCount] = theZombieType;
 			theZombiePicker.mZombieCount++;
-			if (theZombiePicker.mZombieCount < 50)
+			if (theZombiePicker.mZombieCount <= GameConstants.MAX_ZOMBIES_IN_WAVE)
 			{
 				this.mZombiesInWave[theWaveNumber, theZombiePicker.mZombieCount] = ZombieType.ZOMBIE_INVALID;
 			}
@@ -11234,6 +11235,15 @@ namespace Lawn
 					num20++;
 				}
 			}
+			// 旧存档每波只保存 50 列；扩容到 128+哨兵后把其余列恢复为 INVALID，避免复用棋盘对象时残留上一局计划。
+			if (this.mZombiesInWave != null)
+			{
+				int capacity = this.mZombiesInWave.GetLength(1);
+				for (int w = 0; w < num5 && w < this.mZombiesInWave.GetLength(0); w++)
+				{
+					for (int s = Math.Max(0, num6); s < capacity; s++) this.mZombiesInWave[w, s] = ZombieType.ZOMBIE_INVALID;
+				}
+			}
 			if (!HasSaveCheckNumber(b)) throw new Exception("Check number mismatch while loading.");
 			// 读取追加的 MOD 数据段（旧档/损坏段安全降级为空，不抛出）。
 			Lawn.Modding.ModSaveLoadedData modSaveLoaded = Lawn.Modding.ModSavePersistence.ReadSection(b);
@@ -11456,9 +11466,9 @@ namespace Lawn
 		public TodSmoothArray[] mRowPickingArray = new TodSmoothArray[Constants.MOD_MAX_GRIDSIZEY];
 
 		
-		public ZombieType[,] mZombiesInWave = new ZombieType[100, 50];
+		public ZombieType[,] mZombiesInWave = new ZombieType[100, GameConstants.ZOMBIE_WAVE_SLOT_CAPACITY];
 		/// <summary>与 mZombiesInWave 槽位平行的 MOD 原型数字 Id 计划：0=原版槽位，&gt;0=该槽位生成指定自定义基础/精英原型。</summary>
-		internal int[,] mModWaveArchetypes = new int[100, 50];
+		internal int[,] mModWaveArchetypes = new int[100, GameConstants.ZOMBIE_WAVE_SLOT_CAPACITY];
 
 		
 		public bool[] mZombieAllowed = new bool[100];
