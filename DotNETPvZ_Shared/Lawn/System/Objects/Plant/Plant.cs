@@ -94,6 +94,8 @@ namespace Lawn
             this.mDead = false;
             this.mSquished = false;
             this.mIsAsleep = false;
+            this.mMindControlled = false;
+            this.mCharmAttackCooldown = 0;
             this.mIsOnBoard = false;
             this.mHighlighted = false;
             this.mInFlowerPot = false;
@@ -148,6 +150,8 @@ namespace Lawn
             this.mState = PlantState.STATE_NOTREADY;
             this.mDead = false;
             this.mSquished = false;
+            this.mMindControlled = false;
+            this.mCharmAttackCooldown = 0;
             this.mSeedType = theSeedType;
             this.mImitaterType = theImitaterType;
             this.mPlantHealth = 300;
@@ -823,6 +827,7 @@ namespace Lawn
 
         public void MouseDown(int x, int y, int theClickCount)
         {
+            if (this.mMindControlled) return;
             if (theClickCount < 0)
             {
                 return;
@@ -1946,6 +1951,12 @@ namespace Lawn
             }
             if (this.mIsAsleep || this.mSquished || this.mOnBungeeState != PlantOnBungeeState.PLANT_NOT_ON_BUNGEE)
             {
+                return;
+            }
+            // 魅惑倒戈：屏蔽原版生产/支援/普通索敌逻辑，由宿主魅惑系统执行敌对植物行为。
+            if (this.mMindControlled)
+            {
+                PlantCharmSystem.Update(this);
                 return;
             }
             bool customPlant = Lawn.Modding.ModContentRegistry.TickPlant(this);
@@ -4932,6 +4943,10 @@ namespace Lawn
             {
                 flag = true;
             }
+            if (PlantCharmSystem.ApplyCharmTint(this, reanimation))
+            {
+                flag = true;
+            }
             if (flag)
             {
                 reanimation.PropogateColorToAttachments();
@@ -5766,6 +5781,7 @@ namespace Lawn
             GameObject.SaveId(this.mTargetZombieID, b);
             b.WriteLong(this.mWakeUpCounter);
             b.WriteFloat(this.mBodyReanimID.mAnimTime);
+            b.WriteBoolean(this.mMindControlled);
             return true;
         }
 
@@ -5836,6 +5852,9 @@ namespace Lawn
             this.mTargetZombieIDSaved = GameObject.LoadId(b);
             this.mWakeUpCounter = b.ReadLong();
             this.mBodyReanimID.mAnimTime = b.ReadFloat();
+            // 旧版棋盘存档没有末尾布尔值：Buffer 读越界返回 false，默认不魅惑，天然向后兼容。
+            this.mMindControlled = b.ReadBoolean();
+            this.mCharmAttackCooldown = 0;
             return true;
         }
 
@@ -6209,6 +6228,12 @@ namespace Lawn
 
 
         public bool mIsAsleep;
+
+        /// <summary>原版僵尸魅惑的对称原生状态：true 时植物倒戈到僵尸阵营。随 Board 原生存档保存，直到被清除/死亡。</summary>
+        public bool mMindControlled;
+
+        /// <summary>魅惑植物的自定义攻击冷却（仅运行时，不存档）。</summary>
+        internal int mCharmAttackCooldown;
 
 
         public bool mIsOnBoard;

@@ -4856,6 +4856,12 @@ namespace Lawn
 			{
 				if (theCursorType == CursorType.CURSOR_TYPE_SHOVEL)
 				{
+					if (plant.mMindControlled)
+					{
+						// 魅惑植物已倒戈，不受玩家铲子控制；只能由普通植物攻击清除。
+						this.ClearCursor();
+						return;
+					}
 					this.mApp.PlayFoley(FoleyType.FOLEY_USE_SHOVEL);
 					this.mPlantsShoveled++;
 					plant.Die();

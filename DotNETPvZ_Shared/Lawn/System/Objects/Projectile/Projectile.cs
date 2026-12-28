@@ -834,6 +834,8 @@ namespace Lawn
 				this.Die();
 				return;
 			}
+			// 植物阵营飞行子弹先检查倒戈到僵尸阵营的原生魅惑植物；命中则消耗子弹并按其原生伤害/附加效果结算。
+			if (PlantCharmSystem.TryHitCharmedPlant(this)) return;
 			Zombie zombie;
 			if (this.mMotionType == ProjectileMotion.MOTION_HOMING)
 			{

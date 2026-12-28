@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using Lawn.Modding;
+using Sexy;
+using Sexy.TodLib;
+
+namespace Lawn
+{
+	/// <summary>
+	/// 原版植物魅惑（倒戈到僵尸阵营）。规则与原版 Zombie.mMindControlled 对称：
+	/// 只攻击未魅惑植物、不被僵尸索敌/啃食/碾压；藤蔓/生产/辅助类停止生效，纯被动承伤。
+	/// 原生布尔随 Board 存档保存；攻击为宿主内置通用逻辑，不依赖任何 MOD。
+	/// </summary>
+	internal static class PlantCharmSystem
+	{
+		public static readonly SexyColor CharmTint = new SexyColor(128, 64, 192, 255);
+
+		private static bool IsTargetableNormalPlant(Plant p, Plant attacker)
+		{
+			return p != null && !ReferenceEquals(p, attacker) && !p.mDead && !p.mMindControlled && p.mPlantHealth > 0 && p.mIsOnBoard && p.mSeedType != SeedType.SEED_NONE;
+		}
+
+		private static bool IsShooterDamage(SeedType type)
+		{
+			switch (type)
+			{
+				case SeedType.SEED_PEASHOOTER: case SeedType.SEED_SNOWPEA: case SeedType.SEED_REPEATER:
+				case SeedType.SEED_SPLITPEA: case SeedType.SEED_SEASHROOM: case SeedType.SEED_PUFFSHROOM:
+				case SeedType.SEED_SCAREDYSHROOM: case SeedType.SEED_CACTUS: case SeedType.SEED_GATLINGPEA:
+				case SeedType.SEED_LEFTPEATER:
+					return true;
+				default: return false;
+			}
+		}
+
+		private static Plant FindLeftInRow(Plant shooter, int row)
+		{
+			Board b = shooter.mBoard;
+			Plant best = null;
+			for (int i = 0; i < b.mPlants.Count; i++)
+			{
+				Plant p = b.mPlants[i];
+				if (!IsTargetableNormalPlant(p, shooter) || p.mRow != row || p.mPlantCol >= shooter.mPlantCol) continue;
+				if (best == null || p.mPlantCol > best.mPlantCol) best = p;
+			}
+			return best;
+		}
+
+		private static Plant FindNearestLeftAnyRow(Plant shooter, bool aquaticOnly = false)
+		{
+			Board b = shooter.mBoard;
+			Plant best = null; float bestScore = float.MaxValue;
+			float sx = shooter.mX + shooter.mWidth * 0.5f;
+			for (int i = 0; i < b.mPlants.Count; i++)
+			{
+				Plant p = b.mPlants[i];
+				if (!IsTargetableNormalPlant(p, shooter) || p.mPlantCol >= shooter.mPlantCol) continue;
+				if (aquaticOnly && !Plant.IsAquatic(p.mSeedType)) continue;
+				float dx = (sx - (p.mX + p.mWidth * 0.5f)) / 80f;
+				float dy = p.mRow - shooter.mRow;
+				float score = dx * dx + dy * dy * (aquaticOnly ? 1.5f : 0.75f);
+				if (score < bestScore) { best = p; bestScore = score; }
+			}
+			return best;
+		}
+
+		private static void DamagePlant(Plant attacker, Plant target, int amount, ModPlantDamageKind kind = ModPlantDamageKind.Special)
+		{
+			if (!IsTargetableNormalPlant(target, attacker)) return;
+			ModPlantDamageApi.Damage(target, amount, kind, attacker, 0U);
+		}
+
+		public static bool ApplyCharmTint(Plant p, Reanimation body)
+		{
+			if (p == null || !p.mMindControlled || body == null) return false;
+			body.mColorOverride = CharmTint;
+			return true;
+		}
+
+		public static void Update(Plant p)
+		{
+			if (p == null || !p.mMindControlled || p.mDead || p.mSquished) return;
+			Board b = p.mBoard;
+			if (b == null || p.mApp == null || p.mApp.mGameScene != GameScenes.SCENE_PLAYING) return;
+			SeedType type = p.mSeedType;
+			if (type == SeedType.SEED_IMITATER) type = p.mImitaterType;
+
+			// 一次性爆炸/控制类：被魅惑后把原版范围镜像到普通植物。
+			if (type == SeedType.SEED_CHERRYBOMB || type == SeedType.SEED_DOOMSHROOM || type == SeedType.SEED_JALAPENO || type == SeedType.SEED_ICESHROOM)
+			{
+				DetonateInstant(p, type);
+				return;
+			}
+
+			if (p.mCharmAttackCooldown > 0) { p.mCharmAttackCooldown--; return; }
+
+			if (IsShooterDamage(type))
+			{
+				Plant t = FindLeftInRow(p, p.mRow);
+				if (type == SeedType.SEED_SPLITPEA)
+				{
+					Plant right = null;
+					for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p) && q.mRow == p.mRow && q.mPlantCol > p.mPlantCol && (right == null || q.mPlantCol < right.mPlantCol)) right = q; }
+					if (right != null) DamagePlant(p, right, 20, ModPlantDamageKind.Projectile);
+				}
+				if (t == null) return;
+				DamagePlant(p, t, 20, ModPlantDamageKind.Projectile);
+				p.mCharmAttackCooldown = 150;
+				return;
+			}
+			if (type == SeedType.SEED_THREEPEATER)
+			{
+				bool any = false;
+				for (int r = Math.Max(0, p.mRow - 1); r <= Math.Min(Constants.MOD_MAX_GRIDSIZEY - 1, p.mRow + 1); r++) { Plant t = FindLeftInRow(p, r); if (t != null) { DamagePlant(p, t, 20, ModPlantDamageKind.Projectile); any = true; } }
+				if (any) p.mCharmAttackCooldown = 150;
+				return;
+			}
+			if (type == SeedType.SEED_FUMESHROOM)
+			{
+				bool any = false;
+				for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p) && q.mRow == p.mRow && q.mPlantCol < p.mPlantCol && q.mPlantCol >= p.mPlantCol - 4) { DamagePlant(p, q, 20); any = true; } }
+				if (any) p.mCharmAttackCooldown = 150;
+				return;
+			}
+			if (type == SeedType.SEED_GLOOMSHROOM)
+			{
+				bool any = false;
+				for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p) && Math.Abs(q.mRow - p.mRow) <= 1 && Math.Abs(q.mPlantCol - p.mPlantCol) <= 1) { DamagePlant(p, q, 20); any = true; } }
+				if (any) p.mCharmAttackCooldown = 150;
+				return;
+			}
+			if (type == SeedType.SEED_STARFRUIT)
+			{
+				bool any = false;
+				for (int dr = -1; dr <= 1; dr++)
+				{
+					int row = p.mRow + dr;
+					if (row < 0 || row >= Constants.MOD_MAX_GRIDSIZEY) continue;
+					Plant t = FindLeftInRow(p, row);
+					if (t != null) { DamagePlant(p, t, 20, ModPlantDamageKind.Projectile); any = true; }
+				}
+				if (any) p.mCharmAttackCooldown = 150;
+				return;
+			}
+			if (type == SeedType.SEED_CABBAGEPULT || type == SeedType.SEED_KERNELPULT || type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON || type == SeedType.SEED_CATTAIL)
+			{
+				Plant t = FindNearestLeftAnyRow(p);
+				if (t == null) return;
+				int dmg = (type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON) ? 80 : 20;
+				DamagePlant(p, t, dmg, ModPlantDamageKind.Projectile);
+				if (type == SeedType.SEED_WINTERMELON) ModStatusRegistry.ApplyPlantChill(t, 300, 0.5f, p);
+				else if (type == SeedType.SEED_KERNELPULT && RandomNumbers.NextNumber(100) < 25) ModStatusRegistry.ApplyPlantButter(t, 400, p);
+				p.mCharmAttackCooldown = (type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON || type == SeedType.SEED_CATTAIL) ? 300 : 150;
+				return;
+			}
+			if (type == SeedType.SEED_CHOMPER)
+			{
+				Plant t = FindLeftInRow(p, p.mRow);
+				if (t != null && Math.Abs(t.mPlantCol - p.mPlantCol) <= 2) { DamagePlant(p, t, 100000); p.mCharmAttackCooldown = 400; }
+				return;
+			}
+			if (type == SeedType.SEED_SQUASH)
+			{
+				Plant t = FindLeftInRow(p, p.mRow);
+				if (t != null && t.mPlantCol >= p.mPlantCol - 2) { DamagePlant(p, t, 100000); p.mCharmAttackCooldown = 150; p.Die(); }
+				return;
+			}
+			if (type == SeedType.SEED_COBCANNON)
+			{
+				Plant t = FindNearestLeftAnyRow(p);
+				if (t == null) return;
+				for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p) && Math.Abs(q.mRow - t.mRow) <= 1 && Math.Abs((q.mX + q.mWidth / 2) - (t.mX + t.mWidth / 2)) <= 120) DamagePlant(p, q, 1800); }
+				p.mCharmAttackCooldown = 300;
+				return;
+			}
+			// 其余植物（向日葵/阳光菇等经济、磁力菇、大蒜、叶子保护伞、咖啡豆、南瓜头/花盆/睡莲等辅助、地雷/地刺/缠绕水草/墓碑吞噬者/寒冰菇之外的纯被动）魅惑后失效，仅保留承伤。
+		}
+
+		private static void DetonateInstant(Plant p, SeedType type)
+		{
+			Board b = p.mBoard;
+			int cx = p.mX + p.mWidth / 2, cy = p.mY + p.mHeight / 2;
+			if (type == SeedType.SEED_ICESHROOM)
+			{
+				for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p)) { ModStatusRegistry.ApplyPlantButter(q, 400, p); ModStatusRegistry.ApplyPlantChill(q, 1000, 0.5f, p); } }
+				p.mApp.PlayFoley(FoleyType.FOLEY_FROZEN);
+				p.Die();
+				return;
+			}
+			int damage = 1800;
+			for (int i = 0; i < b.mPlants.Count; i++)
+			{
+				Plant q = b.mPlants[i];
+				if (!IsTargetableNormalPlant(q, p)) continue;
+				int qx = q.mX + q.mWidth / 2, qy = q.mY + q.mHeight / 2;
+				bool hit = false;
+				if (type == SeedType.SEED_JALAPENO) hit = q.mRow == p.mRow;
+				else if (type == SeedType.SEED_CHERRYBOMB) { int dx = qx - cx, dy = qy - cy; hit = dx * dx + dy * dy <= 115 * 115; }
+				else if (type == SeedType.SEED_DOOMSHROOM) { int dx = qx - cx, dy = qy - cy; hit = dx * dx + dy * dy <= 250 * 250; }
+				if (hit) DamagePlant(p, q, damage);
+			}
+			if (type == SeedType.SEED_CHERRYBOMB) p.mApp.PlayFoley(FoleyType.FOLEY_CHERRYBOMB);
+			if (type == SeedType.SEED_JALAPENO) b.DoFwoosh(p.mRow);
+			if (type == SeedType.SEED_DOOMSHROOM) b.AddACrater(p.mPlantCol, p.mRow).mGridItemCounter = 18000;
+			p.Die();
+		}
+
+		/// <summary>普通植物阵营的飞行子弹命中倒戈植物：返回true表示已消耗本次命中。</summary>
+		public static bool TryHitCharmedPlant(Projectile proj)
+		{
+			if (proj == null || proj.mBoard == null || proj.mDead) return false;
+			ProjectileType t = proj.mProjectileType;
+			// 僵尸阵营/控制后僵尸子弹不攻击倒戈植物（它们同属僵尸阵营）；自定义 FromZombie 同理。
+			ModProjectileDefinition md = ModContentRegistry.GetProjectileDefinition((int)t);
+			if (t == ProjectileType.PROJECTILE_ZOMBIE_PEA || t == ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL || (md != null && md.FromZombie)) return false;
+			Board b = proj.mBoard;
+			TRect pr = proj.GetProjectileRect();
+			for (int i = 0; i < b.mPlants.Count; i++)
+			{
+				Plant q = b.mPlants[i];
+				if (q == null || q.mDead || !q.mMindControlled || !q.mIsOnBoard || q.mPlantHealth <= 0) continue;
+				TRect qr = q.GetPlantRect();
+				if (GameConstants.GetRectOverlap(pr, qr) < 0) continue;
+				ProjectileDefinition def = proj.GetProjectileDef();
+				int dmg = def != null ? def.mDamage : 20;
+				ModPlantDamageApi.Apply(q, dmg, ModPlantDamageKind.Projectile, proj, (uint)proj.mDamageRangeFlags);
+				if (t == ProjectileType.PROJECTILE_SNOWPEA || t == ProjectileType.PROJECTILE_WINTERMELON) ModStatusRegistry.ApplyPlantChill(q, 300, 0.5f, proj);
+				else if (t == ProjectileType.PROJECTILE_BUTTER) ModStatusRegistry.ApplyPlantButter(q, 400, proj);
+				q.mEatenFlashCountdown = Math.Max(q.mEatenFlashCountdown, 25);
+				proj.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
+				proj.Die();
+				return true;
+			}
+			return false;
+		}
+	}
+}

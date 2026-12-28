@@ -106,6 +106,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\UI\IModFontRenderer.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModPlantStatusSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModSceneApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModPlantCharmApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Visuals\ModVisualBoundsApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Visuals\ModWorldRenderOrderApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Spawn\ModSpawnApi.cs" />
@@ -204,6 +205,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\MagnetItem.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\MagnetItemType.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\Plant.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\PlantCharmSystem.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\PlantDefinition.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\PlantID.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\PlantingReason.cs" />

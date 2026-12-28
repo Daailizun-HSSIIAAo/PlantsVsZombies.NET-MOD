@@ -6635,6 +6635,7 @@ namespace Lawn
 
         public bool CanTargetPlant(Plant thePlant, Zombie.ZombieAttackType theAttackType)
         {
+            if (thePlant.mMindControlled) return false; // 倒戈植物属于僵尸阵营：不索敌、不啃食、不碾压
             if (this.mApp.IsWallnutBowlingLevel() && theAttackType != Zombie.ZombieAttackType.ATTACKTYPE_VAULT)
             {
                 return false;
@@ -7678,7 +7679,7 @@ namespace Lawn
             for (int i = 0; i < count; i++)
             {
                 Plant plant = this.mBoard.mPlants[i];
-                if (!plant.mDead && theY == plant.mRow && theX == plant.mPlantCol && (theAttackType != Zombie.ZombieAttackType.ATTACKTYPE_DRIVE_OVER || !plant.IsSpiky()) && plant.mSeedType != SeedType.SEED_SPIKEROCK)
+                if (!plant.mDead && !plant.mMindControlled && theY == plant.mRow && theX == plant.mPlantCol && (theAttackType != Zombie.ZombieAttackType.ATTACKTYPE_DRIVE_OVER || !plant.IsSpiky()) && plant.mSeedType != SeedType.SEED_SPIKEROCK)
                 {
                     this.mBoard.mPlantsEaten++;
                     plant.Squish();
