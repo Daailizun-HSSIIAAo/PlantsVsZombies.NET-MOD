@@ -10,7 +10,7 @@ namespace Lawn.Modding
 		public string Id, Title, Description, IconArtId;
 		public bool RequiresCheatMode;
 		public Action<ModMenuPage> OnOpen;
-		/// <summary>可选可见条件；每次构建详情页和点击时求值，异常视为不可见。</summary>
+		/// <summary>可选可见条件；在 ModDetailDialog 构造时经 ModMenuRegistry.GetPages 求值，异常视为不可见；点击子页条目时不会再次求值。</summary>
 		public Func<bool> When;
 	}
 

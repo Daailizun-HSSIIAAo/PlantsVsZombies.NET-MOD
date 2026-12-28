@@ -1,5 +1,5 @@
-// Short, looping MOD music via SoundEffect. This deliberately does not touch the vanilla
-// MusicTune / MediaPlayer channels; MOD music can mix alongside a level's music.
+// 通过 SoundEffect 播放简短、可循环的 MOD 音乐。此通道有意不触碰原版的
+// MusicTune / MediaPlayer 通道；MOD 音乐可以与关卡音乐同时混合播放。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -8,7 +8,7 @@ using Sexy;
 
 namespace Lawn.Modding
 {
-	/// <summary>File-backed short music phrases with independent volume, looping and fades.</summary>
+	/// <summary>以文件为音源、支持循环的短音乐片段，可独立调节音量并支持淡入淡出。</summary>
 	public static class ModMusicApi
 	{
 		private const int SuggestedMusicBudget = 8;
@@ -148,7 +148,7 @@ namespace Lawn.Modding
 			try { p.Instance.Volume = EffectiveVolume(fade); } catch { }
 		}
 
-		/// <summary>Loads a loopable phrase relative to Mods/&lt;owner&gt;/art/music/. Returns false on invalid or undecodable input.</summary>
+		/// <summary>相对 Mods/&lt;owner&gt;/art/music/ 加载一个可循环播放的音乐片段。音乐 Id 非法、路径越界、文件不存在、无法解码或发生异常时返回 false（并记录日志）；同 Id 重新加载会替换旧片段并停止其正在播放的实例。</summary>
 		public static bool LoadMusic(string musicId, string path)
 		{
 			lock (sLock)
@@ -190,7 +190,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>Starts a loaded phrase, replacing any phrase currently playing. fadeInSeconds is optional.</summary>
+		/// <summary>开始播放已加载的音乐片段，会先停止当前正在播放的片段（即使新片段随后启动失败）。fadeInSeconds 为可选的淡入秒数，非正数、NaN 或无穷大按 0（不淡入）处理；片段未加载时记录日志并保持静音。</summary>
 		public static void PlayMusic(string musicId, bool loop = true, float fadeInSeconds = 0f)
 		{
 			lock (sLock)
@@ -224,7 +224,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>Stops MOD music. A positive fadeOutSeconds fades smoothly; zero stops immediately.</summary>
+		/// <summary>停止 MOD 音乐。fadeOutSeconds 为正的有限数时平滑淡出；为零、负数、NaN 或无穷大时立即停止。已在淡出中且新时长不更短时，保持原淡出进度。</summary>
 		public static void StopMusic(float fadeOutSeconds = 0f)
 		{
 			lock (sLock)
@@ -278,7 +278,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>Sets the independent MOD music volume (0..1). The game's global music switch is still respected.</summary>
+		/// <summary>设置独立的 MOD 音乐音量（0..1，越界夹取）。NaN 或无穷大时忽略本次调用；游戏全局音乐开关仍然生效（关闭时有效输出音量为 0）。</summary>
 		public static void SetMusicVolume(float volume)
 		{
 			if (float.IsNaN(volume) || float.IsInfinity(volume)) return;
@@ -301,7 +301,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>True when the given phrase is the active (Playing, including fading) MOD music.</summary>
+		/// <summary>当给定片段正是当前活跃的 MOD 音乐且处于 Playing 状态（含淡入/淡出阶段）时返回 true；暂停、停止、已播完或已被替换时返回 false。</summary>
 		public static bool IsMusicPlaying(string musicId)
 		{
 			lock (sLock)
@@ -313,7 +313,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>Stops and unloads all phrases owned by a MOD (used during hot reload/unload).</summary>
+		/// <summary>停止并卸载指定 OwnerId 拥有的全部已加载音乐片段（包括正在播放的其一片段），用于热重载/卸载。ownerId 为空时不做任何事；匹配 Owner 不区分大小写。</summary>
 		public static void UnloadAllByOwner(string ownerId)
 		{
 			if (string.IsNullOrEmpty(ownerId)) return;
@@ -343,7 +343,7 @@ namespace Lawn.Modding
 				try { state = p.Instance.State; } catch { StopCurrentLocked(); return; }
 				if (state == SoundState.Stopped)
 				{
-					// A non-looping phrase ended (or the OS audio device stopped it).
+					// 非循环片段已自然播放结束（或操作系统音频设备将其停止）。
 					StopCurrentLocked();
 					return;
 				}

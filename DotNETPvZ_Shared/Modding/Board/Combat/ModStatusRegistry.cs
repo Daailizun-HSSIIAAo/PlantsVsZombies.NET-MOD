@@ -42,7 +42,7 @@ namespace Lawn.Modding
 		public float SpeedMultiplier = 1f;
 		/// <summary>每次周期伤害值（按层数相乘）；0=无持续伤害。</summary>
 		public int DamagePerTick;
-		/// <summary>周期伤害/治疗间隔 tick；&lt;=0 且存在 DamagePerTick 或 HealPerTick 时默认 50。</summary>
+		/// <summary>周期伤害/治疗间隔 tick；&lt;=0 且设置了 DamagePerTick、HealPerTick 或对应的公式求值器时，注册阶段默认设为 50。</summary>
 		public int TickIntervalTicks;
 		/// <summary>僵尸专属：是否同时维持原版冰冻减速/动画（mChilledCounter）；植物 tick 忽略。</summary>
 		public bool ApplyChill;
@@ -64,7 +64,7 @@ namespace Lawn.Modding
 		/// 持久化只保存状态 Id/剩余 tick/层数/周期计数，不保存 Definition 引用或任意委托。
 		/// </summary>
 		public bool PersistAcrossSave = true;
-		/// <summary>可选公式化数值：非空时代替固定 DamagePerTick（返回值向下取整 * 层数，在周期结算时求值；可使用 stacks/remainingTicks/durationTicks/target.* 等变量）。</summary>
+		/// <summary>可选公式化数值：非空时代替固定 DamagePerTick（在周期结算时求值，负数按 0 处理，经 Math.Round 取整后乘以层数；可使用 stacks/remainingTicks/durationTicks/target.* 等变量）。</summary>
 		public Func<ModStatusContext, float> DamagePerTickResolver;
 		public Func<ModStatusContext, float> HealPerTickResolver;
 		/// <summary>可选公式化作用速率倍率；非空时取代 SpeedMultiplier，每 tick 动态求值。</summary>
@@ -134,7 +134,7 @@ namespace Lawn.Modding
 
 		/// <summary>引擎内置植物冰冻减速状态：Target=Plant、半速、约300 tick、冰蓝着色；由僵尸冰弹命中施加，也可被 MOD 直接查询/清除。</summary>
 		public const string PlantChillStatusId = "pvz:core.plant_chill";
-		/// <summary>引擎内置植物黄油状态：Target=Plant、定身定住400 tick、无着色，Plant.Draw 会在植物上覆盖原版黄油贴图。</summary>
+		/// <summary>引擎内置植物黄油状态：Target=Plant、默认定身 400 tick（施加时可指定其它时长）、无着色，Plant.Draw 会在植物上覆盖原版黄油贴图。</summary>
 		public const string PlantButterStatusId = "pvz:core.plant_butter";
 
 		static ModStatusRegistry()
@@ -209,7 +209,7 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 对植物施加内置冰冻减速状态（带冰蓝着色、按速度倍率降低 Plant.Update 频率）。ticks&lt;=0 使用默认300；倍率0.5使用标准状态 Id，其它倍率创建/复用对应内置变体。
+		/// 对植物施加内置冰冻减速状态（带冰蓝着色、按速度倍率降低 Plant.Update 频率）。ticks&lt;=0 使用默认300；倍率0.5使用标准状态 Id，其它倍率创建/复用对应内置变体。倍率须为 (0,1) 内的有限数：NaN/无穷大按 0.5 处理，&lt;=0 归一为 0.01，&gt;=1 归一为 0.5。
 		/// </summary>
 		public static bool ApplyPlantChill(object thePlant, int theTicks = 300, float theSpeedMultiplier = 0.5f, object theSource = null)
 		{
@@ -226,7 +226,7 @@ namespace Lawn.Modding
 			return ApplyStatus(p, id, duration, 1, theSource);
 		}
 
-		/// <summary>对植物施加原版黄油效果：定身（Plant.Update 暂停）约400 tick，并在植物上覆盖原版黄油溅射贴图。</summary>
+		/// <summary>对植物施加原版黄油效果：定身（Plant.Update 暂停）默认 400 tick（ticks&lt;=0 时也使用 400），并在植物上覆盖原版黄油溅射贴图。</summary>
 		public static bool ApplyPlantButter(object thePlant, int theTicks = 400, object theSource = null)
 		{
 			Plant p = thePlant as Plant;
@@ -502,7 +502,7 @@ namespace Lawn.Modding
 			if (theZombie == null || !sRuntime.TryGetValue(theZombie, out rt) || rt.Active.Count == 0) return 1;
 			float speed = 1f;
 			SexyColor? tint = null;
-			// Hooks can remove or add statuses during this update.
+			// 钩子可能在本次更新期间移除或添加状态。
 			var snapshot = rt.Snapshot();
 			for (int i = snapshot.Length - 1; i >= 0; i--)
 			{
@@ -552,14 +552,14 @@ namespace Lawn.Modding
 			return Math.Max(0, Math.Min(4, updates));
 		}
 
-		/// <summary>由 Board 植物更新循环调用：结算植物状态（DoT/治疗/作用速率/着色），返回本帧执行 Plant.Update 的次数（0=抑制，小数速率累积，>1=加速，上限4）。</summary>
+		/// <summary>由 Board 植物更新循环调用：结算植物状态（DoT/治疗/作用速率/着色），返回本帧执行 Plant.Update 的次数（0=抑制，小数速率累积，>1=加速，上限4；但生命值已 &lt;=0 时至少返回 1，以便 Update 触发死亡）。</summary>
 		internal static int BeforePlantUpdate(Plant thePlant)
 		{
 			Runtime rt;
 			if (thePlant == null || !sPlantRuntime.TryGetValue(thePlant, out rt) || rt.Active.Count == 0) return 1;
 			float speed = 1f;
 			SexyColor? tint = null;
-			// Hooks can remove or add statuses during this update.
+			// 钩子可能在本次更新期间移除或添加状态。
 			var snapshot = rt.Snapshot();
 			for (int i = snapshot.Length - 1; i >= 0; i--)
 			{
@@ -736,7 +736,7 @@ namespace Lawn.Modding
 
 		/// <summary>
 		/// 读档还原状态：直接重建运行时实例，不触发 Applied/Expired/Removed 事件，不重复消耗/施加资源。
-		/// 未注册、已停用、目标种类不符或实体不存在的记录逐个记录日志后跳过；单条坏记录不影响其它记录。
+		/// 未注册、已停用或实体不存在的记录会记录日志后跳过；目标种类不符的记录静默跳过，空值或数值无效的记录直接忽略。单条坏记录不影响其它记录。
 		/// </summary>
 		internal static int ImportBoardStatuses(Board theBoard, List<ModStatusSavedState> theRecords)
 		{

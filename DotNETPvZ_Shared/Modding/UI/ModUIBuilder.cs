@@ -4,7 +4,7 @@ using Sexy;
 
 namespace Lawn.Modding
 {
-	/// <summary>链式面板构造器；Build 在创建时捕获的 owner 作用域内注册，支持菜单子页/键位回调中直接使用。</summary>
+	/// <summary>链式面板构造器；Build 优先使用当前有效的 Owner，缺失时回退到构造时捕获的 Owner 作用域内注册，支持在菜单子页/键位回调中直接使用。</summary>
 	public sealed class ModPanelBuilder
 	{
 		private readonly ModPanelSpec mSpec = new ModPanelSpec();

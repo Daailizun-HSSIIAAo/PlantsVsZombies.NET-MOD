@@ -1,5 +1,5 @@
-// Public MOD drawing facade. All methods are safe to call from a ModEvents.UIDraw
-// callback (or a game update) and use only public parameter/return types.
+// 公开的 MOD 绘制门面。所有方法都可以安全地在 ModEvents.UIDraw 回调
+//（或游戏更新）中调用，并且只使用公开的参数类型和返回类型。
 using System;
 using Microsoft.Xna.Framework;
 using Sexy;
@@ -7,11 +7,11 @@ using Sexy.TodLib;
 
 namespace Lawn.Modding
 {
-	/// <summary>Overlay drawing, MOD art, text and local transforms for MOD UI.</summary>
+	/// <summary>面向 MOD UI 的叠加层绘制、MOD 美术、文本与局部变换接口。</summary>
 	public static class ModDrawApi
 	{
-		// Optional internal fast path. Each record describes a line (x1,y1,x2,y2,width)
-		// or a filled rectangle (x,y,w,h,0). All coordinates are local to the glyph.
+		// 可选的内部快速路径。每条记录描述一条线段 (x1,y1,x2,y2,width)
+		// 或一个填充矩形 (x,y,w,h,0)。所有坐标都相对于该字形。
 		internal static Action<int, int, SexyColor> CompileLineGlyph(int[] parts)
 		{
 			if (parts == null || parts.Length == 0 || parts.Length % 5 != 0)
@@ -37,7 +37,7 @@ namespace Lawn.Modding
 			ModRendering.FillRect(theX, theY, theWidth, theHeight, new SexyColor(theRed, theGreen, theBlue, theAlpha).Color);
 		}
 
-		/// <summary>1px outline rectangle.</summary>
+		/// <summary>绘制 1 像素宽的空心矩形边框。</summary>
 		public static void DrawRect(int theX, int theY, int theWidth, int theHeight, SexyColor theColor)
 		{
 			DrawOutlineRect(theX, theY, theWidth, theHeight, theColor, 1);
@@ -53,27 +53,27 @@ namespace Lawn.Modding
 			ModRendering.DrawThickLine(theX1, theY1, theX2, theY2, Math.Max(1, theWidth), theColor.Color);
 		}
 
-		/// <summary>Design-document alias for DrawLine.</summary>
+		/// <summary>设计文档中 DrawLine 的别名。</summary>
 		public static void DrawThickLine(int theX1, int theY1, int theX2, int theY2, int theWidth, SexyColor theColor)
 		{
 			DrawLine(theX1, theY1, theX2, theY2, theWidth, theColor);
 		}
 
-		// ---------------- owned art (see ModLoader API RegisterArt) ----------------
+		// ---------------- MOD 自带美术（注册 API 见 ModArtRegistry.RegisterArt） ----------------
 
-		/// <summary>Draws one frame at the given top-left position.</summary>
+		/// <summary>在给定的左上角位置绘制一帧。</summary>
 		public static bool DrawImage(string theArtId, int theX, int theY, int theFrameIndex = 0)
 		{
 			return ModRendering.DrawArt(theArtId, theX, theY, new SexyColor(255, 255, 255, 255), 0f, false, false, theFrameIndex);
 		}
 
-		/// <summary>Draws a MOD-owned art frame. Returns false when the art is missing or still loading.</summary>
+		/// <summary>绘制一帧 MOD 自带美术；当美术不存在或仍在加载时返回 false。</summary>
 		public static bool DrawImage(string theArtId, int theX, int theY, float theRotation, bool theMirrorX = false, bool theMirrorY = false, int theFrameIndex = 0)
 		{
 			return ModRendering.DrawArt(theArtId, theX, theY, new SexyColor(255, 255, 255, 255), theRotation, theMirrorX, theMirrorY, theFrameIndex);
 		}
 
-		/// <summary>Draws one frame with rotation in radians and optional mirroring.</summary>
+		/// <summary>绘制一帧并指定旋转弧度，可选择是否镜像翻转。</summary>
 		public static bool DrawImageRotated(string theArtId, int theX, int theY, float theRotationRadians, bool theMirrorX = false, bool theMirrorY = false, int theFrameIndex = 0)
 		{
 			return ModRendering.DrawArt(theArtId, theX, theY, new SexyColor(255, 255, 255, 255), theRotationRadians, theMirrorX, theMirrorY, theFrameIndex);
@@ -86,7 +86,7 @@ namespace Lawn.Modding
 
 		public static bool DrawImageTinted(string theArtId, int theX, int theY, SexyColor theTint, float theRotation, bool theMirrorX = false, bool theMirrorY = false, int theFrameIndex = 0)
 		{
-			// SexyColor's RGBA constructor already produces premultiplied RGB.
+			// SexyColor 的 RGBA 构造函数已经生成预乘 alpha 的 RGB。
 			return ModRendering.DrawArt(theArtId, theX, theY, theTint, theRotation, theMirrorX, theMirrorY, theFrameIndex);
 		}
 
@@ -115,7 +115,7 @@ namespace Lawn.Modding
 
 		public static bool DrawImageCentered(string theArtId, int theCenterX, int theCenterY, float theScale = 1f, float theRotation = 0f, SexyColor theTint = default(SexyColor), int theFrameIndex = 0)
 		{
-			// The default(SexyColor) value means "no tint"; any explicitly supplied color is used as-is.
+			// default(SexyColor) 表示“不调制颜色”；其余显式传入的颜色按原值使用。
 			bool untinted = theTint.mRed == 0 && theTint.mGreen == 0 && theTint.mBlue == 0 && theTint.mAlpha == 0;
 			ModArtDefinition def;
 			if (!ModArtRegistry.TryGetArtById(theArtId, out def)) return false;
@@ -132,28 +132,28 @@ namespace Lawn.Modding
 			ModRendering.Rotate(theRotation);
 			Scale(theScale, theScale);
 			Translate(-w / 2f, -h / 2f);
-			// Lay out the frame with identity rotation and rotate its local coordinates around
-			// the requested centre. ModRendering.DrawArt's native rotation origin is (0,0).
+			// 以零旋转布局该帧，再通过局部变换让它的坐标围绕指定中心旋转。
+			// ModRendering.DrawArt 的原生旋转原点固定为 (0,0)。
 			bool result = DrawImageTinted(theArtId, 0, 0, untinted ? new SexyColor(255, 255, 255, 255) : theTint, 0f, false, false, theFrameIndex);
 			PopTransform();
 			return result;
 		}
 
-		// ---------------- text ----------------
+		// ---------------- 文本 ----------------
 
-		/// <summary>Draws one line using the default localized font.</summary>
+		/// <summary>使用默认的本地化字体绘制单行文本。</summary>
 		public static void DrawText(string theText, int theX, int theY, SexyColor theColor)
 		{
 			ModRendering.DrawText(theText, theX, theY, theColor, DrawStringJustification.DS_ALIGN_LEFT, null, 1f);
 		}
 
-		/// <summary>Draws one line with an optional registered font id.</summary>
+		/// <summary>使用可选的已注册字体 id 绘制单行文本。</summary>
 		public static void DrawText(string theText, int theX, int theY, SexyColor theColor, DrawStringJustification theJustification = DrawStringJustification.DS_ALIGN_LEFT, string theFontId = null)
 		{
 			ModRendering.DrawText(theText, theX, theY, theColor, theJustification, theFontId, 1f);
 		}
 
-		/// <summary>Draws one line with explicit scale and an optional registered font id.</summary>
+		/// <summary>使用显式缩放比例和可选的已注册字体 id 绘制单行文本。</summary>
 		public static void DrawText(string theText, int theX, int theY, SexyColor theColor, DrawStringJustification theJustification, float theScale, string theFontId = null)
 		{
 			ModRendering.DrawText(theText, theX, theY, theColor, theJustification, theFontId, theScale);
@@ -180,21 +180,21 @@ namespace Lawn.Modding
 			return ModRendering.MeasureTextHeight(theFontId);
 		}
 
-		/// <summary>Fonts that can be passed to the theFontId overloads (vanilla registered ids).</summary>
+		/// <summary>可传给各重载 theFontId 参数的字体 id：包含原版内置字体以及已注册的 MOD 自定义字体。</summary>
 		public static string[] GetRegisteredFontIds()
 		{
 			return ModRendering.GetRegisteredFontIds();
 		}
 
-		// ---------------- state (reset every frame) ----------------
+		// ---------------- 状态（每帧重置） ----------------
 
-		/// <summary>Toggle additive blending for subsequent facade primitives. Reset automatically each frame.</summary>
+		/// <summary>为后续门面图元切换加色混合。每帧自动重置。</summary>
 		public static void SetAdditiveBlend(bool theEnabled)
 		{
 			ModRendering.SetAdditiveBlend(theEnabled);
 		}
 
-		/// <summary>Clip subsequent facade primitives to a logical-coordinate rectangle. Cleared each frame.</summary>
+		/// <summary>将后续门面图元裁剪到逻辑坐标矩形内。每帧自动清除。</summary>
 		public static void SetClipRect(int theX, int theY, int theWidth, int theHeight)
 		{
 			ModRendering.SetClipRect(theX, theY, theWidth, theHeight);
@@ -240,7 +240,7 @@ namespace Lawn.Modding
 			ModRendering.Scale(theScaleX, theScaleY);
 		}
 
-		/// <summary>Convenience: a 1x1 logical pixel rectangle in the given color (uses the same state as FillRect).</summary>
+		/// <summary>便捷方法：以指定颜色绘制 1x1 逻辑像素矩形（与 FillRect 使用同一套状态）。</summary>
 		public static void DrawPixel(int theX, int theY, SexyColor theColor)
 		{
 			ModRendering.FillRect(theX, theY, 1, 1, theColor.Color);

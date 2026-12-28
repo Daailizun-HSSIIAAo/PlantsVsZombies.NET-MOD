@@ -569,7 +569,7 @@ namespace Lawn
 			}
 		}
 
-		private void SelectPacketOnClick()
+		internal void SelectPacketOnClick()
 		{
 			if (this.mBoard.mPaused || this.mApp.mGameScene != GameScenes.SCENE_PLAYING)
 			{

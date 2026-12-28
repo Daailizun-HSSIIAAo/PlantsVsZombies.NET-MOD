@@ -14,11 +14,11 @@
 // 能力（与 Harmony 的对应关系）：
 //   Prefix  ：在原方法逻辑之前按注册顺序调用；可修改参数、可置 args.Canceled=true 跳过原方法
 //             （调用点随后直接返回默认值，如 null / 不造成伤害）。
-//   Postfix ：在原方法逻辑完成之后调用；可读取 args.Result / 结果实体并做附加操作。
+//   Postfix ：在原方法正常完成之后调用；可读取结果实体或结算后的参数字段（如 Plant/Coin/Projectile、Damage/DamageFlags 等）并做附加操作。
 //   多订阅者：注册顺序调用，互不覆盖；每个处理器独立 try/catch 隔离异常，不影响原方法与其它 MOD。
 //   零开销  ：无订阅者时调用点仅做一次静态数组长度判断，不分配参数对象。
-//   热重载  ：ModHotReloader 卸载旧版本时调用 ModHooks.RemoveHandlersFromAssembly(旧程序集)
-//             自动清理；MOD 也可 Dispose 返回的订阅句柄主动注销。
+//   热重载  ：ModHotReloader 卸载旧版本时由 ModLoader 清理流程调用 RemoveHandlersByOwner（按真实 Owner）
+//             与 RemoveHandlersFromAssembly(旧程序集) 自动清理；MOD 也可 Dispose 返回的订阅句柄主动注销。
 //
 // Hook 点目录（构建期固定，当前游戏版本）：
 //   ModHookNames.AddPlant          → Board.AddPlant（种植：可改格子/种子类型或取消；postfix 拿 Plant）
@@ -337,12 +337,12 @@ namespace Lawn.Modding
 			{
 				throw new ArgumentException("Hook 点 " + theHookName + " 的参数类型应为 " + raw.ArgTypeName + "，而不是 " + typeof(TArgs).Name);
 			}
-			// 以 Action<ModHookArgs> 包装（协变转换）存入槽位，派发时仍是强类型 TArgs。
+			// 以 Action<ModHookArgs> 包装委托（内部强转为 TArgs）后存入槽位，实际派发时仍是强类型 TArgs。
 			Action<ModHookArgs> wrapper = delegate(ModHookArgs args) { theHandler((TArgs)args); };
 			return slot.Add(thePrefix, wrapper);
 		}
 
-		/// <summary>热重载清理：移除某个（旧）MOD 程序集注册的全部 Hook，防止旧程序集残留或继续影响游戏。</summary>
+		/// <summary>热重载清理：移除处理器方法声明在指定（旧）程序集中的全部 Hook，防止旧程序集残留或继续影响游戏；随包辅助 DLL/共享工具包发起的注册由 RemoveHandlersByOwner 按真实 Owner 清理。</summary>
 		internal static void RemoveHandlersFromAssembly(Assembly theAssembly)
 		{
 			if (theAssembly == null)

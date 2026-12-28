@@ -64,7 +64,7 @@ namespace Lawn.Modding
 			return Damage(theZombie, theAmount, ModZombieDamageKind.Generic, null, 0U);
 		}
 
-		/// <summary>发起一次统一僵尸伤害。返回经过事件修改后的请求伤害（被取消/无效目标返回 0）；护甲吸收后的实际扣血以僵尸状态为准。</summary>
+		/// <summary>发起一次统一僵尸伤害。返回经过 ZombieTakingDamage 事件以及原型/行为拦截改写后的最终请求伤害（护甲结算前）；被取消、目标无效或 TakeDamage 提前返回时为 0。护甲吸收后的实际扣血以僵尸状态为准。</summary>
 		public static int Damage(object theZombie, int theAmount, ModZombieDamageKind theKind, object theSource = null, uint theFlags = 0U)
 		{
 			if (tDispatching) throw new InvalidOperationException("禁止在 ZombieTakingDamage 事件回调内递归调用 ModZombieDamageApi.Damage");

@@ -1,5 +1,5 @@
-// Data-driven MOD effects engine. Instances live in screen space above widgets,
-// are advanced once per UIDraw and are owned by the MOD that spawned them.
+// 数据驱动的 MOD 特效引擎。特效实例位于控件之上的屏幕空间，
+// 每个 UIDraw 帧推进一次，并归属于创建它的 MOD。
 using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
@@ -7,17 +7,17 @@ using Sexy;
 
 namespace Lawn.Modding
 {
-	/// <summary>Definition of a burst or continuous particle/trail effect.</summary>
+	/// <summary>爆发式或持续式粒子/拖尾特效的定义。</summary>
 	public sealed class ModParticleEffectDefinition
 	{
 		public string Id = string.Empty;
 		public string Name = string.Empty;
-		/// <summary>Owned art id or vanilla resource image name. Empty draws a soft radial glow.</summary>
+		/// <summary>MOD 自带美术 id 或原版资源图像名。留空时绘制柔和的径向光晕。</summary>
 		public string ImageId = string.Empty;
 		public int FrameIndex = 0;
 		public int MinDurationMs = 250;
 		public int MaxDurationMs = 500;
-		/// <summary>Particles emitted at once when EmissionRatePerSecond is 0.</summary>
+		/// <summary>当 EmissionRatePerSecond 为 0 时一次性发射的粒子数量范围。</summary>
 		public int MinParticles = 8;
 		public int MaxParticles = 16;
 		public int MinSpeed = 20;
@@ -25,16 +25,16 @@ namespace Lawn.Modding
 		public float MinAngleDegrees = 0f;
 		public float MaxAngleDegrees = 360f;
 		public float Gravity = 0f;
-		/// <summary>Exponential velocity damping per second (0 = no drag).</summary>
+		/// <summary>每秒按指数衰减的速度阻尼（0 表示无阻力）。</summary>
 		public float DragPerSecond = 0.5f;
 		public float MinStartSize = 10f;
 		public float MaxStartSize = 18f;
 		public float EndSizeScale = 0.3f;
 		public SexyColor StartColor = new SexyColor(255, 255, 255, 255);
 		public SexyColor EndColor = new SexyColor(255, 255, 255, 0);
-		/// <summary>0 = burst. Positive values emit continuously at this rate.</summary>
+		/// <summary>0 表示爆发式发射；正数表示按该速率持续发射粒子。</summary>
 		public float EmissionRatePerSecond = 0f;
-		/// <summary>Continuous emission duration; 0 means emit until stopped.</summary>
+		/// <summary>持续发射的时长；0 表示一直发射到被停止为止。</summary>
 		public int EmitDurationMs = 0;
 		public bool Additive = false;
 		public bool MatchVelocityAngle = false;
@@ -42,7 +42,7 @@ namespace Lawn.Modding
 		public float MaxSpinDegreesPerSecond = 0f;
 	}
 
-	/// <summary>Public particle/trail API. Handle 0 is never valid.</summary>
+	/// <summary>公开的粒子/拖尾 API。句柄 0 始终无效。</summary>
 	public static class ModEffects
 	{
 		private sealed class Registered
@@ -190,9 +190,9 @@ namespace Lawn.Modding
 			ModParticleEffectDefinition d = reg.Def;
 			bool continuous = d.EmissionRatePerSecond > 0f;
 			if (sTotalParticles >= MaxParticlesTotal) return 0;
-			// A burst is not an emitter: once its initial particles age out, the
-			// instance is allowed to retire in Advance. A continuous emitter starts
-			// emitting until its optional EmitDurationMs elapses or it is stopped.
+			// 爆发式特效不是持续发射器：初始粒子全部随时间消亡后，
+			// 该实例会在 Advance 中退出。持续发射器会立即开始发射，
+			// 直到可选的 EmitDurationMs 耗尽或被停止。
 			Instance inst = new Instance { Handle = sNextHandle++, Owner = reg.Owner, Effect = reg, X = x, Y = y, Continuous = continuous, Emitting = continuous };
 			sInstances[inst.Handle] = inst;
 			if (!continuous) EmitBurst(inst);
@@ -214,7 +214,7 @@ namespace Lawn.Modding
 			sTotalParticles++;
 		}
 
-		/// <summary>Starts a burst (rate 0) or continuous emitter/trail at logical screen (x,y).</summary>
+		/// <summary>在逻辑屏幕坐标 (x,y) 处启动爆发式特效（速率 0）或持续发射器/拖尾。</summary>
 		public static int PlayParticleEffect(string theEffectId, float theX, float theY)
 		{
 			string key = Key(theEffectId);
@@ -232,7 +232,7 @@ namespace Lawn.Modding
 			return PlayParticleEffect(theEffectId, theX, theY);
 		}
 
-		/// <summary>Moves a continuous emitter (trail) to a new logical position.</summary>
+		/// <summary>将粒子特效实例（例如持续发射的拖尾）移动到新的逻辑位置。</summary>
 		public static bool UpdateEffectPosition(int theHandle, float theX, float theY)
 		{
 			lock (sLock)
@@ -249,7 +249,7 @@ namespace Lawn.Modding
 			return UpdateEffectPosition(theHandle, theX, theY);
 		}
 
-		/// <summary>Stops emission and removes all live particles of this instance immediately.</summary>
+		/// <summary>停止发射，并立即移除该实例的全部存活粒子。</summary>
 		public static bool StopEffect(int theHandle)
 		{
 			lock (sLock)
@@ -304,7 +304,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		// Advances within the single UIDraw frame (capped to stay stable after a hitch).
+		// 在单个 UIDraw 帧内推进模拟（对步长设上限，避免卡顿后出现不稳定）。
 		internal static void Advance(float theDeltaSeconds)
 		{
 			float dt = theDeltaSeconds;
@@ -377,8 +377,8 @@ namespace Lawn.Modding
 						if (size <= 0.01f) continue;
 						Color cs = p.Def.StartColor.Color;
 						Color ce = p.Def.EndColor.Color;
-						// SexyColor stores premultiplied RGB. Interpolating those channels
-						// directly stays premultiplied even when the end alpha is zero.
+						// SexyColor 存储的是预乘 alpha 的 RGB。直接插值这些通道，
+						// 即使终点 alpha 为 0，结果依然保持预乘 alpha 的格式。
 						byte r = (byte)Math.Max(0, Math.Min(255, cs.R + (ce.R - cs.R) * t));
 						byte g = (byte)Math.Max(0, Math.Min(255, cs.G + (ce.G - cs.G) * t));
 						byte b = (byte)Math.Max(0, Math.Min(255, cs.B + (ce.B - cs.B) * t));

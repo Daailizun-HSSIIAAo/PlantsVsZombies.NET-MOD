@@ -10,7 +10,7 @@ using System;
 
 namespace Lawn.Modding
 {
-	/// <summary>MOD 可声明的布局扩展参数。必须在棋盘创建前（如 OnModLoaded / ModsLoaded）设置。</summary>
+	/// <summary>MOD 可声明的布局扩展参数。新棋盘在创建时读取该值（通常在 OnModLoaded / ModsLoaded 中设置）；若在棋盘已存在后修改，需调用 ModContentRegistry.ResizeSeedBankForLayout 立即同步当前棋盘。</summary>
 	public static class ModLayoutConfig
 	{
 		/// <summary>历史兼容常量：不再强制限制为 6；实际可配置任意非负额外槽位数（仅受进程内存限制）。</summary>

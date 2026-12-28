@@ -5,7 +5,7 @@
 //   tools\ModHooksGen 在构建期扫描 LAWN.dll，为所有「安全可注入」的方法在入口/出口
 //   自动注入对 ModDynamicHooks.HasAny / HookGate / IsEnabled(id) / RunPrefix / RunPostfix 的调用。
 //   外部 MOD 无需改 APK，直接按方法签名 key 运行时注册委托即可热加载：
-//     ModDynamicHooks.AddPrefix("Lawn.Board::AddPlant(System.Int32,System.Int32,Lawn.SeedType,Lawn.SeedType)", ctx => {...});
+//     ModDynamicHooks.AddPrefix("Lawn.Board::AddPlant(System.Int32,System.Int32,Lawn.SeedType,Lawn.SeedType,System.Int32)", ctx => {...});
 //     ModDynamicHooks.AddPostfix("Lawn.Plant::Update()", ctx => {...});
 //   key 格式与构建产物 artifacts\mod_hooks_catalog.json 中的 key 完全一致：
 //     <声明类型 Cecil FullName>::<方法名>(<参数类型 Cecil FullName>,...)
@@ -18,7 +18,8 @@
 //   Postfix : ctx.Result 为返回值（void 方法为 null），可改写为新值（须与返回类型兼容）；
 //             ctx.Args 为原始/被 Prefix 修改后的参数副本值；仅正常返回路径执行（异常路径不执行）。
 //   异常隔离：每个处理器独立 try/catch，异常只记录并计数，不影响其它处理器与原方法。
-//   热重载：ModHotReloader 卸载旧版本时自动 RemoveHandlersFromAssembly(旧程序集)。
+//   热重载：ModHotReloader 卸载旧版本时由 ModLoader 清理流程自动调用 RemoveHandlersByOwner（按真实 Owner）
+//           与 RemoveHandlersFromAssembly(旧程序集)。
 //
 // 分发路径（性能）：注入 IL 的三级检查 =
 //   1) HasAny（全局 bool）：无任何注册时 2 条指令短路；
@@ -28,8 +29,10 @@
 //   门表只置位不清零（单调）：HasAny 与 IsEnabled 才是精确判定，HookGate 仅作快速过滤，
 //   残留置位只会造成假阳性（多走一次 IsEnabled），不会漏掉任何已注册的方法。
 //
-// 边界：构建期自动注入的方法集合固定；泛型方法/泛型类型内方法、构造器、byref/out/指针、
-//       P/Invoke、抽象/接口等不注入；编译器生成类型（如状态机、lambda 闭包）默认跳过。
+// 边界：构建期自动注入的方法集合固定；接口/抽象方法、值类型及其方法、泛型方法/泛型类型内方法、
+//       构造器、byref/out/指针、P/Invoke/内部调用、含异常处理区的方法、Modding 基础设施自身、
+//       编译器生成类型/方法（如 async/迭代器状态机、lambda 闭包）以及返回/参数类型不合法的
+//       （如泛型实例、ref struct、TypedReference）均不注入；含 jmp/localloc 的方法同样跳过。
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -49,7 +52,7 @@ namespace Lawn.Modding
 		public object Instance;
 		/// <summary>按声明顺序装箱的参数值；Prefix 中可直接修改。</summary>
 		public object[] Args;
-		/// <summary>Prefix：置 true 跳过原方法。Postfix：方法的返回值（可在 Postfix 中改写）。</summary>
+		/// <summary>Postfix：被 Hook 方法的返回值（void 方法为 null），可在 Postfix 中改写为新值；Prefix 阶段不使用此字段（取消原方法请用 Canceled）。</summary>
 		public object Result;
 		/// <summary>仅 Prefix 使用：请求取消原方法。</summary>
 		public bool Canceled;
@@ -253,7 +256,7 @@ namespace Lawn.Modding
 			return thePrefix ? slot.PrefixSnapshot.Length : slot.PostfixSnapshot.Length;
 		}
 
-		/// <summary>热重载清理：移除旧 MOD 程序集注册的全部动态 Hook。</summary>
+		/// <summary>热重载清理：移除处理器方法声明在指定旧 MOD 程序集中的全部动态 Hook（按处理器程序集匹配）；随包辅助 DLL/共享工具包发起的注册由 RemoveHandlersByOwner 按真实 Owner 清理。</summary>
 		internal static void RemoveHandlersFromAssembly(Assembly theAssembly)
 		{
 			if (theAssembly == null || !HasAny)

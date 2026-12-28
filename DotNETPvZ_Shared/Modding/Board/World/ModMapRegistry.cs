@@ -4,7 +4,7 @@
 // * IsSandbox = false 时该隐藏关卡改为可玩关卡（有选卡、有波次调度），仍由 OnReady 覆盖地形/坡度/背景；
 //   出怪池用 ModLevelSpawnApi.SetAllowedZombieTypes(地图 Id, ...) 显式设置；
 // * 用原生地形语义组合同一张地图：GRASS(普通草坪)、DIRT(不可种植)、POOL(水域)、
-//   ROOF(屋顶高台)，可自由指定列数(1~9)与行数(1~6)；
+//   ROOF(屋顶高台)，可自由指定列数(1~12)与行数(1~8)；
 // * Backdrop 选择场景主题（白天/黑夜/泳池/浓雾/屋顶/屋顶Boss），
 //   BackgroundArtId 可在主题之上覆盖一张 MOD 美术背景。
 // ============================================================================
@@ -53,13 +53,13 @@ namespace Lawn.Modding
 		/// <summary>可玩行数，1~8（默认 5；原版为 5/6，MOD 地图可扩展）。</summary>
 		public int Rows = 5;
 		/// <summary>
-		/// 可选格子行高（设计像素，30~120；0 = 按行数与坡度自动适配，原版 5 行=100、6 行=85）。
+		/// 可选格子行高（设计像素；0 = 按行数与坡度自动适配，原版 5 行=100、6 行=85；非零常规取 30~120，当前 Register 只拒绝负数和大于 120 的值）。
 		/// 列宽固定为原版 80 设计像素；7 行以上默认按屏幕可见设计高度并扣除坡度峰值自适应，
 		/// 如需更宽松或更紧凑的格子可显式指定该值（需自行保证最后一行不超出屏幕）。
 		/// </summary>
 		public int RowHeight = 0;
 		/// <summary>
-		/// 可选场上对象（植物/僵尸/子弹/小推车等）视觉缩放系数；0 = 自动按 RowHeight / 80 缩放（上限 1），
+		/// 可选场上对象（植物/僵尸/子弹/小推车等）视觉缩放系数；0 = 自动按 RowHeight / 80 缩放（限制在 0.4~1），
 		/// 以原版对象尺寸（约 80 设计像素高，适配 85 行高的原版 6 行/屋顶关）为基准，
 		/// 避免 7 行以上按 100 基准缩得过小（64 行高时自动为 0.80，而非 0.64）。
 		/// 显式范围 0.4~1.5；逻辑坐标与碰撞半径仍按设计像素计算，不随本系数缩放。
@@ -156,9 +156,8 @@ namespace Lawn.Modding
 				|| theCell == ModMapCellType.Pool || theCell == ModMapCellType.Roof;
 		}
 
-		// The native grid constants are assigned when the game initializes its
-		// resources. MOD entry points (and headless --mod-verify) can run before
-		// that, so validation must not depend on them having been initialized.
+		// 原版网格常量在游戏初始化资源时才会赋值。MOD 入口（以及无头 --mod-verify）
+		// 可能在那之前就运行，因此注册校验不能依赖这些常量已经初始化。
 		private static int MaxColumns { get { return Constants.MOD_MAX_GRIDSIZEX; } }
 		private static int MaxRows { get { return Constants.MOD_MAX_GRIDSIZEY; } }
 
@@ -451,7 +450,7 @@ namespace Lawn.Modding
 			return ModLevelRegistry.LaunchCustomLevel(def.Id);
 		}
 
-		/// <summary>注销一个已注册地图及其隐藏关卡。返回 false 表示 Id 不存在。</summary>
+		/// <summary>注销一个已注册地图及其隐藏关卡。返回 false 表示 Id 不存在、无法解析，或该地图不属于调用方 MOD。</summary>
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		public static bool Unregister(string mapId)
 		{
@@ -506,7 +505,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>由 Board.InitLevel 调用，清除上一关残留的地图状态（下一关若仍是地图会在 StartLevel 重新应用）。</summary>
+		/// <summary>由 Board.InitLevel 在开头调用，清除上一关残留的地图状态；随后 ModLevelRegistry.ApplyPendingMapEarly 会在同一初始化流程中重新应用待启动的自定义地图。</summary>
 		internal static void ClearBoardState(Board theBoard)
 		{
 			if (theBoard == null) return;

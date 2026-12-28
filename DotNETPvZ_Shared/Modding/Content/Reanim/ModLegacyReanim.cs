@@ -11,10 +11,10 @@ using Sexy.TodLib;
 namespace Lawn.Modding
 {
 	/// <summary>
-	/// Community PvZ1 legacy reanimation readers:
-	///  - raw .reanim XML (doScale/fps/track/t/field tags, optional omitted values inherit previous frame);
-	///  - PC .reanim.compiled binary (0xDEADFED4 + zlib + 0xB393B4C0 DefMap schema).
-	/// Both become the same native ReanimatorDefinition used by the parallel MOD reanimation channel.
+	/// 社区版 PvZ1 旧式重动画读取器：
+	///  - 原始 .reanim XML（doScale/fps/track/t/字段标签；省略的可选值继承上一帧）；
+	///  - PC .reanim.compiled 二进制（0xDEADFED4 + zlib 容器，或直接以 0xB393B4C0 DefMap 结构开头的裸载荷）。
+	/// 两者最终都转换为同一个原生 ReanimatorDefinition，供并行的 MOD 重动画通道使用。
 	/// </summary>
 	internal static class ModLegacyReanim
 	{
@@ -95,7 +95,7 @@ namespace Lawn.Modding
 
 		private static void ParseRawXml(string text, out float fps, out sbyte doScale, out RawTrack[] tracks)
 		{
-			// PopStudio raw XML has no root/XML declaration: multiple top-level tags. Accept an existing <root> wrapper too.
+			// PopStudio 导出的原始 XML 没有单一根节点/XML 声明，存在多个顶层标签；已带 <root> 或 <reanim> 包装的文本也接受。
 			string xmlText = text;
 			if (xmlText.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
 			{
@@ -166,7 +166,7 @@ namespace Lawn.Modding
 					if (!hasName || string.IsNullOrEmpty(track.Name)) throw new ArgumentException("raw .reanim: track " + rawTracks.Count + " has no <name>");
 					rawTracks.Add(track);
 				}
-				else if (name == "meta" || name == "metadata") { /* optional authoring metadata ignored */ }
+				else if (name == "meta" || name == "metadata") { /* 可选的作者元数据，忽略 */ }
 				else throw new ArgumentException("raw .reanim: unknown top-level element <" + top.Name + ">");
 			}
 			if (float.IsNaN(fps)) throw new ArgumentException("raw .reanim: missing <fps>");
@@ -250,7 +250,7 @@ namespace Lawn.Modding
 			return engine;
 		}
 
-		// ---------- PC compiled binary ----------
+		// ---------- PC 编译二进制格式 ----------
 		private sealed class Cursor
 		{
 			private readonly byte[] mData;

@@ -4,7 +4,7 @@
 // 供外部 MOD 在不重编译游戏的前提下，真正新增：
 //   * 新植物（新的 SeedType 数值、独立费用/冷却/生命、专属行为，可出现在选卡界面）
 //   * 新子弹（新 ProjectileType 数值、独立伤害/视觉/阵营，僵尸子弹可真实伤害植物）
-//   * 新僵尸原型 / 精英怪（基于原版僵尸战斗逻辑，可叠加精英点数、生命/速度修正、远程投掷子弹）
+//   * 新僵尸原型 / 精英怪（基于原版僵尸战斗逻辑，可叠加精英点数、生命/速度/着色/防具等修正；远程攻击等主动逻辑由 Behaviour 实现）
 //   * 植物多形态（同一株植物拥有多套可设计的数值与机制：阳光产量/间隔、攻速、连发数、
 //     切换冷却、切换阳光消耗、生命上限、形态配色等；点击植物循环切换）
 //
@@ -59,30 +59,37 @@ namespace Lawn.Modding
 		/// true：碰撞僵尸时完全忽略该行标记，改为只用当前弹体矩形与所有僵尸的当前矩形坐标重叠判定直接命中/心灵控制目标/溅射；适合斜射、弯曲、传送或换行弹道。
 		/// </summary>
 		public bool IgnoreZombieRow;
-		/// <summary>植物阵营子弹命中后是否附带冰冻减速。</summary>
+		/// <summary>是否附带冰冻减速：为 true 时给自定义子弹的伤害标志置上冰冻位，命中僵尸后按原版冰冻伤害流程施加减速（并影响命中特效选择）。</summary>
 		public bool Chill;
 		/// <summary>着色（255,255,255 为原色）。</summary>
 		public int TintR = 255;
 		public int TintG = 255;
 		public int TintB = 255;
 		// ---- P2-16 子弹数据字段扩展（通用机制，默认值保持原版行为） ----
-		/// <summary>命中时对主目标周围僵尸造成溅射伤害的横向半径（像素，&lt;=0 关闭）。</summary>
+		/// <summary>
+		/// 命中时对主目标周围目标造成溅射伤害的横向半径（像素，&lt;=0 关闭；主目标自身不再受溅射）。两类阵营的范围规则不同：
+		/// 植物阵营子弹（FromZombie=false）溅射僵尸：以弹体当前位置为中心，其他存活僵尸满足 |ΔX|&lt;=半径且 |ΔY|&lt;=140；
+		/// 僵尸阵营子弹（FromZombie=true）命中植物后溅射植物：以被直接命中的植物为中心，其他存活植物须在同列或上下相邻行（|ΔRow|&lt;=1）且 |ΔX|&lt;=半径。
+		/// </summary>
 		public float SplashRadius;
 		/// <summary>溅射伤害值（&lt;=0 且 SplashRadius&gt;0 时使用基础 Damage 的一半，至少 1）。</summary>
 		public int SplashDamage;
 		/// <summary>额外穿透目标数（0=命中即销毁；1=可穿过第一个目标再命中第二个）。</summary>
 		public int PierceCount;
-		/// <summary>最大存活 tick 寿命（&lt;=0 不限）。</summary>
+		/// <summary>存活 tick 上限：&gt;0 时每 tick 增加弹体年龄，年龄超过该值即销毁（实际约在第 LifetimeTicks+1 次更新时销毁）；&lt;=0 不按寿命销毁。</summary>
 		public int LifetimeTicks;
-		/// <summary>命中时施加的已注册状态 Id（空/未注册则不施加）。</summary>
+		/// <summary>命中僵尸时施加的已注册状态 Id（空、未注册或与目标类型不匹配则不施加）；作用于主目标及植物阵营子弹溅射波及的其他僵尸，时长由 StatusDurationTicks 决定。僵尸阵营子弹命中植物不走此字段，请改用 PlantChillTicks/PlantButterTicks。</summary>
 		public string StatusEffectId;
 		/// <summary>FromZombie=true 击中植物时施加的冰冻减速持续 tick（0=不减速；默认减速倍率0.5）。</summary>
 		public int PlantChillTicks;
-		/// <summary>植物冰冻减速倍率（1=正常速度，0.5=半速；仅 PlantChillTicks&gt;0 生效）。</summary>
+		/// <summary>
+		/// 植物冰冻减速倍率，仅 PlantChillTicks&gt;0 生效（同时作用于主目标与溅射波及的植物）。实际有效的减速倍率必须在 (0,1) 内：0.5 为半速，越小越慢；
+		/// &lt;=0、NaN 或无穷大按 0.5 处理，&gt;1 先夹到 1；而 ApplyPlantChill 会把 &gt;=1 归一为 0.5，因此填 1 或更大的有限值不会保持正常速度，而是半速。
+		/// </summary>
 		public float PlantChillSpeedMultiplier = 0.5f;
 		/// <summary>FromZombie=true 击中植物时施加的原版黄油定身持续 tick（0=不施加；默认效果400 tick并绘制黄油覆盖贴图）。</summary>
 		public int PlantButterTicks;
-		/// <summary>状态持续时间覆盖（&lt;=0 用状态定义默认值）。</summary>
+		/// <summary>StatusEffectId 状态的持续时间覆盖 tick（&lt;=0 用状态定义默认值）。</summary>
 		public int StatusDurationTicks;
 		// ---- 自定义抛射/旋转动画（默认关闭，保持既有直线弹道与原版行为） ----
 		/// <summary>true=启用原版式抛物线抛射：自动瞄准本行最近的相反阵营目标（FromZombie 向左找植物，否则向右找僵尸），按 LobFlightTicks/RiseSpeed/Gravity 飞行。</summary>
@@ -97,7 +104,7 @@ namespace Lawn.Modding
 		public float LobLandingHeight = -25f;
 		/// <summary>自动目标 X 偏移（像素；可在目标前后微调落点）。</summary>
 		public float LobTargetOffsetX;
-		/// <summary>自动目标 Y/高度差偏移（像素；正数需要更高弧度/更早上抛）。</summary>
+		/// <summary>自动目标 Y/高度差偏移（像素，叠加到 targetY；屏幕坐标向下为正）：正值把目标点下移并减小初始上升速度 mVelZ，弧线更低；负值把目标点上移、上升更快，弧线更高。</summary>
 		public float LobTargetOffsetY;
 		/// <summary>本行没有目标时的默认水平落点距离（像素，默认 700；FromZombie 向左，否则向右）。</summary>
 		public float LobFallbackDistance = 700f;
@@ -105,13 +112,13 @@ namespace Lawn.Modding
 		public float InitialRotationDegrees;
 		/// <summary>自定义子弹每 tick 旋转角度（度；负值逆时针，0=不旋转）。</summary>
 		public float SpinDegreesPerTick;
-		/// <summary>可选自定义轨迹对象；非 null 时接管每 tick 位移（优先于 TrajectoryUpdate 委托与 Lobbed 抛物线），需在 OnUpdate 设置 ctx.X/Y/Z。</summary>
+		/// <summary>可选自定义轨迹对象；非 null 时每 tick 在 Behaviour.OnUpdate 之后、原生位移之前调用其 OnUpdate，并由其写出的 ctx.X/Y/Z 接管本 tick 最终位移（优先于 TrajectoryUpdate 委托与 Lobbed 抛物线），不再叠加原生位移。</summary>
 		public ModProjectileTrajectory Trajectory;
 		/// <summary>可选轨迹初始化委托（仅使用 TrajectoryUpdate 委托时调用一次）。</summary>
 		public Action<ModProjectileContext> TrajectoryInitialize;
 		/// <summary>可选自定义轨迹委托（lambda/方法）：每 tick 设置 ctx.X/Y/Z，支持 sin/cos 等任意曲线；优先于 Lobbed 抛物线。</summary>
 		public Action<ModProjectileContext> TrajectoryUpdate;
-		/// <summary>可选的行为对象（模仿 Lawn.Projectile 生命周期方法）；为 null 时使用纯数据驱动。</summary>
+		/// <summary>可选的行为对象（模仿 Lawn.Projectile 生命周期方法）；为 null 时仅依赖数据字段与各回调驱动。</summary>
 		public ModProjectileBehaviour Behaviour;
 		// ---- 通用空类型（VisualType = ModEmptyType.Value）及完全自定义回调：不填回调时保持既有字段驱动行为 ----
 		public Action<ModProjectileContext> InitializeCallback;
@@ -122,44 +129,43 @@ namespace Lawn.Modding
 		public Action<ModProjectileContext, ModDrawContext> DrawCallback;
 	}
 
-	/// <summary>自定义植物定义。</summary>
 	/// <summary>
-	/// 种子包/卡槽头像的现场合成规则：用原版缓存植物小图按本条规则拼出头像。
-	/// 用于 MOD 新增植物与多形态：未配置时按 VisualSeedType 自动推导（普通植物缓存图 / 原版特殊种子规则）；
-	/// 配置后优先使用本规则，可换基础图、染色、水平翻转、缩放。
+	/// 种子包/卡槽头像规则，可用于 MOD 新增植物与多形态。未配置时按 VisualSeedType/原始卡种自动推导，或使用植物主体动画的快照；
+	/// 配置后优先使用本规则：可用 ArtId 直接指定 MOD 美术、用 AnimationId 指定重动画快照，或用 SourceVisualSeed 指定基础植物缓存图后再染色、水平翻转、缩放。
 	/// </summary>
 	public sealed class ModPlantAvatarRule
 	{
 		/// <summary>
-		/// 自定义头像美术 Id（ModArtRegistry 注册的图片 / 资源包图片 / IMAGE_*）；为空时使用原版缓存植物图。
-		/// 设置后卡面底图直接使用该美术（可复用场上植物同一张图），SourceVisualSeed 被忽略；染色/翻转/缩放仍然生效。
+		/// 自定义头像美术 Id（ModArtRegistry 注册的图片 / 资源包图片 / IMAGE_*）；未设置（null）时不使用自定义美术。
+		/// 非空且非空白时卡面底图直接使用该美术（可复用场上植物同一张图），优先级高于 AnimationId，并忽略 SourceVisualSeed；本规则的染色/翻转/缩放仍然生效。注册校验会拒绝空白、超过 200 字符或含空白/控制字符的值。
 		/// </summary>
 		public string ArtId;
-		/// <summary>ArtId 为分帧图集时的帧索引（从 0 开始，默认 0）；单图或越界时按第 0 帧/整图处理。</summary>
+		/// <summary>ArtId 为分帧图集（FrameWidth/FrameHeight 已配置且可切成多帧）时使用的帧索引，从 0 开始，默认 0；注册校验拒绝负值，超出帧数上限时按最后一帧取图；整图或无法切片的图使用整张图。</summary>
 		public int ArtFrame;
 		/// <summary>
 		/// 动画快照头像：指定用于生成卡面的重动画 Id（ModReanimRegistry 注册 Id 或原版 REANIM_* 名）。
-		/// 留空时自动取植物 Animations 里的主体动画绑定（VisualSeedType 为原版时则回退缓存图）；显式设置后优先渲染该动画。
+		/// 设置且未设置 ArtId 时优先按该动画渲染卡面（ArtId 优先级更高）；留空且未设置 ArtId 时自动取植物 Animations 里的主体动画绑定，没有可用绑定或 VisualSeedType 为原版时回退缓存图推导。
 		/// </summary>
 		public string AnimationId;
-		/// <summary>动画快照播放的轨道/动画层名（留空自动 anim_idle → anim_walk → 首轨）。</summary>
+		/// <summary>动画快照播放的轨道/动画层名。留空时：显式 AnimationId 若与植物主体动画绑定相同则沿用其 PlayTrack；否则依次取存在的 anim_idle、anim_walk，再回退原版动画的 anim_idle 或定义首轨。</summary>
 		public string AnimationTrack;
 		/// <summary>动画快照取帧时间点（秒，默认 0，取该时刻的一帧渲染成卡面头像）。</summary>
 		public float AnimationTime;
 		/// <summary>设为 true 关闭“按植物主体动画自动生成卡面头像”，回退原版缓存图推导（不影响显式 AnimationId/ArtId）。</summary>
 		public bool DisableAnimationSnapshot;
-		/// <summary>基础植物缓存图种子：0..48（对应 SEED_PEASHOOTER..SEED_IMITATER）；-1 表示沿用植物 VisualSeedType（仍支持原版特殊种子规则）。</summary>
+		/// <summary>基础植物缓存图种子：0..48（对应 SEED_PEASHOOTER..SEED_IMITATER），设置后直接用该缓存图作底图并跳过自动动画快照；-1 表示不指定基础图，此时若有主体重动画绑定会先生成动画快照（除非禁用），否则沿用植物 VisualSeedType/原始卡种走原版特殊种子规则或缓存植物图。</summary>
 		public int SourceVisualSeed = -1;
-		/// <summary>RGB 色调覆盖（默认 255,255,255 不变色）；与原版规则叠加时按通道相乘。</summary>
+		/// <summary>RGB 色调覆盖（默认 255,255,255 不变色）；与基础配方的色调（原版特殊种子规则色调或白色默认）按通道相乘，但形态未单独配置 AvatarRule 时，非白色的形态 Tint 会在最后整体替换该色调。</summary>
 		public int TintR = 255;
 		public int TintG = 255;
 		public int TintB = 255;
 		/// <summary>是否水平翻转头像（如左向射手）。</summary>
 		public bool FlipX;
-		/// <summary>头像相对底图的缩放倍率（默认 1；&gt;1 时居中放大并裁剪到卡槽）。</summary>
+		/// <summary>头像相对底图的缩放倍率（默认 1，注册校验要求为正有限数）；叠加后最终倍率夹到 0.05..16，最终倍率 &gt;1 时在卡槽内居中放大，否则靠底部对齐，超出部分裁剪到卡槽。</summary>
 		public float Scale = 1f;
 	}
 
+	/// <summary>自定义植物定义：身份、外观基线、基础数值元数据与定义级行为/渲染/头像规则。</summary>
 	public sealed class ModPlantDefinition
 	{
 		public string OwnerId = string.Empty;
@@ -168,16 +174,16 @@ namespace Lawn.Modding
 		/// <summary>引擎分配的命名空间稳定 Id：ownerId:localId；存档按此恢复，不依赖数字 SeedType。</summary>
 		public string NamespacedId = string.Empty;
 		public string Name = string.Empty;
-		/// <summary>外观/动画复用的原版植物 SeedType int 值（0~52）。</summary>
+		/// <summary>外观/动画复用的原版植物 SeedType int 值（0~52）；填 ModEmptyType.Value（-1）表示完全自定义空外观，跳过全部原版植物绘制。</summary>
 		public int VisualSeedType = 0;
 		public int Cost = 100;
 		public int RefreshTime = 750;
 		public int MaxHealth = 300;
-		/// <summary>默认形态是否产阳光，以及每周期产量与间隔（tick，60=1 秒）。</summary>
+		/// <summary>声明默认形态是否产阳光，以及每周期产量与间隔（tick，60=1 秒）。这些值会复制到自动生成的首形态，并用于官方卡面主题判定与初始化形态的阳光计数；运行期（包括默认形态）不会自动产出阳光，需由 Behaviour.OnTick 实现。</summary>
 		public bool ProducesSun;
 		public int SunPerCycle = 50;
 		public int SunInterval = 1500;
-		/// <summary>默认形态的攻击间隔（tick；0=不攻击）、每次发射数与使用的子弹类型（自定义 id 或原版 ProjectileType int）。</summary>
+		/// <summary>声明默认形态的攻击间隔（tick；0=不攻击）、每次发射数与子弹类型（自定义 ProjectileType 数值或原版 ProjectileType int）。这些值会复制到自动生成的首形态（ShotsPerAttack 在自动首形态中夹到 1~8），仅作为供 Behaviour 读取的元数据与初始化计数的依据，引擎不会自动射击。</summary>
 		public int AttackInterval;
 		public int ShotsPerAttack = 1;
 		public int ProjectileType = -1;
@@ -191,14 +197,14 @@ namespace Lawn.Modding
 		public System.Collections.Generic.List<ModEntityAnimationBinding> Animations;
 		/// <summary>完全自定义渲染：VisualSeedType=ModEmptyType.Value 时默认植物绘制全部跳过，每帧调用此回调；非空外观时作为额外覆盖层回调。</summary>
 		public Action<ModPlantContext, ModDrawContext> DrawCallback;
-		/// <summary>卡槽/选卡头像现场合成规则；null 时按 VisualSeedType 自动推导。形态可用自己的 AvatarRule 覆盖。</summary>
+		/// <summary>卡槽/选卡头像规则（自定义美术、动画快照或基础缓存图合成+染色/翻转/缩放）；null 时按 VisualSeedType 与植物主体动画自动推导。形态可用自己的 AvatarRule 覆盖。</summary>
 		public ModPlantAvatarRule AvatarRule;
 		public Action<ModPlantContext> InitializeCallback;
 		public Action<ModPlantContext> TickCallback;
 		public Action<ModPlantContext> DieCallback;
 	}
 
-	/// <summary>植物形态定义：可独立设计原版风格的各项数值与机制。</summary>
+	/// <summary>植物形态定义：声明该形态的生命、切换消耗/冷却、阳光/攻击元数据、头像规则与着色，并提供专属 Behaviour；产阳光、射击等主动机制由 Behaviour 实现。</summary>
 	public sealed class ModPlantFormDefinition
 	{
 		public string OwnerId = string.Empty;
@@ -208,15 +214,15 @@ namespace Lawn.Modding
 		public string NamespacedId = string.Empty;
 		public string Name = string.Empty;
 		public string Mechanic = string.Empty;
-		/// <summary>每周期产出阳光数量（0=不产阳光，50=普通阳光，100=双阳光）。</summary>
+		/// <summary>声明的每周期阳光产量元数据（0=不产阳光，50=普通阳光，100=双阳光）。&gt;0 时会影响官方卡面主题（金色），并在初始化/切换时设置 mModFormSunCounter 的初值；但引擎不会据此自动产出阳光，需在 Behaviour.OnTick 中实现。</summary>
 		public int SunProduction;
-		/// <summary>阳光产出间隔（tick）。</summary>
+		/// <summary>声明的阳光产出间隔（tick）；仅用于写入声明数据，以及 SunProduction&gt;0 时初始化阳光计数器初值（取间隔一半，初始化时在 min(300, 半周期)..半周期 之间随机）；不会自动计时或产出阳光。</summary>
 		public int SunInterval = 1500;
-		/// <summary>攻击间隔（tick；0=不攻击），越小攻速越快。</summary>
+		/// <summary>声明的攻击间隔（tick；0=不攻击），仅用于元数据以及初始化攻击计数器的半周期初值（AttackInterval&gt;0 时）。引擎不再内置射击/攻速逻辑，实际攻击节奏须由 Behaviour.OnTick 实现。</summary>
 		public int AttackInterval;
-		/// <summary>每次攻击连发数（1~8）。</summary>
+		/// <summary>声明的每次攻击连发数元数据（1~8；由植物定义自动生成首形态时会把越界值夹到该范围，直接注册的形态定义不做改写）；引擎不会自动连发，需由 Behaviour 读取并实现。</summary>
 		public int ShotsPerAttack = 1;
-		/// <summary>使用的子弹类型（自定义 id 或原版 ProjectileType int），-1 表示无攻击。</summary>
+		/// <summary>声明的子弹类型元数据（自定义 ProjectileType 数值或原版 ProjectileType int），-1 表示未声明攻击；仅由自动首形态复制、供 Behaviour 读取，不会自动开火。</summary>
 		public int ProjectileType = -1;
 		/// <summary>该形态的生命上限（<=0 时沿用植物基础生命）。</summary>
 		public int MaxHealth;
@@ -228,11 +234,11 @@ namespace Lawn.Modding
 		public int TintG = 255;
 		public int TintB = 255;
 		/// <summary>
-		/// 该形态在卡槽/选卡上显示的现场合成头像规则；null 时沿用植物 AvatarRule（或按视觉种子推导），
-		/// 并把本形态 Tint 应用到卡面头像（与场上 ApplyFormTint 一致）。
+		/// 该形态在卡槽/选卡上的头像规则（自定义美术、动画快照或缓存图合成+染色/翻转/缩放）；null 时沿用植物 AvatarRule（或按视觉种子/主体动画推导），
+		/// 且当本形态未单独配置 AvatarRule 时，非白色的本形态 Tint 会替换卡面头像色调（与场上 ApplyFormTint 一致）。
 		/// </summary>
 		public ModPlantAvatarRule AvatarRule;
-		/// <summary>该形态专属行为对象；OnFire 可改子弹/连发，OnTick 可写任意机制（阳光雨/召唤/治疗等）。</summary>
+		/// <summary>该形态专属行为对象；MOD 形态的内建阳光/射击更新已被跳过，须在 OnTick 中实现任意机制（产阳光/射击/召唤/治疗等）。历史回调 OnFire 当前已不再被调用。</summary>
 		public ModPlantBehaviour Behaviour;
 		public Action<ModPlantContext> InitializeCallback;
 		public Action<ModPlantContext> TickCallback;
@@ -261,7 +267,7 @@ namespace Lawn.Modding
 		public bool IsVanillaZombie;
 		/// <summary>原版僵尸类型（IsVanillaZombie=false 或原型有基础类型时仍有参考意义）。</summary>
 		public ZombieType ZombieType;
-		/// <summary>当前波次（Board.mCurrentWave；无上下文时为 -1）。</summary>
+		/// <summary>当前波次：显式传入非负 theWave 时优先取该值；否则有棋盘上下文时取 Board.mCurrentWave，无棋盘且未指定时为 -1。</summary>
 		public int Wave = -1;
 		public GameMode GameMode;
 		public int Level;
@@ -306,9 +312,9 @@ namespace Lawn.Modding
 		public float HealthScale = 1f;
 		public int BonusHealth;
 		public float SpeedScale = 1f;
-		/// <summary>远程攻击子弹类型（自定义 id 或原版 int；-1=不远程攻击）。</summary>
+		/// <summary>声明的远程攻击子弹类型（自定义 ProjectileType 数值或原版 int）；&gt;=0 时 ApplyZombieArchetype 会把本值与 ShootInterval 写入僵尸实例的 mModProjectileType/mModShootInterval/mModShootCounter 字段，-1 表示未声明远程攻击。引擎不会自动开火或递减这些字段，需在 Behaviour.OnTick 中实现远程攻击。</summary>
 		public int ProjectileType = -1;
-		/// <summary>远程攻击间隔（tick）。</summary>
+		/// <summary>声明的远程攻击间隔（tick）；仅当 ProjectileType&gt;=0 时写入实例字段（至少取 1），初值为间隔一半；不会自动计时或开火。</summary>
 		public int ShootInterval = 300;
 		/// <summary>精英外观着色（255,255,255 表示不改变）；与基础颜色相乘。</summary>
 		public int TintR = 255;
@@ -325,11 +331,11 @@ namespace Lawn.Modding
 		public string ArmorHandId = string.Empty;
 		/// <summary>使用原版僵尸防具系统：原版头盔类型（铁桶 HELMTYPE_PAIL、路障帽 HELMTYPE_TRAFFIC_CONE，自带三段损伤贴图与掉落粒子）。NONE=不使用。</summary>
 		public HelmType OriginalHelmType = HelmType.HELMTYPE_NONE;
-		/// <summary>原版头盔初始/最大生命（铁桶=1100，路障帽=370）。仅 OriginalHelmType 为受支持的原生头盔类型时生效。</summary>
+		/// <summary>原版头盔初始/最大生命（铁桶=1100，路障帽=370）。仅当 OriginalHelmType 为受支持的原生头盔类型且本值&gt;0 时才装配原生头盔。</summary>
 		public int OriginalHelmHealth;
 		/// <summary>使用原版僵尸防具系统：原版护盾类型（如 ShieldType.SHIELDTYPE_DOOR 铁门，自带三段损伤贴图、持门手臂与掉落粒子）。NONE=不使用。</summary>
 		public ShieldType OriginalShieldType = ShieldType.SHIELDTYPE_NONE;
-		/// <summary>原版护盾初始/最大生命（铁门=1100）。仅 OriginalShieldType 非 NONE 时生效。</summary>
+		/// <summary>原版护盾初始/最大生命（铁门=1100）。仅当 OriginalShieldType 为受支持的 SHIELDTYPE_DOOR 且本值&gt;0 时才装配原生护盾。</summary>
 		public int OriginalShieldHealth;
 		/// <summary>定义级动画轨道规则：刷出/变形/读档恢复后按序施加（在 OnSpawn 前，便于 Behaviour 覆盖）。</summary>
 		public System.Collections.Generic.List<ModTrackRule> TrackRules;
@@ -732,7 +738,11 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>注册或覆盖某植物的多形态列表。</summary>
+		/// <summary>
+		/// 为调用方 Owner 注册或替换其对该植物的形态贡献段：同 Owner 再次调用会在原位置替换自己的段，其他 Owner 已注册的段原样保留，新 Owner 的段追加到末尾。
+		/// 若该 Owner 现有的段来自自定义植物自动生成的基础形态，则会把那个 0 号基础形态保留在本段最前，除非本次显式提供同 Id（通常为 "base"）的形态将其替换。
+		/// 注册后该植物恢复启用形态（移除禁用标记）；若该 SeedType 对应自定义植物定义，还会用本次传入的 theForms[0].MaxHealth（仅当其为正数，否则沿用原值）更新植物定义的 MaxHealth，结果至少为 1。参数为空或校验失败时抛出异常。
+		/// </summary>
 		public static void RegisterPlantForms(int theSeedType, params ModPlantFormDefinition[] theForms)
 		{
 			if (theForms == null || theForms.Length == 0)
@@ -759,7 +769,11 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>注册/更新某植物的通用 FormPool 切换池配置（按调用程序集 Owner 归属；可先于 RegisterPlantForms 注册，索引在运行时安全校验）。</summary>
+		/// <summary>
+		/// 注册/更新调用方 Owner（按调用程序集归属）为该植物配置的通用 FormPool 切换池。会克隆传入的 LoadoutForms/SeedBankChildren/ClickGroups：LoadoutForms 为空数组时视为 null；
+		/// SeedBankChildren 的次形态列表为空、ClickGroups 含空组或任何形态索引为负/越界时抛出异常。可先于 RegisterPlantForms 调用：若该植物当前已有形态，则立即按实际形态数校验索引；
+		/// 若尚无形态，则暂存索引（只拒绝负值），待形态注册后由各运行时查询按实际形态数安全过滤。
+		/// </summary>
 		public static void RegisterPlantFormPool(int theSeedType, ModPlantFormPoolDefinition thePool)
 		{
 			if (thePool == null) throw new ArgumentNullException(nameof(thePool));
@@ -858,7 +872,7 @@ namespace Lawn.Modding
 			sFormPools[theSeedType] = merged;
 		}
 
-		/// <summary>清除调用方 Owner 为指定植物配置的 FormPool；恢复旧版扁平全形态循环。</summary>
+		/// <summary>清除调用方 Owner 为指定植物配置的 FormPool 贡献并重建合并视图；仅当已无其他 Owner 的贡献时才移除池配置并恢复旧版扁平全形态循环。</summary>
 		public static void ClearPlantFormPool(int theSeedType)
 		{
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
@@ -1056,8 +1070,8 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 解析基础原型的僵尸点数：精英形态（ElitePoints&gt;0 或有父级）返回 0，绝不继承/重复基础僵尸点数。
-		/// 优先执行动态 ZombiePointsProvider，其次静态 ZombiePoints；未指定时回退到基础原版 ZombieType 的动态点数（含原版 mZombieValue 覆盖回调），仍无效则 1。
+		/// 解析基础原型的僵尸点数：未知原型或精英形态（静态 ElitePoints&gt;0 或声明了父级）返回 0，精英绝不继承/重复基础僵尸点数，也不会调用 ZombiePointsProvider。
+		/// 非精英优先执行动态 ZombiePointsProvider（成功返回并夹到 ≥0 即采用）；其次静态 ZombiePoints（仅 &gt;0 时采用）；两者都未给出有效值时回退到基础原版 ZombieType 的动态点数（含原版 mZombieValue 覆盖回调），仍无效（≤0）则返回 1。
 		/// </summary>
 		public static int GetZombiePoints(int theArchetypeId)
 		{
@@ -1167,9 +1181,10 @@ namespace Lawn.Modding
 		private static long sVanillaPointSequence;
 
 		/// <summary>
-		/// 注册原版僵尸 mZombieValue 的动态覆盖回调（按 Owner 隔离，支持同类型多条规则按 Priority 降序、后注册优先求值）。
-		/// 回调返回 ≥0 时立即采用为本次点数；返回负数或抛异常表示本条不覆盖，继续尝试下一条，全部不覆盖回退 mZombieValue。
-		/// 返回注册令牌，可用 UnregisterVanillaZombiePointsProvider 注销。
+		/// 注册原版僵尸 mZombieValue 的动态覆盖回调。回调按调用程序集归属的 Owner 记录（用于按 Owner 清理），但求值时所有 Owner 的规则共同参与：
+		/// 同类型多条规则先按 Priority 降序、同优先级再按后注册优先求值，与当前 ModContext 的 Owner 无关。
+		/// 回调返回 ≥0 时立即采用为本次点数；返回负数或抛异常表示本条不覆盖，继续尝试下一条，全部不覆盖时回退到传入的兜底值（默认取原版 mZombieValue，无效则为 1）。
+		/// 返回递增的注册令牌，可用 UnregisterVanillaZombiePointsProvider 注销。
 		/// </summary>
 		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
 		public static int RegisterVanillaZombiePointsProvider(ZombieType theType, Func<ModZombiePointContext, int> theProvider, int thePriority = 0)
@@ -1279,7 +1294,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>返回僵尸原型解析后的动画绑定列表（含父级继承；只读快照用于工具/编辑器枚举可调附件部位）。</summary>
+		/// <summary>返回僵尸原型解析后的动画绑定列表的新列表副本（含父级继承，供工具/编辑器枚举可调附件部位）；元素仍是原定义中共享的绑定对象，请勿修改。原型不存在时返回空列表。</summary>
 		public static System.Collections.Generic.List<ModEntityAnimationBinding> GetZombieResolvedAnimationBindings(int theArchetypeId)
 		{
 			lock (sLock)
@@ -1382,13 +1397,13 @@ namespace Lawn.Modding
 			return sPlants.TryGetValue(theSeedType, out def) ? def.Name : null;
 		}
 
-		/// <summary>已注册自定义植物的 SeedType 数值列表。</summary>
+		/// <summary>当前处于启用状态（IsActive=true）的自定义植物 SeedType 数值列表，按数值升序；已软停用的植物不包含在内。</summary>
 		public static int[] GetCustomPlantSeedTypes()
 		{
 			lock (sLock) { return sPlants.Where(kv => kv.Value != null && kv.Value.IsActive).Select(kv => kv.Key).OrderBy(k => k).ToArray(); }
 		}
 
-		/// <summary>选卡界面应展示的种子列表：原版 0~48 + 全部自定义植物。</summary>
+		/// <summary>选卡候选种子列表（带缓存）：原版 0~48 + 全部处于启用状态的自定义植物（按数值升序），不含已软停用的植物；解锁/进度等可用性由选卡界面在此基础上另行筛选。</summary>
 		public static int[] GetSelectableSeedTypes()
 		{
 			lock (sLock)
@@ -1561,7 +1576,7 @@ namespace Lawn.Modding
 			return sZombies.TryGetValue(theArchetypeId, out def) ? def : null;
 		}
 
-		/// <summary>已注册的僵尸原型（精英怪）列表。</summary>
+		/// <summary>当前处于启用状态（IsActive=true）的自定义僵尸原型列表（含普通原型与精英怪），先按静态 ElitePoints 升序、再按 Id 排序；已软停用的原型不包含在内。</summary>
 		public static ModZombieArchetypeDefinition[] GetZombieArchetypes()
 		{
 			lock (sLock) { return sZombies.Values.Where(z => z != null && z.IsActive).OrderBy(z => z.ElitePoints).ThenBy(z => z.Id).ToArray(); }
@@ -1823,7 +1838,10 @@ namespace Lawn.Modding
 
 		// ================= 植物运行时 =================
 
-		/// <summary>植物初始化时调用：套用首个形态的生命/计数/配色。</summary>
+		/// <summary>
+		/// 植物初始化时调用：消费一次入场形态 mModEntryFormIndex（越界、未选择或未解锁时回退首个可用形态），套用该形态的生命上限/当前生命（按比例）、阳光/攻击计数初值与配色，
+		/// 并依次触发其 Behaviour.OnInitialize、InitializeCallback，以及植物定义级 Animations 绑定和 TrackRules（后两者仅在定义存在时施加）。
+		/// </summary>
 		internal static void InitPlant(Plant thePlant)
 		{
 			if (thePlant == null || sForms.Count == 0) return;
@@ -1901,7 +1919,7 @@ internal static bool TickPlant(Plant thePlant)
 		}
 
 
-		/// <summary>该植物是否有多个可切换形态（官方长按手势只对这类植物生效，兼容单形态自定义植物）。</summary>
+		/// <summary>该植物是否启用了形态系统且当前有至少两个可用形态（官方长按手势只对这类植物生效，兼容单形态自定义植物）；植物为空、死亡与否不影响判断，未启用或只有一个可用形态时返回 false。</summary>
 		public static bool HasMultiplePlantForms(object thePlant)
 		{
 			Plant p = thePlant as Plant;
@@ -1911,7 +1929,7 @@ internal static bool TickPlant(Plant thePlant)
 			return sForms.TryGetValue((int)p.mSeedType, out forms) && HasMultipleAvailableForms((int)p.mSeedType, forms);
 		}
 
-		/// <summary>指定 SeedType 是否注册了多个可选形态（选卡长按按 Seed 查询，无需植物实例）。</summary>
+		/// <summary>指定 SeedType 是否启用了形态系统且当前有至少两个可用形态（选卡长按按 Seed 查询，无需植物实例）；已解锁可用的形态不足两个时返回 false。</summary>
 		public static bool HasMultiplePlantFormsForSeed(int theSeedType)
 		{
 			if (sForms.Count == 0 || !IsPlantFormsEnabled(theSeedType)) return false;
@@ -1952,7 +1970,10 @@ internal static bool TickPlant(Plant thePlant)
 			return false;
 		}
 
-		/// <summary>关卡内卡槽实际将种下的形态：若配置了 SeedBankChildren 且当前是主形态，则取该主形态下首次形态；否则原值。</summary>
+		/// <summary>
+		/// 关卡内卡槽实际将种下的形态：形态系统未启用/无形态时原样返回配置值；否则把配置值规范化到合法索引后，若 FormPool 的 SeedBankChildren 含有该主形态，
+		/// 取其候选次形态列表中首个可用者；该列表无任何可用次形态时从当前主形态起环形回退到首个可用形态。未命中主形态映射时，若当前形态可用则保持当前值，否则同样环形回退到首个可用形态。
+		/// </summary>
 		public static int GetEffectiveSeedBankEntryForm(int theSeedType, int theConfiguredFormIndex)
 		{
 			ModPlantFormDefinition[] forms;
@@ -2020,7 +2041,7 @@ internal static bool TickPlant(Plant thePlant)
 			return IsPlantFormAvailable(theSeedType, cur) ? cur : FirstAvailableFormIndex(theSeedType, forms, cur);
 		}
 
-		/// <summary>从运行期/次形态索引反查选卡 Loadout 主形态（用于生存模式重新选卡与卡槽锚点推断）。</summary>
+		/// <summary>从运行期/次形态索引反查选卡 Loadout 主形态（用于生存模式重新选卡与卡槽锚点推断）：形态系统未启用/无形态时返回 max(0,当前索引)；无 SeedBankChildren 时返回规范化后的当前索引；当前索引本身是某个主形态键时返回它；若是某个主形态的次形态则返回对应主形态键；否则原样返回当前索引。</summary>
 		public static int GetLoadoutRootForm(int theSeedType, int theCurrentFormIndex)
 		{
 			ModPlantFormDefinition[] forms;
@@ -2038,7 +2059,10 @@ internal static bool TickPlant(Plant thePlant)
 			return cur;
 		}
 
-		/// <summary>植物点击的下一形态：配置 ClickGroups 时在当前所属循环组内循环；未配置仍旧整个形态数组顺序循环。</summary>
+		/// <summary>
+		/// 植物点击/长按的下一形态：配置了非空 ClickGroups 时，在当前索引所属的循环组内按可用形态环形前进（当前索引被锁定不在可用列表时取该组首个可用形态，组内全部不可用时回退全形态数组的首个可用形态，当前索引不在任何组中则返回原值）；
+		/// 未配置 ClickGroups（或无 FormPool）时沿整个形态数组顺序查找下一个可用形态。
+		/// </summary>
 		public static int GetClickNextFormIndex(int theSeedType, int theCurrentFormIndex)
 		{
 			ModPlantFormDefinition[] forms;
@@ -2073,7 +2097,7 @@ internal static bool TickPlant(Plant thePlant)
 			return GetClickNextFormIndex(theSeedType, theCurrentFormIndex);
 		}
 
-		/// <summary>选卡界面显示的形态序号：按当前 LoadoutForms 池中的顺序从 1 开始，不直接使用注册索引（避免 1 跳到 3）。</summary>
+		/// <summary>选卡界面显示的形态序号，从 1 开始：若存在非空 LoadoutForms 且当前形态在该池的可用形态子序列中，返回其在该子序列中的位置+1；否则回退为统计整个形态数组中从 0 到当前索引（含）的可用形态数量（至少为 1）。不直接使用注册索引（避免 1 跳到 3）。</summary>
 		public static int GetLoadoutDisplayNumber(int theSeedType, int theCurrentFormIndex)
 		{
 			ModPlantFormDefinition[] forms;
@@ -2095,7 +2119,7 @@ internal static bool TickPlant(Plant thePlant)
 			return Math.Max(1, ordinal);
 		}
 
-		/// <summary>关卡内卡槽显示的形态序号：按该主形态对应次形态列表中的顺序从 1 开始，不直接使用注册索引。</summary>
+		/// <summary>关卡内卡槽显示的形态序号，从 1 开始：先解析实际生效形态（GetEffectiveSeedBankEntryForm）；若配置了 SeedBankChildren，则依次在各次形态列表的可用子序列中查找该生效形态，命中则返回其位置+1；未命中时回退为统计整个形态数组中从 0 到生效索引（含）的可用形态数量（至少为 1）。</summary>
 		public static int GetSeedBankDisplayNumber(int theSeedType, int theConfiguredFormIndex)
 		{
 			ModPlantFormDefinition[] forms;
@@ -2140,7 +2164,10 @@ internal static bool TickPlant(Plant thePlant)
 			return owner + ":" + local;
 		}
 
-		/// <summary>官方长按已种下植物切换：循环到下一形态并遵守冷却/阳光/OnClick。返回 true 表示由形态系统消费了该长按。</summary>
+		/// <summary>
+		/// 官方长按已种下植物切换：按 ClickGroups/全形态顺序求下一可用形态，并以不绕过冷却、实际扣除目标形态 SwitchSunCost、播放点击音效且触发 OnClick 的完整语义请求切换。
+		/// 返回 true 表示由形态系统消费了该长按：包括切换成功，也包括冷却中、阳光不足、目标无效被拒绝或目标未解锁（后几类会播放蜂鸣），以及 newIndex==oldIndex 时不切换直接消费；植物为空、形态系统未启用或形态数不足两个时返回 false（交由其他逻辑处理）。
+		/// </summary>
 		internal static bool HandlePlantLongPress(Plant thePlant)
 		{
 			if (thePlant == null || sForms.Count == 0) return false;
@@ -2150,7 +2177,7 @@ internal static bool TickPlant(Plant thePlant)
 			int oldIndex = thePlant.mModFormIndex;
 			if (oldIndex < 0 || oldIndex >= forms.Length) oldIndex = 0;
 			int newIndex = GetLongPressNextFormIndex((int)thePlant.mSeedType, oldIndex);
-			if (newIndex == oldIndex) return true; // FormPool 配置当前形态不在任何循环组：消费长按但不切换
+			if (newIndex == oldIndex) return true; // 无法切到其他形态（如当前形态不在任何 ClickGroups 循环组，或组内仅它可用）：仍消费长按但不切换
 			ModPlantFormSwitchOutcome outcome = SwitchFormCore(thePlant, newIndex, ModPlantFormSwitch.TriggerPlantLongPress, false, true, true, true);
 			if (outcome == ModPlantFormSwitchOutcome.Cooldown || outcome == ModPlantFormSwitchOutcome.InsufficientSun || outcome == ModPlantFormSwitchOutcome.Rejected || outcome == ModPlantFormSwitchOutcome.Locked)
 			{
@@ -2247,7 +2274,7 @@ internal static bool TickPlant(Plant thePlant)
 			}
 		}
 
-		/// <summary>每帧由 Plant.UpdateReanimColor 调用：原版受击/升级闪光逻辑会重置组件颜色，这里重新套用当前形态的持久着色并同步到头部等附件。</summary>
+		/// <summary>每帧由 Plant.UpdateReanimColor 调用：原版受击/升级闪光逻辑会重置组件颜色，这里为植物主体重新套用当前形态的持久着色（仅当 sFormTintEnabled 且颜色发生变化时返回 true，由调用方据此把颜色传播到头部等附件）。</summary>
 		internal static bool ApplyPlantFormTint(Plant thePlant, Reanimation theBody)
 		{
 			if (!sFormTintEnabled) return false;
@@ -2277,13 +2304,13 @@ internal static bool TickPlant(Plant thePlant)
 
 		// ================= 僵尸原型 / 精英怪运行时 =================
 
-		/// <summary>按原型 Id 在指定行生成一只僵尸（真实加入棋盘）。</summary>
+		/// <summary>按原型 Id 在指定行生成一只僵尸（真实加入棋盘），默认精英策略为 MayBeElite。行号夹到当前棋盘有效行范围；棋盘/原型无效或原型未激活返回 null。若 ZombieAdded 等事件已把新实例转化为自定义原型，则不再覆盖其原型绑定。</summary>
 		public static object SpawnZombie(object theBoard, int theRow, int theArchetypeId)
 		{
 			return SpawnZombie(theBoard, theRow, theArchetypeId, ModZombieElitePolicy.MayBeElite);
 		}
 
-		/// <summary>按原型 Id 在指定行生成僵尸，并指定精英化策略。</summary>
+		/// <summary>按原型 Id 在指定行生成僵尸，并指定精英化策略（传给 AddZombieInRow；事件处理仍可能把实例转化为精英）。返回值与无效条件同三参数重载。</summary>
 		public static object SpawnZombie(object theBoard, int theRow, int theArchetypeId, ModZombieElitePolicy theElitePolicy)
 		{
 			Board board = theBoard as Board;
@@ -2300,7 +2327,11 @@ internal static bool TickPlant(Plant thePlant)
 			return zombie;
 		}
 
-		/// <summary>把原型/精英修正套用到指定僵尸实例上。</summary>
+		/// <summary>
+		/// 把原型/精英修正套用到指定僵尸实例上：绑定原型 Id 并写入远程攻击字段，按 HealthScale/BonusHealth 缩放当前生命并令其成为生命上限，按 SpeedScale 缩放当前水平速度，写入持久着色，
+		/// 重新应用继承的动画绑定、声明式自定义防具（仅补空槽）、TrackRules 与原生防具，重置行为上下文后调用新原型的 Behaviour.OnSpawn 与 SpawnCallback。僵尸为空或原型不存在返回 false。
+		/// 注意每次调用都会再次缩放当前生命与速度；对已绑定过的实例重复调用并非幂等。若要对存活僵尸安全转换，请使用 TransformZombie。
+		/// </summary>
 		public static bool ApplyZombieArchetype(object theZombie, int theArchetypeId)
 		{
 			Zombie zombie = theZombie as Zombie;
@@ -2365,7 +2396,7 @@ internal static bool TickPlant(Plant thePlant)
 			return theType == HelmType.HELMTYPE_PAIL || theType == HelmType.HELMTYPE_TRAFFIC_CONE;
 		}
 
-		/// <summary>原型刷出/变形时装配声明使用的原版头盔/护盾（铁桶 HELMTYPE_PAIL / 路障帽 HELMTYPE_TRAFFIC_CONE / 铁门 SHIELDTYPE_DOOR），完全沿用原版三段损伤、格挡吸收与掉落。</summary>
+		/// <summary>原型刷出/变形时装配声明使用的原版头盔/护盾（铁桶 HELMTYPE_PAIL / 路障帽 HELMTYPE_TRAFFIC_CONE / 铁门 SHIELDTYPE_DOOR），要求对应生命声明值&gt;0 且仅支持这些类型，沿用原版三段损伤、格挡吸收与掉落。只要声明了任一有效原生防具，就先移除两个旧的自定义防具槽以避免与原生防具叠加。</summary>
 		internal static void ApplyNativeArmorOnArchetype(Zombie theZombie, ModZombieArchetypeDefinition theDef)
 		{
 			if (theZombie == null || theDef == null || theZombie.mApp == null) return;
@@ -2394,7 +2425,7 @@ internal static bool TickPlant(Plant thePlant)
 			catch (Exception ex) { LogBehaviourError("NativeArmor.Apply", ex); }
 		}
 
-		/// <summary>读档后恢复原生头盔/护盾类型、保存的生命值（已击破的不复活）并重施三段外观；旧版自定义防具槽会被清理。</summary>
+		/// <summary>读档后恢复原生头盔/护盾类型与保存的生命值（已击破的不复活）并重施三段外观。仅在原型声明了受支持且生命声明值&gt;0 的原生防具时执行；执行时会清理旧版自定义防具槽并避免与原生防具叠加。</summary>
 		internal static void RestoreNativeArmorAfterLoad(Zombie theZombie, ModZombieArchetypeDefinition theDef)
 		{
 			if (theZombie == null || theDef == null || theZombie.mApp == null) return;
@@ -2483,8 +2514,8 @@ internal static bool TickPlant(Plant thePlant)
 		}
 
 		/// <summary>
-		/// 每帧轻量维护 MOD 僵尸的原生铁门/铁桶外观：确保铁门处于 RENDER_GROUP_SHIELD、持门手臂可见（进食时除外）
-		/// 以及铁桶/铁门当前阶段贴图正确。不干预游泳/行走动画选择：是否可进水路及动画轨显示由开发者配置和美术定义决定。
+		/// 每帧轻量维护 MOD 僵尸的原生铁门/铁桶/路障帽外观：确保铁门轨道处于 RENDER_GROUP_SHIELD、持门手臂可见（进食时除外，手臂外轨置 OVER_SHIELD）
+		/// 以及铁桶/路障帽/铁门当前损伤阶段的贴图覆盖正确；高亮部件激活时跳过，不干预游泳/行走动画选择：是否可进水路及动画轨显示由开发者配置和美术定义决定。
 		/// </summary>
 		internal static void MaintainNativeArmorVisuals(Zombie theZombie)
 		{
@@ -2569,8 +2600,9 @@ internal static bool TickPlant(Plant thePlant)
 		}
 
 		/// <summary>
-		/// P2-19 僵尸变形：把存活僵尸转换为另一个已注册原型（多阶段 Boss 正式支持）。
-		/// 保留位置/行/状态；默认按旧生命百分比映射到新原型生命上限；清除旧着色，重新触发新原型的 OnSpawn；旧原型行为不再驱动。
+		/// P2-19 僵尸变形：把存活僵尸转换为另一个已注册且处于激活状态的原型（多阶段 Boss 支持）。僵尸为空、已死亡/濒死、目标未注册/未激活或与当前原型相同时返回 false。
+		/// 保留位置/行以及代码未改动的状态字段；clearStatuses=true 时先清空该僵尸的全部 MOD 状态。preserveHealthPercent=true（默认）按旧生命百分比映射到新原型生命上限（由原最大生命乘以新 HealthScale 加 BonusHealth 得出），false 则回满新上限。
+		/// 会清除旧着色并为新原型重施属性、外观/动画/防具/轨道规则，重置行为上下文后触发新原型的 OnSpawn/回调；此后每帧只驱动新原型的 Behaviour，旧原型行为不再执行。成功返回 true。
 		/// </summary>
 		public static bool TransformZombie(object theZombie, int theArchetypeId, bool preserveHealthPercent = true, bool clearStatuses = false)
 		{
@@ -2625,13 +2657,13 @@ internal static bool TickPlant(Plant thePlant)
 			return state.HitZombies.Count <= def.PierceCount;
 		}
 
-		/// <summary>在指定行 / 像素 X 生成僵尸原型（用于“原地/指定位置召唤”类机制）。</summary>
+		/// <summary>在指定行 / 像素 X 生成僵尸原型（用于“原地/指定位置召唤”类机制），默认精英策略 MayBeElite。行号夹到有效行范围，像素 X 夹到 -100..1000 并同步写入 mX；棋盘/原型无效或未激活返回 null。若事件已转化该实例则不再覆盖其原型绑定。</summary>
 		public static object SpawnZombieAt(object theBoard, int theRow, int thePixelX, int theArchetypeId)
 		{
 			return SpawnZombieAt(theBoard, theRow, thePixelX, theArchetypeId, ModZombieElitePolicy.MayBeElite);
 		}
 
-		/// <summary>在指定行 / 像素 X 生成僵尸原型，并指定精英化策略。</summary>
+		/// <summary>在指定行 / 像素 X 生成僵尸原型，并指定精英化策略（事件仍可能把实例转化为精英）。行号与像素 X 的夹取、返回值及无效条件同四参数重载。</summary>
 		public static object SpawnZombieAt(object theBoard, int theRow, int thePixelX, int theArchetypeId, ModZombieElitePolicy theElitePolicy)
 		{
 			Board board = theBoard as Board;
@@ -2647,7 +2679,7 @@ internal static bool TickPlant(Plant thePlant)
 			return z;
 		}
 
-		/// <summary>在指定行 / 像素 X 生成原版僵尸（不套用自定义原型），并指定精英化策略。</summary>
+		/// <summary>在指定行 / 像素 X 生成原版僵尸（不套用自定义原型；指定精英策略后仍可能由精英系统转化为精英），默认策略 MayBeElite。僵尸类型须在 ZOMBIE_NORMAL..NUM_ZOMBIE_TYPES-1 范围内、棋盘非空且生成成功，否则返回 null；行号夹到有效行范围，像素 X 夹到 -100..1000 并同步写入 mX。</summary>
 		public static object SpawnVanillaZombieAt(object theBoard, int theRow, int thePixelX, int theZombieType, ModZombieElitePolicy theElitePolicy = ModZombieElitePolicy.MayBeElite)
 		{
 			if (theZombieType < (int)ZombieType.ZOMBIE_NORMAL || theZombieType >= (int)ZombieType.NUM_ZOMBIE_TYPES) return null;
@@ -2662,15 +2694,16 @@ internal static bool TickPlant(Plant thePlant)
 			return z;
 		}
 
-		/// <summary>在指定行生成原版僵尸，并指定精英化策略。</summary>
+		/// <summary>在指定行生成原版僵尸（像素 X 固定为 0），并指定精英化策略；其余语义同 SpawnVanillaZombieAt。</summary>
 		public static object SpawnVanillaZombie(object theBoard, int theRow, int theZombieType, ModZombieElitePolicy theElitePolicy = ModZombieElitePolicy.MayBeElite)
 		{
 			return SpawnVanillaZombieAt(theBoard, theRow, 0, theZombieType, theElitePolicy);
 		}
 
 		/// <summary>
-		/// 在指定行 / 像素 X 生成原版僵尸，可使用扩展召唤选项：自定义精英怪库（原型 Id/内容 Id）、各候选权重、成为精英的概率。
-		/// 精英库为空时回退 ElitePolicy（旧三态策略）；精英库非空时按 EliteChance 判定并加权选择原型，未命中/无有效候选保持非精英。
+		/// 在指定行 / 像素 X 生成原版僵尸，可使用扩展召唤选项：自定义精英怪库（原型 Id/内容 Id）、各候选权重、成为精英的概率。僵尸类型/棋盘/生成失败时返回 null；行号与像素 X 夹取同 SpawnVanillaZombieAt。
+		/// theOptions 为 null 时等同旧重载（ElitePolicy=MayBeElite）。精英库非空时：无论是否命中都把传给 AddZombieInRow 的策略固定为 MustNotBeElite，避免默认精英规则改写；随后按 EliteChance 掷骰（NaN/&lt;=0 不命中，&lt;1 用 NextUnit 判定，&gt;=1 必命中），命中后仅在已注册且激活、权重为正有限、最终宿主基础类型与本次 theZombieType 相同的候选中按权重选择，并作为 forcedArchetype 传入 AddZombieInRow（宿主在广播事件前套用）。未命中或没有有效候选时保持非精英。
+		/// 精英库为空时：若 options.EliteChance 为 NaN 或 &lt;=0 则强制 MustNotBeElite；否则沿用 options.ElitePolicy（旧三态策略，默认 MayBeElite）。
 		/// </summary>
 		public static object SpawnVanillaZombieAt(object theBoard, int theRow, int thePixelX, int theZombieType, ModVanillaZombieSpawnOptions theOptions)
 		{
@@ -2702,13 +2735,16 @@ internal static bool TickPlant(Plant thePlant)
 			return z;
 		}
 
-		/// <summary>在指定行生成原版僵尸（像素 X 默认 0），可使用精英怪库/权重/精英概率扩展选项。</summary>
+		/// <summary>在指定行生成原版僵尸（像素 X 固定为 0），可使用精英怪库/权重/精英概率扩展选项；其余语义同带扩展选项的 SpawnVanillaZombieAt。</summary>
 		public static object SpawnVanillaZombie(object theBoard, int theRow, int theZombieType, ModVanillaZombieSpawnOptions theOptions)
 		{
 			return SpawnVanillaZombieAt(theBoard, theRow, 0, theZombieType, theOptions);
 		}
 
-		/// <summary>僵尸每 tick 驱动（仅已套用原型的僵尸执行）。</summary>
+		/// <summary>
+		/// 僵尸每逻辑帧驱动行为（仅在棋盘上、未死亡且未被移除的僵尸会执行）。已套用自定义原型且该原型仍启用时：先调用沿父链解析出的有效 Behaviour.OnUpdate，再调用原型自身的 UpdateCallback。
+		/// 未绑定自定义原型的纯原版僵尸：若通过 ModVanillaObjectApi 绑定了原版僵尸行为，则首次按当前版本补调其 OnSpawn（重置上下文）并每帧调用 OnUpdate；没有绑定时直接返回。
+		/// </summary>
 		internal static void TickZombie(Zombie theZombie)
 		{
 			if (theZombie == null || theZombie.mDead || theZombie.mBoard == null || !theZombie.IsOnBoard()) return;
@@ -2743,7 +2779,7 @@ internal static bool TickPlant(Plant thePlant)
 			}
 		}
 
-				/// <summary>供 MOD 测试或脚本使用：直接在棋盘指定行列种下一株植物（含自定义植物），返回植物对象。</summary>
+		/// <summary>供 MOD 测试或脚本使用：直接在棋盘指定行列种下一株植物（含自定义植物），返回 AddPlant 的结果（失败时为 null）。棋盘为空返回 null；行、列分别夹到当前棋盘有效行列范围后再调用 AddPlant(col,row,seed,SEED_NONE)。</summary>
 		public static object PlacePlant(object theBoard, int theSeedType, int theRow, int theCol)
 		{
 			Board board = theBoard as Board;

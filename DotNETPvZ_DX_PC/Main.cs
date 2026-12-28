@@ -330,6 +330,24 @@ namespace Sexy
 			}
 			//TouchCollection state2 = TouchPanel.GetState();
 			MouseState ms = Mouse.GetState();
+			// PC 专属：鼠标中键切换高级暂停（冻结棋盘实体但保留玩家交互）；先给 MOD UI 消费机会。
+			if (ms.MiddleButton == ButtonState.Pressed && this.previousMouseState.MiddleButton == ButtonState.Released)
+			{
+				int middleX = (int)GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X);
+				int middleY = (int)GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y);
+				if (!Lawn.Modding.ModUIApi.HandlePointerDown(middleX, middleY, Lawn.Modding.ModUIPointerButton.Middle, false))
+				{
+					LawnApp lawnApp = GlobalStaticVars.gSexyAppBase as LawnApp;
+					if (lawnApp != null) lawnApp.ToggleAdvancedPause();
+				}
+			}
+			else if (ms.MiddleButton == ButtonState.Released && this.previousMouseState.MiddleButton == ButtonState.Pressed)
+			{
+				Lawn.Modding.ModUIApi.HandlePointerUp(
+					(int)GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchX(ms.X),
+					(int)GlobalStaticVars.gSexyAppBase.mScreenScales.inverseMapTouchY(ms.Y),
+					Lawn.Modding.ModUIPointerButton.Middle);
+			}
 			if (ms.LeftButton == ButtonState.Pressed && this.previousMouseState.LeftButton == ButtonState.Released)
 			{
 				_Touch touch = default(_Touch);

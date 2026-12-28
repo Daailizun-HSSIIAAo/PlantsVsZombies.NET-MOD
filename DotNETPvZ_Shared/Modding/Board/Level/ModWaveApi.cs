@@ -17,7 +17,7 @@ namespace Lawn.Modding
 	{
 		/// <summary>完整命名空间原型 Id（owner:local），或由注册调用方 Owner 解析的本地 Id。</summary>
 		public string ArchetypeId = string.Empty;
-		/// <summary>权重覆盖；&lt;=0（默认0）时使用原型注册的默认权重 ZombieWeight。与同规则原版候选权重一起加权随机。</summary>
+		/// <summary>权重覆盖；&lt;=0（默认0）时使用原型注册的默认权重 ZombieWeight（若默认权重也 &lt;=0，则该原型不参与随机抽取）。与同规则原版候选权重一起加权随机。</summary>
 		public int Weight = 0;
 		/// <summary>最早可出现波次（0 起始，含）。</summary>
 		public int MinWave = 0;
@@ -32,7 +32,7 @@ namespace Lawn.Modding
 		/// <summary>ModLevelRegistry.CurrentLevelId；例如 plant_zombie_plus.mini3。</summary>
 		public string LevelKey = string.Empty;
 		public int Priority = 0;
-		/// <summary>是否把当前关卡原版 mZombieAllowed 出怪池一并放入统一预算选怪（原版花费 mZombieValue、原版权重）。</summary>
+		/// <summary>是否把当前关卡原版 mZombieAllowed 出怪池一并放入统一预算选怪（花费取 ModContentRegistry.GetVanillaZombiePoints，默认是僵尸定义的 mZombieValue，可被点数提供者覆盖；权重取僵尸定义的 mPickWeight）。</summary>
 		public bool IncludeVanillaPool = true;
 		public List<ModWaveZombieOption> Options = new List<ModWaveZombieOption>();
 	}

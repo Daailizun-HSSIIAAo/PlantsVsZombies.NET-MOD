@@ -264,7 +264,7 @@ namespace Lawn.Modding
 
 		/// <summary>
 		/// 运行时替换僵尸/植物的主体重动画。animationId 可为 MOD 重动画 Id（本地 Id 按当前 Owner 解析）或原版 ReanimationType 名。
-		/// playTrack 为空时自动选择 anim_idle/anim_walk/首轨；animRate=0 使用定义原生 FPS。
+		/// playTrack 为空时一般优先 anim_idle、anim_walk、首轨（原版动画缺失 anim_idle/anim_walk 时以 anim_idle 交给轨道 0 回退）；已上场的僵尸主体则优先改播 anim_walk2/anim_walk 行走层。animRate=0 使用定义原生 FPS（无效时回退 12）。
 		/// </summary>
 		public static bool SetBodyAnimation(object entity, string animationId, string playTrack = null, ReanimLoopType loopType = ReanimLoopType.REANIM_LOOP, float animRate = 0f)
 		{
@@ -430,10 +430,6 @@ namespace Lawn.Modding
 			catch (Exception ex) { Log("PlayAttachmentAnimation", ex.Message); return false; }
 		}
 
-		/// <summary>
-		/// 计算挂点附件上某局部坐标（附件自身重动画坐标系，像素单位）对应的世界/棋盘像素位置，用于让发射的子弹精确对齐口腔、投掷篮等动画位置。
-		/// localX/localY 例如原版植物发射口偏移：寒冰/双发约(24,-33)、卷心菜(5,-12)、玉米(19,-37)、西瓜/冰西瓜(25,-46)。
-		/// </summary>
 		/// <summary>设置挂点附件重动画中指定前缀轨道的渲染组（0显示，-1隐藏），例如玉米投手挂件的 Cornpult_kernal / Cornpult_butter。</summary>
 		public static bool SetAttachmentTrackPrefixRenderGroup(object entity, string parentTrack, string trackPrefix, int renderGroup)
 		{
@@ -537,6 +533,11 @@ namespace Lawn.Modding
 			}
 		}
 
+		/// <summary>
+		/// 计算挂点附件上某局部坐标（附件自身重动画坐标系，像素单位）对应的世界/棋盘像素位置，用于让发射的子弹精确对齐口腔、投掷篮等动画位置。
+		/// localX/localY 例如原版植物发射口偏移：寒冰/双发约(24,-33)、卷心菜(5,-12)、玉米(19,-37)、西瓜/冰西瓜(25,-46)。
+		/// 仅支持 Zombie/Plant 宿主；通过附件子重动画当前的 mOverlayMatrix 变换并乘以 Constants.IS，再叠加宿主基准位置（僵尸取 mPosX/mPosY，植物取 mX/mY）；失败返回 false 且输出 0。
+		/// </summary>
 		public static bool TryGetAttachmentWorldPoint(object entity, string parentTrack, float localX, float localY, out float worldX, out float worldY)
 		{
 			worldX = 0f; worldY = 0f;

@@ -31,6 +31,7 @@
 
 - **外置目录加载**：PC 为游戏执行目录 `Mods/<modId>/`；Android 为 `/sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/<modId>/`。
 - **Android APK 内置 MOD**：由 `tools/android_bundled_mods.txt` 指定的 MOD 与魔法版随 APK 打包，首启/APK 升级时自动解压到上述目录并加载，无需逐个推送；玩家仍可外置追加或替换 MOD，冲突时外置优先。
+- **PC 快捷操作**：数字键 `1-9` / `0` 选择当前卡槽页第 1-10 个可见槽位（多页卡槽按当前页映射，同时支持小键盘）；鼠标中键切换「高级暂停」，冻结植物、僵尸、子弹、小推车、关卡计时与特效，但保留收集阳光/金币、选卡种植、铲除、卡牌冷却等界面操作。以上仅电脑版提供，Android 暂不支持。
 - **两种 MOD 类型**
   - 事件型：仅订阅公开 `ModEvents`，PC/Android 通用，可运行时热重载；
   - 补丁型：PC 使用 Harmony；Android 无 `Reflection.Emit`，由构建期 Cecil 预补丁注入。

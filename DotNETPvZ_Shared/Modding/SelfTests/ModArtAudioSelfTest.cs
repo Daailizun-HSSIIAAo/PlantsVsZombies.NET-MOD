@@ -38,7 +38,7 @@ namespace Lawn.Modding
 			byte[] header = new byte[24];
 			byte[] signature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
 			Buffer.BlockCopy(signature, 0, header, 0, 8);
-			header[11] = 13; // IHDR payload length = 13
+			header[11] = 13; // IHDR 数据块长度 = 13
 			header[12] = (byte)'I'; header[13] = (byte)'H'; header[14] = (byte)'D'; header[15] = (byte)'R';
 			header[16] = (byte)(width >> 24); header[17] = (byte)(width >> 16); header[18] = (byte)(width >> 8); header[19] = (byte)width;
 			header[20] = (byte)(height >> 24); header[21] = (byte)(height >> 16); header[22] = (byte)(height >> 8); header[23] = (byte)height;
@@ -47,7 +47,7 @@ namespace Lawn.Modding
 
 		private static void PrepareFixtures()
 		{
-			// These are header-only PNG fixtures for registration tests; no GraphicsDevice is required.
+			// 这些是仅供注册测试使用的纯文件头 PNG 夹具；不需要 GraphicsDevice。
 			string images = Path.Combine(ModResourceGuard.ModsRoot, Owner, "art", "images", "fx");
 			WriteDummyPng(Path.Combine(images, "bg.png"), 32, 32);
 			WriteDummyPng(Path.Combine(images, "new.png"), 8, 8);
@@ -72,7 +72,7 @@ namespace Lawn.Modding
 				Cleanup();
 				using (ModContext.Activate(new ModOwner(Owner, "ArtFxSelfTest", typeof(ModArtAudioSelfTest).Assembly)))
 				{
-					// ---- owned art: normalization, scoping, replacement, unregister, cleanup ----
+					// ---- 自管美术：规范化、归属作用域、替换、注销、清理 ----
 					ModArtDefinition art = ModArtRegistry.RegisterArt(new ModArtDefinition
 					{
 						Id = "bg", Name = "背景", Path = "fx\\bg.png", FrameWidth = 16, FrameHeight = 16, FrameCount = 4
@@ -107,7 +107,7 @@ namespace Lawn.Modding
 					Expect(ModArtRegistry.GetArtById(Owner + ":owned") == null && ModArtRegistry.GetArtIdsByOwner(Owner).Length == 0,
 						ref passed, ref failed);
 
-					// ---- native particle recipes: validation, scoping, replacement, cleanup, safe unavailable gate ----
+					// ---- 原生粒子配方：校验、作用域、替换、清理、不可用时安全门控 ----
 					Func<ModParticleDefinition> makeRecipe = delegate
 					{
 						return new ModParticleDefinition
@@ -172,7 +172,7 @@ namespace Lawn.Modding
 						&& ModParticleRegistry.GetParticleById("disposable") == null,
 						ref passed, ref failed);
 
-					// ---- overlay widgets: press callback, keyboard editing, visibility, bulk cleanup ----
+					// ---- 叠加层控件：按下回调、键盘编辑、可见性、批量清理 ----
 					int clicks = 0;
 					int button = ModUIApi.AddButton(new ModButtonSpec
 					{
@@ -221,7 +221,7 @@ namespace Lawn.Modding
 						&& !ModUIApi.RemoveWidget(button) && !ModUIApi.SetWidgetVisible(input, false),
 						ref passed, ref failed);
 
-					// ---- native widget touch drag: one coordinate conversion and a sticky captured target ----
+					// ---- 原生控件触摸拖拽：只做一次坐标转换，且捕获目标在拖拽期间保持不变 ----
 					Sexy.WidgetManager nativeManager = new Sexy.WidgetManager(null);
 					nativeManager.Resize(800, 600);
 					NativeDragProbeWidget probe = new NativeDragProbeWidget { mX = 100, mY = 200, mWidth = 80, mHeight = 60 };
@@ -240,7 +240,7 @@ namespace Lawn.Modding
 					nativeManager.mWidgets.Clear();
 					probe.Dispose();
 
-					// ---- sounds: eager validation and lazy/missing decode staying silent ----
+					// ---- 音效：注册时立即校验；延迟解码或缺失文件时保持静默 ----
 					ModSoundDefinition sound = ModSoundRegistry.RegisterSound(new ModSoundDefinition
 					{
 						Id = "zap", Path = "fx\\zap.wav", DefaultVolume = 2.5f
@@ -281,7 +281,7 @@ namespace Lawn.Modding
 					Expect(ModSoundRegistry.GetSoundById(Owner + ":quiet") == null && ModSoundRegistry.GetSoundIdsByOwner(Owner).Length == 0,
 						ref passed, ref failed);
 
-					// ---- music: invalid/missing input fails softly; no voices or device assumed ----
+					// ---- 音乐：无效/缺失输入温和失败；不假设存在可用声道或音频设备 ----
 					bool musicRejectedBad = !ModMusicApi.LoadMusic("bad", "../escape.wav")
 						&& !ModMusicApi.LoadMusic("bad.ext", "not-audio.txt")
 						&& !ModMusicApi.LoadMusic("missing", "not-there.wav")
@@ -301,7 +301,7 @@ namespace Lawn.Modding
 					catch { musicNoThrow = false; }
 					Expect(musicRejectedBad && musicNoThrow && !ModMusicApi.IsMusicPlaying("missing"), ref passed, ref failed);
 
-					// ---- particles: burst lifecycle, continuous emitter, bounds, replacement and cleanup ----
+					// ---- 粒子特效：爆发生命周期、持续发射器、边界、替换与清理 ----
 					ModParticleEffectDefinition burst = ModEffects.RegisterParticleEffect(new ModParticleEffectDefinition
 					{
 						Id = "burst", MinParticles = 3, MaxParticles = 3, MinDurationMs = 100, MaxDurationMs = 100,

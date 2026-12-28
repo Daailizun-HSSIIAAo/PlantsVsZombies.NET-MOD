@@ -1,6 +1,6 @@
-// Per-level spawn type overrides: ordinary ZombieType plans and elite archetype allowlists.
-// Rules are independent per contribution field, owner-scoped for cleanup, and may target
-// both vanilla levels and other MODs' custom levels (no level-owner restriction).
+// 按关卡覆盖出怪类型：普通 ZombieType 出怪计划与精英原型允许名单。
+// 各贡献字段的规则相互独立，按 Owner 归属以便清理，既可作用于原版关卡，
+// 也可作用于其它 MOD 的自定义关卡（不限制关卡归属）。
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -8,19 +8,19 @@ using System.Text;
 
 namespace Lawn.Modding
 {
-	/// <summary>Snapshot of one per-level spawn contribution (either ZombieTypes or EliteTypes is non-null).</summary>
+	/// <summary>单条按关卡出怪贡献的快照；具体哪组字段非 null 取决于贡献种类（普通/精英类型、允许表、精确波次列表、逐波点数、总波数或点数公式）。</summary>
 	public sealed class ModLevelSpawnRule
 	{
 		public string OwnerId = string.Empty;
 		public string LevelKey = string.Empty;
 		public int Priority;
-		/// <summary>Non-null: this rule replaces the level's ordinary wave zombie types (empty = no regular zombies).</summary>
+		/// <summary>非 null：本规则替换该关普通波次的僵尸类型（空数组=不生成任何普通僵尸）。</summary>
 		public int[] ZombieTypes;
-		/// <summary>Non-null: this rule replaces the level's original weighted picker allowed-type table (empty = no randomly picked/forced preplanned zombies).</summary>
+		/// <summary>非 null：本规则替换该关原版加权选怪器的允许类型表（空数组=不随机抽取、也不强制插入任何预计划僵尸）。</summary>
 		public int[] AllowedZombieTypes;
-		/// <summary>Non-null: this rule replaces the level's allowed elite archetype ids (empty = no elites).</summary>
+		/// <summary>非 null：本规则替换该关允许的精英原型 Id（空数组=禁止精英）。</summary>
 		public string[] EliteTypes;
-		/// <summary>非负：本规则作用于某一波（0 起始），用于精确出怪列表或逐波点数覆盖。</summary>
+		/// <summary>非负：本规则作用于某一波（0 起始），用于精确出怪列表、逐波点数覆盖或逐波点数公式；-1 表示关卡级（总波数或关卡级公式）。</summary>
 		public int WaveIndex = -1;
 		/// <summary>非 null：该波精确出怪列表（可含重复类型，保留数量与顺序；空数组=清空该波）。</summary>
 		public int[] WaveZombiePlan;
@@ -36,13 +36,14 @@ namespace Lawn.Modding
 		public string ElitePointsFormula;
 	}
 
-	/// <summary>
-	/// Public per-level spawn override registry.
-	/// Target keys: any registered/unregistered custom level id, or helper keys from
-	/// <see cref="AdventureLevelKey"/>/<see cref="GameModeKey"/>.
-	/// Ordinary zombie types and elite type lists resolve independently; among rules for the same
-	/// field, higher Priority wins, equal Priority means most recent registration wins.
-	/// </summary>
+		/// <summary>
+		/// 按关卡覆盖出怪的公开注册表。
+		/// 目标键：任意已注册或尚未注册的自定义关卡 Id，或由
+		/// <see cref="AdventureLevelKey"/>/<see cref="GameModeKey"/> 生成的辅助键。
+		/// 普通僵尸类型、允许出怪表、精英类型列表、精确波次列表、逐波点数、总波数与点数公式各自独立解析；
+		/// 同一关卡键、同一字段的多条规则中，Priority 高者胜，Priority 相同则最近注册者胜。
+		/// 点数公式是例外：先比较精确度（逐波公式优先于关卡级公式），同精确度才比较 Priority 与注册顺序。
+		/// </summary>
 	public static class ModLevelSpawnApi
 	{
 		public const string AdventureKeyPrefix = "pvz:adventure:";
@@ -72,14 +73,14 @@ namespace Lawn.Modding
 
 		private static void Log(string msg) { try { ModDiagnostics.Log("Spawn", msg); } catch { } }
 
-		/// <summary>原版冒险/QuickPlay 1..50 关键："pvz:adventure:&lt;level&gt;"。</summary>
+		/// <summary>原版冒险/QuickPlay 1..50 的关卡键："pvz:adventure:&lt;level&gt;"。</summary>
 		public static string AdventureLevelKey(int theLevel)
 		{
 			if (theLevel < 1 || theLevel > 50) throw new ArgumentOutOfRangeException(nameof(theLevel), "冒险/QuickPlay 关号必须在 1..50");
 			return AdventureKeyPrefix + theLevel.ToString(System.Globalization.CultureInfo.InvariantCulture);
 		}
 
-		/// <summary>原版 GameMode 关键："pvz:mode:&lt;GameMode枚举名&gt;"（覆盖该模式关卡；冒险/QuickPlay 更推荐按关号键）。</summary>
+		/// <summary>原版 GameMode 的关卡键："pvz:mode:&lt;GameMode枚举名&gt;"（覆盖该模式关卡；冒险/QuickPlay 更推荐按关号键）。</summary>
 		public static string GameModeKey(GameMode theMode)
 		{
 			if (!Enum.IsDefined(typeof(GameMode), theMode)) throw new ArgumentException("无效的 GameMode: " + theMode, nameof(theMode));
@@ -457,9 +458,10 @@ namespace Lawn.Modding
 
 		/// <summary>
 		/// 设置某关卡全部波次的僵尸点数 / 精英点数公式（对当前预算 x 做相对变换，例如 "*=4" 或 "x*1.5+3"）。
-		/// 支持简写 "+=" "-=" "*=" "/=" "%="，以及表达式变量 x（当前点数，别名 p/zombiePoints/elitepoints）、
-		/// w（波次 0 起始）、n（总波数），运算符 + - * / % ( ) 与函数 min/max/clamp/abs/floor/ceil/round。
-		/// null 或空白表示该分量不设置；结果四舍五入到非负整数并防溢出。逐波公式优先于关卡级公式。
+		/// 支持前导简写 "+=" "-=" "*=" "/=" "%="（如 "*=4" 会改写为对 x 的乘法），以及表达式变量 x（当前点数，别名 p/zombiepoints/zombiepoint/elitepoints/elitepoint）、
+		/// w/wave（波次 0 起始）、wave1（波次 1 起始）、n/waves（总波数）、t/progress（进度，n&gt;1 时为 w/(n-1)，否则 0）；
+		/// 运算符 + - * / % ( ) 与函数 min/max（2 个参数）、clamp（3 个参数：clamp(v,min,max)）、abs/floor/ceil/round（1 个参数）。
+		/// null 或空白表示该分量不设置，但两个分量不能同时为空；非法公式在注册时即抛 ArgumentException。结果按 AwayFromZero 四舍五入到非负整数并防溢出（NaN/无穷大/非正值按 0，除数为 0 时结果为 0）。逐波公式优先于关卡级公式。
 		/// </summary>
 		public static ModLevelSpawnRule SetPointsFormula(string theLevelKey, string theZombiePointsFormula, string theElitePointsFormula, int priority = 0)
 		{
@@ -724,7 +726,7 @@ namespace Lawn.Modding
 			lock (sLock) return sEntries.Remove(key);
 		}
 
-		/// <summary>移除本 MOD 对某关卡的全部普通类型、精英类型与精确波次列表覆盖（恢复低优先级 MOD 或关卡自身/原版规则）。</summary>
+		/// <summary>移除本 MOD 对某关卡的全部出怪覆盖：普通类型、精英类型、允许出怪表、总波数、精确波次列表、逐波点数与点数公式（恢复低优先级 MOD 或关卡自身/原版规则）。任一命中返回 true。</summary>
 		public static bool ClearLevelOverride(string theLevelKey)
 		{
 			if (string.IsNullOrWhiteSpace(theLevelKey)) return false;
@@ -749,7 +751,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>热重载/卸载清理：移除指定 Owner 的全部关卡类型覆盖，返回移除条目数。</summary>
+		/// <summary>热重载/卸载清理：移除指定 Owner 在此注册表中的全部覆盖（类型、允许表、精确波次、逐波点数、总波数与点数公式），返回移除条目数。</summary>
 		public static int RemoveByOwner(string theOwnerId)
 		{
 			if (string.IsNullOrEmpty(theOwnerId)) return 0;
@@ -762,7 +764,7 @@ namespace Lawn.Modding
 			return keys.Count;
 		}
 
-		/// <summary>全部有效覆盖快照（每条对应一种覆盖字段：类型、允许表、精确波次列表、逐波点数或总波数）。</summary>
+		/// <summary>全部有效覆盖快照（每条对应一种覆盖贡献：普通类型、允许表、精英类型、精确波次列表、逐波点数、总波数或点数公式）。</summary>
 		public static ModLevelSpawnRule[] GetRules()
 		{
 			lock (sLock)
@@ -1191,7 +1193,7 @@ namespace Lawn.Modding
 			return result;
 		}
 
-		/// <summary>内部/测试：单波最终列表优先采用精确列表（higher specificity），否则使用 SetZombieTypes 的轮转重写，否则保留原计划。</summary>
+		/// <summary>内部/测试：单波最终列表优先采用更具体的精确列表，否则使用 SetZombieTypes 的轮转重写，否则保留原计划。</summary>
 		internal static int[] ResolveWavePlan(int[] theOriginalPlan, int[] theBroadOverrideTypes, int theWaveIndex, int[] theExactPlan)
 		{
 			if (theExactPlan != null) return (int[])theExactPlan.Clone();

@@ -59,7 +59,7 @@ namespace Lawn.Modding
 							Expect(multiLine, "resource-pack proportional font wrapped text measures actual width");
 						}
 					}
-					else { passed++; } // environment without a TrueType system font: registration/validation still covered
+					else { passed++; } // 环境缺少 TrueType 系统字体：注册/校验路径仍已被覆盖
 					ModFontRegistry.RemoveFontsByOwner(Owner);
 					Expect(ModFontRegistry.GetFontDefinition("dummy_xnb") == null && ModFontRegistry.GetFontDefinition("dummy_ttf") == null && ModFontRegistry.GetFontDefinitions().All(d => !string.Equals(d.OwnerId, Owner, StringComparison.OrdinalIgnoreCase)), "font owner cleanup");
 				}

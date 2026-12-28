@@ -2,12 +2,13 @@
 // PvZ.NET MOD 系统 —— P0：ModLoader
 //
 // 职责：
-//   1. 扫描 <游戏目录>/Mods/<modId>/mod.json 清单；
+//   1. 扫描 <游戏目录>/Mods/ 下各子目录的 mod.json 清单（目录名可以不同于 mod.json 的 id）；
 //   2. 用独立 AssemblyLoadContext 加载 MOD 程序集（隔离依赖，Lib.Harmony 共享游戏侧实例）；
-//   3. 通过 Harmony 运行时注入（Mixin 式）应用补丁：
+//   3. PC 上通过 Harmony 运行时注入（Mixin 式）应用补丁；Android 不支持运行时生成 IL，
+//      补丁 IL 由构建期 tools\ModPrepatch 预注入，这里只做补丁发现与报告：
 //      - mod.json 未指定 patchClasses 时，扫描程序集内所有 [HarmonyPatch] 类；
-//      - 指定时，仅应用列出的补丁类；
-//   4. 每个 MOD 独立 try/catch：单个 MOD 失败不影响其他 MOD 与游戏启动；
+//      - 指定时，仅应用/报告列出的补丁类；
+//   4. 每个 MOD 独立 try/catch：单个 MOD 失败不影响无关 MOD 与游戏启动（硬依赖它的下游会按依赖规则拒载或级联卸载）；
 //   5. 输出 mods_log.txt（清单、补丁明细、错误）。
 //
 // mod.json 格式：
@@ -17,14 +18,17 @@
 //     "version": "0.1.0",               // 版本（可选）
 //     "author": "作者名",                // 作者（可选，MOD 菜单详情页展示）
 //     "description": "具体描述…",        // 描述（可选，MOD 菜单详情页展示）
-//     "dependencies": ["mod_id"],       // 依赖的 MOD id（可选；未加载时在详情页标红提示）
+//     "dependencies": ["mod_id"],       // 必选依赖的 MOD id（可选；也接受 { "mod": "..." } 或 { "id": "..." } 对象）。依赖必须存在、启用且已成功加载，否则本 MOD 拒载；提供方卸载时下游级联卸载
+//     "optionalDependencies": ["id"],   // 可选依赖的 MOD id（可选；格式同上）。存在且启用时仅作为优先加载的排序偏好，并允许解析其共享 API；缺失/禁用/加载失败不阻止本 MOD 加载
 //     "interactions": [                 // 联动 MOD（可选；字符串或 {mod, desc} 对象）
 //       { "mod": "other_mod", "desc": "联动说明" }
 //     ],
-//     "assembly": "SunflowerBoost.dll", // 入口程序集（可选，默认取目录内第一个非 Harmony dll）
+//     "assembly": "SunflowerBoost.dll", // 入口程序集（可选；必须是 MOD 目录内的相对路径，默认取目录内第一个不以 Lib.Harmony.dll 或 0_ 开头的 dll）
 //     "order": 10,                      // 加载顺序，小者优先（可选，默认 0）
 //     "enabled": true,                  // 是否启用（可选，默认 true）
-//     "patchClasses": ["NS.MyPatch"]    // 仅应用指定补丁类（可选，默认全部扫描）
+//     "patchClasses": ["NS.MyPatch"],   // 仅应用指定补丁类（可选，默认全部扫描）
+//     "shared": true,                   // 是否作为共享契约程序集加载到默认上下文，仅向声明依赖它的 MOD 提供同一 Assembly 实例（可选，默认 false）
+//     "exportedLibraries": ["MagicLib"] // 仅向显式声明硬依赖本 MOD 的依赖方共享的辅助程序集名（可选）
 //   }
 //
 // 注意：MOD 目录内不要放置 Lib.Harmony.dll —— Harmony 必须全局唯一实例，
@@ -94,7 +98,7 @@ namespace Lawn.Modding
 
 	public static class ModLoader
 	{
-		/// <summary>每个已加载 MOD 对应一个 Harmony 实例，用于热重载/卸载时按 MOD 撤销补丁。</summary>
+		/// <summary>PC 运行时每个已加载 MOD 对应一个 Harmony 实例，用于热重载/卸载时按 MOD 撤销补丁（Android 使用构建期预补丁，不在此登记）。</summary>
 		private static readonly Dictionary<string, Harmony> sLoadedHarmonies = new Dictionary<string, Harmony>();
 
 		/// <summary>已加载 MOD 的运行时状态（热重载用）：上下文、程序集、Harmony 实例。</summary>
@@ -232,7 +236,7 @@ namespace Lawn.Modding
 			set { tCurrentLoadingModId = value; }
 		}
 
-		/// <summary>成功加载的 MOD 清单快照（只读）。</summary>
+		/// <summary>当前成功加载的 MOD 清单（只读接口；直接反映加载列表，热重载替换的条目会更新到末尾）。</summary>
 		public static IReadOnlyList<ModInfo> LoadedMods
 		{
 			get
@@ -314,7 +318,7 @@ namespace Lawn.Modding
 				{
 					LoadedModState provider = GetLoadedState(id);
 					if (provider?.Info?.ExportedLibraries == null || provider.Context == null) continue;
-					// Resolve only actual direct references of the provider, never arbitrary files.
+					// 只解析提供方程序集实际直接引用的程序集，绝不任意加载目录中的文件。
 					foreach (AssemblyName reference in provider.Assembly.GetReferencedAssemblies())
 					{
 						if (!provider.Info.ExportedLibraries.Exists(n => string.Equals(n, reference.Name, StringComparison.OrdinalIgnoreCase))) continue;
@@ -604,8 +608,8 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 阶段一：只读解析清单/加载程序集到全新 ALC 并完成 API 与补丁类预检，不修改任何全局注册/旧版状态。
-		/// 失败时卸载新 ALC，旧版本保持原样继续工作。
+		/// 阶段一：只读解析清单，并把非共享的新程序集加载到全新隔离 ALC，完成 API 与补丁类预检，不修改任何全局注册或旧版状态；
+		/// shared 程序集按设计直接加载到默认上下文。失败时卸载新 ALC，旧版本保持原样继续工作。
 		/// </summary>
 		internal static bool TryStageMod(ModInfo theMod, string theModDir, out StagedMod staged, out string theError, Action<string> theLog)
 		{
@@ -1191,10 +1195,10 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 入口约定：程序集内任意 public 类型上的
-		/// <c>public static void OnModLoaded(Lawn.Modding.ModInfo)</c> 会被调用一次，
+		/// 入口约定（对应下方 InvokeEntryIfPresent）：程序集内每个声明了
+		/// <c>public static void OnModLoaded(Lawn.Modding.ModInfo)</c> 的类型（不限于 public 类型，通常为入口类型）都会各被调用一次，
 		/// 供不打补丁的事件型 MOD 订阅 ModEvents / 注册菜单项。
-		/// 入口异常被隔离，不影响该 MOD 其余部分与其它 MOD。
+		/// 单个入口方法抛出的异常会被捕获并记为加载失败，不影响其它类型入口方法的调用；但提交阶段会因此回滚整个 MOD（不会保留该 MOD 的半加载状态），其它 MOD 不受影响。
 		/// </summary>
 		/// <summary>读取依赖方程序集级 [AddAllRequiresApi(major, minor)] 并在加载前与已加载共享 API 版本比对。</summary>
 		private static void CheckDeclaredApiRequirements(Assembly theAssembly, ModInfo theMod, Action<string> theLog)
@@ -1411,8 +1415,8 @@ namespace Lawn.Modding
 			info.Interactions = ParseInteractions(root["interactions"] ?? root["linkedMods"]);
 			JToken shared = root["shared"];
 			info.Shared = shared != null && shared.Value<bool>();
-			// Only explicitly declared dependencies may share an auxiliary assembly.
-			// Keep its lifetime in the provider's collectible context.
+			// 只有显式声明依赖的 MOD 才能共享辅助程序集。
+			// 让该程序集的生命周期保留在提供方的可回收上下文中。
 			if (root["exportedLibraries"] is JArray exports)
 			{
 				foreach (JToken item in exports)
@@ -1426,7 +1430,7 @@ namespace Lawn.Modding
 			else if (string.Equals(info.Id, "magic_edition", StringComparison.OrdinalIgnoreCase)
 				&& string.Equals(info.Assembly, "MagicEdition.dll", StringComparison.OrdinalIgnoreCase))
 			{
-				// Pre-export manifests supplied with the original MagicEdition release.
+				// 原版 MagicEdition 发行版附带的旧清单：未声明 exportedLibraries，需要兼容其导出的 MagicLib。
 				info.ExportedLibraries = new List<string> { "MagicLib" };
 			}
 			return info;

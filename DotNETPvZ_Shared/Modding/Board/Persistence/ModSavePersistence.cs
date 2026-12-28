@@ -101,7 +101,7 @@ namespace Lawn.Modding
 
 	internal static class ModSavePersistence
 	{
-		internal const int SectionMagic = 0x3153444D; // 'MDS1' little-endian
+		internal const int SectionMagic = 0x3153444D; // 'MDS1' 的小端序整数值
 		/// <summary>v4 = v3 防具尾 + 状态实例 + 自定义格位物品 + 自定义金币 + 格位属性 + 生效地图 Id。</summary>
 		internal const int SectionVersion = 4;
 		internal const int LegacySectionVersion = 1;
@@ -111,7 +111,7 @@ namespace Lawn.Modding
 		internal const int MaxOwnerCarrierBytes = 256 * 1024;
 		internal const int MaxSectionTotalBytes = 1024 * 1024;
 		internal const int MaxSectionPayloadBytes = MaxSectionTotalBytes - 12; // 去掉 12 字节段头
-		private const int SectionOverheadBytes = 10 * sizeof(int); // nine counts and map ID length
+		private const int SectionOverheadBytes = 10 * sizeof(int); // 九个计数加地图 Id 的长度字段
 		private const int MaxParsedRecords = 200000;
 		private const string LogFileName = "mod_save.log";
 		private static readonly UTF8Encoding sUtf8 = new UTF8Encoding(false);
@@ -123,7 +123,7 @@ namespace Lawn.Modding
 			try { Console.WriteLine("[mod_save] " + theMessage); } catch { }
 			try
 			{
-				// Headless verification keeps its logs beside the test installation.
+				// 无头验证（--mod-verify）不写入“我的文档”，日志改留在测试安装目录下的 Mods 子目录。
 				string docs = Array.IndexOf(Environment.GetCommandLineArgs(), "--mod-verify") >= 0
 					? null : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 				if (!string.IsNullOrEmpty(docs))
@@ -286,7 +286,7 @@ namespace Lawn.Modding
 				List<SavedBoardKv> boardItems = new List<SavedBoardKv>();
 				List<SavedEntityKv> entityItems = new List<SavedEntityKv>();
 				List<SavedSysInt> sysItems = new List<SavedSysInt>();
-				// Reserve the complete ID table before admitting optional data.
+				// 在接纳任何可选数据之前，先为完整的 ID 映射表预留空间。
 				int payloadBytes = SectionOverheadBytes;
 				int kills = ModLevelTraitsApi.GetKillCount(theBoard);
 				int deaths = ModLevelTraitsApi.GetPlantDeathCount(theBoard);
@@ -354,7 +354,7 @@ namespace Lawn.Modding
 								int vb = Utf8Bytes(value), kb = Utf8Bytes(key), ob = Utf8Bytes(owner);
 								if (vb > MaxValueBytes) { Log("保存时跳过超限条目: entity=" + eid + " owner=" + owner + " key=" + key + " valueBytes=" + vb); continue; }
 								if (ownerBytes + kb + vb > MaxOwnerCarrierBytes) { Log("保存时跳过超限条目: entity=" + eid + " owner=" + owner + " key=" + key + " reason=owner 载体累计超过256KB"); continue; }
-								int recordBytes = 4 + 4 + ob + 4 + kb + 4 + vb; // entityId + owner + key + value
+								int recordBytes = 4 + 4 + ob + 4 + kb + 4 + vb; // 记录字节数 = entityId + owner + key + value
 								if (payloadBytes + recordBytes > MaxSectionPayloadBytes) { Log("保存时跳过超限条目: entity=" + eid + " owner=" + owner + " key=" + key + " reason=MOD段总大小超过1MB"); continue; }
 								SavedEntityKv item = new SavedEntityKv(); item.EntityId = eid; item.Owner = owner; item.Key = key; item.Value = value;
 								entityItems.Add(item);
@@ -479,7 +479,7 @@ namespace Lawn.Modding
 							WriteString(w, armor.HandId ?? string.Empty);
 							w.Write(armor.HandHealth);
 						}
-						// ---- v4 runtime blocks ----
+						// ---- v4 运行时数据块 ----
 						w.Write(statusItems.Count);
 						for (int i = 0; i < statusItems.Count; i++)
 						{
@@ -595,8 +595,9 @@ namespace Lawn.Modding
 					}
 				}
 				if (!includeWorld) return list;
-				// v4 keys are positions in the serialized blocks, not the board lists. Use
-				// the same filter as the writer, including objects waiting for cleanup.
+				// v4 的键是对象在序列化块中的位置，而不是在棋盘列表中的位置。必须与写入方
+				// 使用同一套过滤条件（跳过空引用与已死亡对象；写入时还会跳过非存活对象），
+				// 这样等待清理的对象也不会造成键错位。
 				if (theBoard.mModGridItems != null)
 				{
 					int key = GridSaveKey;
@@ -952,7 +953,7 @@ namespace Lawn.Modding
 				{
 					Zombie zombie = theBoard.mZombies[i];
 					if (zombie == null) continue;
-					// The vanilla record has no archetype. Field 0 is authoritative before ApplyLoaded.
+					// 原版僵尸记录没有自定义原型字段；在 ApplyLoaded 之前，以系统字段 0 为准（缺失时回退到僵尸当前的 mModZombieDefId）。
 					if (!savedZombieDefs.TryGetValue(zombie.ModSaveId, out int oldDef)) oldDef = zombie.mModZombieDefId;
 					if (oldDef > 0 && missingTypes[2].Contains(oldDef))
 					{
@@ -1072,8 +1073,8 @@ namespace Lawn.Modding
 				try { rows[i].RemoveAll(delegate(Zombie z) { return object.ReferenceEquals(z, theZombie); }); } catch { }
 			}
 			theZombie.mDead = true;
-			// LoadFromFile has already called ZombieInitialize. Release its visual
-			// state without dispatching gameplay deaths, rewards or achievements.
+			// LoadFromFile 已经调用过 ZombieInitialize。这里只释放其视觉相关状态，
+			// 不派发玩法层面的死亡、奖励或成就。
 			try
 			{
 				ModArmorApi.ReleaseOrphanedReferencesOnReset(theZombie);
@@ -1092,11 +1093,11 @@ namespace Lawn.Modding
 			try
 			{
 				ModLevelTraitsApi.RestoreCounters(theBoard, 0, 0);
-				// Field 4 is sparse. An absent field means a dynamically spawned zombie.
+				// 字段 4 采用稀疏写入：缺失该字段表示这是一只动态生成的僵尸。
 				if (theBoard.mZombies != null)
 					foreach (Zombie z in theBoard.mZombies) if (z != null) z.mModFromInitialWavePlan = false;
 				Dictionary<int, ModSaveEntityRef> lookup = new Dictionary<int, ModSaveEntityRef>();
-				// Keep holes for missing definitions. OnSpawn can also insert additional objects.
+				// 缺失的定义会留下空位（其键不会写入查找表）；OnSpawn 也可能额外插入对象。
 				RestoreRuntimeState(theBoard, theData, lookup);
 				List<ModSaveEntityRef> entities = CollectEntities(theBoard, includeWorld: false);
 				for (int i = 0; i < entities.Count; i++)

@@ -5,13 +5,13 @@
 //   ProfileManagerLoaded   : ProfileMgr.Load() 结束（Success 标记是否成功）
 //   ProfileManagerSaved    : ProfileMgr.Save() 结束（Success 标记是否成功）
 //   ProfileLoaded          : PlayerInfo.LoadDetails() 结束（Success 标记是否读到档案）
-//   ProfileSaved           : PlayerInfo.SaveDetails() 结束（Success 标记是否写入成功）
+//   ProfileSaved           : PlayerInfo.SaveDetails() 结束（Success 标记保存过程是否未发生异常；当前实现未检查 WriteBufferToFile 的返回值）
 //   ProfileCreated         : ProfileMgr.AddProfile() 新增档案
 //   ProfileDeleting        : PlayerInfo.DeleteUserFiles() 删除档案文件前
 //   ProfileDeleted         : PlayerInfo.DeleteUserFiles() 删除档案文件后
-//   ProfileRemoved         : ProfileMgr.DeleteProfile() 从档案表移除
-//   ProfileRenamed         : ProfileMgr.RenameProfile() 改名成功
-//   ActiveProfileChanged   : LawnApp.mPlayerInfo 切换（含创建/选择/删除回退/改名）
+//   ProfileRemoved         : 档案从档案表移除（ProfileMgr.DeleteProfile() 显式删除，或档案超过上限时 DeleteOldProfiles() 自动淘汰最旧档案）
+//   ProfileRenamed         : ProfileMgr.RenameProfile() 改名实际生效（新旧名不同；同名调用直接返回 true，不派发事件）
+//   ActiveProfileChanged   : LawnApp.mPlayerInfo 被赋值切换（含创建/选择/清空/删除回退；同一实例且同名时去重，不会仅因改名而派发）
 //
 // 订阅自动绑定当前 MOD Owner，卸载/热重载时由 ModLoader 自动退订；
 // 每个订阅者异常独立隔离，不影响其它订阅者和原版档案流程。
@@ -37,9 +37,9 @@ namespace Lawn.Modding
 		public string OldName;
 		/// <summary>改名/切换后的名字。</summary>
 		public string NewName;
-		/// <summary>操作是否成功（仅 Loaded/Saved/Manager*/Removed 有意义）。</summary>
+		/// <summary>操作是否成功（对 Loaded/Saved/Manager*/Deleted/Removed 有意义；其余事件保持默认值 true）。</summary>
 		public bool Success = true;
-		/// <summary>操作完成后的档案数量（Manager*/Created/Removed 有意义）。</summary>
+		/// <summary>操作完成后的档案数量（Manager*/Created/Removed/Renamed 有意义）。</summary>
 		public int ProfileCount;
 	}
 

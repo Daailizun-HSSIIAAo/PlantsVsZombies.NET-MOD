@@ -1,4 +1,4 @@
-// Official lightweight popup menu (context-menu style, not a full-screen list panel).
+// 官方轻量弹出菜单（右键菜单风格，不是全屏列表面板）。
 using System;
 using System.Collections.Generic;
 using Sexy;
@@ -18,7 +18,7 @@ namespace Lawn.Modding
 		public ModPopupMenuItemKind Kind = ModPopupMenuItemKind.Normal;
 		public bool Checked;
 		public bool Disabled;
-		/// <summary>true 时点击该项不自动关闭菜单（筛选多选/排序开关常用）。</summary>
+		/// <summary>true 时点击该项后不自动关闭菜单（筛选多选/排序开关常用）；仅对非普通项（如复选框/单选项）生效，Kind 为 Normal 的项即使设为 true 也会关闭菜单。</summary>
 		public bool KeepOpen;
 		public Action<ModPopupMenuItem> OnInvoke;
 	}
@@ -60,7 +60,7 @@ namespace Lawn.Modding
 		public SexyColor CheckboxCheckColor = new SexyColor(255, 236, 160, 255);
 	}
 
-	/// <summary>右键菜单式弹出列表：锚定在指定屏幕逻辑坐标，自动夹紧屏幕；非模态全屏列表。可通过 Style 自定义背景、边框、文字与投影光晕。</summary>
+	/// <summary>右键菜单式弹出列表：锚定在指定屏幕逻辑坐标并自动夹紧到屏幕内；属于非模态弹出层（并非全屏列表面板）。可通过 Style 自定义背景、边框、文字与投影光晕。</summary>
 	public sealed class ModPopupMenuSpec
 	{
 		public string Id = string.Empty;

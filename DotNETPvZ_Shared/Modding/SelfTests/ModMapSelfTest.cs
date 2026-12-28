@@ -232,8 +232,8 @@ namespace Lawn.Modding
 					// ---- 5) 屋顶/泳池格主题、行高 85 与坐标 ----
 					ModMapCellType[] roofCells = new ModMapCellType[54];
 					for (int i = 0; i < roofCells.Length; i++) roofCells[i] = ModMapCellType.Grass;
-					roofCells[2] = ModMapCellType.Roof;          // x=2, y=0
-					roofCells[1 * 9 + 0] = ModMapCellType.Pool;  // x=0, y=1
+					roofCells[2] = ModMapCellType.Roof;          // x=2，y=0
+					roofCells[1 * 9 + 0] = ModMapCellType.Pool;  // x=0，y=1
 					ModMapDefinition roof = ModMapRegistry.Register(new ModMapDefinition { Id = "roof_mix", Columns = 9, Rows = 6, Backdrop = ModMapBackdrop.Roof, Cells = roofCells });
 					ModMapRegistry.ClearBoardState(board);
 					Expect(!ModMapRegistry.TryGetAppliedMap(board, out applied), "M34 ClearBoardState detaches the previous map (called from Board.InitLevel)");

@@ -63,7 +63,7 @@ namespace Lawn
 		private float mInfoIndicatorAlpha;
 		private int mInfoIndicatorHold;
 
-		/// <summary>信息文本区最多同时显示的行数；超出部分由触摸上下滑动查看（int.MaxValue 表示不分页/不滚动）。</summary>
+		/// <summary>信息文本区同时显示的行数上限；实际可见行数还会受面板高度可容纳的行数限制。只有此上限小于信息总行数时才允许触摸上下滑动查看；默认的 int.MaxValue 表示不额外限制上限，此时可见行数由高度决定，且不会启用触摸滚动。</summary>
 		protected virtual int MaxVisibleInfoLines { get { return int.MaxValue; } }
 
 		protected ModPanelDialog(LawnApp theApp, int theDialogId, string theDialogTitle)
@@ -545,7 +545,7 @@ namespace Lawn
 			int visible = Math.Min(this.mCurrentInfoLines.Count, Math.Max(0, this.MaxVisibleInfoLines));
 			return visible > 0 && this.mCurrentInfoLines.Count > visible && theY >= this.mInfoY - 6 && theY <= this.mInfoY + visible * this.InfoLineStep + 6;
 		}
-		/// <summary>触摸滑动浏览长文本：在信息文本区域按下并上下拖动，松手停在当前位置；与选卡列表的触摸滑动手势一致。</summary>
+		/// <summary>触摸滑动浏览长文本：仅当 MaxVisibleInfoLines 小于信息总行数时生效，在信息文本区域按下并上下拖动，松手停在当前位置；与选卡列表的触摸滑动手势一致。默认或详情面板的 int.MaxValue 不会进入该分支。</summary>
 		public override void TouchBegan(_Touch touch)
 		{
 			if (this.InInfoTextArea(touch.location.Y))

@@ -131,7 +131,7 @@ namespace Lawn.Modding
 					ModStatusRegistry.ClearStatuses(pa);
 					expect(ModStatusRegistry.GetBestDamageReduction(pa) == 0f, "clearStatuses reduction zero");
 
-					// TargetEntity 过滤：Plant-only / Zombie-only / Both
+					// TargetEntity 过滤：仅植物 / 仅僵尸 / 两者
 					Zombie z = NewZombie();
 					expect(!ModStatusRegistry.ApplyStatus(z, "plant_dot") && ModStatusRegistry.GetStatusDefinitions().Length > 0, "plant-only rejects zombie");
 					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "zombie_only", TargetEntity = ModStatusTarget.Zombie, DurationTicks = 10 });

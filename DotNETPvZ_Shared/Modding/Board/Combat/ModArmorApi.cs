@@ -140,8 +140,8 @@ namespace Lawn.Modding
 	public static class ModArmorApi
 	{
 		private static readonly object sInstancesLock = new object();
-		// Weak references let definitions be hot-reloaded into live instances without rooting
-		// abandoned zombies (and their whole boards) forever when a level is discarded.
+		// 弱引用使定义在热重载后仍能重新绑定到存活实例，同时不会永久强引用已被废弃的僵尸
+		// （及其整个棋盘），避免关卡被丢弃后这些对象仍无法回收。
 		private static readonly List<WeakReference<ModArmorRuntime>> sInstances = new List<WeakReference<ModArmorRuntime>>();
 		private const uint DAMAGE_FLAG_BYPASSES_SHIELD = 1u;
 		private const uint DAMAGE_FLAG_DOESNT_LEAVE_BODY = 16u;
@@ -522,16 +522,15 @@ namespace Lawn.Modding
 					string track = def.Visual != null ? def.Visual.TrackName : null;
 					if (!string.IsNullOrWhiteSpace(track))
 					{
-						// GetTrackPosition dereferences mApp unconditionally. A definition/API
-						// armor or a headless self-test zombie can have no live reanimation;
-						// keep the spawn point at the zombie center in that case rather than
-						// losing the break particle to the outer catch.
+						// GetTrackPosition 会无条件解引用 mApp。通过定义/API 装配的防具
+						// 或无头自测僵尸可能没有存活的动画重放对象；此时将生成点保持在
+						// 僵尸中心，而不是让破损粒子因外层 catch 而丢失。
 						try
 						{
 							Reanimation reanimation = theZombie.mApp != null ? theZombie.mApp.ReanimationTryToGet(theZombie.mBodyReanimID) : null;
-							// FindTrackIndex returns 0 for a missing track, so it cannot be used
-							// as an existence check. TrackExists is case-insensitive; the
-							// subsequent GetTrackPosition performs its own lower-case lookup.
+							// FindTrackIndex 对缺失的轨道返回 0，因此不能用来判断轨道是否存在。
+							// TrackExists 不区分大小写；随后调用的 GetTrackPosition
+							// 会自行按小写轨道名查找。
 							if (reanimation != null && reanimation.TrackExists(track))
 								theZombie.GetTrackPosition(ref track, ref x, ref y);
 							else
@@ -556,8 +555,8 @@ namespace Lawn.Modding
 			}
 		}
 
-		// Removes the exact instance from its slot before callbacks. This makes re-entrant
-		// OnBreak/OnSteal handlers able to equip a replacement without losing it afterwards.
+		// 在触发回调前先将确切实例从槽位移除。这样可重入的
+		// OnBreak/OnSteal 处理器便能装备替换防具，而不会在之后被误删。
 		private static bool RemoveInternal(Zombie theZombie, ModArmorSlot theSlot, ModArmorRuntime theInstance, ModArmorRemoveReason theReason, uint theFlags)
 		{
 			if (theZombie == null || theInstance == null || !IsValidSlot(theSlot)) return false;
@@ -744,7 +743,7 @@ namespace Lawn.Modding
 				if (after <= 0)
 				{
 					if (ReferenceEquals(GetSlot(z, slot), inst)) AdvanceState(z, slot, inst);
-					// OnStateChange / ArmorStateChanged may heal or replace the armor re-entrantly.
+					// OnStateChange / ArmorStateChanged 可能在回调中（可重入地）治疗或替换该防具。
 					if (ReferenceEquals(GetSlot(z, slot), inst) && inst.Health <= 0)
 						RemoveInternal(z, slot, inst, ModArmorRemoveReason.Depleted, 0);
 					return true;

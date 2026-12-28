@@ -31,7 +31,7 @@ namespace Lawn.Modding
 
 	public static partial class ModUIWidgets
 	{
-		/// <summary>可滚动自绘区域：滚轮、触屏/鼠标拖动内容或滚动条滚动；裁剪到视口并带滚动条/空状态。</summary>
+		/// <summary>可滚动自绘区域：支持滚轮、触屏/鼠标拖动内容或滚动条滚动；绘制会裁剪到视口，内容超出视口时显示滚动条。</summary>
 		public static ModCustomWidget AddScrollArea(int panelHandle, ModScrollSpec spec)
 		{
 			if (spec == null) throw new ArgumentNullException("spec"); if (spec.Width <= 0 || spec.Height <= 0) throw new ArgumentException("Scroll area dimensions must be positive.");

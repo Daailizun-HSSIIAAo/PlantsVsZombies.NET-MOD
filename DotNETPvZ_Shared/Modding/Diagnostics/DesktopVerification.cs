@@ -5,12 +5,12 @@ using Sexy;
 
 namespace DotNETPvZ
 {
-    // The two desktop backends must run the same suites and report the same failure status.
+    // 两个桌面后端必须运行相同的自检套件，并报告一致的失败状态。
     public static partial class Program
     {
         /// <summary>
-        /// --mod-verify：加载全部 MOD 并应用 Harmony 补丁，输出报告后退出（不启动游戏窗口）。
-        /// 退出码：0 = 全部成功；2 = 有 MOD 加载失败。
+        /// --mod-verify：加载全部 MOD、应用 Harmony 补丁并运行内置自检套件，输出报告后退出（不启动游戏窗口）。
+        /// 退出码：0 = 全部成功；2 = 有 MOD 加载失败或任一自检失败。
         /// </summary>
         static void RunModVerification(string baseDir)
         {
@@ -265,7 +265,7 @@ namespace DotNETPvZ
             return pass;
         }
 
-        /// <summary>热重载自检：对已加载的每个 MOD 执行一次完整的卸载 + 新版本重新加载（含 Harmony 重新打补丁）。</summary>
+        /// <summary>热重载自检：对已加载的每个可重载（隔离 ALC）MOD 执行一次完整的卸载 + 新版本重新加载（含 Harmony 重新打补丁）。</summary>
         static bool RunHotReloadSelfTest(StringBuilder sb)
         {
             try

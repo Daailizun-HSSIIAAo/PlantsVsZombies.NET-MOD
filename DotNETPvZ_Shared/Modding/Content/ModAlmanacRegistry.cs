@@ -1,6 +1,7 @@
 // ============================================================================
 // P2-18 图鉴条目扩展：注册自定义植物/僵尸原型的图鉴标题与描述文本（纯文本，不涉及美术）。
-// 植物图鉴自动收录所有活跃自定义植物；僵尸图鉴自动收录所有活跃自定义僵尸原型（带描述/条目覆盖）。
+// 植物图鉴自动收录所有活跃自定义植物；僵尸图鉴从活跃自定义僵尸原型中按可见性筛选：
+// 默认仅普通新僵尸显示，精英原型需显式 Show；标题/描述可由 ModAlmanacEntry 覆盖。
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -32,7 +33,7 @@ namespace Lawn.Modding
 
 		/// <summary>
 		/// 是否在僵尸图鉴画廊显示：仅活跃自定义原型；Auto 时精英默认隐藏、普通新僵尸默认显示；
-		/// Show/Hide 可显式覆盖。显示后的标题/描述优先使用同 Id 的 ModAlmanacEntry，字段为空时回退通用自动生成文案。
+		/// Show/Hide 可显式覆盖。显示后的标题/描述优先使用 Kind 匹配且 TargetContentId 等于该原型命名空间 Id 的 ModAlmanacEntry（条目自身 Id 可不同），字段为空时回退通用自动生成文案。
 		/// </summary>
 		public static bool IsZombieVisibleInAlmanac(ModZombieArchetypeDefinition theDefinition)
 		{
@@ -52,8 +53,8 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 选卡界面僵尸预览的可见性（与主图鉴独立）：普通新僵尸默认展示，即使为避免进入图鉴而设为 Hide 也仍在预览展示；
-		/// 精英默认不展示（仅 AlmanacVisibility.Show 时可出现）；ShowInSeedPreview=false 明确从预览隐藏。
+		/// 选卡界面僵尸预览的可见性（与主图鉴独立）：仅活跃原型且 ShowInSeedPreview=true 才可能展示，ShowInSeedPreview=false 明确从预览隐藏。
+		/// 普通新僵尸默认展示，即使为避免进入图鉴而设为 AlmanacVisibility.Hide 也仍在预览展示；精英默认不展示，仅当主图鉴可见（AlmanacVisibility.Show）时才出现。
 		/// </summary>
 		public static bool IsZombieVisibleInSeedPreview(ModZombieArchetypeDefinition theDefinition)
 		{
@@ -67,7 +68,7 @@ namespace Lawn.Modding
 			return IsZombieVisibleInSeedPreview(ModContentRegistry.GetZombieArchetype(theArchetypeId));
 		}
 
-		/// <summary>按命名空间 Id（或当前 Owner 的本地 Id）设置图鉴可见性；原型不存在返回 false。</summary>
+		/// <summary>按命名空间 Id（或全局唯一匹配的本地名）设置图鉴可见性并直接修改活动原型定义；Id 为空、原型不存在或未激活时返回 false。</summary>
 		public static bool SetZombieVisibility(string theZombieId, ModAlmanacVisibility theVisibility)
 		{
 			if (string.IsNullOrWhiteSpace(theZombieId)) return false;

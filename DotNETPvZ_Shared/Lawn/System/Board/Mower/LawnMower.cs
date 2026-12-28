@@ -104,8 +104,12 @@ namespace Lawn
 			}
 			else if (this.mMowerType == LawnMowerType.LAWNMOWER_POOL)
 			{
+				// 泳池清洁车从待机起就在水里：触发时直接使用 anim_water 全程保持水路专用外观，
+				// 不能沿用陆地默认的 MOWER_HEIGHT_LAND，否则触发后会先显示 anim_land（像陆地小推车）直到滑到 x=150 才入水。
+				this.mMowerHeight = MowerHeight.MOWER_HEIGHT_IN_POOL;
+				this.mAltitude = 0f;
 				reanimation.OverrideScale(0.8f, 0.8f);
-				reanimation.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_land);
+				reanimation.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_water);
 				string empty = string.Empty;
 				reanimation.SetTruncateDisappearingFrames(empty, false);
 			}
@@ -128,9 +132,19 @@ namespace Lawn
 			// 触发时若不在可移动阶段必须冻结滚动动画，否则会出现「实际坐标没变、画面却原地抖动」。
 			this.mRollingAnimFrozen = !this.CanMoveNow();
 			Reanimation reanimation = this.mApp.ReanimationGet(this.mReanimID);
-			if (reanimation != null)
+			if (this.mMowerType == LawnMowerType.LAWNMOWER_POOL)
 			{
-				reanimation.mAnimRate = this.mRollingAnimFrozen ? 0f : (this.mMowerType == LawnMowerType.LAWNMOWER_POOL ? 35f : 70f);
+				// 兼容旧存档曾在触发前保存为 MOWER_HEIGHT_LAND 的泳池清洁车：触发瞬间归一为水中状态，并锁定泳池专用类型/动画。
+				this.mMowerHeight = MowerHeight.MOWER_HEIGHT_IN_POOL;
+				this.mAltitude = 0f;
+				if (reanimation != null)
+				{
+					reanimation.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_water, ReanimLoopType.REANIM_LOOP, 0, this.mRollingAnimFrozen ? 0f : 35f);
+				}
+			}
+			else if (reanimation != null)
+			{
+				reanimation.mAnimRate = this.mRollingAnimFrozen ? 0f : 70f;
 			}
 			if (this.mMowerType == LawnMowerType.LAWNMOWER_POOL)
 			{
@@ -405,7 +419,8 @@ namespace Lawn
 			}
 			else if (this.mMowerHeight == MowerHeight.MOWER_HEIGHT_IN_POOL)
 			{
-				if (!flag)
+				// 只有真正驶过泳池右边界才上岸；初始位置在左侧 x<150 时仍属于水中行驶段，不能误判为出水。
+				if (!flag && this.mPosX >= 770f)
 				{
 					this.mAltitude = -28f;
 					this.mMowerHeight = MowerHeight.MOWER_HEIGHT_UP_TO_LAND;

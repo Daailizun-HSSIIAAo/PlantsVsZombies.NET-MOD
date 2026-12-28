@@ -1,6 +1,6 @@
-// Owner-scoped, event-driven overlay widgets and modal dialogs.
-// This is deliberately a small UI facade (not a skin/window engine): all
-// coordinates are game logical pixels, and all callbacks run on the main thread.
+// 按 Owner 隔离、事件驱动的叠加层控件与模态对话框。
+// 这里刻意只提供精简的 UI 门面（并非皮肤/窗口引擎）：所有坐标都是游戏逻辑像素，
+// 所有回调都在主线程执行。
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -33,7 +33,7 @@ namespace Lawn.Modding
 		public SexyColor? BackgroundColor, PlaceholderColor, TextColor, BorderColor, FocusBorderColor;
 	}
 
-	/// <summary>A read-only scrollable data page. Selecting a row invokes OnSelect.</summary>
+	/// <summary>只读的可滚动数据列表页；点选某一行时会调用 OnSelect。</summary>
 	public sealed class ModListSpec
 	{
 		public int X, Y, Width, Height;
@@ -69,7 +69,7 @@ namespace Lawn.Modding
 		public Action<ModDialogContext, ModUIPointerEvent> OnPointerDown, OnPointerMove, OnPointerUp;
 	}
 
-	/// <summary>Overlay button/text-input/list facade. The most recently added visible widget is on top.</summary>
+	/// <summary>叠加层按钮/文本输入框/列表门面。后添加的可见控件位于更上层。</summary>
 	public static partial class ModUIApi
 	{
 		/// <summary>仅供无头自检覆写场景判定；正常游戏请保持 null。</summary>
@@ -274,7 +274,7 @@ namespace Lawn.Modding
 			return px >= x && py >= y && px < x + w && py < y + h;
 		}
 
-		/// <summary>Called before vanilla widgets receive a touch press. Returns true when consumed.</summary>
+		/// <summary>在原版控件收到触摸按下事件之前调用；已被消费时返回 true。</summary>
 		internal static bool HandleTouchBegan(float x, float y)
 		{
 			// 旧式模态打开期间先由它独占输入，新框架的常驻控件不能绕过确认框。
@@ -386,7 +386,7 @@ namespace Lawn.Modding
 			return captured;
 		}
 
-		/// <summary>Keyboard chain hook. Focused text fields consume editing keys only.</summary>
+		/// <summary>键盘事件链钩子。获得焦点的文本输入框只消费编辑类按键；获得焦点的按钮响应回车键（13）。</summary>
 		internal static bool HandleKey(int keyCode)
 		{
 			if (ModDialogApi.HasOpenDialog) return ModDialogApi.HandleKey(keyCode);
@@ -543,7 +543,7 @@ namespace Lawn.Modding
 				new SexyColor(255, 255, 255), DrawStringJustification.DS_ALIGN_CENTER, 1f, fontId);
 		}
 
-		/// <summary>Draws all visible widgets. Invoked by the engine draw bridge after normal MOD UIDraw callbacks.</summary>
+		/// <summary>绘制所有可见控件（同时推进新框架面板，并在最后绘制旧式模态对话框）。由引擎绘制桥在普通 MOD UIDraw 回调（及关卡内 UIDraw 回调）之后调用。</summary>
 		internal static void DrawAll(object graphics)
 		{
 			ModUIFramework.Tick();
@@ -626,7 +626,7 @@ namespace Lawn.Modding
 		internal static void ResetInputStateForTest() { sCapture = false; sPressed = 0; sDragList = 0; sLastDragY = 0; ModUIFramework.ResetForTest(); }
 	}
 
-	/// <summary>Owner-scoped modal dialog facade drawn above overlay widgets.</summary>
+	/// <summary>按 Owner 隔离的模态对话框门面，绘制在所有叠加层控件之上。</summary>
 	public static class ModDialogApi
 	{
 		private sealed class Dialog
@@ -674,7 +674,7 @@ namespace Lawn.Modding
 			int h;
 			lock (sLock)
 			{
-				// One facade dialog is active at a time, replacing any previous owner's dialog.
+				// 同一时间只有一个门面对话框处于活动状态；打开新对话框会替换先前任意 Owner 的对话框。
 				sDialogs.Clear();
 				h = ++sNextHandle; sNextHandle = Math.Max(sNextHandle, 0);
 				sDialogs.Add(new Dialog { Handle = h, Owner = owner, OwnerId = owner.GetHashCode(), Spec = theSpec });
@@ -743,7 +743,7 @@ namespace Lawn.Modding
 			Dialog d; lock (sLock) { d = sDialogs.Count > 0 ? sDialogs[sDialogs.Count - 1] : null; }
 			if (d == null) return false;
 			if (keyCode == 27) { CloseDialog(d.Handle); return true; }
-			return true; // While a modal dialog is open, gameplay receives no keys.
+			return true; // 模态对话框打开期间，游戏玩法收不到任何按键。
 		}
 
 		internal static void DrawAll(object graphics)

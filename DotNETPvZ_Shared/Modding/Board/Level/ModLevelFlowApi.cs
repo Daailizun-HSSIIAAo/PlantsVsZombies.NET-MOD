@@ -1,6 +1,7 @@
 // 关卡波次时间线 API（P1）：按 levelKey + 波号 + 阶段编排动作。
-// 生效顺序：WaveStarted → BeforeSpawn → 原版/模板公式 → 关卡倍率 → 点数公式 →
-//           SetWavePoints 绝对覆盖 → 刷怪 → AfterSpawn → 波次清空 → WaveCleared + Cleared 动作。
+// 规划阶段顺序（Board.PickZombieWaves）：计算各波基础预算 → 应用关卡僵尸点数倍率 → 原版旗波预置/模式倍率等修正 →
+//           点数公式 → SetWavePoints 绝对覆盖 → 选怪填充槽位。
+// 运行时顺序：WaveStarted → BeforeSpawn → 按规划槽位刷怪 → AfterSpawn → 波次清空 → WaveCleared + Cleared 动作。
 using System;
 using System.Collections.Generic;
 

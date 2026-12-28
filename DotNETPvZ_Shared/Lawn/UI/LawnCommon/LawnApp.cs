@@ -1219,6 +1219,12 @@ namespace Lawn
             }
         }
 
+        /// <summary>电脑端鼠标中键入口：切换棋盘高级暂停（仅 DX/GL 的输入层调用，Android 不调用）。</summary>
+        public void ToggleAdvancedPause()
+        {
+            if (this.mBoard != null) this.mBoard.ToggleAdvancedPause();
+        }
+
 
 
         /// <summary>打开某个 MOD 的详情面板（MOD 菜单列表/搜索结果点击 MOD 时调用；theModId 为 MOD 的 Id）。</summary>
@@ -4015,13 +4021,27 @@ namespace Lawn
         public override void UpdateKeys(List<string> keynames)
         {
             Debug.OutputDebug<string>(JsonConvert.SerializeObject(keynames));
+#if !ANDROID
+            bool seedShortcutBlocked = Lawn.Modding.ModTextInputApi.IsComposing;
+#endif
             // MOD 事件总线：PC 平台按键入口（主循环轮询 Keyboard.GetState 后以键名调用）
             foreach (string keyName in keynames)
             {
                 int keyCode = Lawn.Modding.ModKeyMap.FromKeyName(keyName);
+#if !ANDROID
+                // 数字键快捷选卡（仅电脑端）：1-9 → 当前页第1-9个槽位，0 → 当前页第10个槽位；小键盘同样支持。
+                int seedSlot = SeedShortcutSlotFromKeyName(keyName);
+                if (keyCode < 0 && seedSlot >= 0) keyCode = 48 + (seedSlot == 9 ? 0 : seedSlot + 1);
+#endif
                 if (keyCode >= 0)
                 {
-                    Lawn.Modding.ModEvents.RaiseKeyPressed(keyCode);
+                    bool modHandled = Lawn.Modding.ModEvents.RaiseKeyPressed(keyCode);
+#if !ANDROID
+                    if (!modHandled && !seedShortcutBlocked && seedSlot >= 0 && this.mBoard != null && this.mGameScene == GameScenes.SCENE_PLAYING && this.GetDialogCount() <= 0)
+                    {
+                        try { this.mBoard.mSeedBank.TrySelectVisiblePacket(seedSlot); } catch { }
+                    }
+#endif
                 }
             }
             if (keynames.Contains("F3")) 
@@ -4030,6 +4050,27 @@ namespace Lawn
             }
         }
 
+#if !ANDROID
+        /// <summary>PC 数字键到当前卡槽页槽位偏移的映射：D1-D9/D0 与 NumPad1-NumPad9/NumPad0 → 0..9。</summary>
+        private static int SeedShortcutSlotFromKeyName(string theKeyName)
+        {
+            if (string.IsNullOrEmpty(theKeyName)) return -1;
+            switch (theKeyName)
+            {
+                case "D1": case "NumPad1": return 0;
+                case "D2": case "NumPad2": return 1;
+                case "D3": case "NumPad3": return 2;
+                case "D4": case "NumPad4": return 3;
+                case "D5": case "NumPad5": return 4;
+                case "D6": case "NumPad6": return 5;
+                case "D7": case "NumPad7": return 6;
+                case "D8": case "NumPad8": return 7;
+                case "D9": case "NumPad9": return 8;
+                case "D0": case "NumPad0": return 9;
+                default: return -1;
+            }
+        }
+#endif
 
         private const string PLACEHOLDER_PLAYER = "{PLAYER_NAME}";
 

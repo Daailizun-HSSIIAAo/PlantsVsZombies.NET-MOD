@@ -86,7 +86,7 @@ namespace Lawn.Modding
 					if (!string.IsNullOrWhiteSpace(p[0])) spans.Add(new ModRichTextSpan { IsIcon = true, IconArtId = p[0].Trim(), Width = Math.Max(1, w), Height = Math.Max(1, h), Color = colors.Peek() });
 					i = textStart = close + 1; continue;
 				}
-				i = close + 1; // unknown tag rendered literally
+				i = close + 1; // 未知标签按原样文本输出
 			}
 			if (i == 0 && textStart == 0) spans.Add(new ModRichTextSpan { Text = s, Color = defaultColor }); else { i = s.Length; flush(); }
 			return spans;
@@ -151,8 +151,8 @@ namespace Lawn.Modding
 							addRun(curX, curY, restW, rest, sp.Color);
 							curX += restW; break;
 						}
-						// Binary-search the longest prefix that fits instead of measuring every
-						// shrinking suffix (the old path did one Substring+Measure per character).
+						// 用二分查找找出能放下的最长前缀，而不是逐个测量不断缩短的后缀
+						// （旧实现每处理一个字符都要执行一次 Substring + Measure）。
 						int lo = 1, hi = remaining - 1, best = 0;
 						while (lo <= hi)
 						{
@@ -175,7 +175,7 @@ namespace Lawn.Modding
 			return layout;
 		}
 
-		/// <summary>按最大宽度换行并绘制，返回占用高度。解析与换行布局按文本/宽度/字体/颜色缓存，只有输入变化时才重算。</summary>
+		/// <summary>按最大宽度换行并绘制，返回占用高度。解析与换行布局按文本/宽度/字体/颜色等输入缓存，并以字体缓存版本和资源包代次作为失效依据；输入、字体或资源包变化时才会重算。</summary>
 		public static int Draw(string markup, int x, int y, int maxWidth, SexyColor defaultColor, string fontId = null, int lineHeight = 0, DrawStringJustification align = DrawStringJustification.DS_ALIGN_LEFT)
 		{
 			if (string.IsNullOrEmpty(markup)) return 0;

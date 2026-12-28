@@ -54,7 +54,7 @@ namespace Lawn.Modding
 					WriteRawString(ms, t == 108 ? "track_0" : "track_" + t);
 					WriteI32(ms, t == 0 ? 4100 : 1);
 					int frames = t == 0 ? 4100 : 1;
-					for (int f = 0; f < frames; f++) ms.WriteByte(2); // Placeholder transform，每帧至少1字节
+					for (int f = 0; f < frames; f++) ms.WriteByte(2); // 占位变换（Placeholder transform），每帧至少 1 字节
 				}
 				byte[] data = ms.ToArray(); byte[] size = BitConverter.GetBytes(data.Length); Buffer.BlockCopy(size, 0, data, 6, 4); return data;
 			}
@@ -80,8 +80,8 @@ namespace Lawn.Modding
 					Expect(ReferenceEquals(again, loaded[0]), "XNB identical reload idempotent");
 					bool conflict = false;
 					File.WriteAllBytes(Path.Combine(folder, "sample.xnb"), MakeXnb());
-					// Same bytes keep the live entry; alternate bytes under the same id must be rejected.
-					byte[] changed = MakeXnb(); changed[changed.Length - 1] = 0; // still same timeline; alter text? CopyPrevious byte tag -> Placeholder tag 2
+					// 相同字节会保留现有存活条目；同一 id 下的不同字节必须被拒绝。
+					byte[] changed = MakeXnb(); changed[changed.Length - 1] = 0; // 时间线相同，仅把末帧的 CopyPrevious 变换标签改为 Placeholder（标签 2），用于验证内容字节变化也会被判为冲突
 					changed[changed.Length - 1] = 2;
 					File.WriteAllBytes(Path.Combine(folder, "sample.xnb"), changed);
 					try { ModReanimRegistry.LoadReanimXnbFiles(); } catch (ArgumentException) { conflict = true; }

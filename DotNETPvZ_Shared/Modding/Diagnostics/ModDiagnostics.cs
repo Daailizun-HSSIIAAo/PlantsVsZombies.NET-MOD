@@ -1,5 +1,5 @@
-// Bounded, release-visible diagnostics for the new MOD resource facades. Messages are
-// de-duplicated (first failure only), limited per category, and written to mods_log.txt.
+// 面向 MOD 资源门面等子系统的有界诊断日志，在正式版中同样生效。消息按“类别 + 内容”
+// 去重（同一失败只记录首次）、按类别限量（每类最多 96 条），并写入 mods_log.txt。
 using System;
 using System.Collections.Generic;
 using System.IO;

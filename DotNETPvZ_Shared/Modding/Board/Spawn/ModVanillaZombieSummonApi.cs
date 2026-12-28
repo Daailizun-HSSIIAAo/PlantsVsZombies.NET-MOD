@@ -16,7 +16,7 @@ namespace Lawn.Modding
 	/// <summary>原版僵尸召唤的精英候选：可用数字原型 Id 或内容 Id（如 magic_edition:normal_zombie_elite2）+ 权重指定。</summary>
 	public sealed class ModVanillaZombieEliteEntry
 	{
-		/// <summary>已解析的数字原型 Id；&gt;0 时优先于 <see cref="ArchetypeKey"/>。</summary>
+		/// <summary>已解析的数字原型 Id；&gt;0 时只使用该 Id（无效也不会回退到 <see cref="ArchetypeKey"/>）。</summary>
 		public int ArchetypeId;
 		/// <summary>内容 Id（owner:local 或本地名），ArchetypeId&lt;=0 时按此解析。</summary>
 		public string ArchetypeKey = string.Empty;
@@ -35,7 +35,7 @@ namespace Lawn.Modding
 		public ModZombieElitePolicy ElitePolicy = ModZombieElitePolicy.MayBeElite;
 		/// <summary>自定义精英怪库；非空时启用本选项的 EliteChance + 权重随机。</summary>
 		public List<ModVanillaZombieEliteEntry> ElitePool = new List<ModVanillaZombieEliteEntry>();
-		/// <summary>成为精英的概率：&lt;=0 必为非精英，&gt;=1 必为精英，0~1 按该概率判定（失败保持非精英）。仅在精英库非空时生效。</summary>
+		/// <summary>成为精英的概率：&lt;=0 或 NaN 必为非精英；&gt;=1 必定进入精英抽取（候选全部无效时仍会保持非精英）；(0,1) 按该概率判定（失败保持非精英）。仅在精英库非空时生效。</summary>
 		public float EliteChance = 1f;
 		/// <summary>可选随机源（返回 [0,1) 的均匀随机数）；null 使用宿主内置随机。自检/确定性脚本可注入序列。</summary>
 		public Func<double> NextUnit;

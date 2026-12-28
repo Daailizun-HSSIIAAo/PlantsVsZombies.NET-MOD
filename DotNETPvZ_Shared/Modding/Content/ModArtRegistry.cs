@@ -1,4 +1,4 @@
-// MOD art registry. Files live below <Mods>/<owner>/art/images/ and are decoded lazily.
+// MOD 美术注册表。文件位于 <Mods>/<owner>/art/images/ 下，在首次使用时才解码。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -22,7 +22,7 @@ namespace Lawn.Modding
 		public bool PremultiplyAlpha = true;
 	}
 
-	/// <summary>Runtime registry for owner-scoped PNG/GIF/JPEG images. Safe to call from MOD callbacks.</summary>
+	/// <summary>按 Owner 隔离的 PNG/JPEG 图像运行时注册表（不支持 GIF）。可在 MOD 回调中安全调用。</summary>
 	public static class ModArtRegistry
 	{
 		private sealed class Entry
@@ -90,8 +90,8 @@ namespace Lawn.Modding
 			if (theDef.FrameCount < 1) throw new ArgumentException("FrameCount must be at least 1", "theDef");
 			if ((theDef.FrameWidth > 0) && ((long)theDef.FrameWidth * theDef.FrameHeight > 268435456L))
 				throw new ArgumentException("Art frame size is unreasonable", "theDef");
-			// Strict registration contract: the file must already exist, have a supported image
-			// header, fit the pixel budget, and (when slicing) divide into whole frames.
+			// 严格的注册契约：文件必须已存在、具有受支持的 PNG/JPEG 图像头、不超过 2048×2048 的尺寸上限；
+			// 配置切片时，宽高还必须能被 FrameWidth/FrameHeight 整除，且 FrameCount 不超过图集总格数。
 			ModResourceGuard.ValidateImage(owner, normalized, theDef.FrameWidth, theDef.FrameHeight, theDef.FrameCount);
 		}
 
@@ -228,7 +228,7 @@ namespace Lawn.Modding
 				if (g != null) device = g.GraphicsDevice;
 				if (device == null)
 				{
-					e.Attempted = false; // graphics not ready yet; retry on a later frame
+					e.Attempted = false; // 图形设备尚未就绪；在后续帧重试
 					return e;
 				}
 				string root = Path.GetFullPath(Path.Combine(ModResourceGuard.ResolveModDirectory(e.Def.OwnerId), "art", "images"));
@@ -297,7 +297,8 @@ namespace Lawn.Modding
 			return e;
 		}
 
-		// Returns an owned Image. Drawing does not mutate it. Particle code holds a ref via AcquireForParticle.
+		// 返回注册表托管的 Image（整图时即共享主图；分帧时返回指定帧的子区域 Image 包装，帧索引越界返回 null）。
+		// 绘制不会修改该 Image，调用方不得释放或 Dispose 它；粒子等需要租约的代码通过 AcquireParticleImage 增加引用计数。
         internal static Image ResolveImage(string artId, int frameIndex = 0)
         {
             string key = Key(artId);
@@ -327,7 +328,8 @@ namespace Lawn.Modding
 			}
 		}
 
-		// Dual source: owned art first, then the vanilla resource atlas. Increments the reference count for owned art.
+		// 双来源解析：先查资源包覆盖，再查已注册的 MOD 美术（命中时递增该注册项的租约引用计数），最后回退到原版资源图集；
+		// IMAGE_* 名称走资源包与原版图集路径，非 IMAGE_* 的本地名未注册时也会尝试加 IMAGE_ 前缀回退原版图集。
         internal static Image AcquireParticleImage(string imageId)
         {
             if (string.IsNullOrEmpty(imageId)) return null;
@@ -367,8 +369,8 @@ namespace Lawn.Modding
 			return null;
 		}
 
-		// Armor definitions may be evaluated while a different MOD owns ModContext. Local art ids
-		// therefore resolve against the armor owner first, then fall back to the usual dual source.
+		// 防具定义可能在另一个 MOD 持有 ModContext 时被求值，因此本地美术 Id 先按防具所属 Owner 解析
+		// （含该 Owner 的资源包覆盖与注册项），未命中再回退到通常的双来源解析。
 		internal static Image AcquireImageForOwner(string imageId, string ownerId)
 		{
 			if (string.IsNullOrEmpty(imageId)) return null;
@@ -400,9 +402,8 @@ namespace Lawn.Modding
 			return AcquireParticleImage(raw);
 		}
 
-		// Seed packet avatars can reuse custom MOD art. Sliced sheets (FrameWidth/FrameHeight)
-		// return a sub-Image wrapper for the requested frame; the caller must still release the
-		// leased root image (theLeasedImage) after drawing.
+		// 种子包头像可以复用 MOD 自定义美术。分帧图集（FrameWidth/FrameHeight）会为请求的帧返回子区域 Image 包装；
+		// 调用方绘制结束后仍必须通过 theLeasedImage 释放所租用的主图（无论返回的是主图、子区域包装还是整图回退）。
 		internal static Image AcquireAvatarImageForOwner(string imageId, string ownerId, int frameIndex, out Image theLeasedImage)
 		{
 			theLeasedImage = null;

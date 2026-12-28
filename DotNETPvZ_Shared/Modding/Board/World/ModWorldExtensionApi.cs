@@ -871,8 +871,8 @@ namespace Lawn.Modding
 		private static bool OwnedBy(string id, string owner) =>
 			!string.IsNullOrEmpty(owner) && string.Equals(id, owner, StringComparison.OrdinalIgnoreCase);
 
-		// Reload runs synchronously on the game thread. Keep the old instance identities
-		// and list positions so callbacks from a failed entry cannot leave extra actors.
+		// 热重载在游戏线程上同步执行。回滚时沿用旧实例身份与原来的列表位置，
+		// 使失败入口的回调无法留下多余的场上对象。
 		internal static Action CaptureForRollback(Board board, string owner)
 		{
 			if (board == null) return null;
@@ -920,8 +920,8 @@ namespace Lawn.Modding
 			});
 		}
 
-		// A replacement is looked up only after its predecessor is deactivated.
-		// The same lookup protects save-before-first-update and rollback.
+		// 只有旧定义被停用后才会查找替代定义。同一套查找也保护“首次更新前存档”
+		// 以及回滚流程：旧实例可自动重新绑定到同名的新定义。
 		internal static bool IsLive(ModGridItem item)
 		{
 			if (item == null || item.IsDead || item.mDefinition == null) return false;
@@ -1006,8 +1006,8 @@ namespace Lawn.Modding
 			catch (Exception ex) { LogError("Coin.OnDeath", ex); }
 		}
 
-		// A callback can mutate its list. Keep the same tick boundaries without
-		// keeping references to old boards in the shared pool.
+		// 回调可能修改其所在列表。使用共享数组池时仍保持同样的 tick 边界，
+		// 且不会在池中残留对旧棋盘的引用。
 		private static void UpdateSnapshot<T>(List<T> live, Action<T> update, Predicate<T> remove)
 		{
 			int count = live?.Count ?? 0;
@@ -1100,7 +1100,7 @@ namespace Lawn.Modding
 				if (!reg.DrawInNonLevelScenes && !ModUIApi.IsLevelScene()) continue;
 				theOut.Add(new WorldDrawEntry { Z = reg.ZOrder, LayerOrder = 0, Seq = seq++, Registration = reg });
 			}
-			// Already ordered lists need no sort. Seq breaks ties in registration/spawn order.
+			// 已经有序的列表无需排序；并列项由 Seq 按生成/注册先后决定顺序。
 			for (int i = 1; i < theOut.Count; i++)
 			{
 				if (CompareEntry(theOut[i - 1], theOut[i]) <= 0) continue;

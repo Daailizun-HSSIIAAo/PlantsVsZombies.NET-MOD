@@ -9,7 +9,7 @@
 // 用法（其它 MOD 的 OnModLoaded 入口里）：
 //   Lawn.Modding.ModMenuRegistry.RegisterItem("my_mod", "我的功能开关", () => { ... });
 //
-// UI 实现：官方工具 MOD modMenu（Mods\Official\Tools\modMenu），F9 开关面板。
+// UI 实现：官方工具 MOD modMenu（Mods\Official\Tools\modMenu），通过原版选项/暂停菜单中的「MOD 菜单」按钮打开；桌面端也可按 F9 发出打开请求。
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -33,11 +33,11 @@ namespace Lawn.Modding
 	/// <summary>MOD 菜单项。</summary>
 	public class ModMenuItem
 	{
-		/// <summary>唯一标识（同 id 重复注册时覆盖）。</summary>
+		/// <summary>唯一标识（同一 Owner 内同 id 重复注册时覆盖；该 id 已被其他 MOD 占用时注册会抛 InvalidOperationException）。</summary>
 		public string Id;
 		/// <summary>显示文本。</summary>
 		public string Label;
-		/// <summary>回调（面板中选中后回车触发）。</summary>
+		/// <summary>回调（在 MOD 详情面板中点击对应功能项按钮时触发）。</summary>
 		public Action Callback;
 		internal Action OriginalCallback;
 		/// <summary>所属 MOD id（由注册时正在加载的 MOD 自动归属）。</summary>

@@ -320,6 +320,7 @@ namespace Lawn
 			this.mShakeAmountX = 0;
 			this.mShakeAmountY = 0;
 			this.mPaused = false;
+			this.mAdvancedPause = false;
 			this.mLevelAwardSpawned = false;
 			this.mFlagRaiseCounter = 0;
 			this.mIceTrapCounter = 0;
@@ -1341,6 +1342,7 @@ namespace Lawn
 			}
 			this.mWidgetManager.MarkAllDirty();
 			this.mPaused = false;
+			this.mAdvancedPause = false;
 			this.mOutOfMoneyCounter = 0;
 			if (this.StageHasFog())
 			{
@@ -3453,6 +3455,20 @@ namespace Lawn
 			if (Lawn.Modding.ModUIFramework.IsPaused) { this.MarkDirty(); return; }
 			base.Update();
 			this.MarkDirty();
+			if (this.mAdvancedPause && !this.mPaused)
+			{
+				// 关卡结算/离开游玩阶段时自动退出高级暂停，避免状态残留到下一局。
+				if (this.mApp == null || this.mApp.mGameScene != GameScenes.SCENE_PLAYING || this.ModSettled)
+				{
+					this.mAdvancedPause = false;
+				}
+				else
+				{
+					// 只保留玩家交互 UI：不推进 mCutScene / EffectSystem / UpdateGame(波次、出怪、植物僵尸弹丸、挑战、关卡结束流程等)。
+					this.UpdateAdvancedPauseUi();
+					return;
+				}
+			}
 			this.mCutScene.Update(true);
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN)
 			{
@@ -3803,6 +3819,53 @@ namespace Lawn
 		}
 
 		
+		/// <summary>电脑端鼠标中键：切换“高级暂停”。棋盘推演/实体/特效冻结，但保留玩家收集、选卡种植、铲除等交互。</summary>
+		internal void ToggleAdvancedPause()
+		{
+			if (this.mAdvancedPause)
+			{
+				this.mAdvancedPause = false;
+				this.MarkDirty();
+				return;
+			}
+			if (this.mPaused || this.mApp == null || this.mApp.mGameScene != GameScenes.SCENE_PLAYING || this.ModSettled || this.mBoardFadeOutCounter >= 0)
+			{
+				return;
+			}
+			this.mAdvancedPause = true;
+			// 丢弃暂停前的悬停/拖拽差分，恢复时第一帧不会把暂停期间的鼠标位移当成一次滑动。
+			this.mPrevMouseX = this.mApp.mWidgetManager.mLastMouseX;
+			this.mPrevMouseY = this.mApp.mWidgetManager.mLastMouseY;
+			this.MarkDirty();
+		}
+
+		/// <summary>高级暂停期间仅推进纯玩家交互/界面表现：已存在的阳光金币可收取、卡牌冷却与光标预览继续工作；波次、植物、僵尸、子弹、小推车、粒子等均不推进。</summary>
+		private void UpdateAdvancedPauseUi()
+		{
+			bool mDisabled = !this.CanInteractWithBoardButtons() || this.mIgnoreMouseUp;
+			if (!this.mMenuButton.mBtnNoDraw)
+			{
+				this.mMenuButton.mDisabled = mDisabled;
+			}
+			this.mMenuButton.Update();
+			if (this.mStoreButton != null)
+			{
+				this.mStoreButton.mDisabled = mDisabled;
+				this.mStoreButton.Update();
+			}
+			Coin coin = null;
+			while (this.IterateCoins(ref coin)) coin.Update();
+			this.mCursorPreview.Update();
+			this.mCursorObject.Update();
+			for (int i = 0; i < this.mSeedBank.mNumPackets; i++)
+			{
+				SeedPacket seedPacket = this.mSeedBank.mSeedPackets[i];
+				seedPacket.Update();
+			}
+			this.mPrevMouseX = this.mApp.mWidgetManager.mLastMouseX;
+			this.mPrevMouseY = this.mApp.mWidgetManager.mLastMouseY;
+		}
+
 		// A custom session borrows a vanilla mode for gameplay, never its save slot.
 		// Keep the identity on the board even after OnReady consumes the pending level.
 		internal string mModSessionLevelId;
@@ -11341,6 +11404,9 @@ namespace Lawn
 
 		
 		public bool mPaused;
+
+		/// <summary>电脑端高级暂停状态：不写入普通暂停存档字段；冻结棋盘推演但允许玩家交互。</summary>
+		internal bool mAdvancedPause;
 
 		
 		public GridSquareType[,] mGridSquareType = new GridSquareType[Constants.MOD_MAX_GRIDSIZEX, Constants.MOD_MAX_GRIDSIZEY];

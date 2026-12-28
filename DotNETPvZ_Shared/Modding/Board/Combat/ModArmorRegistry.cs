@@ -182,16 +182,16 @@ namespace Lawn.Modding
 			lock (sLock)
 			{
 				ModArmorDefinition existing;
-				// Replace the registered object instead of retaining retired definitions here.
-				// Live instances are rebound by RehydrateForDefinition below; keeping old
-				// definitions (and their mod-owned Behaviour objects) statically would keep a
-				// collectible mod AssemblyLoadContext alive after a hot reload.
+				// 这里直接替换已注册的对象，不保留退役的定义。
+				// 存活实例稍后由 RehydrateForDefinition 重新绑定；若静态保留旧定义
+				// （及其归属模组的 Behaviour 对象），热重载后这些对象会使可回收的
+				// 模组 AssemblyLoadContext 一直无法卸载。
 				if (sEntries.TryGetValue(namespaced, out existing) && existing != null && !ReferenceEquals(existing, theDef))
 					existing.IsActive = false;
 				sEntries[namespaced] = theDef;
 				registered = theDef;
 			}
-			// Rebind instances loaded or kept in memory while the definition was unavailable.
+			// 重新绑定在定义不可用期间读档载入或仍保留在内存中的实例。
 			ModArmorApi.RehydrateForDefinition(registered);
 			return registered;
 		}

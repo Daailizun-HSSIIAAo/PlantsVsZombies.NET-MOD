@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 
 namespace Lawn.Modding
 {
-	/// <summary>引擎代持的进程级可写策略：记录最后写入的 MOD Owner，卸载/热重载时自动移除并按剩余 Owner 重算。</summary>
+	/// <summary>引擎代持的进程级可写策略：按 MOD Owner 记录各自最后写入的值，并以全局最后写入者的值生效；卸载/热重载时自动移除该 Owner 的写入并按剩余 Owner 重算。</summary>
 	public static class ModOwnedRuntimeSettings
 	{
 		private sealed class Slot { public bool Bool; public int Int; public long Order; }

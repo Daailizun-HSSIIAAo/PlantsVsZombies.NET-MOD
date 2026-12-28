@@ -139,8 +139,8 @@ namespace Lawn.Modding
 	{
 		private static Board Resolve(object theBoard) { return (theBoard ?? ModSceneQuery.CurrentBoard()) as Board; }
 
-		// Give each caller its own snapshot. In the usual all-live case the result
-		// itself is the only allocation, without a temporary list and second array.
+		// 为每个调用方返回独立的快照。通常全部对象都存活时，返回数组本身就是唯一的一次分配，
+		// 不会额外创建临时列表或第二个数组。
 		public static ModPlantView[] GetPlants(object theBoard = null, bool includeDead = false)
 		{
 			Board b = Resolve(theBoard);

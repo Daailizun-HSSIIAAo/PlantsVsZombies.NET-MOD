@@ -1,7 +1,6 @@
-// Runtime-authored reanimations. Definitions are converted to the engine's
-// native ReanimatorDefinition once, then run through the normal reanimation
-// holder, update, draw and attachment pipelines. The fixed vanilla enum and
-// its definition array are never modified.
+// 运行时创作的重动画。定义只转换一次为引擎的原生 ReanimatorDefinition，
+// 之后走常规的重动画容器、更新、绘制与附件管线。
+// 固定的原版 ReanimationType 枚举及其定义数组永远不会被修改。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -17,7 +16,7 @@ namespace Lawn.Modding
 {
 	public sealed class ModReanimFrame
 	{
-		/// <summary>Seconds to hold this frame. Zero or negative uses 1/Fps.</summary>
+		/// <summary>本帧持续秒数；0 表示使用 1/Fps。注册/校验时拒绝负值、NaN 与无穷大。</summary>
 		public float Duration;
 		public float X;
 		public float Y;
@@ -52,7 +51,7 @@ namespace Lawn.Modding
 		public string XnbPath;
 	}
 
-	/// <summary>Snapshot returned by ModReanimApi.TryGetReanim for a live handle.</summary>
+	/// <summary>由 ModReanimApi.TryGetReanim 为存活句柄返回的重动画状态快照。</summary>
 	public sealed class ModReanimInfo
 	{
 		public int Handle;
@@ -195,9 +194,8 @@ namespace Lawn.Modding
 			theSource = source;
 		}
 
-		// Float duration sums (0.05f + 0.15f) can sit a few ulps above an integer number
-		// of samples. Snap those tiny errors so that they do not add a spurious frame
-		// (and shift the engine FPS) near a boundary.
+		// 浮点时长求和（例如 0.05f + 0.15f）可能比整数个采样点高出几个 ulp。
+		// 将这些微小误差吸附到最近的整数，避免在边界附近多算出一个虚假帧（进而拉偏引擎 FPS）。
 		private static double SampleCount(double theTotalSeconds, double theRate)
 		{
 			double exact = theTotalSeconds * theRate;
@@ -206,7 +204,7 @@ namespace Lawn.Modding
 			return Math.Ceiling(exact);
 		}
 
-		/// <summary>Registers an owner-scoped native reanimation. Invalid definitions throw ArgumentException.</summary>
+		/// <summary>注册一个按 Owner 隔离的原生重动画；注册时校验并深拷贝定义中的轨道/帧。无效定义抛出 ArgumentException。同 Id 以不同实例重新注册会替换旧定义，使旧定义失活、终止其存活实例并释放其对已加载图像持有的租约引用。</summary>
 		public static ModReanimDefinition RegisterReanim(ModReanimDefinition theDef)
 		{
 			if (theDef == null) throw new ArgumentNullException("theDef");
@@ -234,16 +232,16 @@ namespace Lawn.Modding
 		}
 
 		// ---------------------------------------------------------------------
-		// JSON recipe loading.
+		// JSON 配方加载。
 		//
-		// A recipe maps one-to-one onto ModReanimDefinition:
+		// 单个配方与 ModReanimDefinition 一一对应：
 		//   { "id": "wave", "name": "Wave", "fps": 12, "tracks": [
 		//       { "name": "body", "frames": [
 		//           { "image": "fx/star", "x": 5, "y": -2, "scaleX": 1, "scaleY": 1,
 		//             "skewX": 0, "skewY": 0, "alpha": 1, "duration": 0.1 } ] } ] }
-		// "text" + optional "font" make a text frame; "image" names art or a vanilla
-		// atlas image. Multi-definition payloads use { "reanims": [ recipe, ... ] }.
-		// The owner always comes from the current ModContext; ids are local names.
+		// 帧带 "text" 及可选 "font" 时构成文字帧；"image" 指定 MOD 美术 Id 或原版图集图像名。
+		// 多定义载荷使用 { "reanims": [ recipe, ... ] }。Owner 始终取自当前 ModContext；id 必须是不含 ':' 的本地名。
+		// 未知字段、重复字段与尾随的第二个根值都会被拒绝；fps 默认 12，其余帧字段省略时使用默认值。
 		// ---------------------------------------------------------------------
 		private const int MaxJsonChars = 4 * 1024 * 1024;
 		private const long MaxJsonFileBytes = 4L * 1024 * 1024;
@@ -254,14 +252,13 @@ namespace Lawn.Modding
 		private static readonly string[] sJsonFrameFields = { "image", "text", "font", "x", "y", "scaleX", "scaleY", "skewX", "skewY", "alpha", "duration" };
 
 		/// <summary>
-		/// Registers one recipe ({ "id", "fps", "tracks": [...] }) or a batch ({ "reanims": [...] })
-		/// for the current MOD owner and returns the active definitions in payload order.
-		/// The whole payload is parsed and validated before anything is registered, so any JSON,
-		/// schema, validation or active-id conflict error throws ArgumentException and leaves the
-		/// registry untouched. Re-loading identical content for an active id is idempotent (the
-		/// existing definition and its live instances are kept); different content for an active
-		/// id is rejected until UnregisterReanim/RemoveReanimsByOwner is called (RegisterReanim
-		/// keeps its explicit replace semantics). JsonPath stays null for string payloads.
+		/// 为当前 MOD Owner 注册一个配方（{ "id", "fps", "tracks": [...] }）或一批配方（{ "reanims": [...] }），
+		/// 并按载荷顺序返回处于活动状态的定义。
+		/// 整个载荷会先完成解析与校验再写入注册表，因此任何 JSON、结构、校验或活动 Id 冲突错误都会抛出 ArgumentException，
+		/// 且不会改动注册表。对仍活动的 Id 重新加载相同内容是幂等的（保留现有定义及其存活实例）；
+		/// 内容是否相同由 SameReanimContent 判定（比较 Fps、Name、轨道/帧数量与帧的变换、ImageId/Text/FontId，不比较 Frame）。
+		/// 内容不同会被拒绝，直到调用 UnregisterReanim/RemoveReanimsByOwner（RegisterReanim 保持显式替换语义）。
+		/// 同一 Id 已由另一 JSON 文件激活时，即使内容相同也按冲突拒绝。字符串载荷的 JsonPath 保持为 null。
 		/// </summary>
 		public static ModReanimDefinition[] RegisterReanimFromJson(string json)
 		{
@@ -269,9 +266,9 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// Same as RegisterReanimFromJson(string), but dryRun=true registers nothing and does not
-		/// touch live instances: new candidates are returned with IsActive=false. Existing active
-		/// definitions are still conflict-checked; an identical active definition is returned as-is.
+		/// 与 RegisterReanimFromJson(string) 相同，但当 dryRun=true 时不注册任何内容，也不触碰存活实例：
+		/// 新候选以 IsActive=false 返回。已活动的定义仍会接受冲突检查；按 SameReanimContent 判定相同的活动定义会原样返回；
+		/// 新候选的 JsonPath 仍按传入的 JsonPath 赋值（字符串载荷为 null）。
 		/// </summary>
 		public static ModReanimDefinition[] RegisterReanimFromJson(string json, bool dryRun)
 		{
@@ -476,13 +473,11 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// Explicitly loads every top-level *.json file of Mods/&lt;current owner&gt;/art/reanim/ in
-		/// ordinal file-name order. Nothing calls this automatically: a MOD opts in from
-		/// OnModLoaded (inside the loader's owner scope, or wrapped in ModContext.Activate).
-		/// Each definition gets JsonPath = "art/reanim/&lt;file&gt;.json". The directory is
-		/// all-or-nothing; a missing directory returns an empty array. Unchanged files under an
-		/// active id are idempotent; changed content is a conflict error (unregister/remove first).
-		/// dryRun=true validates without registering. Non-.json files and subdirectories are ignored.
+		/// 显式加载 Mods/&lt;当前 Owner&gt;/art/reanim/ 下所有顶层 *.json 文件，按文件名不区分大小写排序。
+		/// 引擎不会自动调用此方法：MOD 需在 OnModLoaded 中主动调用（位于加载器的 Owner 作用域内，或用 ModContext.Activate 包裹）。
+		/// 每个定义获得 JsonPath = "art/reanim/&lt;file&gt;.json"。整个目录按全有或全无处理；目录不存在时返回空数组。
+		/// 活动 Id 对应的文件与内容均未变化时幂等；内容变化、或同一 Id 已由另一 JSON 文件激活时按冲突报错（需先注销/移除）。
+		/// dryRun=true 只校验而不注册。非 .json 文件与子目录会被忽略。
 		/// </summary>
 		public static ModReanimDefinition[] LoadReanimFiles(bool dryRun = false)
 		{
@@ -566,8 +561,8 @@ namespace Lawn.Modding
 					reader.DateParseHandling = DateParseHandling.None;
 					reader.FloatParseHandling = FloatParseHandling.Double;
 					reader.MaxDepth = 16;
-					// Read one root token only, then verify no second value trails it (a plain JsonTextReader
-					// would instead throw its own "Additional text encountered" reader error).
+					// 只读取一个根 token，然后自行校验其后没有第二个值尾随
+					// （普通 JsonTextReader 会改为抛出它自己的 "Additional text encountered" 读取器错误）。
 					reader.SupportMultipleContent = true;
 					JsonLoadSettings settings = new JsonLoadSettings
 					{
@@ -992,7 +987,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>原生 XNB 读取后解析帧图像/字体：MOD 美术与字体优先，其余走引擎原版资源；不触碰固定重动画类型表。</summary>
+		/// <summary>原生 XNB 读取后解析帧图像/字体并写回变换槽：IMAGE_* 图像名先取原版图集，其余图像交给 MOD 美术/资源包解析（未命中再回退原版）；字体走统一字体解析（资源包/MOD 字体优先，回退原版内置字体）。已解析图像计入 Entry.Images 以便注销时释放；不触碰固定重动画类型表。任一图像或字体未解析时返回 false，后续解析会重试。</summary>
 		private static bool ResolveNativeAssets(Entry theEntry)
 		{
 			bool allResolved = true;
@@ -1087,10 +1082,8 @@ namespace Lawn.Modding
 			theEntry.Images.Clear();
 		}
 
-		// Converts the public, editable description into the engine's transform
-		// grid. Uniform frame timing is mapped one-to-one. Variable durations are
-		// sampled at a rate that preserves the shortest frame, because the native
-		// timeline advances transforms at a uniform rate.
+		// 把公开、可编辑的描述转换为引擎的变换网格。所有帧时长一致（全部使用默认 1/Fps）时一对一映射；
+		// 存在显式时长时按能保留最短帧的速率采样，因为原生时间线以统一速率推进变换。
 		private static bool BuildEngineLocked(Entry theEntry)
 		{
 			try
@@ -1244,7 +1237,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>资源包文件（原生 XNB 或 JSON 配方）→ 独立引擎定义，不进入 MOD 注册表。</summary>
+		/// <summary>资源包文件（原生 .xnb、.reanim 社区 XML、.reanim.compiled PC 二进制或 .json 配方）→ 独立引擎定义，不进入 MOD 注册表；JSON 多定义载荷只取第一个定义。</summary>
 		internal static ReanimatorDefinition BuildResourcePackReanim(byte[] theBytes, string theExtension, string theLogicalId)
 		{
 			if (theBytes == null || theBytes.Length == 0) throw new ArgumentException("empty reanimation resource: " + theLogicalId);

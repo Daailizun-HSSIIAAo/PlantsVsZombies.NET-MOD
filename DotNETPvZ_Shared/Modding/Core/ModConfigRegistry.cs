@@ -309,7 +309,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		/// <summary>按 owner 注销其全部配置项并刷新持久化文件（热重载/工具包清理使用）。</summary>
+		/// <summary>从内存注册表移除该 owner 的全部配置项，不修改 mod_config.ini（热重载/工具包清理使用，保留文件以便之后重新读取用户原值）。</summary>
 		public static int RemoveByOwner(string theOwnerId)
 		{
 			if (string.IsNullOrEmpty(theOwnerId)) return 0;

@@ -4,14 +4,14 @@
 // 入口：「MOD 菜单」列表页/搜索结果中点击某个 MOD 入口按钮
 //       （LawnApp.DoModDetailDialog(modId)）——MOD 内容的唯一入口路径。
 // 两级界面解耦：MOD 菜单（一级）只负责分类列表与翻页；每个 MOD 的具体内容
-// 在这个独立面板里呈现，面板内分三段（仍属于同一 MOD 的二级界面，不跨 MOD）：
+// 在这个独立面板里呈现，面板内包含概览/配置/功能三段及可选的自定义子页条目（仍属于同一 MOD 的二级界面，不跨 MOD）：
 //   * 概览页：版本 / ID / 作者、简介、依赖（加载状态）、联动（含说明）；
-//     完整说明放在固定高度文本窗内，用触摸上下滑动连续浏览（不截断、不拆成多页按钮，不响应滚轮）；
-//   * 配置段：该 MOD 登记的配置项（ModConfigRegistry），按钮前缀 (设)，
+//     说明文本放在固定高度区域内按可容纳的行数绘制，不拆成多页按钮，也不响应滚轮；当前 MaxVisibleInfoLines 覆写为 int.MaxValue，触摸滚动判定不会触发，超出可见行数的内容不会显示；
+//   * 配置段：该 MOD 登记的配置项（ModConfigRegistry），按钮前缀 (设)，需要作弊模式时额外带 (需作弊)，
 //     点击即切换/循环并持久化到 Mods/<modId>/mod_config.ini；
 //   * 功能段：该 MOD 登记的功能项（ModMenuRegistry），前缀 (内)/(全) 区分
-//     游戏内 / 全局功能，点击执行回调（异常隔离）。
-// 无内容的段不生成页面；单 MOD 内容无需过滤，本面板不显示搜索按钮（ShowSearchButton=false）。
+//     游戏内 / 全局功能（需要作弊模式时同样带 (需作弊)），点击执行回调（异常隔离）。
+// 配置段与功能段无内容时不生成页面（概览页始终生成，状态为空时给出提示占位）；本面板还会列出该 MOD 注册的自定义子页条目；单 MOD 内容无需过滤，本面板不显示搜索按钮（ShowSearchButton=false）。
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -95,7 +95,7 @@ namespace Lawn
 			get { return false; }
 		}
 
-		/// <summary>详情概览保留一页，完整说明放在固定高度文本窗内由触摸上下滑动浏览，不再截断也不强制拆页。</summary>
+		/// <summary>详情概览返回 int.MaxValue 作为可见行数上限；实际可见行数仍由面板高度决定，不强制拆页，也不会启用触摸滚动，超出可见行数的说明不会被绘制。</summary>
 		protected override int MaxVisibleInfoLines
 		{
 			get { return int.MaxValue; }
@@ -117,7 +117,7 @@ namespace Lawn
 		{
 			List<PanelPage> pages = new List<PanelPage>();
 
-			// ---- 概览段：版本 / 作者 / 简介 / 依赖 / 联动；长文本自动按页面分页，不再截断丢字 ----
+			// ---- 概览段：版本 / 作者 / 简介 / 依赖 / 联动；说明文本按面板高度可容纳的行数显示，不截断单行也不拆成多页（超出可见行数的部分当前不会显示） ----
 			List<string> overviewLines = new List<string>();
 			StringBuilder meta = new StringBuilder();
 			meta.Append("版本 v").Append(this.mMod.Version ?? "0.0.0");

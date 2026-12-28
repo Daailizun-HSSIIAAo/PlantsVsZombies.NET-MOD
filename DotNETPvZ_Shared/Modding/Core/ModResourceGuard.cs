@@ -1,5 +1,5 @@
-// Registration-time resource validation. Kept dependency-free so it also works in tools/tests
-// that do not have a GraphicsDevice yet.
+// 注册期资源校验。刻意保持不依赖图形库，
+// 因此也适用于尚无 GraphicsDevice 的工具和测试。
 using System;
 using System.IO;
 
@@ -63,7 +63,7 @@ namespace Lawn.Modding
 			return ext == ".png" || ext == ".jpg" || ext == ".jpeg";
 		}
 
-		// Reads only the header: PNG IHDR, or a JPEG SOF marker. No GDI+/System.Drawing dependency.
+		// 只读取文件头：PNG 的 IHDR 块或 JPEG 的 SOF 帧头标记。不依赖 GDI+/System.Drawing。
 		internal static bool TryReadImageSize(string full, out int width, out int height)
 		{
 			width = height = 0;
@@ -106,7 +106,7 @@ namespace Lawn.Modding
 							width = (seg[3] << 8) | seg[4];
 							return width > 0 && height > 0;
 						}
-						if (marker == 0xDA) return false; // Start of scan before any frame header.
+						if (marker == 0xDA) return false; // 在任何帧头之前先遇到了扫描起始标记。
 						fs.Position += length - 2;
 					}
 				}

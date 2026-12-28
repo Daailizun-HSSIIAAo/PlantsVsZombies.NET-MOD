@@ -10,7 +10,7 @@ namespace Lawn.Modding
 		Blue,
 		/// <summary>产阳光植物：鎏金纵向渐变。</summary>
 		Gold,
-		/// <summary>紫卡/升级卡：紫晶纵向渐变（原 SeedPacketStyleDemo.violet_premium 并入官方内置）。</summary>
+		/// <summary>紫卡/升级卡：紫晶纵向渐变（原 SeedPacketStyleDemo.violet_premium 并入官方内置）。产阳光的升级卡（如双子向日葵）仍按金色主题优先。</summary>
 		Purple
 	}
 
@@ -41,7 +41,7 @@ namespace Lawn.Modding
 		public static readonly Color PurpleFrame = new Color((byte)24, (byte)11, (byte)46, (byte)255);
 		public static readonly Color InnerRim = new Color((byte)168, (byte)172, (byte)180, (byte)190);
 
-		/// <summary>植物类型是否生产阳光：向日葵、双子向日葵、阳光菇，或 MOD 声明 ProducesSun / 具有产阳光形态的自定义植物。</summary>
+		/// <summary>原始卡种是否属于产阳光植物：向日葵、双子向日葵、阳光菇，或自定义植物定义声明了 ProducesSun / 拥有 SunProduction&gt;0 的形态。SEED_IMITATER 本身返回 false；模仿者是否视为产阳光卡由上下文按其视觉植物另行判定。</summary>
 		public static bool IsSunProducerSeed(SeedType packetType)
 		{
 			if (packetType == SeedType.SEED_IMITATER) return false;
@@ -72,8 +72,9 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 按官方规则解析某个上下文应使用的内置主题：
-		/// 产阳光植物（含模仿产阳光植物的 Imitater）→ 金色；紫卡/升级卡（含模仿紫卡的 Imitater）→ 紫色；其余普通卡与 Imitater → 蓝色。
+		/// 按官方规则解析某个上下文应使用的内置主题。context 为 null 或 context.DrawBackground 为 false 时返回 false（theme 保持 Blue）。
+		/// 判定顺序：产阳光植物（含模仿产阳光植物的 Imitater）→ 金色；原生紫卡/升级卡（含模仿紫卡的 Imitater，不含 Imitater 本身、原版特殊种子与自定义植物）→ 紫色；
+		/// 其余普通卡、自定义植物与 Imitater → 蓝色。因此双子向日葵这类既产阳光又是升级卡的卡种命中金色而非紫色。成功判定返回 true。
 		/// </summary>
 		public static bool TryGetOfficialTheme(ModSeedPacketContext context, out ModOfficialSeedPacketTheme theme)
 		{

@@ -338,6 +338,22 @@ namespace Lawn
 			return this.mNumPackets;
 		}
 
+		/// <summary>电脑端数字键快捷选卡：选择当前卡槽页内第 thePageOffset 个可见槽位（0 基，最多 10 个），行为等同短按对应卡牌。</summary>
+		internal bool TrySelectVisiblePacket(int thePageOffset)
+		{
+			if (this.mApp == null || this.mBoard == null || thePageOffset < 0 || thePageOffset >= 10) return false;
+			if (this.mApp.mGameScene != GameScenes.SCENE_PLAYING || this.mBoard.mPaused) return false;
+			// 传送带不是分页卡槽，保留其原有交互；槽位机、小游戏等仍按当前页实际卡牌走原版短按选择。
+			if (this.mBoard.HasConveyorBeltSeedBank() || this.mModPageCount <= 0) return false;
+			this.GetVisibleRange(out int pageStart, out int pageEnd);
+			int index = pageStart + thePageOffset;
+			if (index < pageStart || index >= pageEnd || index >= this.mNumPackets || this.mSeedPackets == null || index >= this.mSeedPackets.Length) return false;
+			SeedPacket packet = this.mSeedPackets[index];
+			if (packet == null || packet.mPacketType == SeedType.SEED_NONE) return false;
+			packet.SelectPacketOnClick();
+			return true;
+		}
+
 		
 		public void AddSeed(SeedType theSeedType)
 		{

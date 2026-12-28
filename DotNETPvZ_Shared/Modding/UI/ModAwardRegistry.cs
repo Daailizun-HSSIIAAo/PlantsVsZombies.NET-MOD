@@ -41,7 +41,7 @@ namespace Lawn.Modding
 		public Action<ModDrawContext, ModUIRect> Draw;
 		/// <summary>可选：本页是否展示；null 视为始终展示。</summary>
 		public Func<bool> IsAvailable;
-		/// <summary>true=一次性提交，进入奖励界面后消费；false=常驻注册，每关按 IsAvailable 判定。</summary>
+		/// <summary>历史语义：true 表示一次性提交，false 表示常驻注册。当前实现中 Register/Submit 由调用入口决定归属，CollectPages 不读取此字段；一次性清理由 Submit 进入待处理队列以及 AwardScreen 调用 ClearPending 完成。</summary>
 		public bool OneShot = false;
 		/// <summary>引擎填充：命名空间 Id（owner:local）。</summary>
 		public string NamespacedId = string.Empty;
@@ -60,7 +60,7 @@ namespace Lawn.Modding
 		public int Priority = 0;
 		public int Order = 0;
 		public Action<ModDrawContext, ModUIRect> Draw;
-		/// <summary>可选：整屏绘制（纸 note 等原版特殊页），参数是 Sexy.Graphics；存在时跳过标准底板与图标区。</summary>
+		/// <summary>可选：整屏绘制（如纸质便笺等原版特殊页），参数是 Sexy.Graphics；存在时跳过标准底板与图标区。ModAwardRegistry.CollectPages 构造的页面不会设置此回调，目前只有 AwardScreen 内置的便笺页直接使用它。</summary>
 		public Action<object> FullScreenDraw;
 	}
 
@@ -486,7 +486,7 @@ namespace Lawn.Modding
 			return false;
 		}
 
-		/// <summary>植物是否被绑定解锁规则放行：无绑定且未标记 AlwaysAvailable 时返回 false（与旧版一致）。</summary>
+		/// <summary>检查植物是否被绑定的解锁规则放行：仅当存在绑定该植物且当前已解锁的规则时返回 true；无绑定规则或规则未解锁时均返回 false。调用方 LawnApp 会在调用本方法前单独放行标记了 AlwaysAvailable 的植物，本方法本身不读取该字段。</summary>
 		internal static bool IsPlantUnlocked(int theSeedType, LawnApp theApp)
 		{
 			ModPlantDefinition def = ModContentRegistry.GetPlantDefinition(theSeedType);

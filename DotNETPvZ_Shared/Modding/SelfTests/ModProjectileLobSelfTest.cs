@@ -151,7 +151,7 @@ namespace Lawn.Modding
 
 				Projectile pz = MakeProjectile(zombieLob, board, 500f, 180f, 2);
 				ModContentRegistry.DispatchProjectileInitialize(pz);
-				// target = nearest plant 420 + offset -10 = 410; distance=-90 /100 => velX=-0.9; dy=170-180=-10 => velZ=-8-0.1=-8.1
+				// 目标 = 最近的植物 420 + 偏移 -10 = 410；水平距离=-90 /100 => velX=-0.9；纵向差 dy=170-180=-10 => velZ=-8-0.1=-8.1
 				Expect(pz.mMotionType == ProjectileMotion.MOTION_LOBBED && Math.Abs(pz.mVelX + 0.9f) < 0.001f && Math.Abs(pz.mVelZ + 8.1f) < 0.001f && pz.mVelY == 0f && Math.Abs(pz.mAccZ - 0.1f) < 0.001f,
 					"zombie-faction lob auto-targets nearest plant to left with offset and computes parabolic launch");
 				Expect(Math.Abs(pz.mRotation - 30f * (float)Math.PI / 180f) < 0.001f && Math.Abs(pz.mRotationSpeed + 4f * (float)Math.PI / 180f) < 0.001f, "custom projectile initial rotation/spin degrees configured");
@@ -193,7 +193,7 @@ namespace Lawn.Modding
 				Expect(def != null && def.Lobbed && def.FromZombie && def.LobFlightTicks == 100f && def.LobRiseSpeed == 8f && def.LobGravity == 0.1f && def.LobLandingHeight == -20f && def.LobTargetOffsetX == -10f && def.SpinDegreesPerTick == -4f && def.InitialRotationDegrees == 30f,
 					"projectile definition exposes lob/rotation fields");
 
-				// 行标记开关：僵尸与弹体坐标重叠但行不同（row0 vs projectile row2）；默认只打本行，IgnoreZombieRow=true 时只看当前坐标矩形重叠。
+				// 行标记开关：僵尸与弹体坐标重叠但行不同（僵尸在第 0 行，弹体在第 2 行）；默认只打本行，IgnoreZombieRow=true 时只看当前坐标矩形重叠。
 				if (Constants.WIDE_BOARD_WIDTH < 900) Constants.WIDE_BOARD_WIDTH = 900; // 纯算法自检未走游戏常量初始化；正常运行时为宽屏边界，非0
 				Zombie crossRow = (Zombie)FormatterServices.GetUninitializedObject(typeof(Zombie));
 				crossRow.mRow = 0; crossRow.mX = 310; crossRow.mY = 300; crossRow.mDead = false; crossRow.mWidth = 80; crossRow.mHeight = 100;

@@ -1,7 +1,6 @@
-// File-backed MOD sound registry and the public audio facade.
-// MOD sounds use SoundEffect.FromStream and a small voice pool, completely separate
-// from the vanilla Foley table. Decoding is lazy, so registration has no cost for
-// sounds that are never played.
+// 以文件为音源的 MOD 声音注册表及公开音频门面。
+// MOD 声音通过 SoundEffect.FromStream 解码并使用小型声部池，完全独立于原版 Foley 音效表。
+// 解码是惰性的，因此从未播放过的声音不会产生注册外的解码开销。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -10,7 +9,7 @@ using Sexy;
 
 namespace Lawn.Modding
 {
-	/// <summary>Internal voice backend seam; production wraps MonoGame SoundEffectInstance, selftests may inject a deterministic state machine.</summary>
+	/// <summary>内部声部后端接缝：生产环境包装 MonoGame 的 SoundEffectInstance，自检可注入确定性的状态机。</summary>
 	internal interface IModSoundVoice : IDisposable
 	{
 		float Pitch { get; set; }
@@ -40,7 +39,7 @@ namespace Lawn.Modding
 		public void Dispose() { this.mInstance.Dispose(); }
 	}
 
-	/// <summary>Definition of an owner-scoped sound below Mods/&lt;owner&gt;/art/sounds/.</summary>
+	/// <summary>按 Owner 隔离的声音定义，音频文件位于 Mods/&lt;owner&gt;/art/sounds/ 下（也可被资源包覆盖）。</summary>
 	public sealed class ModSoundDefinition
 	{
 		public string OwnerId = string.Empty;
@@ -48,13 +47,13 @@ namespace Lawn.Modding
 		public string Id = string.Empty;
 		public string NamespacedId = string.Empty;
 		public string Name = string.Empty;
-		/// <summary>Relative to Mods/&lt;owner&gt;/art/sounds/ (.wav, .mp3 or .wma).</summary>
+		/// <summary>相对 Mods/&lt;owner&gt;/art/sounds/ 的路径，仅支持 .wav、.mp3 或 .wma；注册后会被规范化为用 / 分隔的相对路径。</summary>
 		public string Path = string.Empty;
-		/// <summary>Base volume in the 0..1 range, multiplied with the per-play volume.</summary>
+		/// <summary>基础音量，注册时夹到 0..1；播放时与单次播放音量、全局音效音量相乘。非有限值在注册时被拒绝。</summary>
 		public float DefaultVolume = 1f;
 	}
 
-	/// <summary>Runtime sound registry. Lazily decodes and pools voices; missing or broken files never throw to MOD code on Play.</summary>
+	/// <summary>运行时声音注册表：惰性解码并复用声部池。注册后文件缺失、损坏或解码失败只在播放时记录日志并保持静音，不会向 MOD 的播放调用抛异常。</summary>
 	public static class ModSoundRegistry
 	{
 		private const int MaxVoices = 32;
@@ -158,7 +157,7 @@ namespace Lawn.Modding
 				throw new ArgumentOutOfRangeException("theDef", "DefaultVolume must be a finite number");
 		}
 
-		/// <summary>Registers a sound definition. Invalid definitions throw ArgumentException.</summary>
+		/// <summary>注册声音定义。无效定义（空对象、非法 Id、路径越界、格式不支持、文件不存在、DefaultVolume 非有限等）抛出 ArgumentException 或其子类。成功后会把 Id/Path 规范化并把 DefaultVolume 夹到 0..1；同 Id 以新实例重新注册会替换旧定义并停止其声部，同一实例重复注册则直接返回。</summary>
 		public static ModSoundDefinition RegisterSound(ModSoundDefinition theDef)
 		{
 			string owner, local, normalized;
@@ -401,7 +400,7 @@ namespace Lawn.Modding
 				if (instance == null) return false;
 				float p = float.IsNaN(pitch) || float.IsInfinity(pitch) ? 1f : Math.Max(0.5f, Math.Min(2f, pitch));
 				float v = float.IsNaN(volume) || float.IsInfinity(volume) ? 0f : Math.Max(0f, Math.Min(1f, volume));
-				// The public parameter is a frequency multiplier; XAudio's Pitch is in semitones.
+				// 公开参数是频率倍率；XAudio 的 Pitch 以半音为单位，需要按 12 * log2(倍率) 换算。
 				instance.Pitch = (float)(12.0 * Math.Log(p, 2.0));
 				instance.Volume = Math.Max(0f, Math.Min(1f, v * e.Def.DefaultVolume * MasterSfxVolume()));
 				instance.Pan = 0f;
@@ -647,12 +646,12 @@ namespace Lawn.Modding
 		}
 	}
 
-	/// <summary>Play one-shot or explicitly controlled looping MOD sounds, adjust loops and stop/inspect voices. Safe to call from any MOD callback.</summary>
+	/// <summary>播放一次性或显式控制的循环 MOD 声音，调整循环声部并停止/查询声部状态。内部隔离异常，可从任意 MOD 回调中安全调用。</summary>
 	public static class ModAudioApi
 	{
-		/// <summary>Play once (pooled). Unregistered or undecodable sounds log and stay silent.</summary>
-		/// <param name="pitch">Playback pitch multiplier, clamped to 0.5..2.0.</param>
-		/// <param name="volume">Extra volume 0..1, multiplied by the definition's DefaultVolume.</param>
+		/// <summary>一次性播放（使用声部池）。未注册或无法解码的声音只记录日志并保持静音。池满时只会回收一次性声部，不会挤掉循环声部。</summary>
+		/// <param name="pitch">播放音调的频率倍率（默认 1），结果夹到 0.5..2.0；NaN 或无穷大回退为 1。</param>
+		/// <param name="volume">单次额外音量 0..1（默认 1），与定义的 DefaultVolume 及全局音效音量相乘；越界值夹取，NaN 或无穷大按 0 处理。</param>
 		public static void Play(string soundId, float pitch = 1f, float volume = 1f)
 		{
 			try { ModSoundRegistry.PlayInternal(soundId, pitch, volume); }
@@ -660,8 +659,9 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// Starts a looping MOD sound and returns its unique handle (&gt; 0), or 0 when the sound is unregistered/undecodable or all 32 pooled voices / 8 per-sound slots are held by loops.
-		/// The handle stays valid through PauseLoop/ResumeLoop and volume/pitch/pan changes until StopLoop, StopAll/StopLoops, unregister/reload or playback failure.
+		/// 启动一个循环 MOD 声音并返回其唯一句柄（&gt; 0）。声音未注册/无法解码，或全部 32 个池声部/该声音的 8 个声部槽位都被循环占满时返回 0；创建失败或异常也返回 0。
+		/// 句柄经过 PauseLoop/ResumeLoop 以及音量/音调/声像调整后仍保持有效，直到 StopLoop、StopAll/StopLoops、注销/同名重载或底层播放失败（含声部自然停止）才失效。
+		/// pitch/volume 的取值与夹取规则同 Play。
 		/// </summary>
 		public static int PlayLoop(string soundId, float pitch = 1f, float volume = 1f)
 		{
@@ -669,79 +669,79 @@ namespace Lawn.Modding
 			catch (Exception ex) { ModDiagnostics.Log("Sound", "PlayLoop failed: " + ex.Message); return 0; }
 		}
 
-		/// <summary>Stops one loop handle. Returns true only when the handle was alive; repeated calls return false.</summary>
+		/// <summary>停止一个循环句柄，并释放其声部与句柄映射。仅当句柄仍然存活时返回 true（已暂停的循环也算存活）；重复调用返回 false。</summary>
 		public static bool StopLoop(int handle)
 		{
 			try { return ModSoundRegistry.StopLoopInternal(handle); } catch { return false; }
 		}
 
-		/// <summary>Stops all looping voices of soundId, or every MOD looping voice when soundId is null. Does not stop one-shot voices.</summary>
+		/// <summary>停止指定 soundId 的所有循环声部；soundId 为 null 或空字符串时停止所有 MOD 循环声部。不影响一次性声部。</summary>
 		public static void StopLoops(string soundId = null)
 		{
 			try { ModSoundRegistry.StopLoopsInternal(soundId); } catch { }
 		}
 
-		/// <summary>Pauses a loop without releasing its voice/handle. Returns false for an invalid/stopped handle.</summary>
+		/// <summary>暂停循环但不释放其声部/句柄。无效或已停止的句柄返回 false；已处于暂停状态时保持暂停并返回 true。</summary>
 		public static bool PauseLoop(int handle)
 		{
 			try { return ModSoundRegistry.PauseLoopInternal(handle); } catch { return false; }
 		}
 
-		/// <summary>Resumes a paused loop. Returns false for an invalid/stopped handle.</summary>
+		/// <summary>恢复已暂停的循环。无效或已停止的句柄返回 false；本就未暂停时不做改动并返回 true。</summary>
 		public static bool ResumeLoop(int handle)
 		{
 			try { return ModSoundRegistry.ResumeLoopInternal(handle); } catch { return false; }
 		}
 
-		/// <summary>True while the loop handle is registered and not stopped (paused loops remain alive).</summary>
+		/// <summary>循环句柄仍登记且未被停止时返回 true（暂停中的循环仍算存活；底层声部已自然停止/失效时返回 false）。</summary>
 		public static bool IsLoopAlive(int handle)
 		{
 			try { return ModSoundRegistry.IsLoopAliveInternal(handle); } catch { return false; }
 		}
 
-		/// <summary>True only while the loop handle is actively playing (false when paused or stopped).</summary>
+		/// <summary>仅当循环句柄正在实际播放时返回 true；暂停、停止或底层声部状态不是 Playing 时返回 false。</summary>
 		public static bool IsLoopPlaying(int handle)
 		{
 			try { return ModSoundRegistry.IsLoopPlayingInternal(handle); } catch { return false; }
 		}
 
-		/// <summary>True when the loop handle exists and is paused.</summary>
+		/// <summary>循环句柄有效且处于暂停状态时返回 true。</summary>
 		public static bool IsLoopPaused(int handle)
 		{
 			try { return ModSoundRegistry.IsLoopPausedInternal(handle); } catch { return false; }
 		}
 
-		/// <summary>Updates loop volume multiplier 0..1 (multiplied by the definition DefaultVolume and game SFX volume). NaN/Infinity/clamping follow Play.</summary>
+		/// <summary>更新循环的音量倍率 0..1（与定义 DefaultVolume 及全局音效音量相乘，越界夹取，NaN/无穷大按 0，规则同 Play）。成功返回 true；句柄无效或底层设置失败返回 false。</summary>
 		public static bool SetLoopVolume(int handle, float volume)
 		{
 			try { return ModSoundRegistry.SetLoopVolumeInternal(handle, volume); } catch { return false; }
 		}
 
-		/// <summary>Updates loop pitch frequency multiplier clamped to 0.5..2.0 (NaN/Infinity fall back to 1.0).</summary>
+		/// <summary>更新循环的音调频率倍率，夹到 0.5..2.0（NaN/无穷大回退为 1.0）。成功返回 true；句柄无效或底层设置失败返回 false。</summary>
 		public static bool SetLoopPitch(int handle, float pitch)
 		{
 			try { return ModSoundRegistry.SetLoopPitchInternal(handle, pitch); } catch { return false; }
 		}
 
-		/// <summary>Updates loop stereo pan -1.0 (left) .. 1.0 (right); clamps out-of-range values, NaN/Infinity to center.</summary>
+		/// <summary>更新循环的立体声像 -1.0（左）.. 1.0（右）；越界值夹取，NaN/无穷大回到居中 0。成功返回 true；句柄无效或底层设置失败返回 false。</summary>
 		public static bool SetLoopPan(int handle, float pan)
 		{
 			try { return ModSoundRegistry.SetLoopPanInternal(handle, pan); } catch { return false; }
 		}
 
-		/// <summary>Stops all voices of a sound (including loops), or every MOD voice when soundId is null. Music is separate.</summary>
+		/// <summary>停止指定声音的所有声部（含循环），soundId 为 null 或空字符串时停止所有 MOD 声部。不影响独立的 MOD 音乐通道。</summary>
 		public static void StopAll(string soundId = null)
 		{
 			try { ModSoundRegistry.StopAllInternal(soundId); } catch { }
 		}
 
-		/// <summary>True while at least one pooled voice of the sound is playing.</summary>
+		/// <summary>该声音至少有一个池声部处于 SoundState.Playing 时返回 true；会先清理已结束的声部，暂停中的循环不算播放中。</summary>
 		public static bool IsPlaying(string soundId)
 		{
 			try { return ModSoundRegistry.IsPlayingInternal(soundId); } catch { return false; }
 		}
 
-		/// <summary>Per-frame housekeeping for MOD sounds and music fades.</summary>
+		/// <summary>每帧维护：清理已结束的 MOD 声部，并推进 MOD 音乐的淡入/淡出。</summary>
 		internal static void Tick(float theDeltaSeconds)
 		{
 			ModSoundRegistry.Tick();

@@ -141,7 +141,7 @@ namespace Lawn.Modding
 				poolPlant.mPlantHealth = 300;
 				ModContentRegistry.InitPlant(poolPlant);
 				ModContentRegistry.HandlePlantLongPress(poolPlant);
-				bool clickedBranch = poolPlant.mModFormIndex == 15; // 选卡主2 → 卡槽默认次22(17? no: root1→次12(3)?)
+				bool clickedBranch = poolPlant.mModFormIndex == 15; // 选卡主2（索引 1）→ 卡槽当前形态次22（索引 5）→ 长按进入点击分支分22A（索引 15）
 				// 特定植物特定形态的卡槽背景：上下文暴露有效/配置形态，FormIndex/FormIndices 可精确筛选。
 				ModSeedPacketContext formCtx0 = ModSeedPacketStyleRegistry.CreateContext((SeedType)poolSeed, (SeedType)poolSeed, SeedType.SEED_NONE, 0f, 255, true, true, 0);
 				ModSeedPacketContext formCtx1 = ModSeedPacketStyleRegistry.CreateContext((SeedType)poolSeed, (SeedType)poolSeed, SeedType.SEED_NONE, 0f, 255, true, true, 1);

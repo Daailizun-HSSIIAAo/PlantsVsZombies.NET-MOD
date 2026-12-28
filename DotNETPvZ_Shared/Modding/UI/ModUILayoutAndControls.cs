@@ -113,7 +113,7 @@ namespace Lawn.Modding
 				int rowH = Math.Max(1, spec.RowHeight), sbW = spec.ShowScrollbar && spec.Items.Count > list.VisibleRows ? 8 : 0; int viewBottom = c.Rect.Bottom - 3;
 				if (top < viewBottom && list.ScrollOffset < spec.Items.Count)
 				{
-					// One clip for the whole viewport; only rows intersecting it are submitted.
+					// 整个视口只设置一次裁剪区域；只提交与视口相交的行。
 					ModDrawApi.SetClipRect(c.Rect.X + 2, top, Math.Max(0, c.Rect.Width - 4 - sbW), viewBottom - top);
 					try
 					{

@@ -5,7 +5,7 @@ using Sexy.TodLib;
 
 namespace Lawn.Modding
 {
-	/// <summary>Standalone reader for compiled XNB Reanimation assets (ContentTypeReader&lt;ReanimatorDefinition&gt; / ReanimReader, content version 5).</summary>
+	/// <summary>已编译 XNB 重动画资源的独立读取器（ContentTypeReader&lt;ReanimatorDefinition&gt; / ReanimReader，XNB 版本 5）；不支持压缩载荷与共享资源。</summary>
 	internal static class ModReanimXnb
 	{
 		private sealed class Cursor
@@ -73,7 +73,7 @@ namespace Lawn.Modding
 			for (int i = 0; i < readerCount; i++)
 			{
 				readers[i] = c.XnaString();
-				c.I32(); // reader version
+				c.I32(); // 读取器版本
 			}
 			int sharedCount = c.SevenBit();
 			if (sharedCount != 0) throw new ArgumentException("XNB reanim: shared resources are not supported");

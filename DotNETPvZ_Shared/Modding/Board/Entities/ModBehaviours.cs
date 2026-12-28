@@ -10,7 +10,8 @@
 //         * 回调异常逐个隔离，不影响游戏主循环。
 //
 // 分发点（非枚举项）：ModZombieBehaviour 的 OnSpawn/OnUpdate/OnTakeDamage/OnDeath；
-//   ModPlantBehaviour 的 OnInitialize/OnTick/OnFire/OnFormEnter/OnFormExit/OnClick/OnDie；
+//   ModPlantBehaviour 的 OnInitialize/OnTick/OnFormEnter/OnFormExit/OnClick/OnDie
+//   （OnFire 为历史遗留回调，当前引擎不再调用，详见其注释）；
 //   ModProjectileBehaviour 的 OnInitialize/OnUpdate/OnImpact/OnPlantHit/OnDie。
 // 未绑定行为对象时仅一次字典查找/判空，原版逻辑完全不变。
 // ============================================================================
@@ -117,7 +118,7 @@ namespace Lawn.Modding
 	{
 		/// <summary>原型初始化完成、属性/着色已套用之后调用一次。</summary>
 		public virtual void OnSpawn(ModZombieContext theCtx) { }
-		/// <summary>每逻辑帧调用（僵尸存活时；在子弹/原型内建远程攻击之前）。</summary>
+		/// <summary>正常行动状态下每逻辑帧调用（在 UpdatePlaying 及其内建原型更新/远程攻击之后，在 Bungee/Pogo 等特殊更新与 Animate 之前）。</summary>
 		public virtual void OnUpdate(ModZombieContext theCtx) { }
 		/// <summary>受到伤害时调用（在所有全局 Hook Prefix 之后、护甲/本体结算之前）。修改 damage/flags 生效；返回 true 取消本次伤害。</summary>
 		public virtual bool OnTakeDamage(ModZombieContext theCtx, ref int theDamage, ref uint theDamageFlags) { return false; }
@@ -133,7 +134,10 @@ namespace Lawn.Modding
 		public int Timer2;
 		public float CustomFloat;
 		public object Data;
-		/// <summary>仅 OnTick 有效：默认 true。置 false 可跳过该形态内建的阳光生产/普通射击（完全自定义更新逻辑）。</summary>
+		/// <summary>
+		/// 默认 true。对绑定到原版植物的行为有效：OnTick 之后仍会执行原版 UpdateShooting 等更新，置 false 可跳过它并由 MOD 完全接管。
+		/// 对注册为 MOD 形态的植物无效：形态驱动植物的内建阳光/射击更新本身就不会执行，始终由 OnTick 负责全部逻辑。
+		/// </summary>
 		public bool UseDefaultUpdate = true;
 
 		internal ModPlantContext(Plant thePlant) { this.mPlant = thePlant; }
@@ -201,7 +205,7 @@ namespace Lawn.Modding
 			return p;
 		}
 
-		/// <summary>播放与原版一致的射击动画（头/身 reanimation 的 anim_shooting；由原版 UpdateShooting 自动收尾）。</summary>
+		/// <summary>播放与原版一致的射击动画（头/身 reanimation 的 anim_shooting）。MOD 形态由 UpdateModFormShootingPresentation 推进并收尾，不进入原版 UpdateShooting 的开火逻辑；绑定原版植物的行为才由原版 UpdateShooting 收尾。</summary>
 		public void PlayShootAnimation()
 		{
 			if (this.mPlant != null) this.mPlant.PlayModShootingAnimation();
@@ -244,17 +248,20 @@ namespace Lawn.Modding
 	/// <summary>植物（含每个形态）行为基类：模仿 Lawn.Plant 生命周期与动作方法。</summary>
 	public abstract class ModPlantBehaviour
 	{
-		/// <summary>植物初始化并套用首形态后调用一次。</summary>
+		/// <summary>植物初始化并套用首形态后调用一次（绑定到原版植物时则在首次驱动更新的 OnTick 之前补调一次）。</summary>
 		public virtual void OnInitialize(ModPlantContext theCtx) { }
-		/// <summary>每逻辑帧调用（早于内建的阳光/射击更新；可用 ctx.UseDefaultUpdate=false 完全接管）。</summary>
+		/// <summary>
+		/// 每逻辑帧由 TickPlant 调用。MOD 形态（含给原版植物注册的多形态）执行完本回调即跳过原版 UpdateShooting 等内建更新，阳光生产/射击等机制需自行实现；
+		/// 绑定到原版植物的行为在本回调之后仍会继续原版更新，可将 ctx.UseDefaultUpdate 置 false 以跳过。
+		/// </summary>
 		public virtual void OnTick(ModPlantContext theCtx) { }
-		/// <summary>内建射击触发时、生成子弹前调用；可改 projectileType/shots。</summary>
+		/// <summary>历史遗留回调：旧的内建射击流程会在生成子弹前调用并可修改 projectileType/shots；当前离线版形态管线不再调用 OnFire，请在 OnTick 中自行实现射击。</summary>
 		public virtual void OnFire(ModPlantContext theCtx, ref int theProjectileType, ref int theShots) { }
-		/// <summary>点击成功切换到新形态时调用。</summary>
+		/// <summary>成功切换到新形态时调用（不限于点击：官方长按植物与第三方 RequestSwitch 等任意成功切换都会触发）。</summary>
 		public virtual void OnFormEnter(ModPlantContext theCtx, int theOldForm, int theNewForm) { }
 		/// <summary>形态即将离开（切换前）调用。</summary>
 		public virtual void OnFormExit(ModPlantContext theCtx, int theLeavingForm, int theNextForm) { }
-		/// <summary>点击且成功切换后调用（在 OnFormEnter 之后）。</summary>
+		/// <summary>旧式点击回调：仅当切换请求启用 OnClick（如官方长按植物切换）且切换成功时，在 OnFormEnter 之后调用；并非每次切换都会触发。</summary>
 		public virtual void OnClick(ModPlantContext theCtx) { }
 		/// <summary>植物死亡时调用一次。</summary>
 		public virtual void OnDie(ModPlantContext theCtx) { }

@@ -1,9 +1,9 @@
 // ============================================================================
 // MOD 种子包（卡槽卡片）背景样式注册表
 // * 只替换卡片本体背景：费用条、灰化、冷却遮罩、Imitater 绿色叠层和原生交互都不变。
-// * 样式可指定 SeedTypes（原始卡种，包括 IMITATER）和/或 Match 谓词；优先级高者生效。
+// * 样式可指定 SeedTypes（原始卡种，包括 IMITATER）、FormIndex/FormIndices 形态筛选和/或 Match 谓词；优先级高者生效。
 // * 可以用 ArtId + FrameIndex 直接指定一张背景图，也可以用 Draw 自绘任意背景。
-// * 样式成功后由系统在背景上补画植物头像；头像使用游戏自带的缓存植物图。
+// * 样式成功后由系统在背景上补画植物头像；默认使用游戏自带的缓存植物图，也可由 AvatarRule 使用 MOD 自定义美术、基础缓存图合成或植物动画快照。
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -33,9 +33,9 @@ namespace Lawn.Modding
 		public bool IsPurpleCard { get; internal set; }
 		/// <summary>卡片实际植物是否生产阳光（向日葵、双子向日葵、阳光菇，或 MOD 声明 ProducesSun / 产阳光形态）；Imitater 按其被模仿的视觉植物判定。</summary>
 		public bool IsSunProducer { get; internal set; }
-		/// <summary>调用方传入的冷却/不可用压暗比例（0 表示未压暗）。标准种子包分底色、卡面、遮罩三趟绘制，背景回调通常收到 0；冷却黑条由原生 DrawOverlay 绘制，不要在 Draw 中重复画。需要预览遮罩时可显式调用 CreateContext 传值。</summary>
+		/// <summary>调用方传入的冷却/不可用压暗比例（0 表示未压暗）。标准种子包分底色、卡面、遮罩三趟绘制，背景回调通常收到 0；冷却黑条由原生 DrawOverlay 绘制，不要在 Draw 中重复画。需要预览遮罩时可显式调用 CreateContext 传值。灰化正常（Grayness=255）且 PercentDark&gt;0 时，画布按 128 统一压暗颜色。</summary>
 		public float PercentDark { get; internal set; }
-		/// <summary>当前卡片灰化强度，255 为正常；小于 255 时，所有颜色会按该值压暗。</summary>
+		/// <summary>当前卡片灰化强度，255 为正常；不等于 255 时画布把该值夹到 0..255 后统一压暗所有颜色的 RGB（优先于 PercentDark），等于 255 时才看 PercentDark。</summary>
 		public int Grayness { get; internal set; }
 		public bool DrawBackground { get; internal set; }
 		public bool DrawCostBackground { get; internal set; }
@@ -58,7 +58,8 @@ namespace Lawn.Modding
 	/// <summary>
 	/// 卡片背景的受限绘图画布。坐标相对卡片左上角（0..Width / 0..Height），
 	/// 所有绘制都被裁剪在卡片本体范围内，且不会改动游戏 Graphics 的颜色/混合状态。
-	/// FillRect / DrawArt 的颜色会按 Grayness 统一压暗；Draw 自绘时请基于画笔颜色自行处理灰化。
+	/// FillRect、DrawArt、DrawRect 及圆角绘制等画布方法的颜色都会按当前灰化/压暗强度（Grayness；灰化正常时为 PercentDark）自动压暗；
+	/// Draw 回调直接使用这些受限画布方法即可，无需也不能自行改写底层 Graphics 的颜色或混合状态。
 	/// </summary>
 	public sealed partial class ModSeedPacketCanvas
 	{
@@ -194,7 +195,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		// Background art uses one linear FrameIndex (row-major), matching ModArtDefinition.FrameCount.
+		// 背景美术使用单一的线性 FrameIndex（按行优先），与 ModArtDefinition.FrameCount 的帧顺序一致。
 		internal bool DrawArtIndex(string theArtId, int theFrameIndex, int theR, int theG, int theB)
 		{
 			if (this.mGraphics == null || string.IsNullOrWhiteSpace(theArtId)) return false;
@@ -225,7 +226,7 @@ namespace Lawn.Modding
 			if (cw <= 0 || ch <= 0) return false;
 			int x0, y0, x1, y1;
 			if (!this.ClipRect(x, y, w, h, out x0, out y0, out x1, out y1)) return false;
-			// Map the clipped destination back to the corresponding source sub-rectangle.
+			// 把裁剪后的目标矩形反向映射到对应的源子矩形。
 			double u0 = (x0 - (double)x) / w;
 			double v0 = (y0 - (double)y) / h;
 			double u1 = (x1 - (double)x) / w;
@@ -262,8 +263,8 @@ namespace Lawn.Modding
 
 	/// <summary>
 	/// 一种可注册的卡槽卡片背景。Id 注册前是本地名，Register 返回后是 owner:local。
-	/// ArtId 与 Draw 至少提供一个；同时提供时 Draw 优先。Draw 收到受限画布和上下文，
-	/// 只能绘制卡片本体背景（原版尺寸 81×53）；系统会在成功后补画植物头像。
+		/// ArtId 与 Draw 至少提供一个；同时提供时 Draw 优先并忽略 ArtId。Draw 收到受限画布和上下文，
+		/// 只能绘制卡片本体背景（逻辑尺寸取当前种子包图集格，原版为 81×53）；成功后系统会补画植物头像（默认缓存植物图，也支持自定义美术/动画快照）。
 	/// </summary>
 	public sealed class ModSeedPacketStyle
 	{
@@ -279,11 +280,11 @@ namespace Lawn.Modding
 		/// 而不是被模仿的卡种。
 		/// </summary>
 		public int[] SeedTypes;
-		/// <summary>可选的精确形态索引筛选（按实际生效的 FormIndex 匹配）；为空表示不限制形态。</summary>
+		/// <summary>可选的精确形态索引筛选（按实际生效的 FormIndex 匹配）；null 表示不限制形态；注册时拒绝负值。</summary>
 		public int? FormIndex;
-		/// <summary>可选的形态索引集合筛选（按实际生效的 FormIndex 匹配）；为空表示不限制形态。与 FormIndex 同时提供时两者都需满足。</summary>
+		/// <summary>可选的形态索引集合筛选（按实际生效的 FormIndex 匹配）；null 或空数组表示不限制形态，注册时拒绝负值。与 FormIndex 同时提供时两者都需满足。</summary>
 		public int[] FormIndices;
-		/// <summary>可选的额外条件（与 SeedTypes 同时满足才匹配）。每帧绘制都会调用，请保持轻量并避免修改注册表。</summary>
+		/// <summary>可选的额外条件（与 SeedTypes/FormIndex/FormIndices 同时满足才匹配）。每次选择背景样式时都会调用；抛出异常会记录日志并按不匹配处理，请保持轻量并避免修改注册表。</summary>
 		public Predicate<ModSeedPacketContext> Match;
 		/// <summary>优先级，数值越大越优先；同优先级后注册的胜出。默认 0。</summary>
 		public int Priority;
@@ -441,9 +442,8 @@ namespace Lawn.Modding
 			entry.Priority = theStyle.Priority;
 			lock (sLock)
 			{
-				// A definition instance is considered one live registration. Remove any earlier
-				// key that still points at it so re-registering the same object cannot leave a
-				// duplicate whose IsActive flag is later cleared by Unregister.
+				// 一个定义实例只视为一条活动注册。先移除所有仍指向该实例的旧键，
+				// 避免同一对象换 Id 重新注册后留下重复项，日后被 Unregister 误清 IsActive。
 				List<string> oldKeys = new List<string>();
 				foreach (KeyValuePair<string, Entry> kv in sStyles)
 					if (ReferenceEquals(kv.Value.Definition, theStyle)) oldKeys.Add(kv.Key);
@@ -588,8 +588,8 @@ namespace Lawn.Modding
 				ctx.FormName = string.Empty;
 				ctx.HasMultipleForms = false;
 			}
-			// The vanilla card cel is 81x53; use its actual size so handlers and art paths
-			// cover the same rectangle as DrawImageCel even if an atlas build differs.
+			// 原版种子包图集格为 81x53；这里取图集格的实际尺寸，使回调与美术路径即使在不同图集构建下
+			// 也能与 DrawImageCel 覆盖同一个矩形（取不到有效尺寸时回退到 Constants.SMALL_SEEDPACKET_WIDTH/HEIGHT）。
 			ctx.Width = Constants.SMALL_SEEDPACKET_WIDTH;
 			ctx.Height = Constants.SMALL_SEEDPACKET_HEIGHT;
 			try
@@ -682,7 +682,7 @@ namespace Lawn.Modding
 		/// <summary>
 		/// 视觉卡种是否有对应的缓存植物头像（IMAGE_CACHED_PLANT_00..48，对应 PEASHOOTER..IMITATER）。
 		/// 爆炸坚果、巨型坚果、幼苗、左向射手等特殊种没有独立缓存图，10300+seed 会越界落到缓存僵尸区；
-		/// 它们的头像由 <see cref="TryGetAvatarPlan"/> 用基础植物缓存图现场合成。
+		/// 它们的头像由 <see cref="TryGetAvatarPlan"/> 给出“基础植物缓存图 + 色调/翻转/缩放”的合成配方，再由 <see cref="TryGetAvatarRecipe"/> 与 DrawAvatar 取图绘制。
 		/// </summary>
 		internal static bool HasCachedPlantAvatar(SeedType visualSeed)
 		{
@@ -723,7 +723,7 @@ namespace Lawn.Modding
 		private struct ModSeedPacketAvatarRule
 		{
 			public SeedType VisualSeedType;
-			/// <summary>除 VisualSeedType 外，原始卡种（Imitater 看被模仿卡种）等于该值时也匹配。</summary>
+			/// <summary>为 true 时，除了以 VisualSeedType 视觉卡种直接匹配外，原始卡种（非 Imitater 为 PacketType，Imitater 看被模仿卡种）等于规则自身的 VisualSeedType 时也匹配；用于左向射手等被折叠成其他视觉卡种的原始种子。</summary>
 			public bool MatchOrigin;
 			public SeedType SourceSeedType;
 			public bool IsMarigold;
@@ -757,10 +757,11 @@ namespace Lawn.Modding
 		};
 
 		/// <summary>
-		/// 解析视觉卡种的头像现场合成配方，不访问图集（供查询、测试与实际绘制共用）。
+		/// 解析卡面头像方案，不访问图集也不生成贴图（供查询、测试与实际绘制共用）。
 		/// 返回 false 表示没有可用配方，调用方应回退原生卡面。
-		/// 优先级：当前生效形态的 AvatarRule → 植物定义的 AvatarRule → 按 VisualSeedType 自动推导
-		/// （原版特殊种子规则 / 缓存植物图）。形态 Tint 在未配置形态级规则时替换头像色调，与场上 ApplyFormTint 一致。
+		/// 规则优先级：当前生效形态的 AvatarRule → 植物定义的 AvatarRule（有规则时依次取 ArtId 自定义美术、AnimationId 显式动画快照、SourceVisualSeed 指定的基础缓存图）。
+		/// 未显式指定头像来源时：植物 Animations 中替换主体的重动画绑定会自动生成动画快照（可用 DisableAnimationSnapshot 关闭），否则按 VisualSeedType/原始卡种走原版特殊种子规则或缓存植物图。
+		/// AvatarRule 的色调相乘、翻转取反、缩放相乘应用于所选基础配方；若形态未单独定义 AvatarRule，最后还会用形态 Tint 替换头像色调，与场上 ApplyFormTint 一致（该替换会覆盖植物级规则给出的头像色调）。
 		/// </summary>
 		internal static bool TryGetAvatarPlan(ModSeedPacketContext ctx, out ModSeedPacketAvatarPlan thePlan)
 		{
@@ -792,7 +793,7 @@ namespace Lawn.Modding
 			bool hasBase = false;
 			if (rule != null && !string.IsNullOrEmpty(rule.ArtId))
 			{
-				// 完全自定义外观的新植物：卡面底图直接用 MOD 自己的美术（可复用场上植物同一张图）。
+				// 显式 ArtId（优先级最高，先于 AnimationId）：卡面底图直接使用 MOD 自己的美术（可复用场上植物同一张图）。
 				plan.CustomArtId = rule.ArtId;
 				plan.CustomArtOwner = ruleOwner;
 				plan.CustomArtFrame = rule.ArtFrame;
@@ -959,9 +960,8 @@ namespace Lawn.Modding
 			return Math.Max(0, Math.Min(shift, width / 5));
 		}
 
-		// Draws the cached plant avatar over the replacement background. The native seed cel
-		// contains both border/background and avatar, so replacing only the cel would lose the
-		// avatar. The cache image is the game's own small plant artwork and includes alpha.
+		// 在替换后的背景上补画植物头像。原版种子包图集格同时包含边框/底色和头像，因此只替换图集格会丢失头像；
+		// 缓存图是游戏自带的植物小图，自带透明通道（也可改用 MOD 自定义美术或动画快照头像）。
 		private static void DrawAvatar(Graphics g, ModSeedPacketContext ctx, int theLeft, int theTop, int theWidth, int theHeight, int theTileWidth, int theTileHeight)
 		{
 			ModSeedPacketAvatarPlan plan;
@@ -982,7 +982,7 @@ namespace Lawn.Modding
 			}
 			else
 			{
-				// Leave roughly two native pixels of bottom margin, like the native seed artwork.
+				// 像原版种子图那样，在底部留出大约两个原生像素的边距。
 				drawY = theTop + theHeight - drawH - Math.Max(0, theHeight / 26);
 			}
 			Color oldColor = g.GetColor();
@@ -1030,9 +1030,9 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 由 SeedPacket.DrawSmallSeedPacket 调用。成功绘制背景（并补画头像）返回 true；
-		/// 没有匹配样式、美术加载失败或回调异常返回 false，调用方随后绘制原生卡面。
-		/// 异常被隔离，绝不影响卡片其余部分。
+		/// 由 SeedPacket.DrawSmallSeedPacket（以及最终掉落种子包路径的 DrawFinalSeedPacket）调用。找到匹配样式且头像方案可用时，
+		/// 在受限画布上绘制背景并补画头像后返回 true；没有匹配样式、头像配方不可用、动画快照尚未生成（会在此请求生成）、美术加载/绘制失败、Draw 回调异常、参数或裁剪区域无效时返回 false，调用方随后绘制原生卡面。
+		/// 所有异常均被隔离并记录诊断，不会影响卡片其余部分。
 		/// </summary>
 		internal static bool DrawBackground(Graphics g, float x, float y, ModSeedPacketContext ctx)
 		{
@@ -1040,7 +1040,7 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 与 DrawBackground 相同，但允许额外缩放（用于通关掉落的最终种子包等居中缩放绘制的卡片）。
+		/// 与 DrawBackground 相同，但允许额外缩放 extraScale（用于通关掉落的最终种子包等居中缩放绘制的卡片）。g 或 ctx 为 null、extraScale 非正或非有限、或合成后的缩放非正/含 NaN 时直接返回 false。
 		/// </summary>
 		internal static bool DrawBackground(Graphics g, float x, float y, ModSeedPacketContext ctx, float extraScale)
 		{
@@ -1067,8 +1067,8 @@ namespace Lawn.Modding
 					tileW = atlas.GetCelWidth();
 					tileH = atlas.GetCelHeight();
 				}
-				// Match Graphics.PrepareRectsForClipping for a cel drawn at the supplied position
-				// through the caller's Graphics (which may be scaled, e.g. Scary Pot seed cards).
+				// 与 Graphics.PrepareRectsForClipping 对“通过调用方 Graphics 在给定位置绘制图集格”的计算保持一致
+				// （调用方 Graphics 可能带缩放与平移，例如 Scary Pot 的种子包卡片）。
 				int destLeft = (int)x + g.mTransX + (int)(g.mScaleOrigX * (float)tileW * ((1f - gx) / 2f));
 				int destTop = (int)y + g.mTransY + (int)(g.mScaleOrigY * (float)tileH * ((1f - gy) / 2f));
 				int destW = (int)((float)tileW * gx);

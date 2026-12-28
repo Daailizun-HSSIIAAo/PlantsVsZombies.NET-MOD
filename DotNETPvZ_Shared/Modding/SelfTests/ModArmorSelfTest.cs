@@ -277,7 +277,7 @@ namespace Lawn.Modding
 					expect(ModArmorApi.GetArmorHealth(zA, ModArmorSlot.Head) == 80 && ModArmorApi.GetArmor(zA, ModArmorSlot.Head).ArmorId == Ns + "helm_b" && ModArmorApi.GetArmor(zA, ModArmorSlot.Head).StateIndex == 0 && ModArmorApi.GetArmorHealth(zA, ModArmorSlot.Hand) == 60, "A20 replaced slot holds helm_b full 80, Hand shield untouched 60");
 					expect(logBeforeReplace.IndexOf("st_replace_particle_xyz", StringComparison.Ordinal) < 0 && logBeforeReplace.IndexOf("st_replace_sound_xyz", StringComparison.Ordinal) < 0, "A21 Replaced emits no break particle/sound (no effect tokens in mods_log)");
 
-					// RemoveArmor(Scripted)
+					// RemoveArmor(Scripted)：脚本主动移除
 					probe.Clear();
 					expect(ModArmorApi.RemoveArmor(zA, ModArmorSlot.Hand, ModArmorRemoveReason.Scripted), "A22 RemoveArmor Hand Scripted");
 					expect(probe.Broken.Count == 1 && probe.Broken[0].Slot == ModArmorSlot.Hand && probe.Broken[0].Reason == ModArmorRemoveReason.Scripted && probe.Broken[0].ArmorId == Ns + "shield_a" && probe.Broken[0].HealthBefore == 60 && probe.Broken[0].HealthAfter == 60 && probe.Equipped.Count == 0 && probe.State.Count == 0, "A23 ArmorBroken(Scripted) args for removed Hand armor");

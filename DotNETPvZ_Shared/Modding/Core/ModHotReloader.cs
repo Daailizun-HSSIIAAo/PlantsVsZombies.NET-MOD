@@ -50,11 +50,11 @@ namespace Lawn.Modding
 		private static string sLastMessage = "";
 		private const int MaxReloadRetries = 30;
 
-		/// <summary>已执行的（自动/手动）热重载次数。</summary>
+		/// <summary>热重载处理的累计次数（自动/手动，包含目录移除等卸载处理以及失败的尝试）。</summary>
 		public static int ReloadCount { get { return sReloadCount; } }
-		/// <summary>成功的热重载次数。</summary>
+		/// <summary>成功完成的处理次数（成功换代，以及成功卸载旧版、清单已禁用无需加载等情况）。</summary>
 		public static int SuccessCount { get { return sSuccessCount; } }
-		/// <summary>最近一次热重载的结果摘要。</summary>
+		/// <summary>最近一次热重载或卸载处理的结果摘要。</summary>
 		public static string LastMessage { get { return sLastMessage; } }
 
 		private static string NormalizeDirectory(string theDirectory)
@@ -135,7 +135,7 @@ namespace Lawn.Modding
 			DateTime now = DateTime.UtcNow;
 			lock (sLock)
 			{
-				// A later file event must survive completion of the current reload.
+				// 之后发生的文件事件必须能在当前这次重载完成后继续保留。
 				PendingChange p = new PendingChange { Key = key };
 				sPendingChanges[key] = p;
 				p.Directory = theDirectory;
@@ -505,7 +505,7 @@ namespace Lawn.Modding
 			Enqueue(dir, theModId, false, true);
 		}
 
-		/// <summary>重载所有当前已加载的 MOD（每个独立隔离，单个失败不影响其他）。</summary>
+		/// <summary>按依赖顺序重载所有当前已加载的可重载（非共享）MOD；单个失败会被隔离，不阻断无关 MOD，但其下游依赖会被跳过。</summary>
 		public static int ReloadAllLoadedMods()
 		{
 			lock (sReloadLock)

@@ -1,6 +1,6 @@
-// Frame-buffered MOD renderer. Public MOD draw calls append lightweight commands and
-// are flushed together at the end of the UIDraw pass. SpriteBatch is restarted only
-// when clip/matrix/blend changes; textures are drawn by the same open batch.
+// 帧缓冲式 MOD 渲染器。公开的 MOD 绘制调用会追加轻量级命令，
+// 并在 UIDraw 阶段结束时统一提交。仅当裁剪/矩阵/混合状态发生变化时才重启
+// SpriteBatch；纹理仍由同一个已开启的批次绘制。
 using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
@@ -23,7 +23,7 @@ namespace Lawn.Modding
 			public RenderState Clone() { return (RenderState)MemberwiseClone(); }
 		}
 
-		// Local, reusable geometry. Capture never retains a MOD delegate or an input array.
+		// 局部、可复用的几何数据。捕获过程从不保留 MOD 委托或输入数组。
 		internal readonly struct GlyphPart
 		{
 			internal readonly Vector2 Position, Origin, Scale;
@@ -56,8 +56,8 @@ namespace Lawn.Modding
 			}
 		}
 
-		// A group of lines and fills takes one queue slot and one render-state snapshot.
-		// Submit it in its original position using the same blend, clip and SpriteBatch.
+		// 一组线条与填充只占用一个队列槽位和一份渲染状态快照。
+		// 提交时保持其原有顺序，并使用相同的混合、裁剪与 SpriteBatch 状态。
 		internal static void DrawGlyph(GlyphPart[] glyph, int x, int y, Color tint)
 		{
 			if (tint.A == 0 || sDepth > 4) return;
@@ -90,12 +90,12 @@ namespace Lawn.Modding
 			public Vector2 Origin;
 			public Vector2 Scale;
 			public SpriteEffects Effects;
-			// Text commands are resolved (localized, aligned, font scaled) at enqueue time.
+			// 文本命令在入队时完成解析（本地化、对齐、选定字体并记录缩放）；字形缩放由绘制时的字体管线执行。
 			public Font TextFont;
 			public string Text;
 			public int TextX, TextY;
 			public float TextScale;
-			// State snapshot at enqueue time; consecutive identical states share one batch.
+			// 入队时的状态快照；状态完全相同的连续命令共用一个批次。
 			public bool Additive;
 			public bool HasClip;
 			public Rectangle Clip;
@@ -126,7 +126,7 @@ namespace Lawn.Modding
 		internal static bool IsCollecting { get { return sCollecting; } }
 		internal static bool IsCapturing { get { return sCapturing; } }
 
-		// ---- bounded, per-entry caches -------------------------------------------------
+		// ---- 有界的逐项缓存 -------------------------------------------------------------
 		private static readonly List<Texture2D> sRetiredTextures = new List<Texture2D>();
 		private static readonly List<Texture2D> sCacheTextures = new List<Texture2D>();
 		private static long sCacheClock;
@@ -167,7 +167,7 @@ namespace Lawn.Modding
 		}
 		private static readonly Dictionary<ShadowKey, TextureCacheValue> sShadows = new Dictionary<ShadowKey, TextureCacheValue>();
 
-		// ---- particle art leases (held until the frame's command list is flushed) ------
+		// ---- 粒子图像租约（保持到本帧命令列表提交完毕） ---------------------------------
 		private sealed class ParticleDrawInfo
 		{
 			public Texture2D Texture;
@@ -178,7 +178,7 @@ namespace Lawn.Modding
 		}
 		private static readonly Dictionary<ModParticleEffectDefinition, ParticleDrawInfo> sParticleDrawCache = new Dictionary<ModParticleEffectDefinition, ParticleDrawInfo>();
 
-		// Resolved owned-art frames (owner-qualified id + frame -> texture/source rect).
+		// 已解析的 MOD 美术帧（带 Owner 限定的 id + 帧序号 -> 纹理/源矩形）。
 		private struct ArtKey : IEquatable<ArtKey>
 		{
 			public string Id; public int Frame;
@@ -191,7 +191,7 @@ namespace Lawn.Modding
 		private static int sArtCacheVersion = -1;
 		private const int MaxArtFrameEntries = 512;
 
-		// ---- text measurement caches ----------------------------------------------------
+		// ---- 文本测量缓存 ----------------------------------------------------------------
 		private struct MeasureKey : IEquatable<MeasureKey>
 		{
 			public string FontKey, Text; public float Scale;
@@ -216,7 +216,7 @@ namespace Lawn.Modding
 			DisposeRetiredTextures();
 		}
 
-		/// <summary>Starts collecting MOD draw commands for one UIDraw pass.</summary>
+		/// <summary>开始为一个 UIDraw 阶段收集 MOD 绘制命令。</summary>
 		internal static void BeginFrame()
 		{
 			ResetFrame();
@@ -225,7 +225,7 @@ namespace Lawn.Modding
 			LastFrameCommandCount = 0;
 		}
 
-		/// <summary>Submits all queued commands and restores the outer engine state.</summary>
+		/// <summary>提交所有已排队的命令，并恢复外层引擎状态。</summary>
 		internal static void EndFrame()
 		{
 			try
@@ -254,7 +254,7 @@ namespace Lawn.Modding
 			if (sOperationDepth == 0 && !sCollecting) FlushCommands();
 		}
 
-		/// <summary>Redirects subsequent MOD draw calls into a fresh command list (used to render a panel into a cached RenderTarget).</summary>
+		/// <summary>将后续 MOD 绘制调用重定向到新的命令列表（用于把面板渲染到缓存的 RenderTarget）。</summary>
 		internal static List<DrawCommand> BeginCapture()
 		{
 			if (sCapture != null) return null;
@@ -327,7 +327,7 @@ namespace Lawn.Modding
 		private static void RetireTexture(Texture2D tex)
 		{
 			if (tex == null) return;
-			// Keep evicted textures alive until after the pending command list is submitted.
+			// 被淘汰的纹理要保留到待处理的命令列表提交完毕之后再释放。
 			sRetiredTextures.Add(tex);
 		}
 
@@ -408,7 +408,7 @@ namespace Lawn.Modding
 			sCommands.Add(c);
 		}
 
-		/// <summary>Immediately submits any queued commands at the current outer-batch position (used between board render stages).</summary>
+		/// <summary>立即在当前外层批次位置提交所有已排队命令（用于棋盘各渲染阶段之间）。</summary>
 		internal static void FlushPending() { FlushCommands(); }
 
 		private static void FlushCommands()
@@ -421,15 +421,15 @@ namespace Lawn.Modding
 			GraphicsDevice d = Device;
 			if (d == null || d.IsDisposed) { sCommands.Clear(); sFlushing = false; if (!sCollecting) { ReleaseParticleLeases(); DisposeRetiredTextures(); } return; }
 			EnsureResources(d);
-			// Capture native device state before ending the outer batches. EndOuterBatch only
-			// closes the native PrimitiveBatch/SpriteBatch; it does not settle deferred hardware
-			// clips nor reopen a SpriteBatch (which would throw while the outer batch is active).
+			// 先记录原生设备状态，再结束外层批次。EndOuterBatch 只会关闭原生
+			// PrimitiveBatch/SpriteBatch，既不会结算延迟的硬件裁剪，也不会重新打开
+			// SpriteBatch（外层批次仍处于活动状态时重新打开会抛出异常）。
 			RasterizerState oldRaster = d.RasterizerState;
 			BlendState oldBlend = d.BlendState;
 			Rectangle oldScissor = d.ScissorRectangle;
-			// Graphics keeps its outer SpriteBatch open for the whole DrawGame. End it once,
-			// submit every queued MOD batch, then reopen it so later vanilla drawing
-			// (and the final EndFrame) keeps the original layering contract.
+			// Graphics 会在整个 DrawGame 期间保持外层 SpriteBatch 开启。这里先结束它一次，
+			// 提交所有已排队的 MOD 批次，然后重新开启，使后续原版绘制
+			//（以及最终的 EndFrame）仍遵循原有的图层叠放约定。
 			if (g != null && (Graphics.IsSpriteBatchBegan || Graphics.HasPrimitiveBatchBegun))
 			{
 				try { g.EndOuterBatch(); resumeOuter = true; } catch { resumeOuter = false; }
@@ -503,7 +503,7 @@ namespace Lawn.Modding
 			return batches;
 		}
 
-		/// <summary>Renders a captured panel command list into an offscreen RenderTarget without disturbing the outer engine batch.</summary>
+		/// <summary>将捕获的面板命令列表渲染到离屏 RenderTarget，不干扰外层引擎批次。</summary>
 		internal static bool RenderCaptureToTarget(List<DrawCommand> commands, RenderTarget2D target, Matrix postMatrix)
 		{
 			if (commands == null || commands.Count == 0 || target == null || target.IsDisposed || sFlushing) return false;
@@ -593,7 +593,7 @@ namespace Lawn.Modding
 
 		private static void Log(string msg) { ModDiagnostics.Log("Draw", msg); }
 
-		// ---- primitives ---------------------------------------------------------------
+		// ---- 基础图元 -----------------------------------------------------------------
 		private static void FillRectCore(float x, float y, float w, float h, Color tint)
 		{
 			if (w <= 0 || h <= 0 || tint.A == 0) return;
@@ -647,7 +647,7 @@ namespace Lawn.Modding
 			finally { EndOperation(); }
 		}
 
-		// ---- rounded corner tiles & soft textures -------------------------------------
+		// ---- 圆角瓦片与柔和纹理 -------------------------------------------------------
 		private static Texture2D GetCornerMask(GraphicsDevice d, CornerMaskKey key)
 		{
 			Texture2D cached;
@@ -702,7 +702,7 @@ namespace Lawn.Modding
 			EnqueueQuad(corner, new Vector2(x, y), new Rectangle(0, 0, r, r), tint, 0f, Vector2.Zero, Vector2.One, fx);
 		}
 
-		/// <summary>Draws a rounded rect/outline from a cached radius-sized corner tile and plain edge quads. Returns false only for very large radii or failed texture creation, letting the caller use scanlines.</summary>
+		/// <summary>用缓存的圆角半径大小瓦片和纯色边缘四边形绘制圆角矩形/圆角描边。仅在半径过大或纹理创建失败时返回 false，调用方可退回逐行扫描线绘制。</summary>
 		internal static bool FillRoundedShape(int x, int y, int w, int h, int radius, int thickness, bool outline, Color tint)
 		{
 			if (w <= 0 || h <= 0) return true;
@@ -792,8 +792,8 @@ namespace Lawn.Modding
 			BeginOperation();
 			try
 			{
-				// The cached gradient texture is Nx1 (horizontal) or 1xN (vertical), not 1x1:
-				// scale factors must map its texel dimensions onto the requested rect size.
+				// 缓存的渐变纹理是 Nx1（水平）或 1xN（垂直），并非 1x1：
+				// 缩放系数必须把它的纹素尺寸映射到目标矩形的尺寸。
 				float sx = (float)w / tex.Width, sy = (float)h / tex.Height;
 				EnqueueQuad(tex, new Vector2(x, y), null, Color.White, 0f, Vector2.Zero, new Vector2(sx, sy), SpriteEffects.None);
 			}
@@ -917,7 +917,7 @@ namespace Lawn.Modding
 			return true;
 		}
 
-		// ---- art ----------------------------------------------------------------------
+		// ---- 美术 ---------------------------------------------------------------------
 		private static bool TryResolveArtDraw(string artId, int frameIndex, out ArtDrawInfo info)
 		{
 			info = null;
@@ -979,7 +979,7 @@ namespace Lawn.Modding
 
 		internal static bool IsArt(string artId) { return ModArtRegistry.GetArtById(artId) != null; }
 
-		/// <summary>Draws a vanilla atlas / particle image (for example IMAGE_ALMANAC_CLAY_TABLET) stretched into a logical rectangle.</summary>
+		/// <summary>将原版图集/粒子图像（例如 IMAGE_ALMANAC_CLAY_TABLET）拉伸绘制到逻辑矩形。</summary>
 		internal static bool DrawAtlasImageStretched(string imageId, int x, int y, int width, int height, SexyColor tint)
 		{
 			if (string.IsNullOrEmpty(imageId) || width <= 0 || height <= 0) return false;
@@ -1005,7 +1005,7 @@ namespace Lawn.Modding
 			finally { ModArtRegistry.ReleaseParticleImage(img); }
 		}
 
-		// ---- particles ----------------------------------------------------------------
+		// ---- 粒子 ---------------------------------------------------------------------
 		private static void ReleaseParticleLeases()
 		{
 			if (sParticleDrawCache.Count == 0) return;
@@ -1046,7 +1046,7 @@ namespace Lawn.Modding
 			return info;
 		}
 
-		// Draws one already-simulated MOD particle. Tint is premultiplied Color.
+		// 绘制单个已完成模拟的 MOD 粒子。tint 为预乘 alpha 的 Color。
 		internal static void DrawEffectParticle(ModParticleEffectDefinition def, float cx, float cy, float size, float rotation, Color tint)
 		{
 			if (def == null || size <= 0f || sDepth > 4) return;
@@ -1079,7 +1079,7 @@ namespace Lawn.Modding
 			}
 		}
 
-		// ---- state --------------------------------------------------------------------
+		// ---- 状态 ---------------------------------------------------------------------
 		private static void EnsureMutableState()
 		{
 			if (sState == sInitial) sState = sInitial.Clone();
@@ -1121,8 +1121,8 @@ namespace Lawn.Modding
 		internal static void Translate(float dx, float dy)
 		{
 			EnsureMutableState();
-			// New operations are applied in the caller's order (translate, then scale
-			// about the translated origin), so prepend in MonoGame's row-vector convention.
+			// 新操作按调用顺序逐层应用（先平移，再围绕平移后的原点缩放），
+			// 因此按照 MonoGame 的行向量约定左乘到现有矩阵上。
 			sState.Matrix = Matrix.CreateTranslation(dx, dy, 0f) * sState.Matrix;
 		}
 
@@ -1138,7 +1138,7 @@ namespace Lawn.Modding
 			sState.Matrix = Matrix.CreateRotationZ(radians) * sState.Matrix;
 		}
 
-		// ---- text helpers: reuse the engine's font pipeline so localization stays intact ----
+		// ---- 文本辅助：复用引擎的字体管线，确保本地化保持有效 ---------------------------
 		private static readonly string[] sFontIds = new string[]
 		{
 			"FONT_HOUSEOFTERROR16", "FONT_CONTINUUMBOLD14", "FONT_CONTINUUMBOLD14OUTLINE",

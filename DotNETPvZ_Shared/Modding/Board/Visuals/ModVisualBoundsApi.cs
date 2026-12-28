@@ -1,5 +1,5 @@
 // ============================================================================
-// 实体视觉边界 API：按对象实际渲染图像（重动画各可见轨道贴图 / 回退贴图 / 占位格位）计算屏幕包围盒。
+// 实体视觉边界 API：优先按重动画可见轨道的实际贴图计算屏幕包围盒；没有可用重动画时按各类型的回退方式估算（原版图集贴图、碰撞矩形、自定义金币/物品的矩形或占位格位等）。
 // 坐标系与 ModNativeWorldApi.DesignToScreenX/Y、GetCellBounds、ModDrawApi 指针一致（800x480 逻辑虚拟屏）。
 // 用于法术选择圈、命中判定、UI 提示等“按图像边界而不是对象坐标”的场景。
 // ============================================================================
@@ -124,7 +124,7 @@ namespace Lawn.Modding
 		public static bool TryGetEntityBounds(object theBoard, object theEntity, out float x, out float y, out float w, out float h) { ModVisualBounds b = GetEntityBounds(theBoard, theEntity); x = b.X; y = b.Y; w = b.Width; h = b.Height; return b.IsValid; }
 		/// <summary>
 		/// 取僵尸「当前动画」的脚底位置（逻辑虚拟屏 800x480 坐标）：只按身体重动画可见轨道的实际贴图包围盒计算，
-		/// 取包围盒水平中心 CenterX 与底部 Bottom 作为双脚落点（不读 mPosX/mPosY/mZombieRect 等实体坐标）。
+		/// 取包围盒水平中心 CenterX 与底部 Bottom 作为双脚落点（落点不取自实体坐标或 mZombieRect；绘制平移锚点仍使用 mX/mY，两者都为 0 而 mPosX/mPosY 非零时回退到 mPosX/mPosY）。
 		/// 不因 mDead 直接拒绝：若死亡瞬间身体重动画仍可取得也能返回；已无重动画/无有效可见轨道时返回 false。
 		/// </summary>
 		public static bool TryGetZombieAnimationFoot(object theZombie, out float theScreenX, out float theScreenY)

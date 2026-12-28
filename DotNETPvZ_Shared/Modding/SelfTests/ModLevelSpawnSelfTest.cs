@@ -34,7 +34,7 @@ namespace Lawn.Modding
 				try { ModLevelSpawnApi.GameModeKey((GameMode)int.MaxValue); } catch (ArgumentException) { badKeys = true; }
 				Expect(advKey == "pvz:adventure:5" && modeKey == "pvz:mode:GAMEMODE_CHALLENGE_BEGHOULED" && badKeys, "level key helpers + invalid keys");
 
-				// ---- ordinary zombie types + elite types independent fields, priorities, owner updates ----
+				// ---- 普通僵尸类型与精英类型相互独立的字段、优先级、Owner 更新 ----
 				int[] aInput = { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_TRAFFIC_CONE, (int)ZombieType.ZOMBIE_PEA_HEAD };
 				ModLevelSpawnRule ruleA;
 				using (ModContext.Activate(Owner(OwnerA))) ruleA = ModLevelSpawnApi.SetZombieTypes(LevelId, aInput, 0);
@@ -63,7 +63,7 @@ namespace Lawn.Modding
 				ModLevelSpawnApi.TryGetEffectiveZombieTypes(LevelId, out types, out winner);
 				Expect(winner == OwnerA && Join(types) == ((int)ZombieType.ZOMBIE_FOOTBALL).ToString(), "ClearZombieTypes removes only that owner rule");
 
-				// ---- validation atomic and empty explicit types ----
+				// ---- 校验的原子性与显式空类型列表 ----
 				bool badZ = false, badE = false;
 				using (ModContext.Activate(Owner(OwnerA)))
 				{
@@ -86,7 +86,7 @@ namespace Lawn.Modding
 				ModLevelSpawnApi.TryGetEffectiveEliteTypes(LevelId, out elites, out eWinner);
 				Expect(winner == OwnerA && eWinner == OwnerB, "ClearLevelOverride removes both fields for caller only");
 
-				// ---- context resolution specificity: custom id > adventure/quickplay level key > gamemode key ----
+				// ---- 上下文解析的特异度：自定义关卡 Id > 冒险/快速游戏关卡键 > 游戏模式键 ----
 				using (ModContext.Activate(Owner(OwnerA))) ModLevelSpawnApi.SetEliteTypes(advKey, new[] { "elite_adv5" }, 0);
 				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.SetEliteTypes("pvz:mode:GAMEMODE_ADVENTURE", new[] { "elite_adv_all" }, 0);
 				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.SetEliteTypes(CtxLevelId, new[] { "elite_custom_exact" }, 0);
@@ -105,7 +105,7 @@ namespace Lawn.Modding
 				using (ModContext.Activate(Owner(OwnerB))) ModLevelSpawnApi.ClearEliteTypes(LevelId);
 				using (ModContext.Activate(Owner(OwnerA))) ModLevelSpawnApi.ClearZombieTypes(LevelId);
 
-				// ---- integration with previous custom-level own whitelist: cross-mod spawn override wins, clear restores ----
+				// ---- 与既有自定义关卡自身白名单集成：跨 MOD 生成覆盖优先，清除后恢复 ----
 				using (ModContext.Activate(Owner(LevelOwner)))
 				{
 					ModLevelRegistry.Register(new ModLevelDefinition { Id = LevelId, Name = "Spawn test level", Category = ModLevelCategory.MiniGame, TemplateGameMode = (int)GameMode.GAMEMODE_CHALLENGE_BEGHOULED, AllowedEliteIds = new[] { "level_own_elite" } });
@@ -123,7 +123,7 @@ namespace Lawn.Modding
 				allowed = EliteWavesApi.GetAllowedIdsForContext((int)GameMode.GAMEMODE_CHALLENGE_BEGHOULED, 9, LevelId, out matched);
 				Expect(matched && allowed.Length == 0, "cross-mod empty elite override disables elites even over custom level whitelist");
 
-				// ---- deterministic ordinary plan rewrite ----
+				// ---- 确定性的普通僵尸计划重写 ----
 				int[] orig = { (int)ZombieType.ZOMBIE_NORMAL, (int)ZombieType.ZOMBIE_PAIL, (int)ZombieType.ZOMBIE_FLAG };
 				int[] custom = { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_WALLNUT_HEAD };
 				int[] out0 = ModLevelSpawnApi.RewriteWavePlan(orig, custom, 0);
@@ -139,7 +139,7 @@ namespace Lawn.Modding
 				bool zCtx = ModLevelSpawnApi.TryGetZombieTypesForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, null, out int[] zCtxTypes, out string zCtxOwner);
 				Expect(zCtx && zCtxOwner == OwnerA && Join(zCtxTypes) == ((int)ZombieType.ZOMBIE_DOOR).ToString(), "ordinary zombie types also resolve by adventure level context");
 
-				// ---- exact per-wave spawn list overrides ----
+				// ---- 精确到波次的生成列表覆盖 ----
 				string exactKey = "spawn_owner_a_selftest.exact_stage";
 				int[] exactInput = { (int)ZombieType.ZOMBIE_NORMAL, (int)ZombieType.ZOMBIE_PAIL, (int)ZombieType.ZOMBIE_PAIL };
 				ModLevelSpawnRule exactRule;
@@ -169,7 +169,7 @@ namespace Lawn.Modding
 					&& wave1Owner == OwnerA && wave2Plan.Length == 0 && waveOwner == OwnerA,
 					"SetWaveZombiePlans replaces owner's old exact waves; null falls back, empty exact plan clears that wave");
 
-				// exact list is more specific than broad SetZombieTypes rewrite regardless of priority
+				// 精确列表比宽泛的 SetZombieTypes 重写更具体，无论优先级高低都优先
 				int[] broadPlan = { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_WALLNUT_HEAD };
 				int[] exactWin = { (int)ZombieType.ZOMBIE_DOOR, (int)ZombieType.ZOMBIE_DOOR, (int)ZombieType.ZOMBIE_PAIL };
 				int[] resolvedExact = ModLevelSpawnApi.ResolveWavePlan(orig, broadPlan, 0, exactWin);
@@ -204,7 +204,7 @@ namespace Lawn.Modding
 				bool exactCtx = ModLevelSpawnApi.TryGetWaveZombiePlanForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, null, 2, out ctxExact, out ctxExactOwner);
 				Expect(exactCtx && ctxExactOwner == OwnerB && Join(ctxExact) == ((int)ZombieType.ZOMBIE_DOOR).ToString(), "exact wave plans resolve by adventure level context independently from broad types");
 
-				// ---- original weighted-picker allowed zombie table override ----
+				// ---- 原版加权挑选器的允许僵尸表覆盖 ----
 				string allowedKey = "spawn_owner_a_selftest.allowed_stage";
 				int[] allowedInput = { (int)ZombieType.ZOMBIE_PEA_HEAD, (int)ZombieType.ZOMBIE_TRAFFIC_CONE, (int)ZombieType.ZOMBIE_TRAFFIC_CONE };
 				ModLevelSpawnRule allowedRule;
@@ -248,7 +248,7 @@ namespace Lawn.Modding
 				bool allowedCtx = ModLevelSpawnApi.TryGetAllowedZombieTypesForContext((int)GameMode.GAMEMODE_ADVENTURE, 9, null, out int[] allowedCtxTypes, out string allowedCtxOwner);
 				Expect(allowedCtx && allowedCtxOwner == OwnerD && Join(allowedCtxTypes) == ((int)ZombieType.ZOMBIE_DIGGER).ToString(), "allowed table resolves by adventure/quickplay level context");
 
-				// ---- per-wave zombie points / elite points overrides ----
+				// ---- 每波僵尸点数 / 精英点数覆盖 ----
 				string pointsKey = "spawn_owner_a_selftest.points_stage";
 				ModLevelSpawnRule pointsRule;
 				using (ModContext.Activate(Owner(OwnerA))) pointsRule = ModLevelSpawnApi.SetWavePoints(pointsKey, 0, 12, 3, 0);
@@ -302,7 +302,7 @@ namespace Lawn.Modding
 				bool pointsCtx = ModLevelSpawnApi.TryGetWavePointsForContext((int)GameMode.GAMEMODE_ADVENTURE, 5, null, 3, out czp, out cep, out cOwner);
 				Expect(pointsCtx && cOwner == OwnerB && czp == 10 && cep == 2, "per-wave points resolve by adventure/quickplay level context");
 
-				// ---- per-level wave count override ----
+				// ---- 每关总波数覆盖 ----
 				string countKey = "spawn_owner_a_selftest.wave_count_stage";
 				int wc; string wcOwner;
 				using (ModContext.Activate(Owner(OwnerA))) pointsRule = ModLevelSpawnApi.SetWaveCount(countKey, 12, 0);
@@ -322,7 +322,7 @@ namespace Lawn.Modding
 				using (ModContext.Activate(Owner(OwnerC))) ModLevelSpawnApi.ClearLevelOverride(countKey);
 				Expect(!ModLevelSpawnApi.TryGetEffectiveWaveCount(countKey, out wc, out wcOwner), "ClearLevelOverride removes wave count");
 
-				// ---- points formula (relative transforms and wave-linked curves) ----
+				// ---- 点数公式（相对变换与关联波次的公式曲线） ----
 				Expect(ModLevelSpawnApi.EvaluatePointsFormula("*=4", 3) == 12
 					&& ModLevelSpawnApi.EvaluatePointsFormula("x*4", 3) == 12
 					&& ModLevelSpawnApi.EvaluatePointsFormula("+=10", 3) == 13

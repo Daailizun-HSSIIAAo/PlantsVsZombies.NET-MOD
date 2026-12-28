@@ -21,7 +21,7 @@ namespace Lawn.Modding
 		public int TrackColorR = 255, TrackColorG = 255, TrackColorB = 255;
 	}
 
-	/// <summary>通用重动画轨道控制门面（僵尸/植物/子弹附件及其自有 Reanimation）；全部入参仅 public 类型，失败返回 false + 日志。</summary>
+	/// <summary>通用重动画轨道控制门面（僵尸/植物/子弹附件及其自有 Reanimation）；全部入参仅 public 类型。写操作失败返回 false 并记录日志，查询类失败返回 false、0、null 或空数组等安全默认值。</summary>
 	public static class ModAnimTrackApi
 	{
 		private sealed class TrackRef
@@ -490,7 +490,7 @@ namespace Lawn.Modding
 			return names.ToArray();
 		}
 
-		/// <summary>按动画 Id 查询轨道名：支持 MOD 重动画 Id（当前 Owner 的本地 Id 或 owner:local）及原版 ReanimationType 名（如 REANIM_SNOWPEA）。</summary>
+		/// <summary>取得实体的主体重动画：僵尸/植物取身体重动画，子弹取挂接的重动画附件，Reanimation 实例返回自身；无法取得时返回 null。</summary>
 		private static Reanimation ResolvePrimaryReanimation(object entity)
 		{
 			if (entity == null) return null;
@@ -610,7 +610,7 @@ namespace Lawn.Modding
 		/// <summary>
 		/// 显眼部件高亮：临时把其它所有主体轨道渲染组设为隐藏，只保留选中部位可见，并用高亮色（如亮品红）着色；
 		/// isAttachmentPart=true 时 partName 为附件挂点轨道名（整体附件如植物头），否则为primary重动画中的单个身体轨道名。
-		/// 标题/状态可反复调用；必须调用 EndPartHighlight 恢复（通常由工具3秒计时器自动恢复）。
+		/// 可反复调用：对同一主体再次调用会先恢复上一次高亮再应用新状态。必须调用 EndPartHighlight 恢复（通常由工具3秒计时器自动恢复）。
 		/// </summary>
 		public static bool BeginPartHighlight(object entity, string partName, bool isAttachmentPart, SexyColor color)
 		{
@@ -685,6 +685,7 @@ namespace Lawn.Modding
 			catch (Exception ex) { Fail("ResetPrimaryTrackTransform", entity, trackName, ex.Message); return false; }
 		}
 
+		/// <summary>按动画 Id 查询其定义的全部轨道名：支持 MOD 重动画 Id（当前 Owner 的本地 Id 或 owner:local）及原版 ReanimationType 名（如 REANIM_SNOWPEA）；无效 Id 返回空数组。</summary>
 		public static string[] GetAnimationTrackNames(string animationId)
 		{
 			List<string> names = new List<string>();

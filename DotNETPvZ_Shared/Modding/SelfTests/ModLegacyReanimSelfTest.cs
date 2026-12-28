@@ -42,14 +42,14 @@ namespace Lawn.Modding
 				U32(ms, 0); U32(ms, 0); U32(ms, 1);
 				// 轨道 anim_body
 				RawString(ms, "anim_body"); U32(ms, 44);
-				// frame0: x 缺省(-10000) -> 默认0；y20；sx2；alpha0.5；其余缺省
+				// 第 0 帧：x 缺省(-10000) -> 默认 0；y=20；sx=2；alpha=0.5；其余缺省
 				foreach (float v in new[] { Missing, 20f, Missing, Missing, 2f, Missing, Missing, 0.5f }) F32(ms, v); ms.Write(new byte[12], 0, 12);
-				// frame1: x30，其余缺省继承；alpha1；f=-1 明确隐藏
+				// 第 1 帧：x=30，其余缺省继承上一帧；alpha=1；f=-1 明确隐藏
 				foreach (float v in new[] { 30f, Missing, Missing, Missing, Missing, Missing, -1f, 1f }) F32(ms, v); ms.Write(new byte[12], 0, 12);
 				// 三组字符串按帧排列；空字符串继承上一帧
-				RawString(ms, "IMAGE_TEST"); RawString(ms, "");           // image
-				RawString(ms, ""); RawString(ms, "");                     // font
-				RawString(ms, "Hi"); RawString(ms, "");                   // text
+				RawString(ms, "IMAGE_TEST"); RawString(ms, "");           // 图片
+				RawString(ms, ""); RawString(ms, "");                     // 字体
+				RawString(ms, "Hi"); RawString(ms, "");                   // 文本
 				// 轨道 glow
 				RawString(ms, "glow"); U32(ms, 44);
 				foreach (float v in new[] { 8f, -2f, 0f, 0f, 1f, 1f, 3f, 1f }) F32(ms, v); ms.Write(new byte[12], 0, 12);
@@ -94,7 +94,7 @@ namespace Lawn.Modding
 			Queue<string> failures = new Queue<string>();
 			try
 			{
-				// ---- 1) Raw .reanim XML (PopStudio-style bare tags, bare & in text, carry-forward) ----
+				// ---- 1) 原始 .reanim XML（PopStudio 风格裸标签、正文中的裸 & 符号、字段沿用上一帧） ----
 				ReanimatorDefinition rawEngine; List<ModReanimTrackDef> rawSource;
 				ModLegacyReanim.Parse(BuildRawXmlBytes(), ".reanim", out rawEngine, out rawSource);
 				ReanimatorTransform r0 = rawEngine.mTracks[0].mTransforms[0];
@@ -119,7 +119,7 @@ namespace Lawn.Modding
 				Expect(manyEngine.mTrackCount == 109 && manyEngine.mTracks.Length == 109 && manySource.Count == 109 && manyEngine.mTracks[0].mName == "track_0" && manyEngine.mTracks[108].mName == "track_0",
 					"legacy preserves duplicate track names and >100 tracks (native track instances grow dynamically)");
 
-				// ---- 2) PC compiled binary compressed / uncompressed ----
+				// ---- 2) PC 编译二进制：压缩 / 未压缩 ----
 				byte[] payload = BuildRawCompiledPayload(); byte[] compiled = BuildPcCompiled();
 				ReanimatorDefinition cEngine; List<ModReanimTrackDef> cSource;
 				ModLegacyReanim.Parse(compiled, ".reanim.compiled", out cEngine, out cSource);
@@ -148,7 +148,7 @@ namespace Lawn.Modding
 				Expect(!ModLegacyReanim.IsLegacyExtension(".reanim.complicated") && !ModLegacyReanim.IsLegacyExtension(".complicated") && !ModLegacyReanim.IsLegacyExtension(".compiled"),
 					"only documented .reanim and .reanim.compiled suffixes accepted (no mistyped aliases)");
 
-				// ---- 3) MOD file registration / loaders / lifecycle ----
+				// ---- 3) MOD 文件注册 / 加载器 / 生命周期 ----
 				string folder = Path.Combine(ownerRoot, "art", "reanim"); Directory.CreateDirectory(folder);
 				File.WriteAllBytes(Path.Combine(folder, "RawAnim.reanim"), BuildRawXmlBytes());
 				File.WriteAllBytes(Path.Combine(folder, "CompiledAnim.reanim.compiled"), compiled);

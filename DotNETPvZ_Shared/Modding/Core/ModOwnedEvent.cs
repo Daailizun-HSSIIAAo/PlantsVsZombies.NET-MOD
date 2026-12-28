@@ -15,14 +15,14 @@ namespace Lawn.Modding
 		private readonly object mGate = new object();
 		private readonly List<KeyValuePair<T, string>> mSlots = new List<KeyValuePair<T, string>>();
 
-		// Published arrays are read-only. An in-flight dispatch keeps its own snapshot,
-		// while a nested dispatch sees subscriptions changed by the current callback.
+		// 已发布的数组是只读的。正在进行的派发保留自己的快照，
+		// 而嵌套派发会看到当前回调对订阅所做的更改。
 		private volatile KeyValuePair<T, string>[] mOwned = Array.Empty<KeyValuePair<T, string>>();
 		private volatile KeyValuePair<Delegate, string>[] mDelegates = Array.Empty<KeyValuePair<Delegate, string>>();
 
 		private void InvalidateLocked()
 		{
-			// Drop references immediately on unload, even if this event never fires again.
+			// 卸载时立即丢弃引用，即使该事件此后再也不会触发。
 			mOwned = null;
 			mDelegates = null;
 		}

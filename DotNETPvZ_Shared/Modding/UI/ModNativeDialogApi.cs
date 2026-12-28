@@ -46,10 +46,10 @@ namespace Lawn.Modding
 		public string FontId;
 	}
 
-	/// <summary>Owner-scoped native LawnDialog facade. Overlay ModDialogApi semantics are unchanged.</summary>
+	/// <summary>按 Owner 隔离的原生 LawnDialog 外观门面；叠加层 ModDialogApi 的语义保持不变。</summary>
 	public static class ModNativeDialogApi
 	{
-		/// <summary>Number of reserved native dialog slots (DIALOG_MOD_FIRST..DIALOG_MOD_LAST).</summary>
+		/// <summary>保留的原生对话框槽位数量（DIALOG_MOD_FIRST..DIALOG_MOD_LAST）。</summary>
 		public const int SlotCount = (int)Dialogs.DIALOG_MOD_LAST - (int)Dialogs.DIALOG_MOD_FIRST + 1;
 
 		private sealed class Entry
@@ -118,7 +118,7 @@ namespace Lawn.Modding
 				ComputeDialogSize(app, theSpec, out width, out height);
 				if (theSpec.CustomPosition) host.Resize(theSpec.X, theSpec.Y, width, height); else LawnApp.CenterDialog(host, width, height);
 				app.AddDialog((Dialogs)entry.Slot, host);
-				// AddDialog registers the modal; make it the keyboard-focus widget like ModMenu does.
+				// AddDialog 会登记模态对话框；再把它设为键盘焦点控件，与 ModMenu 的做法一致。
 				app.mWidgetManager.SetFocus(host);
 				return entry.Handle;
 			}
@@ -171,7 +171,7 @@ namespace Lawn.Modding
 					return false;
 				}
 				entry = sEntries[index];
-				// Strict LIFO among native MOD dialogs.
+				// 原生 MOD 对话框之间严格遵守后进先出（LIFO）。
 				if (index != sEntries.Count - 1)
 				{
 					return false;
@@ -203,7 +203,7 @@ namespace Lawn.Modding
 			}
 			if (!killed)
 			{
-				// If the map entry disappeared despite the failure, never keep a stale handle.
+				// 即使关闭失败，只要映射项已经消失，就绝不能保留失效句柄。
 				lock (sLock)
 				{
 					if (FindIndexByHandleLocked(theHandle) >= 0 && app.GetDialog((Dialogs)slot) == null)
@@ -252,7 +252,7 @@ namespace Lawn.Modding
 		}
 
 		// ------------------------------------------------------------------
-		// Engine hooks
+		// 引擎钩子
 		// ------------------------------------------------------------------
 
 		/// <summary>
@@ -282,8 +282,8 @@ namespace Lawn.Modding
 				lock (sLock) { topEntry = FindEntryByHostLocked(top); }
 				if (topEntry == null)
 				{
-					// An unmanaged (vanilla / ModMenu) modal is above the target.
-					// Only allow the vanilla close when target and everything above it are unmanaged.
+					// 目标上方存在不受管（原版 / ModMenu）的模态对话框。
+					// 仅当目标及其上方所有模态都不受管时，才允许原版关闭流程继续。
 					bool targetManaged;
 					bool managedAbove;
 					lock (sLock)
@@ -340,8 +340,8 @@ namespace Lawn.Modding
 				}
 				entry.ButtonHandled = true;
 			}
-			// Close first so strict LIFO still holds (the host is the top modal while it
-			// receives input) and so the callback may freely open a new dialog.
+			// 先关闭自身，既维持严格 LIFO（处理输入时宿主正位于模态栈顶），
+			// 也让回调可以自由打开新对话框。
 			bool closed = Close(entry.Handle);
 			if (!closed)
 			{
@@ -385,12 +385,12 @@ namespace Lawn.Modding
 		}
 
 		// ------------------------------------------------------------------
-		// Pure helpers (drag math is shared with LawnDialog.MouseDrag; headless-testable)
+		// 纯辅助函数（拖拽数学与 LawnDialog.MouseDrag 共用；可在无头环境中测试）
 		// ------------------------------------------------------------------
 
 		/// <summary>
-		/// Exact mirror of Dialog.MouseDrag's position/anchor clamping (Dialog.cs:319-361),
-		/// without touching widgets. LawnDialog's opt-in drag uses this, then Move().
+		/// 与 Dialog.MouseDrag 的位置/锚点钳制逻辑完全一致（Dialog.cs:319-361），
+		/// 但不操作任何控件。LawnDialog 的可选拖拽先用它计算，再调用 Move()。
 		/// </summary>
 		internal static void ComputeDrag(int theX, int theY, int theWidth, int theHeight, int theManagerWidth, int theManagerHeight, int theDragMouseX, int theDragMouseY, int theTouchX, int theTouchY, out int theNewX, out int theNewY, out int theNewDragMouseX, out int theNewDragMouseY)
 		{
@@ -587,7 +587,7 @@ namespace Lawn.Modding
 		}
 
 		// ------------------------------------------------------------------
-		// Headless test support (same registry/allocator as real Open; no LawnApp needed)
+		// 无头测试支持（与真实 Open 使用同一套注册表/分配器；不需要 LawnApp）
 		// ------------------------------------------------------------------
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
@@ -625,8 +625,8 @@ namespace Lawn.Modding
 	}
 
 	/// <summary>
-	/// Internal LawnDialog host: native frame/art, up to 4 LawnStoneButtons built like
-	/// ModPanelDialog's buttons. Not public: MODs only use ModNativeDialogApi.
+	/// 内部 LawnDialog 宿主：使用原生边框/美术，最多 4 个 LawnStoneButtons，构建方式与
+	/// ModPanelDialog 的按钮相同。非公开：MOD 只能使用 ModNativeDialogApi。
 	/// </summary>
 	internal sealed class ModNativeDialogHost : LawnDialog
 	{
@@ -643,7 +643,7 @@ namespace Lawn.Modding
 		{
 			this.mSpec = theSpec;
 			this.mAllowDrag = theSpec.Draggable;
-			// Reserve the same vertical band LawnDialog.Draw subtracts for its buttons.
+			// 预留 LawnDialog.Draw 为按钮扣除的同一条纵向区域。
 			this.mButtonHeight = (int)Constants.InvertAndScale(33f);
 			string[] labels = theSpec.ButtonLabels;
 			if (labels != null)
@@ -782,7 +782,7 @@ namespace Lawn.Modding
 			if (this.mSpec != null && this.mSpec.Scrollable && (code == 33 || code == 34)) { this.ScrollBy(code == 33 ? -Math.Max(36, this.mHeight - 160) : Math.Max(36, this.mHeight - 160)); return; }
 			if (theKey == KeyCode.KEYCODE_ESCAPE || code == 110 || code == 78)
 			{
-				// ESC / N: close without firing OnButton.
+				// ESC / N：直接关闭，不触发 OnButton。
 				ModNativeDialogApi.RequestClose(this);
 				return;
 			}

@@ -19,7 +19,7 @@ namespace Lawn.Modding
 	/// <summary>僵尸阵营/植物阵营自定义子弹的命中前伤害回调（可修改 damage；与 ModProjectileBehaviour 可同时使用）。</summary>
 	public delegate void ModProjectileImpactCallback(ModProjectileContext theCtx, ModZombieContext theTarget, ref int theDamage);
 	public delegate void ModProjectilePlantHitCallback(ModProjectileContext theCtx, ModPlantContext thePlant, ref int theDamage);
-	/// <summary>自定义渲染回调：在空模板上自由绘制；坐标为棋盘像素绝对坐标（与 Board 的 mX/mY 对齐），角度为弧度。</summary>
+	/// <summary>自定义渲染回调：Empty 空模板时负责完整绘制，非空外观时作为默认绘制后的额外覆盖层；坐标为棋盘像素绝对坐标（与 Board 的 mX/mY 对齐），角度为弧度。</summary>
 	public delegate void ModDrawCallback(object theEntity, ModDrawContext theDraw);
 	/// <summary>僵尸受伤回调：返回 true 取消本次伤害（在 Behaviour.OnTakeDamage 之前执行）。</summary>
 	public delegate bool ModZombieTakeDamageCallback(ModZombieContext theCtx, ref int theDamage, ref uint theDamageFlags);
@@ -43,7 +43,10 @@ namespace Lawn.Modding
 			this.mGraphics = theGraphics; this.mBoard = theBoard; this.mOwnerId = theOwnerId; this.Entity = theEntity;
 		}
 
-		/// <summary>绘制自定义美术图集的一帧：artId 为 ModArtRegistry 注册 Id（本地/owner:local/IMAGE_*）；centerX/Y 为棋盘像素；rotation 为弧度；mirror=true 水平翻转。</summary>
+		/// <summary>
+		/// 绘制自定义美术图集的一帧：artId 可为 ModArtRegistry 的本地名/owner:local 注册 Id、资源包覆盖 Id 或原版 IMAGE_* 图集名。centerX/Y 为棋盘像素坐标（绘制时加上 Board.mX/mY），rotation 为弧度，mirror=true 时以负 X 缩放做水平翻转；
+		/// frame/row 越界时夹到图集有效范围，r/g/b/alpha 夹到 0..255，scale 为 NaN/无穷大时按 1；绘制后恢复 Graphics 的着色/绘制模式。返回是否成功绘制（参数为空、图集不存在或绘制异常返回 false）。
+		/// </summary>
 		public bool DrawArt(string theArtId, float theCenterX, float theCenterY, float theRotation = 0f, float theScaleX = 1f, float theScaleY = 1f, int theFrame = 0, int theRow = 0, bool theMirror = false, int theR = 255, int theG = 255, int theB = 255, int theAlpha = 255)
 		{
 			if (this.mGraphics == null || string.IsNullOrWhiteSpace(theArtId)) return false;

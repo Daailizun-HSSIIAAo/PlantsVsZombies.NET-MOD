@@ -136,7 +136,7 @@ namespace Lawn.Modding
 					Expect(removed > 0 && !ModUIApi.IsWidgetAlive(stale.Handle) && !ModUIApi.IsPanelAlive(tools.Handle) && !ModUIApi.IsPanelAlive(panel.Handle) && ModUIApi.DragState.Source == null, "owner cleanup removes all panels/widgets/bindings/themes and releases input [removed=" + removed + " alive=" + ModUIApi.IsWidgetAlive(stale.Handle) + "/" + ModUIApi.IsPanelAlive(tools.Handle) + "/" + ModUIApi.IsPanelAlive(panel.Handle) + "]");
 					ModUIHudLayout hud = ModUIApi.GetHudLayout(); ModUIRect p = ModUIApi.ResolveAnchor(new ModUIRect(0, 0, 640, 360), ModUIAnchor.Center, 200, 100);
 					Expect(p.X == 220 && p.Y == 130 && hud.SafeArea.Width >= 0 && hud.TopMenuButton.Width >= 0, "anchor center resolution and HUD rect query");
-					// Legacy text input enhancements: max length/password/readonly/multiline/OnChanged
+					// 旧式文本输入增强：最大长度/密码/只读/多行/OnChanged
 					string changed = null; int input = ModUIApi.AddTextInput(new ModTextInputSpec { X = 200, Y = 200, Width = 120, Height = 30, MaxLength = 3, Password = true, InitialText = "", OnChanged = delegate(string v) { changed = v; } });
 					ModUIApi.HandleTouchBegan(205f, 205f); ModUIApi.HandleKey('a'); ModUIApi.HandleKey('b'); ModUIApi.HandleKey('c'); ModUIApi.HandleKey('d');
 					bool abc = ModUIApi.WidgetText(input) == "abc" && changed == "abc"; ModUIApi.HandleKey(8);
@@ -149,11 +149,11 @@ namespace Lawn.Modding
 					int ro = ModUIApi.AddTextInput(new ModTextInputSpec { X = 200, Y = 280, Width = 120, Height = 30, ReadOnly = true, InitialText = "ro" });
 					ModUIApi.HandleTouchBegan(205f, 285f); ModUIApi.HandleKey('z'); bool roSame = ModUIApi.WidgetText(ro) == "ro"; ModUIApi.HandleTouchEnded(205f, 285f); ModUIApi.RemoveWidget(ro);
 					Expect(roSame, "readonly text input consumes editing keys without changes");
-					// Legacy dialog custom chrome/position/scroll/OnClose
+					// 旧式对话框：自定义外观（CustomChrome）/定位/滚动/OnClose
 					int drawSeen = 0, closedDialog = 0; ModDialogSpec ds = new ModDialogSpec { Title = "Custom", Width = 80, Height = 70, Centered = false, X = 0, Y = 0, CustomChrome = true, HideDefaultButtons = true, Scrollable = true, ContentHeight = 500, OnDraw = delegate(ModDialogContext c) { drawSeen = c.ScrollOffset; }, OnClose = delegate { closedDialog++; } };
 					int dh = ModDialogApi.OpenDialog(ds); bool wheel = ModUIApi.HandleWheel(-1) && ds.ScrollOffset > 0; ModDialogApi.CloseDialog(dh);
 					Expect(dh > 0 && wheel && closedDialog == 1 && drawSeen == 0, "legacy dialog custom chrome/position/scroll offset update and OnClose callback");
-					// Fluent builders and tween/easing helpers
+					// 链式构建器与补间/缓动辅助函数
 					float animated = -1f; bool done = false; ModPanel builtPanel = ModUIApi.Panel("built", "Builder", 30, 30, 180, 120).Modal().PauseGame().Layer(ModUILayer.AboveDialogs).ZOrder(7).Lifecycle(ModUILifecycle.Level).Build();
 					int builtClicks = 0; ModCustomWidget builtButton = ModUIApi.Button("Go", 8, 10, 90, 32).Icon("icon", 20, 4).Tooltip("tip").OnClick(delegate { builtClicks++; }).AddTo(builtPanel.Handle);
 					ModUITween tw = ModUIApi.Animate(1f, 2f, 1, delegate(float v) { animated = v; }, ModUIEase.OutQuad, delegate { done = true; }); System.Threading.Thread.Sleep(25); ModUIFramework.Tick();
@@ -161,7 +161,7 @@ namespace Lawn.Modding
 					Expect(tw.IsDone && done && Math.Abs(animated - 2f) < 0.0001f && Math.Abs(ModUIEaseUtil.Evaluate(ModUIEase.Linear, 0.25f) - 0.25f) < 0.0001f && ModUIEaseUtil.Evaluate(ModUIEase.OutQuad, 0.5f) > 0.7f, "tween ticks value/completion and easing utilities");
 					ModNativeDialogSpec nspec = new ModNativeDialogSpec { CustomPosition = true, X = 11, Y = 22 }; Expect(nspec.CustomPosition && nspec.X == 11 && nspec.Y == 22, "native dialog spec accepts custom logical position without breaking defaults");
 					builtPanel.Close();
-					// Advanced round: data list pagination/filter/sort, input cursor/selection/clipboard/multiline viewport, rich text, timeline, polygon
+					// 进阶轮次：数据列表分页/筛选/排序，输入光标/选区/剪贴板/多行视口，富文本、时间轴、多边形
 					ModDataListSpec listSpec = new ModDataListSpec { X = 0, Y = 0, Width = 300, Height = 240, RowHeight = 24, PageSize = 3, Columns = new[] { new ModDataColumn { Title = "名称", Weight = 2f, Sortable = true }, new ModDataColumn { Title = "值", Weight = 1f } } };
 					for (int i = 0; i < 8; i++) listSpec.Rows.Add(new ModDataListRow("row" + i, i == 0 ? "Zebra" : "Item" + (8 - i), (i * 3).ToString()));
 					ModPanel listPanel = ModUIApi.AddPanel(new ModPanelSpec { Id = "listpanel", X = 400, Y = 20, Width = 320, Height = 260, Lifecycle = ModUILifecycle.Persistent });

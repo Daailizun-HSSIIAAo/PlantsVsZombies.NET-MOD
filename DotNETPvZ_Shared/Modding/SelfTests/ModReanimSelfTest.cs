@@ -156,12 +156,12 @@ namespace Lawn.Modding
 				Expect(EffectSystem.gEffectSystem == null, ref passed, ref failed);
 				using (ModContext.Activate(new ModOwner(Owner, "ReanimSelfTest", typeof(ModReanimSelfTest).Assembly)))
 				{
-					// Without an initialized holder registration still works, but no phantom handle is produced.
+					// 即使持有器（holder）尚未初始化，注册仍能成功，但不会产生虚构的句柄。
 					ModReanimDefinition idle = ModReanimRegistry.RegisterReanim(Make("idle", 10, 0f, 0f, 0f));
 					Expect(ModReanimApi.AddReanimById("idle", 0, 0) == 0 && ModReanimRegistry.UnregisterReanim("idle"),
 						ref passed, ref failed);
 
-					// ---- definition validation, owner scoping, snapshots and replacement ----
+					// ---- 定义校验、Owner 作用域、快照与替换 ----
 					ModReanimDefinition def = Make("wave", 10, 0f, 0f, 0f);
 					ModReanimDefinition registered = ModReanimRegistry.RegisterReanim(def);
 					Expect(ReferenceEquals(registered, def) && registered.IsActive && registered.OwnerId == Owner
@@ -202,14 +202,14 @@ namespace Lawn.Modding
 					nanFrame.Tracks[0].Frames[0].ScaleX = float.PositiveInfinity;
 					Expect(Rejects(delegate { ModReanimRegistry.RegisterReanim(nanFrame); }), ref passed, ref failed);
 
-					// Registration snapshots the caller's mutable lists/objects; editing them cannot corrupt the native build.
+					// 注册会对调用方可变的列表/对象做快照；之后再修改它们不会破坏原生构建结果。
 					ModReanimDefinition mutable = Make("snapshot", 10, 0f, 0f);
 					ModReanimRegistry.RegisterReanim(mutable);
 					mutable.Tracks[0].Frames[0].X = 999f;
 					mutable.Tracks[0].Frames[1].Duration = 55f;
 					mutable.Tracks.Clear();
 
-					// ---- native holder, uniform timeline, animation advancement and handle invalidation ----
+					// ---- 原生持有器、统一时间线、动画推进与句柄失效 ----
 					if (EffectSystem.gEffectSystem == null)
 					{
 						effects = new EffectSystem();
@@ -253,7 +253,7 @@ namespace Lawn.Modding
 						&& !ModReanimApi.TryGetReanim(uniformHandle, out info),
 						ref passed, ref failed);
 
-					// A fresh handle is never confused with a recycled engine object/token.
+					// 新句柄绝不会与回收复用的引擎对象/令牌混淆。
 					int recycledHandle = ModReanimApi.AddReanimById("uniform", 1, 2);
 					ModReanimRegistry.Instance recycledInstance = null;
 					Expect(recycledHandle > 0 && recycledHandle != uniformHandle
@@ -262,7 +262,7 @@ namespace Lawn.Modding
 						&& ReferenceEquals(recycledInstance.Anim, uniformInstance.Anim),
 						ref passed, ref failed);
 
-					// Natural PLAY_ONCE completion expires the API handle without a Kill call.
+					// PLAY_ONCE 自然播放完毕后，API 句柄会失效，无需调用 Kill。
 					for (int tick = 0; tick < 60 && ModReanimApi.TryGetReanim(recycledHandle, out info); tick++) effects.Update();
 					bool expiredNaturally = !ModReanimApi.TryGetReanim(recycledHandle, out info) && !ModReanimApi.KillReanim(recycledHandle);
 					effects.ProcessDeleteQueue();
@@ -270,7 +270,7 @@ namespace Lawn.Modding
 						&& !effects.mReanimationHolder.mReanimations.Contains(recycledInstance.Anim),
 						ref passed, ref failed);
 
-					// ---- variable durations are sampled onto a uniform native timeline ----
+					// ---- 时长不等的帧会被采样到统一帧率的原生时间线上 ----
 					ModReanimDefinition sampled = Make("sampled", 12, 0.05f, 0.15f);
 					ModReanimRegistry.RegisterReanim(sampled);
 					ModReanimRegistry.Entry sampledEntry;
@@ -298,12 +298,12 @@ namespace Lawn.Modding
 						effects.Update();
 						uniformTick++;
 					}
-					// 12 transforms at 60 fps == 0.2 seconds; at 100 Hz native updates that is roughly 20 ticks.
+					// 60 fps 下的 12 个变换 == 0.2 秒；按原生 100 Hz 的更新频率，大约是 20 个 tick。
 					Expect(uniformTick >= 19 && uniformTick <= 21 && !ModReanimApi.TryGetReanim(sampledHandle, out info),
 						ref passed, ref failed);
 					effects.ProcessDeleteQueue();
 
-					// A shorter parallel track must not shorten the longest track or read past its own frames.
+					// 较短的并行轨道既不能缩短最长轨道，也不能越界读取自身的帧。
 					ModReanimDefinition multi = Make("multi", 10, 0f, 0f, 0f, 0f);
 					AddTrack(multi, "short", 1);
 					ModReanimRegistry.RegisterReanim(multi);
@@ -313,7 +313,7 @@ namespace Lawn.Modding
 						&& multiEntry.Engine.mTracks[1].mTransforms[3].mTransX == 0f,
 						ref passed, ref failed);
 
-					// ---- replacement, unregister and owner cleanup terminate every live instance ----
+					// ---- 替换、注销与 Owner 清理会终止所有存活实例 ----
 					ModReanimDefinition replaceOld = ModReanimRegistry.RegisterReanim(Make("replace", 10, 0f, 0f));
 					int oldHandle = ModReanimApi.AddReanimById("replace", 0, 0);
 					ModReanimDefinition replaceNew = ModReanimRegistry.RegisterReanim(Make("replace", 10, 0f));
@@ -330,7 +330,7 @@ namespace Lawn.Modding
 						ref passed, ref failed);
 					effects.ProcessDeleteQueue();
 
-					// ---- attachment to a native track and to an entity exposing mBodyReanimID ----
+					// ---- 附加到原生轨道，以及附加到暴露 mBodyReanimID 的实体 ----
 					ModReanimDefinition parentDef = Make("parent", 10, 0f, 0f, 0f);
 					parentDef.Tracks[0].Name = "body";
 					AddTrack(parentDef, "arm", 2);
@@ -346,7 +346,7 @@ namespace Lawn.Modding
 						&& !ModReanimApi.AttachReanimToTrackById(parentInstance.Anim, null, "child"),
 						ref passed, ref failed);
 					Expect(ModReanimApi.AttachReanimToTrackById(parentInstance.Anim, "arm", "child", 3, 4), ref passed, ref failed);
-					// Locate the child through the holder's attachment list.
+					// 通过持有器的附件列表定位子实例。
 					ModReanimRegistry.Instance childInstance = null;
 					foreach (Reanimation anim in effects.mReanimationHolder.mReanimations)
 						if (anim != null && anim.mIsAttachment && anim.mDefinition != parentInstance.Anim.mDefinition && !anim.mDead)
@@ -371,13 +371,13 @@ namespace Lawn.Modding
 						if (anim != null && anim.mIsAttachment && !anim.mDead) afterKillParent++;
 					Expect(beforeKillParent == 2 && afterKillParent == 0, ref passed, ref failed);
 
-					// ---- JSON recipes: schema mapping, validation, idempotency, dry-run and file loading ----
+					// ---- JSON 配方：模式映射、校验、幂等、预演（dry-run）与文件加载 ----
 					string jsonDir = ReanimDir;
 					string otherJsonDir = Path.Combine(ModResourceGuard.ModsRoot, OtherOwner, "art", "reanim");
 					Expect(ModReanimRegistry.LoadReanimFiles().Length == 0 && ModReanimRegistry.LoadReanimFiles(true).Length == 0,
 						ref passed, ref failed);
 
-					// Every C# frame/track field has a JSON counterpart; omitted fields keep the C# defaults.
+					// 除原生图集帧索引 Frame（JSON 中固定为默认 0，无法指定）外，C# 的每个帧/轨道字段都有对应的 JSON 字段；省略的字段保留 C# 默认值。
 					const string recipeJson = @"{
   ""id"": ""json_wave"",
   ""name"": ""JSON Wave"",
@@ -419,7 +419,7 @@ namespace Lawn.Modding
 						&& g0.ImageId == "fx/star" && g0.ScaleX == 1f && g0.Alpha == 1f && g0.Duration == 0f,
 						ref passed, ref failed);
 
-					// Multi-definition payload and defaults: name falls back to id, fps to 12.
+					// 多定义载荷与默认值：name 回退为 id，fps 回退为 12。
 					const string multiJson = @"{
   ""reanims"": [
     { ""id"": ""json_multi_a"", ""tracks"": [ { ""name"": ""t"", ""frames"": [ {} ] } ] },
@@ -434,7 +434,7 @@ namespace Lawn.Modding
 						&& ReferenceEquals(ModReanimRegistry.GetReanimById("json_multi_b"), multiJsonDefs[1]),
 						ref passed, ref failed);
 
-					// JSON and code-built definitions produce the same snapshot and the same native engine.
+					// JSON 与代码构建的定义会产生相同的快照和相同的原生引擎数据。
 					ModReanimDefinition codeBase = Make("json_code_base", 12, 0.05f, 0.15f);
 					ModReanimRegistry.RegisterReanim(codeBase);
 					const string equivJson = @"{
@@ -451,14 +451,14 @@ namespace Lawn.Modding
 					Expect(equivDefs.Length == 1 && equivDefs[0].IsActive && equivDefs[0].OwnerId == Owner && haveEngines
 						&& SameTracks(codeEntry.Source, equivEntry.Source) && SameEngine(codeEntry.Engine, equivEntry.Engine),
 						ref passed, ref failed);
-					// The same JSON content targeting a code-registered active id is recognized as identical and not replaced.
+					// 针对代码已注册的活动 id，内容相同的 JSON 会被识别为同一份定义，不会替换。
 					ModReanimDefinition[] sameAsCode = ModReanimRegistry.RegisterReanimFromJson(equivJson.Replace("json_equiv", "json_code_base"));
 					ModReanimRegistry.Entry codeEntryAgain;
 					Expect(sameAsCode.Length == 1 && ReferenceEquals(sameAsCode[0], codeBase) && codeBase.IsActive
 						&& ModReanimRegistry.TryResolveDefinition("json_code_base", out codeEntryAgain) && ReferenceEquals(codeEntryAgain, codeEntry),
 						ref passed, ref failed);
 
-					// Explicit idempotent reload (reordered properties, multi wrapper, extra whitespace) keeps the live instance.
+					// 显式幂等重载（属性顺序重排、加多定义包装、额外空白）会保留现有存活实例。
 					int equivHandle = ModReanimApi.AddReanimById("json_equiv", 5, 6);
 					string equivJsonCompact = "{\"reanims\":[{\"fps\":12,\"name\":\"json_equiv\",\"id\":\"json_equiv\",\"tracks\":[{\"frames\":[{\"duration\":0.05,\"alpha\":0.5,\"scaleY\":1,\"scaleX\":1,\"y\":0,\"x\":0},{\"duration\":0.15,\"alpha\":1.5,\"scaleY\":1,\"scaleX\":2,\"y\":2,\"x\":10}],\"name\":\"body\"}]}]}";
 					ModReanimDefinition[] reloaded = ModReanimRegistry.RegisterReanimFromJson(equivJsonCompact);
@@ -469,20 +469,20 @@ namespace Lawn.Modding
 						&& equivInstance.Anim.mActive,
 						ref passed, ref failed);
 
-					// Changed content under an active id is an explicit conflict: old definition and instances survive.
+					// 活动 id 下内容发生变化属于显式冲突：旧定义与现存实例都保留。
 					string conflictJson = equivJsonCompact.Replace("\"fps\":12", "\"fps\":11");
 					Expect(RejectsWith(delegate { ModReanimRegistry.RegisterReanimFromJson(conflictJson); }, "already active with a different definition")
 						&& ReferenceEquals(ModReanimRegistry.GetReanimById("json_equiv"), equivDefs[0]) && equivDefs[0].Fps == 12
 						&& ModReanimApi.TryGetReanim(equivHandle, out info),
 						ref passed, ref failed);
 
-					// Owner comes only from ModContext: a colon-qualified id is rejected (even with surrounding spaces).
+					// Owner 只能来自 ModContext：带冒号限定的 id 会被拒绝（即使前后有空格）。
 					Expect(RejectsWith(delegate { ModReanimRegistry.RegisterReanimFromJson("{\"id\":\"reanim_other:json_evil\",\"tracks\":[{\"name\":\"t\",\"frames\":[{}]}]}"); }, "without ':'")
 						&& RejectsWith(delegate { ModReanimRegistry.RegisterReanimFromJson("{\"id\":\" reanim_other:json_evil \",\"tracks\":[{\"name\":\"t\",\"frames\":[{}]}]}"); }, "without ':'")
 						&& ModReanimRegistry.GetReanimById("json_evil") == null && ModReanimRegistry.GetReanimById(OtherOwner + ":json_evil") == null,
 						ref passed, ref failed);
 
-					// Dry-run validates and returns candidates without registering, resolving or touching live instances.
+					// 预演（dry-run）只校验并返回候选定义，不注册、不解析引擎，也不触碰存活实例。
 					const string dryJson = @"{ ""id"": ""json_dry"", ""fps"": 7, ""tracks"": [ { ""name"": ""t"", ""frames"": [ { ""x"": 3 } ] } ] }";
 					ModReanimDefinition[] dry = ModReanimRegistry.RegisterReanimFromJson(dryJson, true);
 					ModReanimRegistry.Entry dryEntry;
@@ -500,12 +500,12 @@ namespace Lawn.Modding
 					Expect(dryRegistered.Length == 1 && dryRegistered[0].IsActive && !ReferenceEquals(dryRegistered[0], dry[0]) && !dry[0].IsActive
 						&& ReferenceEquals(ModReanimRegistry.GetReanimById("json_dry"), dryRegistered[0]) && dryRegistered[0].Fps == 7,
 						ref passed, ref failed);
-					// Integral floats are accepted where an integer is required (fps, x/y/...).
+					// 需要整数的地方（如 fps）接受整数值的浮点写法；x/y 等浮点字段同样接受 12 或 -2.0 这类数字字面量。
 					ModReanimDefinition[] numOk = ModReanimRegistry.RegisterReanimFromJson(RecipeJson("json_num_ok", "\"fps\":12.0," + TracksJson("{\"x\":1,\"y\":-2.0}")));
 					Expect(numOk.Length == 1 && numOk[0].Fps == 12 && numOk[0].IsActive && numOk[0].Tracks[0].Frames[0].X == 1f && numOk[0].Tracks[0].Frames[0].Y == -2f,
 						ref passed, ref failed);
 
-					// ---- JSON syntax and schema errors: ArgumentException with a JSON path, nothing registered ----
+					// ---- JSON 语法与模式错误：抛出带 JSON 路径信息的 ArgumentException，且不注册任何内容 ----
 					Expect(Rejects(delegate { ModReanimRegistry.RegisterReanimFromJson(null); }), ref passed, ref failed);
 					Expect(Rejects(delegate { ModReanimRegistry.RegisterReanimFromJson(null, true); }), ref passed, ref failed);
 					ExpectRejects(ref passed, ref failed, "payload is empty", "   ");
@@ -575,7 +575,7 @@ namespace Lawn.Modding
 					}
 					manyFrames.Append("]}]}");
 					ExpectRejects(ref passed, ref failed, "exceeds 4096 frames", manyFrames.ToString());
-					// A bad recipe anywhere in a batch rejects the whole payload; duplicates inside one batch are rejected.
+					// 一批配方中任意一条有错都会拒绝整个载荷；同一批内重复的 id 也会被拒绝。
 					ExpectRejects(ref passed, ref failed, "Reanim Fps must be in (0, 240]",
 						"{\"reanims\":[" + RecipeJson("json_rollback_ok", TracksJson("{}")) + "," + RecipeJson("json_rollback_bad", "\"fps\":0," + TracksJson("{}")) + "]}");
 					Expect(ModReanimRegistry.GetReanimById("json_rollback_ok") == null, ref passed, ref failed);
@@ -587,7 +587,7 @@ namespace Lawn.Modding
 						&& ModReanimRegistry.GetReanimById("bad_tracks_101") == null && ModReanimRegistry.GetReanimById("bad_budget_rate") == null,
 						ref passed, ref failed);
 
-					// ---- explicit file loading: Mods/<owner>/art/reanim/*.json, sorted, top-level only ----
+					// ---- 显式文件加载：Mods/<owner>/art/reanim/*.json，按文件名排序，只读取顶层目录 ----
 					Directory.CreateDirectory(jsonDir);
 					string fileOneJson = "{\"id\":\"file_one\",\"name\":\"File One\",\"fps\":10,\"tracks\":[{\"name\":\"body\",\"frames\":[{\"x\":1,\"duration\":0.1},{\"x\":2,\"duration\":0.1}]}]}";
 					string secondJson = "{\"reanims\":["
@@ -625,7 +625,7 @@ namespace Lawn.Modding
 						&& fileOneEntry.Source[0].Frames[1].X == 2f && fileOneEntry.Source[0].Frames[0].Duration == 0.1f,
 						ref passed, ref failed);
 
-					// Reloading unchanged files is idempotent, and loading the same recipe by string does not double-register or kill instances.
+					// 重复加载未变化的文件是幂等的；用字符串加载同一配方也不会重复注册或终止实例。
 					int fileHandle = ModReanimApi.AddReanimById("file_one", 7, 8);
 					ModReanimDefinition[] loadedAgain = ModReanimRegistry.LoadReanimFiles();
 					ModReanimDefinition[] stringReload = ModReanimRegistry.RegisterReanimFromJson(fileOneJson);
@@ -634,7 +634,7 @@ namespace Lawn.Modding
 						&& ModReanimApi.TryGetReanim(fileHandle, out info),
 						ref passed, ref failed);
 
-					// File loading is owner-scoped: another owner's art/reanim is never read from this context.
+					// 文件加载按 Owner 隔离：此上下文绝不会读取其他 Owner 的 art/reanim 目录。
 					using (ModContext.Activate(new ModOwner(OtherOwner, "ReanimOther", typeof(ModReanimSelfTest).Assembly)))
 					{
 						ModReanimDefinition[] otherFiles = ModReanimRegistry.LoadReanimFiles();
@@ -648,7 +648,7 @@ namespace Lawn.Modding
 						&& ReferenceEquals(ModReanimRegistry.GetReanimById("file_one"), loadedFiles[0]),
 						ref passed, ref failed);
 
-					// One changed file rejects the whole directory load: earlier/later new ids stay unregistered and live instances survive.
+					// 只要有一个文件发生变化，整个目录加载都会被拒绝：前后新增的 id 都保持未注册，存活实例继续存在。
 					File.WriteAllText(Path.Combine(jsonDir, "40_new.json"), "{\"id\":\"file_new\",\"tracks\":[{\"name\":\"t\",\"frames\":[{}]}]}", new UTF8Encoding(false));
 					File.WriteAllText(Path.Combine(jsonDir, "10_second.json"), secondJson.Replace("\"fps\":8", "\"fps\":9"), new UTF8Encoding(false));
 					Expect(RejectsWith(delegate { ModReanimRegistry.LoadReanimFiles(); }, "already active with a different definition")
@@ -658,7 +658,7 @@ namespace Lawn.Modding
 					File.Delete(Path.Combine(jsonDir, "40_new.json"));
 					File.WriteAllText(Path.Combine(jsonDir, "10_second.json"), secondJson, new UTF8Encoding(false));
 
-					// A malformed file fails with its path and line info; valid files before it in sort order are not registered either.
+					// 格式错误的文件会报错并给出路径与行号信息；排序在它之前的有效文件同样不会被注册。
 					File.WriteAllText(Path.Combine(jsonDir, "45_new2.json"), "{\"id\":\"file_new2\",\"tracks\":[{\"name\":\"t\",\"frames\":[{}]}]}", new UTF8Encoding(false));
 					File.WriteAllText(Path.Combine(jsonDir, "50_bad.json"), "{\"id\":\"file_bad\",", new UTF8Encoding(false));
 					Expect(RejectsWith(delegate { ModReanimRegistry.LoadReanimFiles(); }, "art/reanim/50_bad.json")
@@ -668,7 +668,7 @@ namespace Lawn.Modding
 					File.Delete(Path.Combine(jsonDir, "45_new2.json"));
 					File.Delete(Path.Combine(jsonDir, "50_bad.json"));
 
-					// A file cannot register into another owner by qualifying its id.
+					// 文件不能通过在 id 中限定其他 Owner 来把定义注册到对方名下。
 					File.WriteAllText(Path.Combine(jsonDir, "60_evil.json"), "{\"id\":\"reanim_other:file_evil\",\"tracks\":[{\"name\":\"t\",\"frames\":[{}]}]}", new UTF8Encoding(false));
 					Expect(RejectsWith(delegate { ModReanimRegistry.LoadReanimFiles(); }, "without ':'") && ModReanimRegistry.GetReanimById("file_evil") == null
 						&& ModReanimRegistry.GetReanimById(OtherOwner + ":file_evil") == null,

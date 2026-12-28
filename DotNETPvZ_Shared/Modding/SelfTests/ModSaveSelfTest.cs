@@ -40,7 +40,7 @@ namespace Lawn.Modding
 				{
 					ModSaveApi.SetBoardData(source, "config", "{\"owner\":\"A\",\"v\":1}");
 					ModSaveApi.SetBoardData(source, "temp_key", "temp");
-					ModSaveApi.SetBoardData(source, "temp_key", null); // null value 等价 Remove
+					ModSaveApi.SetBoardData(source, "temp_key", null); // null 值等价于 Remove
 					ModSaveApi.SetBoardData(source, "clear_me", "x");
 					ModSaveApi.ClearOwnerBoardData(source);
 					ModSaveApi.SetBoardData(source, "config", "{\"owner\":\"A\",\"v\":1}");

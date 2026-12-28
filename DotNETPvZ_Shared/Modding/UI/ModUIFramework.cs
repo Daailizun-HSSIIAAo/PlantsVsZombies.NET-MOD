@@ -1,5 +1,5 @@
-// Owner-scoped retained UI framework layered on the original ModUIApi facade.
-// All coordinates are logical pixels (same coordinate space as ModDrawApi).
+// 构建于原有 ModUIApi 门面之上的、按 Owner 隔离的保留式 UI 框架。
+// 所有坐标均为逻辑像素（与 ModDrawApi 使用同一坐标空间）。
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -36,7 +36,7 @@ namespace Lawn.Modding
 		public void Consume() { this.Handled = true; }
 	}
 
-	/// <summary>Retained custom widget: WM_PAINT OnDraw + pointer/keyboard/drag state machine. Invalid handles are ignored safely.</summary>
+	/// <summary>保留式自定义控件：在 WM_PAINT 时调用 OnDraw，并内建指针/键盘/拖拽状态机。无效句柄会被安全忽略。</summary>
 	public sealed class ModCustomWidget
 	{
 		public int Handle { get; internal set; }
@@ -63,12 +63,12 @@ namespace Lawn.Modding
 		public bool IsHovered { get; internal set; }
 		public bool IsPressed { get; internal set; }
 		public bool IsDragging { get; internal set; }
-		public int? StyleRole; // optional caller-defined built-in role marker
+		public int? StyleRole; // 可选的调用方自定义内置角色标记
 		public Action<ModCustomWidget, ModDrawContext> OnDraw;
 		public Func<ModCustomWidget, int, int, bool> HitTest;
 		public Action<ModCustomWidget, ModUIPointerEvent> OnPointerDown, OnPointerMove, OnPointerUp, OnPointerCancel, OnWheel, OnHoverEnter, OnHoverLeave, OnDragStart, OnDrag, OnDragEnd, OnFocus, OnBlur;
 		public Action<ModCustomWidget, ModUIPointerEvent> OnClick, OnDoubleClick, OnLongPress, OnRightClick;
-		/// <summary>返回 true 表示按键已被消费。Tab/Enter/Esc 的焦点导航先于该回调。</summary>
+		/// <summary>返回 true 表示按键已被消费。Tab 的焦点循环先于该回调；Enter 在存在 OnClick 时优先触发 OnClick，否则交给该回调；Esc 先询问该回调，未被消费才清除焦点。</summary>
 		public Func<ModCustomWidget, int, bool> OnKeyDown;
 		/// <summary>当前控件获得焦点时接收 IME/软键盘/宿主提交文本；返回 true 表示已消费。</summary>
 		internal Func<string, bool> OnTextInput;
@@ -172,7 +172,7 @@ namespace Lawn.Modding
 		public ModCustomWidget Source; public int StartX, StartY, X, Y; public float DeltaX, DeltaY; public bool Active; public object Payload { get { return this.Source != null ? this.Source.Data : null; } }
 	}
 
-	/// <summary>Drawing helpers for rounded panels, gradients, shadows, nine-slice art and clipping. Logical pixel coordinates.</summary>
+	/// <summary>圆角面板、渐变、投影、九宫格图片与裁剪的绘制辅助工具。坐标为逻辑像素。</summary>
 	public static class ModUIPaint
 	{
 		public static void RoundedRect(ModUIRect r, int radius, SexyColor color)
@@ -232,7 +232,7 @@ namespace Lawn.Modding
 		public static void GradientRect(ModUIRect r, SexyColor top, SexyColor bottom, bool horizontal = false)
 		{
 			if (r.Width <= 0 || r.Height <= 0) return;
-			// One cached 64px gradient ramp stretched across the rect: a single quad instead of up to 64 FillRects.
+			// 将一张缓存的 64 级渐变纹理拉伸铺满整个矩形：只需提交一个四边形，而不是最多 64 次 FillRect。
 			if (ModRendering.DrawGradientRect(r.X, r.Y, r.Width, r.Height, top.Color, bottom.Color, horizontal)) return;
 			int bands = Math.Min(64, Math.Max(1, horizontal ? r.Width : r.Height));
 			for (int i = 0; i < bands; i++)
@@ -311,7 +311,7 @@ namespace Lawn.Modding
 		public static bool HandlePointerDown(float x, float y, ModUIPointerButton button = ModUIPointerButton.Left, bool isTouch = false) { return ModUIFramework.HandlePointerDown(x, y, button, isTouch); }
 	}
 
-	/// <summary>Built-in custom widgets implemented with the same public retained widget contract available to MODs.</summary>
+	/// <summary>内置自定义控件；它们使用与 MOD 相同的公开保留式控件约定实现。</summary>
 	public static partial class ModUIWidgets
 	{
 		private static SexyColor ColorOr(SexyColor? c, SexyColor fallback) { return c ?? fallback; }
@@ -849,7 +849,7 @@ namespace Lawn.Modding
 				sHover = next != null ? next.Handle : 0; sHoverSince = Now; sTooltipWidget = next; sTooltipText = next != null ? next.Tooltip : null; sTooltipReady = Now + (next != null ? Math.Max(0, next.TooltipDelayMs) : 0); if (next != null) { next.IsHovered = true; Invoke(next.OnHoverEnter, next, ev); }
 				if (next != null && (next.IsDead || FindWidgetRaw(next.Handle) == null)) { next.IsHovered = false; if (sHover == next.Handle) sHover = 0; if (ReferenceEquals(sTooltipWidget, next)) { sTooltipWidget = null; sTooltipText = null; } }
 			}
-			return false; // hover movement is observed, not consumed, so native HUD remains interactive
+			return false; // 悬停移动只被观察而不消费，因此原生 HUD 仍可正常交互
 		}
 		internal static bool HandlePointerUp(float fx, float fy, ModUIPointerButton button)
 		{
@@ -883,7 +883,7 @@ namespace Lawn.Modding
 		internal static bool HandleKey(int keyCode)
 		{
 			InvalidateAllVisuals();
-			// Global MOD key bindings, highest priority first, only when no pointer drag is active.
+			// 全局 MOD 按键绑定先按优先级从高到低派发（即使正在拖拽指针也会先执行）；绑定未消费后，指针拖拽期间会拦截其余按键（Esc 取消拖拽）。
 			ModKeyBinding[] bs; lock (sLock) { List<ModKeyBinding> l = new List<ModKeyBinding>(sBindings.Values); l.Sort(delegate(ModKeyBinding a, ModKeyBinding b) { return b.Spec.Priority.CompareTo(a.Spec.Priority); }); bs = l.ToArray(); }
 			foreach (ModKeyBinding b in bs) if (b.Spec.Enabled && b.Spec.KeyCode == keyCode) { bool when = true; try { using (ModContext.Activate(new ModOwner(b.Owner, b.Owner, null))) when = b.Spec.When == null || b.Spec.When(); } catch (Exception ex) { Log("binding When", ex); when = false; } if (when && b.Spec.Callback != null) { try { bool handled; using (ModContext.Activate(new ModOwner(b.Owner, b.Owner, null))) handled = b.Spec.Callback(b, keyCode); if (handled) return true; } catch (Exception ex) { Log("binding callback", ex); return true; } } }
 			if (Drag.Active) { if (keyCode == 27) { CancelCapture(); return true; } return true; }
@@ -895,7 +895,7 @@ namespace Lawn.Modding
 				sFocus = 0;
 				focus = null;
 			}
-			if (keyCode == 9) { CycleFocus(null); return true; } // Tab; reverse handled by -16? key codes are platform virtual keys.
+			if (keyCode == 9) { CycleFocus(null); return true; } // Tab：只处理正向焦点切换，不支持 Shift+Tab 反向切换；此处按键码为平台虚拟键码。
 			if (keyCode == 27)
 			{
 				if (focus != null && focus.Focusable) { if (focus.OnKeyDown != null) { bool h = false; try { h = focus.OnKeyDown(focus, keyCode); } catch (Exception ex) { Log("widget key", ex); } if (h) return true; } bool blur = true; sFocus = 0; focus.IsFocused = false; Invoke(focus.OnBlur, focus, new ModUIPointerEvent { mWidget = focus }); if (blur) return true; }
@@ -963,7 +963,7 @@ namespace Lawn.Modding
 		{
 			Graphics g = graphics as Graphics; if (g == null) return; ModUITheme th = CurrentTheme; EnsureLayout();
 			sDrawEpoch++; if (sDrawEpoch == 0) sDrawEpoch = 1;
-			// Theme default dialog widgets (old facade) are drawn before panels by ModUIApi.DrawAll.
+			// 旧门面的主题默认对话框控件由 ModUIApi.DrawAll 在绘制本框架面板之前先绘制。
 			sPanelScratch.Clear();
 			sPanelScratch.AddRange(SnapshotRoots().Panels);
 			sPanelScratch.Sort((a, b) => ComparePanels(a.Panel, b.Panel));
@@ -1020,7 +1020,7 @@ namespace Lawn.Modding
 				catch (Exception ex) { Log("panel draw", ex); }
 				finally { if (scope != null) { try { scope.Dispose(); } catch { } } }
 			}
-			// Global custom widgets (PanelHandle 0) render above non-dialog panels, below tooltip/drag ghost.
+			// 全局自定义控件（PanelHandle 0）绘制在非对话框面板之上，位于提示浮层与拖拽残影之下。
 			sGlobalScratch.Clear();
 			foreach (Root r in SnapshotRoots().Globals)
 				if (r.Widget.Visible && CanDrawGlobalWidget(r.Widget)) sGlobalScratch.Add(r);

@@ -161,7 +161,7 @@ namespace Lawn.Modding
 		public object Zombie;
 		public int ZombieType;
 		public int Row;
-		/// <summary>Elite policy used when this zombie was spawned (default MayBeElite).</summary>
+		/// <summary>该僵尸生成时采用的精英化策略（无法取得僵尸实例时默认为 MayBeElite）。</summary>
 		public ModZombieElitePolicy ElitePolicy;
 		/// <summary>是否为关卡预览（-2）或 UI 展示（-3）非实战僵尸（同 ModWaveApi.IsNonGameplayZombie）。</summary>
 		public bool IsNonGameplayZombie { get { return ModWaveApi.IsNonGameplayZombie(this.Zombie); } }
@@ -782,7 +782,7 @@ namespace Lawn.Modding
 			c.Target = thePlant;
 			if (theKind == ModLevelEventKind.PlantFired)
 			{
-				// IntA=SeedType, IntB=Weapon, FloatA=ProjectileType
+				// IntA=种子类型（SeedType），IntB=武器（PlantWeapon），FloatA=子弹类型（ProjectileType 的整数值转 float）
 				c.IntA = thePlant != null ? (int)thePlant.mSeedType : -1;
 				c.IntB = theWeapon;
 				c.FloatA = (int)theProjectileType;

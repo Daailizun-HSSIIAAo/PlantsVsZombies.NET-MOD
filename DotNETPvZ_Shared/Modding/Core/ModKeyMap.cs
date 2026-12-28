@@ -32,7 +32,8 @@ namespace Lawn.Modding
 
 		/// <summary>
 		/// 键名转 KeyCode int；未识别返回 -1。
-		/// 支持：F1-F24、字母 A-Z（ASCII）、数字 D0-D9（ASCII）。
+		/// 支持：Back、Tab、Return、Escape、Space、End、Home、方向键、Delete、PageUp、PageDown 等具名按键，
+		/// 以及 F1-F24、大写字母 A-Z（返回 ASCII 码）、数字键 D0-D9（返回对应 ASCII 码）。
 		/// </summary>
 		public static int FromKeyName(string theKeyName)
 		{

@@ -55,7 +55,7 @@ namespace Lawn.Modding
 		public bool SkipSeedSelection;
 		/// <summary>
 		/// 空白关卡模板：true 时忽略 TemplateGameMode 的关卡数据，使用专用 GAMEMODE_MOD_BLANK_TEMPLATE：
-		/// 不初始化原版/挑战波次与选卡，默认白天五夹普通草地，由 OnReady 与 ModGridApi/ModGridItemApi/ModCoinApi 自行设计场景。
+		/// 不初始化原版/挑战波次与选卡，默认白天五行普通草地，由 OnReady 与 ModGridApi/ModGridItemApi/ModCoinApi 自行设计场景。
 		/// 空白模板同样支持自然出怪：用 ModLevelSpawnApi.SetAllowedZombieTypes / SetWaveZombiePlan(s) /
 		/// SetWavePoints / SetWaveCount 配置波数、每波僵尸点数与精英点数；仅当 SuppressZombieWaves=true 时完全禁怪。
 		/// 入口由开发者自行设计（例如 ModMenuRegistry 注册功能调用 ModLevelRegistry.LaunchCustomLevel）。
@@ -127,8 +127,8 @@ namespace Lawn.Modding
 		private static readonly Dictionary<ModLevelCategory, string> sPageOwners = new Dictionary<ModLevelCategory, string>();
 		private static readonly object sLock = new object();
 		private static ModLevelDefinition sPending;
-		// A definition can remain pending until StartLevel. Only the synchronous
-		// launch that staged it can claim the next board or bypass native saves.
+		// 定义可以一直处于待启动状态，直到 StartLevel 才被消费。只有将它暂存的
+		// 那次同步启动流程，才能认领下一个棋盘或绕过原版存档。
 		private static bool sLaunching;
 		internal static string PendingLevelId => sLaunching ? sPending?.Id : null;
 
@@ -734,14 +734,14 @@ namespace Lawn.Modding
 
 		public static IReadOnlyList<ModLevelEntryDefinition> Entries { get { lock (sLock) { return sEntries.ToArray(); } } }
 
-		/// <summary>配置某类原版入口的每页卡片数；0=保持原版平铺/横向滚动。设置 1~20 即启用原版选择器分页。</summary>
+		/// <summary>配置某类原版入口的每页卡片数；0=保持原版平铺/横向滚动。正数即启用原版选择器分页（常用 1~20，实现本身不限制上限）；负数按 0 处理。</summary>
 		public static void SetEntryPageSize(ModLevelCategory theCategory, int thePageSize)
 		{
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			lock (sLock) { sPageSizes[theCategory] = Math.Max(0, thePageSize); sPageOwners[theCategory] = owner; }
 		}
 
-		/// <summary>注销某 MOD 注册的关卡并恢复它接管的分页设置（热重载/卸载清理）。</summary>
+		/// <summary>注销某 MOD 注册的关卡、入口、点数倍率与预告规则，并恢复它接管的分页设置（热重载/卸载清理）。返回被移除的关卡数量。</summary>
 		public static int UnregisterByOwner(string theOwnerId)
 		{
 			if (string.IsNullOrEmpty(theOwnerId)) return 0;
@@ -860,7 +860,7 @@ namespace Lawn.Modding
 				if (!IsAdventureLevelCompleted(levels[i].Id))
 				{
 					theDefinition = levels[i];
-					// 冒险新篇统一显示为第6章：6-1、6-2…（按已通关自定义冒险数+1 递增）。
+					// 冒险新篇的序号按已通关自定义冒险数+1 递增；显示时由 GetAdventureStageCode 从第6章起编号（6-1、6-2…，满10关后进入第7章）。
 					theOrdinal = completedCount + 1;
 					return true;
 				}

@@ -2,7 +2,8 @@
 // MOD 调用上下文与所有权（P0 基础设施）
 // * ModLoader 在调用 OnModLoaded / OnModUnloading 时压入作用域；
 // * 共享 API（如 add_all）门面可通过 ModContext.Activate(owner) 保持调用方归属；
-// * 归属解析优先当前作用域，其次按调用方程序集反查已加载 MOD，最后回退 unknown。
+// * 归属解析优先当前作用域（或正在加载的 MOD），其次按调用方程序集/同一隔离 ALC 反查已加载 MOD，
+//   再沿托管调用栈追溯共享工具包真正的 MOD 调用方，最后回退 unknown。
 // ============================================================================
 using System;
 using System.Reflection;

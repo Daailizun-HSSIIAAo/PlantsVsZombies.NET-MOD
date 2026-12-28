@@ -1,6 +1,6 @@
-// Public, owner-scoped particle definitions backed by the game's own
-// TodParticleHolder. Unlike the legacy fixed ParticleEffect enum, the holder's
-// AllocParticleSystemFromDef accepts definitions assembled at runtime.
+// 公开的、按 Owner 隔离的粒子定义，底层由游戏自身的 TodParticleHolder 承载。
+// 与旧式固定的 ParticleEffect 枚举不同，TodParticleHolder 的
+// AllocParticleSystemFromDef 可以接受运行时组装的定义。
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -9,7 +9,7 @@ using Sexy.TodLib;
 
 namespace Lawn.Modding
 {
-	/// <summary>One time/value point of an engine float track (engine time is 1/100 s).</summary>
+	/// <summary>引擎浮点轨道上的一个“时间/数值”关键帧（引擎时间单位为 1/100 秒）。</summary>
 	public sealed class ModKeyframe
 	{
 		public float Time;
@@ -25,7 +25,7 @@ namespace Lawn.Modding
 		CircleEvenSpacing
 	}
 
-	/// <summary>Public subset of TodEmitterDefinition. Keyframe values use engine units.</summary>
+	/// <summary>TodEmitterDefinition 的公开子集，用于描述单个发射器。关键帧数值使用引擎单位。</summary>
 	public sealed class ModParticleEmitter
 	{
 		public string Name = string.Empty;
@@ -247,8 +247,8 @@ namespace Lawn.Modding
 				node.mDistribution = TodCurves.CURVE_LINEAR;
 				t.mNodes[i] = node;
 			}
-			// FloatTrackIsSet deliberately treats a lone constant node as "unset".
-			// Keep even a single authored keyframe visible to the engine.
+			// FloatTrackIsSet 会把仅含一个常量节点的轨道有意视为“未设置”。
+			// 这里确保即使只提供一个关键帧，引擎也能将其视为有效轨道。
 			if (t.mNodes[0].mCurveType == TodCurves.CURVE_CONSTANT) t.mNodes[0].mCurveType = TodCurves.CURVE_LINEAR;
 		}
 
@@ -328,7 +328,7 @@ namespace Lawn.Modding
 			for (int i = 0; i < handles.Count; i++) { try { KillParticle(handles[i]); } catch { } }
 		}
 
-		/// <summary>Spawns through the game's particle holder; returns 0 when unavailable.</summary>
+		/// <summary>通过游戏的粒子容器生成一个粒子系统。成功返回非零句柄；未注册、定义无可用发射器、粒子容器不可用或生成过程发生异常时返回 0。</summary>
 		public static int SpawnParticle(string particleId, int x, int y, int renderOrder = 0)
 		{
 			try
