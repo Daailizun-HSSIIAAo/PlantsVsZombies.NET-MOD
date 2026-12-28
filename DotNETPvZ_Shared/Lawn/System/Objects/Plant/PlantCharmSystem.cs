@@ -80,6 +80,7 @@ namespace Lawn
 			proj.mMotionType = ProjectileMotion.MOTION_BACKWARDS; // 与魅惑僵尸向右对称：植物倒戈后向左朝房屋攻击
 			proj.mFromCharmedPlant = true;
 			proj.mCharmedEffect = effect;
+			p.PlayModShootingAnimation();
 		}
 
 		private static void FireHostileLob(Plant p, SeedType type)
@@ -99,6 +100,7 @@ namespace Lawn
 			if (dx > -40f) dx = -40f;
 			float dy = (target.mY + target.mHeight / 2f) - sy;
 			proj.mVelX = dx / 120f; proj.mVelY = 0f; proj.mVelZ = -7f + dy / 120f; proj.mAccZ = 0.115f;
+			p.PlayModShootingAnimation();
 		}
 
 		/// <summary>倒戈投手子弹的落点检测：返回被命中的普通植物。</summary>
@@ -164,6 +166,7 @@ namespace Lawn
 			if (p.mCharmAttackCooldown > 0) p.mCharmAttackCooldown--;
 			SeedType type = p.mSeedType;
 			if (type == SeedType.SEED_IMITATER) type = p.mImitaterType;
+			if (p.mShootingCounter > 0) p.UpdateModFormShootingPresentation();
 			bool straight = type == SeedType.SEED_PEASHOOTER || type == SeedType.SEED_SNOWPEA || type == SeedType.SEED_REPEATER || type == SeedType.SEED_SPLITPEA
 				|| type == SeedType.SEED_GATLINGPEA || type == SeedType.SEED_PUFFSHROOM || type == SeedType.SEED_SCAREDYSHROOM || type == SeedType.SEED_SEASHROOM || type == SeedType.SEED_CACTUS;
 			bool lobber = type == SeedType.SEED_CABBAGEPULT || type == SeedType.SEED_KERNELPULT || type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON;
@@ -190,7 +193,14 @@ namespace Lawn
 				if (area)
 				{
 					// 原版喷射需要僵尸目标；无同行/范围内僵尸时才由倒戈植物接管目标，避免双重喷射。
-					if (p.FindTargetZombie(type == SeedType.SEED_GLOOMSHROOM ? Math.Max(0, p.mRow - 1) : p.mRow, PlantWeapon.WEAPON_PRIMARY) != null) return;
+					bool originalHasTarget = false;
+					if (type == SeedType.SEED_GLOOMSHROOM)
+					{
+						for (int rr = Math.Max(0, p.mRow - 1); rr <= Math.Min(Constants.MOD_MAX_GRIDSIZEY - 1, p.mRow + 1); rr++)
+							if (p.FindTargetZombie(rr, PlantWeapon.WEAPON_PRIMARY) != null) { originalHasTarget = true; break; }
+					}
+					else originalHasTarget = p.FindTargetZombie(p.mRow, PlantWeapon.WEAPON_PRIMARY) != null;
+					if (originalHasTarget) return;
 					bool hitAny = false;
 					for (int i = 0; i < p.mBoard.mPlants.Count; i++)
 					{
@@ -265,6 +275,7 @@ namespace Lawn
 				}
 				if (t != null) { FireHostileProjectile(p, p.mRow, effect); any = true; }
 				if (any) p.mCharmAttackCooldown = 150;
+				if (any) { try { p.PlayModShootingAnimation(); } catch { } }
 				return;
 			}
 			if (type == SeedType.SEED_THREEPEATER)
@@ -272,6 +283,7 @@ namespace Lawn
 				bool any = false;
 				for (int r = Math.Max(0, p.mRow - 1); r <= Math.Min(Constants.MOD_MAX_GRIDSIZEY - 1, p.mRow + 1); r++) { Plant t = FindLeftInRow(p, r); if (t != null) { FireHostileProjectile(p, r); any = true; } }
 				if (any) p.mCharmAttackCooldown = 150;
+				if (any) { try { p.PlayModShootingAnimation(); } catch { } }
 				return;
 			}
 			if (type == SeedType.SEED_FUMESHROOM)
