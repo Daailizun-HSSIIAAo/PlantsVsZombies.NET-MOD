@@ -70,14 +70,14 @@ namespace Lawn
 			ModPlantDamageApi.Damage(target, amount, kind, attacker, 0U);
 		}
 
-		private static void FireHostileProjectile(Plant p, int row, byte effect = 0)
+		private static void FireHostileProjectile(Plant p, int row, ProjectileType projectileType, byte effect = 0, bool moveLeft = true)
 		{
 			if (p == null || p.mBoard == null || p.mApp == null || row < 0 || row >= Constants.MOD_MAX_GRIDSIZEY) return;
-			int x = p.mX + p.mWidth / 2 - 8;
+			int x = p.mX + p.mWidth / 2 + (moveLeft ? -8 : 8);
 			int y = p.mY + Math.Max(12, p.mHeight / 2 - 5);
-			Projectile proj = p.mBoard.AddProjectile(x, y, p.mRenderOrder, row, ProjectileType.PROJECTILE_ZOMBIE_PEA);
+			Projectile proj = p.mBoard.AddProjectile(x, y, p.mRenderOrder, row, projectileType);
 			if (proj == null) return;
-			proj.mMotionType = ProjectileMotion.MOTION_BACKWARDS; // 与魅惑僵尸向右对称：植物倒戈后向左朝房屋攻击
+			proj.mMotionType = moveLeft ? ProjectileMotion.MOTION_BACKWARDS : ProjectileMotion.MOTION_STRAIGHT; // 左向为主；裂荚右向使用正常直线运动
 			proj.mFromCharmedPlant = true;
 			proj.mCharmedEffect = effect;
 			p.PlayModShootingAnimation();
@@ -266,14 +266,15 @@ namespace Lawn
 			{
 				Plant t = FindLeftInRow(p, p.mRow);
 				bool any = false;
+				ProjectileType hostileType = type == SeedType.SEED_SNOWPEA ? ProjectileType.PROJECTILE_SNOWPEA : type == SeedType.SEED_CACTUS ? ProjectileType.PROJECTILE_SPIKE : (type == SeedType.SEED_PUFFSHROOM || type == SeedType.SEED_SEASHROOM || type == SeedType.SEED_SCAREDYSHROOM) ? ProjectileType.PROJECTILE_PUFF : ProjectileType.PROJECTILE_PEA;
 				byte effect = type == SeedType.SEED_SNOWPEA ? (byte)1 : (byte)0;
 				if (type == SeedType.SEED_SPLITPEA)
 				{
 					Plant right = null;
 					for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p) && q.mRow == p.mRow && q.mPlantCol > p.mPlantCol && (right == null || q.mPlantCol < right.mPlantCol)) right = q; }
-					if (right != null) { DamagePlant(p, right, 20, ModPlantDamageKind.Projectile); any = true; }
+					if (right != null) { FireHostileProjectile(p, p.mRow, ProjectileType.PROJECTILE_PEA, 0, false); any = true; }
 				}
-				if (t != null) { FireHostileProjectile(p, p.mRow, effect); any = true; }
+				if (t != null) { FireHostileProjectile(p, p.mRow, hostileType, effect); any = true; }
 				if (any) p.mCharmAttackCooldown = 150;
 				if (any) { try { p.PlayModShootingAnimation(); } catch { } }
 				return;
@@ -281,7 +282,7 @@ namespace Lawn
 			if (type == SeedType.SEED_THREEPEATER)
 			{
 				bool any = false;
-				for (int r = Math.Max(0, p.mRow - 1); r <= Math.Min(Constants.MOD_MAX_GRIDSIZEY - 1, p.mRow + 1); r++) { Plant t = FindLeftInRow(p, r); if (t != null) { FireHostileProjectile(p, r); any = true; } }
+				for (int r = Math.Max(0, p.mRow - 1); r <= Math.Min(Constants.MOD_MAX_GRIDSIZEY - 1, p.mRow + 1); r++) { Plant t = FindLeftInRow(p, r); if (t != null) { FireHostileProjectile(p, r, ProjectileType.PROJECTILE_PEA); any = true; } }
 				if (any) p.mCharmAttackCooldown = 150;
 				if (any) { try { p.PlayModShootingAnimation(); } catch { } }
 				return;
@@ -290,27 +291,27 @@ namespace Lawn
 			{
 				bool any = false;
 				for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p) && q.mRow == p.mRow && q.mPlantCol < p.mPlantCol && q.mPlantCol >= p.mPlantCol - 4) { DamagePlant(p, q, 20); any = true; } }
-				if (any) p.mCharmAttackCooldown = 150;
+				if (any) { p.mCharmAttackCooldown = 150; try { p.mApp.PlayFoley(FoleyType.FOLEY_FUME); p.PlayModShootingAnimation(); } catch { } }
 				return;
 			}
 			if (type == SeedType.SEED_GLOOMSHROOM)
 			{
 				bool any = false;
 				for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p) && Math.Abs(q.mRow - p.mRow) <= 1 && Math.Abs(q.mPlantCol - p.mPlantCol) <= 1) { DamagePlant(p, q, 20); any = true; } }
-				if (any) p.mCharmAttackCooldown = 150;
+				if (any) { p.mCharmAttackCooldown = 150; try { p.PlayModShootingAnimation(); } catch { } }
 				return;
 			}
 			if (type == SeedType.SEED_STARFRUIT)
 			{
-				bool any = false;
-				for (int dr = -1; dr <= 1; dr++)
+				Plant t = FindLeftInRow(p, p.mRow);
+				if (t == null) return;
+				FireHostileProjectile(p, p.mRow, ProjectileType.PROJECTILE_STAR);
+				for (int dr = -1; dr <= 1; dr += 2)
 				{
-					int row = p.mRow + dr;
-					if (row < 0 || row >= Constants.MOD_MAX_GRIDSIZEY) continue;
-					Plant t = FindLeftInRow(p, row);
-					if (t != null) { DamagePlant(p, t, 20, ModPlantDamageKind.Projectile); any = true; }
+					int rr = p.mRow + dr;
+					if (rr >= 0 && rr < Constants.MOD_MAX_GRIDSIZEY && FindLeftInRow(p, rr) != null) FireHostileProjectile(p, rr, ProjectileType.PROJECTILE_STAR);
 				}
-				if (any) p.mCharmAttackCooldown = 150;
+				p.mCharmAttackCooldown = 150;
 				return;
 			}
 			if (type == SeedType.SEED_CABBAGEPULT || type == SeedType.SEED_KERNELPULT || type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON)
@@ -325,8 +326,7 @@ namespace Lawn
 			{
 				Plant t = FindNearestLeftAnyRow(p);
 				if (t == null) return;
-				DamagePlant(p, t, 20, ModPlantDamageKind.Projectile);
-				try { p.mApp.PlayFoley(FoleyType.FOLEY_SPLAT); } catch { }
+				FireHostileProjectile(p, t.mRow, ProjectileType.PROJECTILE_SPIKE);
 				p.mCharmAttackCooldown = 300;
 				return;
 			}
@@ -469,6 +469,34 @@ namespace Lawn
 				else if (t == ProjectileType.PROJECTILE_BUTTER) ModStatusRegistry.ApplyPlantButter(q, 400, proj);
 				q.mEatenFlashCountdown = Math.Max(q.mEatenFlashCountdown, 25);
 				proj.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
+				proj.Die();
+				return true;
+			}
+			return false;
+		}
+
+		/// <summary>倒戈植物发射的普通植物外观系敌对子弹（豌豆/寒冰/孢子/刺/杨桃）命中普通植物。</summary>
+		public static bool TryHitNormalPlantByHostileProjectile(Projectile proj)
+		{
+			if (proj == null || proj.mBoard == null || proj.mDead || !proj.mFromCharmedPlant) return false;
+			if (proj.mMotionType == ProjectileMotion.MOTION_LOBBED) return false; // 抛物线由 UpdateLobMotion 落点结算并处理溅射/黄油
+			ProjectileType t = proj.mProjectileType;
+			if (t == ProjectileType.PROJECTILE_ZOMBIE_PEA || t == ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL) return false; // 原版僵尸弹分支自行处理
+			Board b = proj.mBoard;
+			TRect pr = proj.GetProjectileRect();
+			for (int i = 0; i < b.mPlants.Count; i++)
+			{
+				Plant q = b.mPlants[i];
+				if (q == null || q.mDead || q.mMindControlled || !q.mIsOnBoard || q.mPlantHealth <= 0) continue;
+				if (t == ProjectileType.PROJECTILE_PUFF && proj.mProjectileAge >= 75) continue;
+				if (GameConstants.GetRectOverlap(pr, q.GetPlantRect()) < 0) continue;
+				ProjectileDefinition def = proj.GetProjectileDef();
+				int dmg = def != null ? def.mDamage : 20;
+				ModPlantDamageApi.Apply(q, dmg, ModPlantDamageKind.Projectile, proj, (uint)proj.mDamageRangeFlags);
+				if (t == ProjectileType.PROJECTILE_SNOWPEA) ModStatusRegistry.ApplyPlantChill(q, 300, 0.5f, proj);
+				else if (t == ProjectileType.PROJECTILE_BUTTER) ModStatusRegistry.ApplyPlantButter(q, 400, proj);
+				q.mEatenFlashCountdown = Math.Max(q.mEatenFlashCountdown, 25);
+				try { proj.mApp.PlayFoley(FoleyType.FOLEY_SPLAT); } catch { }
 				proj.Die();
 				return true;
 			}

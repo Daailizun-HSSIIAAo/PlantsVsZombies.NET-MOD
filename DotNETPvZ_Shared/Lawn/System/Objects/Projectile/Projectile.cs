@@ -838,6 +838,9 @@ namespace Lawn
 			}
 			// 植物阵营飞行子弹先检查倒戈到僵尸阵营的原生魅惑植物；命中则消耗子弹并按其原生伤害/附加效果结算。
 			if (PlantCharmSystem.TryHitCharmedPlant(this)) return;
+			// 倒戈植物发射的植物外观系子弹（豌豆/寒冰/孢子/刺/杨桃）反向检查普通植物；原版僵尸弹仍走下面的僵尸弹分支。
+			if (PlantCharmSystem.TryHitNormalPlantByHostileProjectile(this)) return;
+			if (this.mFromCharmedPlant && this.mProjectileType != ProjectileType.PROJECTILE_ZOMBIE_PEA) return; // 倒戈子弹绝不命中僵尸/倒戈植物，只等命中普通植物
 			Zombie zombie;
 			if (this.mMotionType == ProjectileMotion.MOTION_HOMING)
 			{
