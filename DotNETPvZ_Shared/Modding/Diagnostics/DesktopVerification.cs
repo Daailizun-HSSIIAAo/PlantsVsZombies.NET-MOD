@@ -21,6 +21,7 @@ namespace DotNETPvZ
             // 核心状态 API 的精确伤害/纯色断言必须在加载 MOD 前运行：示例 MOD 会合法地注册
             // 受伤倍率 Hook、给原版植物追加形态着色，不能反过来污染引擎自身的基线自检。
             bool modPlantStatusSelfTest = Lawn.Modding.ModPlantStatusSelfTest.Run(sb);
+            bool modPlantCharmSelfTest = Lawn.Modding.ModPlantCharmSelfTest.Run(sb);
             bool modArmorSelfTest = Lawn.Modding.ModArmorSelfTest.Run(sb);
             bool modMapSelfTest = Lawn.Modding.ModMapSelfTest.Run(sb);
             bool modSeedPacketStyleSelfTest = Lawn.Modding.ModSeedPacketStyleSelfTest.Run(sb);
@@ -83,7 +84,7 @@ namespace DotNETPvZ
             bool passed = result.Success && selfTest && eventIsolation && hooksSelfTest &&
                 dynamicHooksSelfTest && hostEventSelfTest && hotReload && modSaveSelfTest && modRuntimeSaveSelfTest &&
                 modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modAwardSelfTest &&
-                modNamespaceSelfTest && modPlantStatusSelfTest && modArmorSelfTest && modMapSelfTest &&
+                modNamespaceSelfTest && modPlantStatusSelfTest && modPlantCharmSelfTest && modArmorSelfTest && modMapSelfTest &&
                 modSeedPacketStyleSelfTest && modCustomContentSelfTest && modArtAudioSelfTest && modReanimSelfTest &&
                 modAnimTrackSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest &&
                 modLevelSpawnSelfTest && modPoolSpawnSelfTest && modGridSpawnSelfTest && modAlmanacVisibilitySelfTest &&

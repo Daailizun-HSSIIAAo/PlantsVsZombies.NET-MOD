@@ -219,6 +219,13 @@ namespace Lawn
 			{
 				Plant q = b.mPlants[i];
 				if (q == null || q.mDead || !q.mMindControlled || !q.mIsOnBoard || q.mPlantHealth <= 0) continue;
+				// 倒戈南瓜头不再替内部普通植物挡子弹：同格存在普通植物时直接跳过外层南瓜，允许火力继续穿透（南瓜本身也不能再靠这一层获得保护）。
+				if (q.mSeedType == SeedType.SEED_PUMPKINSHELL)
+				{
+					bool shieldsNormal = false;
+					for (int j = 0; j < b.mPlants.Count; j++) { Plant inner = b.mPlants[j]; if (inner != null && !ReferenceEquals(inner, q) && !inner.mDead && !inner.mMindControlled && inner.mRow == q.mRow && inner.mPlantCol == q.mPlantCol && inner.mSeedType != SeedType.SEED_PUMPKINSHELL) { shieldsNormal = true; break; } }
+					if (shieldsNormal) continue;
+				}
 				TRect qr = q.GetPlantRect();
 				if (GameConstants.GetRectOverlap(pr, qr) < 0) continue;
 				ProjectileDefinition def = proj.GetProjectileDef();

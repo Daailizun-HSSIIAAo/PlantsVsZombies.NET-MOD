@@ -1,5 +1,6 @@
 using System;
 using Lawn;
+using Sexy;
 
 namespace Lawn.Modding
 {
@@ -24,13 +25,24 @@ namespace Lawn.Modding
 			p.mTargetZombieID = null;
 			p.mDoSpecialCountdown = 0;
 			p.mRecentlyEatenCountdown = 0;
-			// 正在啃食/瞄准该植物的僵尸立刻丢失目标；之后按新阵营完全无视它。
+			// mTargetPlantID 只用于 Bungee 盗取目标：清除指向该植物的 Bungee 目标标记。
+			// 普通啃食没有目标字段，靠每轮 FindPlantTarget(ATTACKTYPE_CHEW) 重新判定；对正在啃它的僵尸立即 StopEating 并让下一轮重新索敌。
 			if (p.mBoard != null && p.mBoard.mZombies != null)
 			{
+				TRect charmRect = p.GetPlantRect();
 				for (int i = 0; i < p.mBoard.mZombies.Count; i++)
 				{
 					Zombie z = p.mBoard.mZombies[i];
-					if (z != null && ReferenceEquals(z.mTargetPlantID, p)) z.mTargetPlantID = null;
+					if (z == null) continue;
+					if (ReferenceEquals(z.mTargetPlantID, p)) z.mTargetPlantID = null;
+					if (z.mIsEating && z.mRow == p.mRow && !z.mDead)
+					{
+						TRect bite = z.GetZombieAttackRect();
+						if (GameConstants.GetRectOverlap(bite, charmRect) >= 20)
+						{
+							try { z.StopEating(); } catch { }
+						}
+					}
 				}
 			}
 			return true;

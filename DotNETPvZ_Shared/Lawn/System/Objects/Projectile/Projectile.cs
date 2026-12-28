@@ -1439,7 +1439,7 @@ namespace Lawn
 			for (int i = 0; i < count; i++)
 			{
 				Plant plant = this.mBoard.mPlants[i];
-				if (!plant.mDead && this.mRow == plant.mRow && (!isEnemyBullet || isLobbedEnemyProjectile || !Projectile.IsLowProfilePlantForZombieBullet(plant)))
+				if (!plant.mDead && !plant.mMindControlled && this.mRow == plant.mRow && (!isEnemyBullet || isLobbedEnemyProjectile || !Projectile.IsLowProfilePlantForZombieBullet(plant)))
 				{
 					TRect plantRect = plant.GetPlantRect();
 					int rectOverlap = GameConstants.GetRectOverlap(projectileRect, plantRect);
@@ -1447,9 +1447,11 @@ namespace Lawn
 					{
 						if (this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA)
 						{
-							return this.mBoard.GetTopPlantAt(plant.mPlantCol, plant.mRow, PlantPriority.TOPPLANT_EATING_ORDER);
+							Plant top = this.mBoard.GetTopPlantAt(plant.mPlantCol, plant.mRow, PlantPriority.TOPPLANT_EATING_ORDER);
+							return top != null && !top.mMindControlled ? top : null;
 						}
-						return this.mBoard.GetTopPlantAt(plant.mPlantCol, plant.mRow, PlantPriority.TOPPLANT_CATAPULT_ORDER);
+						Plant topCatapult = this.mBoard.GetTopPlantAt(plant.mPlantCol, plant.mRow, PlantPriority.TOPPLANT_CATAPULT_ORDER);
+						return topCatapult != null && !topCatapult.mMindControlled ? topCatapult : null;
 					}
 				}
 			}

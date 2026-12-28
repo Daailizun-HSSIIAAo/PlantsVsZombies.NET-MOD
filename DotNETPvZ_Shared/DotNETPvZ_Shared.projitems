@@ -105,6 +105,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)ResourcePacks\ResourcePackSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\UI\IModFontRenderer.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModPlantStatusSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModPlantCharmSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModSceneApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModPlantCharmApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Visuals\ModVisualBoundsApi.cs" />
