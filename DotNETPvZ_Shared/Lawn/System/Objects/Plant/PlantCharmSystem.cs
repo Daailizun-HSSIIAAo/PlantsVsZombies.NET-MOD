@@ -101,17 +101,37 @@ namespace Lawn
 			if (type == SeedType.SEED_IMITATER) type = p.mImitaterType;
 			bool straight = type == SeedType.SEED_PEASHOOTER || type == SeedType.SEED_SNOWPEA || type == SeedType.SEED_REPEATER || type == SeedType.SEED_SPLITPEA
 				|| type == SeedType.SEED_GATLINGPEA || type == SeedType.SEED_PUFFSHROOM || type == SeedType.SEED_SCAREDYSHROOM || type == SeedType.SEED_SEASHROOM || type == SeedType.SEED_CACTUS;
-			if (!straight || p.mCharmAttackCooldown > 0) return;
+			bool lobber = type == SeedType.SEED_CABBAGEPULT || type == SeedType.SEED_KERNELPULT || type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON;
+			if ((!straight && !lobber) || p.mCharmAttackCooldown > 0) return;
 			Plant hostile = null;
 			for (int i = 0; i < p.mBoard.mPlants.Count; i++)
 			{
 				Plant q = p.mBoard.mPlants[i];
-				if (q == null || q.mDead || !q.mMindControlled || q.mPlantHealth <= 0 || q.mRow != p.mRow || q.mPlantCol <= p.mPlantCol) continue;
-				if (hostile == null || q.mPlantCol < hostile.mPlantCol) hostile = q;
+				if (q == null || q.mDead || !q.mMindControlled || q.mPlantHealth <= 0 || q.mPlantCol <= p.mPlantCol) continue;
+				if (straight && q.mRow != p.mRow) continue;
+				if (hostile == null || q.mPlantCol < hostile.mPlantCol || (lobber && q.mRow == p.mRow && q.mPlantCol == hostile.mPlantCol)) hostile = q;
 			}
 			if (hostile == null) return;
 			try
 			{
+				if (lobber)
+				{
+					// 原版没有僵尸目标时瞄准屏幕外固定点；倒戈植物是合法敌方时改按原版抛物线初速度瞄准该植物。
+					if (p.mBoard.mZombies.Count > 0 && p.FindTargetZombie(p.mRow, PlantWeapon.WEAPON_PRIMARY) != null) return;
+					ProjectileType pt = type == SeedType.SEED_CABBAGEPULT ? ProjectileType.PROJECTILE_CABBAGE : type == SeedType.SEED_KERNELPULT ? ProjectileType.PROJECTILE_KERNEL : type == SeedType.SEED_MELONPULT ? ProjectileType.PROJECTILE_MELON : ProjectileType.PROJECTILE_WINTERMELON;
+					int sx = p.mX + (type == SeedType.SEED_CABBAGEPULT ? 5 : type == SeedType.SEED_KERNELPULT ? 19 : 25);
+					int sy = p.mY + (type == SeedType.SEED_CABBAGEPULT ? -12 : type == SeedType.SEED_KERNELPULT ? -37 : -46);
+					Projectile proj = p.mBoard.AddProjectile(sx, sy, p.mRenderOrder - 1, p.mRow, pt);
+					if (proj == null) return;
+					proj.mDamageRangeFlags = p.GetDamageRangeFlags(PlantWeapon.WEAPON_PRIMARY);
+					proj.mMotionType = ProjectileMotion.MOTION_LOBBED;
+					float dx = (hostile.mX + hostile.mWidth / 2f) - sx - 30f;
+					if (dx < 40f) dx = 40f;
+					float dy = (hostile.mY + hostile.mHeight / 2f) - sy;
+					proj.mVelX = dx / 120f; proj.mVelY = 0f; proj.mVelZ = -7f + dy / 120f; proj.mAccZ = 0.115f;
+					p.mCharmAttackCooldown = 300;
+					return;
+				}
 				if (p.FindTargetZombie(p.mRow, PlantWeapon.WEAPON_PRIMARY) != null) return;
 				// 原版 Fire 仅发射植物阵营子弹；其碰撞会先经 PlantCharmSystem.TryHitCharmedPlant 命中倒戈植物并附加寒冰/黄油等效果。
 				p.Fire(null, p.mRow, PlantWeapon.WEAPON_PRIMARY);
