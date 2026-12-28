@@ -107,7 +107,8 @@ namespace Lawn.Modding
 		{
 			PopupState st = w != null ? w.Tag as PopupState : null; if (st == null || st.Spec == null) return;
 			ModPopupMenuSpec spec = st.Spec; ModUIRect r = st.Handle.RectValue;
-			ModUIPaint.Shadow(r, 10, 120);
+			// 弹窗使用紧凑的暗色投影：仅贴边几像素、低透明度渐隐，避免四周出现过大的一圈光晕。
+			ModUIPaint.Shadow(r, 4, 90);
 			ModUIPaint.RoundedRect(r, 8, new SexyColor(38, 26, 24, 250));
 			ModUIPaint.ControlFrame(r, 8, ModUIFramework.CurrentTheme, false, 2);
 			int innerX = r.X + spec.Padding;
