@@ -70,6 +70,18 @@ namespace Lawn
 			ModPlantDamageApi.Damage(target, amount, kind, attacker, 0U);
 		}
 
+		private static void FireHostileProjectile(Plant p, int row, byte effect = 0)
+		{
+			if (p == null || p.mBoard == null || p.mApp == null || row < 0 || row >= Constants.MOD_MAX_GRIDSIZEY) return;
+			int x = p.mX + p.mWidth / 2 - 8;
+			int y = p.mY + Math.Max(12, p.mHeight / 2 - 5);
+			Projectile proj = p.mBoard.AddProjectile(x, y, p.mRenderOrder, row, ProjectileType.PROJECTILE_ZOMBIE_PEA);
+			if (proj == null) return;
+			proj.mMotionType = ProjectileMotion.MOTION_BACKWARDS; // 与魅惑僵尸向右对称：植物倒戈后向左朝房屋攻击
+			proj.mFromCharmedPlant = true;
+			proj.mCharmedEffect = effect;
+		}
+
 		public static bool ApplyCharmTint(Plant p, Reanimation body)
 		{
 			if (p == null || !p.mMindControlled || body == null) return false;
@@ -97,21 +109,22 @@ namespace Lawn
 			if (IsShooterDamage(type))
 			{
 				Plant t = FindLeftInRow(p, p.mRow);
+				bool any = false;
+				byte effect = type == SeedType.SEED_SNOWPEA ? (byte)1 : (byte)0;
 				if (type == SeedType.SEED_SPLITPEA)
 				{
 					Plant right = null;
 					for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p) && q.mRow == p.mRow && q.mPlantCol > p.mPlantCol && (right == null || q.mPlantCol < right.mPlantCol)) right = q; }
-					if (right != null) DamagePlant(p, right, 20, ModPlantDamageKind.Projectile);
+					if (right != null) { DamagePlant(p, right, 20, ModPlantDamageKind.Projectile); any = true; }
 				}
-				if (t == null) return;
-				DamagePlant(p, t, 20, ModPlantDamageKind.Projectile);
-				p.mCharmAttackCooldown = 150;
+				if (t != null) { FireHostileProjectile(p, p.mRow, effect); any = true; }
+				if (any) p.mCharmAttackCooldown = 150;
 				return;
 			}
 			if (type == SeedType.SEED_THREEPEATER)
 			{
 				bool any = false;
-				for (int r = Math.Max(0, p.mRow - 1); r <= Math.Min(Constants.MOD_MAX_GRIDSIZEY - 1, p.mRow + 1); r++) { Plant t = FindLeftInRow(p, r); if (t != null) { DamagePlant(p, t, 20, ModPlantDamageKind.Projectile); any = true; } }
+				for (int r = Math.Max(0, p.mRow - 1); r <= Math.Min(Constants.MOD_MAX_GRIDSIZEY - 1, p.mRow + 1); r++) { Plant t = FindLeftInRow(p, r); if (t != null) { FireHostileProjectile(p, r); any = true; } }
 				if (any) p.mCharmAttackCooldown = 150;
 				return;
 			}

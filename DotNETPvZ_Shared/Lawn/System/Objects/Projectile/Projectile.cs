@@ -151,6 +151,8 @@ namespace Lawn
 			this.mCobTargetRow = 0;
 			this.mTargetZombieID = null;
 			this.mLastPortalX = 0;
+			this.mFromCharmedPlant = false;
+			this.mCharmedEffect = 0;
 		}
 
 		
@@ -872,12 +874,14 @@ namespace Lawn
 				{
 					ProjectileDefinition projectileDef = this.GetProjectileDef();
 					Lawn.Modding.ModPlantDamageApi.Apply(plant, projectileDef.mDamage, Lawn.Modding.ModPlantDamageKind.Projectile, this, (uint)this.mDamageRangeFlags);
+					if (this.mCharmedEffect == 1) Lawn.Modding.ModStatusRegistry.ApplyPlantChill(plant, 300, 0.5f, this);
+					else if (this.mCharmedEffect == 2) Lawn.Modding.ModStatusRegistry.ApplyPlantButter(plant, 400, this);
 					plant.mEatenFlashCountdown = Math.Max(plant.mEatenFlashCountdown, 25);
 					this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
 					this.mApp.AddTodParticle(this.mPosX - 3f, this.mPosY + 17f, this.mRenderOrder + 1, ParticleEffect.PARTICLE_PEA_SPLAT);
 					this.Die();
 				}
-				Zombie zombie2 = this.FindCollisionMindControlledTarget();
+				Zombie zombie2 = this.mFromCharmedPlant ? null : this.FindCollisionMindControlledTarget();
 				if (zombie2 != null)
 				{
 					if (zombie2.mOnHighGround && this.CantHitHighGround())
@@ -1694,6 +1698,10 @@ namespace Lawn
 
 		
 		public int mDamageRangeFlags;
+		/// <summary>运行时标记：由倒戈植物发射的敌对子弹，不误伤同阵营的魅惑僵尸。</summary>
+		internal bool mFromCharmedPlant;
+		/// <summary>倒戈植物子弹命中植物时的附加效果：0=无，1=减速，2=黄油。</summary>
+		internal byte mCharmedEffect;
 
 		
 		public int mHitTorchwoodGridX;
