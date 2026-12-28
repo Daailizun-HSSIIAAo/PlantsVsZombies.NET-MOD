@@ -1044,8 +1044,13 @@ namespace Lawn
 			}
 			else
 			{
-				// 普通植物投手（卷心菜/玉米/黄油/西瓜/冰西瓜）的抛射物落点也可命中倒戈到僵尸阵营的魅惑植物。
-				if (this.mProjectileType == ProjectileType.PROJECTILE_CABBAGE || this.mProjectileType == ProjectileType.PROJECTILE_KERNEL || this.mProjectileType == ProjectileType.PROJECTILE_BUTTER || this.mProjectileType == ProjectileType.PROJECTILE_MELON || this.mProjectileType == ProjectileType.PROJECTILE_WINTERMELON)
+				if (this.mFromCharmedPlant)
+				{
+					// 倒戈投手发射的原版卷心菜/玉米/西瓜抛物线向左飞，以普通植物为落点敌人。
+					plant = PlantCharmSystem.FindNormalPlantAtProjectile(this);
+				}
+				else if (this.mProjectileType == ProjectileType.PROJECTILE_CABBAGE || this.mProjectileType == ProjectileType.PROJECTILE_KERNEL || this.mProjectileType == ProjectileType.PROJECTILE_BUTTER || this.mProjectileType == ProjectileType.PROJECTILE_MELON || this.mProjectileType == ProjectileType.PROJECTILE_WINTERMELON)
+					// 普通植物投手（卷心菜/玉米/黄油/西瓜/冰西瓜）的抛射物落点也可命中倒戈到僵尸阵营的魅惑植物。
 					plant = PlantCharmSystem.FindCharmedPlantAtProjectile(this);
 				if (plant == null) zombie = this.FindCollisionTarget();
 			}
@@ -1102,6 +1107,7 @@ namespace Lawn
 					{
 						this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
 						if (plant.mMindControlled) PlantCharmSystem.ApplyNormalLobPlantEffects(this, plant);
+						else if (this.mFromCharmedPlant) PlantCharmSystem.ApplyHostileLobEffects(this, plant);
 					}
 					plant.mEatenFlashCountdown = Math.Max(plant.mEatenFlashCountdown, 25);
 				}

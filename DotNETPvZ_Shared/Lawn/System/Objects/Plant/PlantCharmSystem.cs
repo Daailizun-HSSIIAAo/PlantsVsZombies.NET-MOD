@@ -82,6 +82,71 @@ namespace Lawn
 			proj.mCharmedEffect = effect;
 		}
 
+		private static void FireHostileLob(Plant p, SeedType type)
+		{
+			if (p == null || p.mBoard == null || p.mApp == null) return;
+			Plant target = FindNearestLeftAnyRow(p);
+			if (target == null) return;
+			ProjectileType pt = type == SeedType.SEED_CABBAGEPULT ? ProjectileType.PROJECTILE_CABBAGE : type == SeedType.SEED_KERNELPULT ? ProjectileType.PROJECTILE_KERNEL : type == SeedType.SEED_MELONPULT ? ProjectileType.PROJECTILE_MELON : ProjectileType.PROJECTILE_WINTERMELON;
+			int sx = p.mX + (type == SeedType.SEED_CABBAGEPULT ? 5 : type == SeedType.SEED_KERNELPULT ? 19 : 25);
+			int sy = p.mY + (type == SeedType.SEED_CABBAGEPULT ? -12 : type == SeedType.SEED_KERNELPULT ? -37 : -46);
+			Projectile proj = p.mBoard.AddProjectile(sx, sy, p.mRenderOrder - 1, p.mRow, pt);
+			if (proj == null) return;
+			proj.mFromCharmedPlant = true;
+			proj.mDamageRangeFlags = p.GetDamageRangeFlags(PlantWeapon.WEAPON_PRIMARY);
+			proj.mMotionType = ProjectileMotion.MOTION_LOBBED;
+			float dx = (target.mX + target.mWidth / 2f) - sx - 10f;
+			if (dx > -40f) dx = -40f;
+			float dy = (target.mY + target.mHeight / 2f) - sy;
+			proj.mVelX = dx / 120f; proj.mVelY = 0f; proj.mVelZ = -7f + dy / 120f; proj.mAccZ = 0.115f;
+		}
+
+		/// <summary>倒戈投手子弹的落点检测：返回被命中的普通植物。</summary>
+		public static Plant FindNormalPlantAtProjectile(Projectile proj)
+		{
+			if (proj == null || proj.mBoard == null || proj.mDead) return null;
+			Board b = proj.mBoard;
+			TRect pr = proj.GetProjectileRect();
+			for (int i = 0; i < b.mPlants.Count; i++)
+			{
+				Plant q = b.mPlants[i];
+				if (q == null || q.mDead || q.mMindControlled || !q.mIsOnBoard || q.mPlantHealth <= 0 || q.mSeedType == SeedType.SEED_PUMPKINSHELL) continue;
+				if (GameConstants.GetRectOverlap(pr, q.GetPlantRect()) >= 0) return q;
+			}
+			return null;
+		}
+
+		/// <summary>倒戈投手命中普通植物后的附加效果与溅射。</summary>
+		public static void ApplyHostileLobEffects(Projectile proj, Plant target)
+		{
+			if (proj == null || target == null) return;
+			if (proj.mProjectileType == ProjectileType.PROJECTILE_WINTERMELON)
+			{
+				ModStatusRegistry.ApplyPlantChill(target, 300, 0.5f, proj);
+				for (int i = 0; i < proj.mBoard.mPlants.Count; i++)
+				{
+					Plant q = proj.mBoard.mPlants[i];
+					if (q == null || q == target || q.mDead || q.mMindControlled || q.mRow != target.mRow || Math.Abs(q.mPlantCol - target.mPlantCol) > 1) continue;
+					ModPlantDamageApi.Apply(q, 40, ModPlantDamageKind.Projectile, proj, (uint)proj.mDamageRangeFlags);
+					ModStatusRegistry.ApplyPlantChill(q, 300, 0.5f, proj);
+				}
+			}
+			else if (proj.mProjectileType == ProjectileType.PROJECTILE_MELON)
+			{
+				for (int i = 0; i < proj.mBoard.mPlants.Count; i++)
+				{
+					Plant q = proj.mBoard.mPlants[i];
+					if (q == null || q == target || q.mDead || q.mMindControlled || q.mRow != target.mRow || Math.Abs(q.mPlantCol - target.mPlantCol) > 1) continue;
+					ModPlantDamageApi.Apply(q, 40, ModPlantDamageKind.Projectile, proj, (uint)proj.mDamageRangeFlags);
+				}
+			}
+			else if (proj.mProjectileType == ProjectileType.PROJECTILE_KERNEL && RandomNumbers.NextNumber(100) < 25)
+			{
+				ModStatusRegistry.ApplyPlantButter(target, 400, proj);
+				proj.mCharmedEffect = 2;
+			}
+		}
+
 		public static bool ApplyCharmTint(Plant p, Reanimation body)
 		{
 			if (p == null || !p.mMindControlled || body == null) return false;
@@ -236,15 +301,20 @@ namespace Lawn
 				if (any) p.mCharmAttackCooldown = 150;
 				return;
 			}
-			if (type == SeedType.SEED_CABBAGEPULT || type == SeedType.SEED_KERNELPULT || type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON || type == SeedType.SEED_CATTAIL)
+			if (type == SeedType.SEED_CABBAGEPULT || type == SeedType.SEED_KERNELPULT || type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON)
 			{
 				Plant t = FindNearestLeftAnyRow(p);
 				if (t == null) return;
-				int dmg = (type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON) ? 80 : 20;
-				DamagePlant(p, t, dmg, ModPlantDamageKind.Projectile);
-				if (type == SeedType.SEED_WINTERMELON) ModStatusRegistry.ApplyPlantChill(t, 300, 0.5f, p);
-				else if (type == SeedType.SEED_KERNELPULT && RandomNumbers.NextNumber(100) < 25) ModStatusRegistry.ApplyPlantButter(t, 400, p);
-				p.mCharmAttackCooldown = (type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON || type == SeedType.SEED_CATTAIL) ? 300 : 150;
+				FireHostileLob(p, type);
+				p.mCharmAttackCooldown = (type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON) ? 300 : 150;
+				return;
+			}
+			if (type == SeedType.SEED_CATTAIL)
+			{
+				Plant t = FindNearestLeftAnyRow(p);
+				if (t == null) return;
+				DamagePlant(p, t, 20, ModPlantDamageKind.Projectile);
+				p.mCharmAttackCooldown = 300;
 				return;
 			}
 			if (type == SeedType.SEED_CHOMPER)
@@ -353,6 +423,7 @@ namespace Lawn
 		public static bool TryHitCharmedPlant(Projectile proj)
 		{
 			if (proj == null || proj.mBoard == null || proj.mDead) return false;
+			if (proj.mFromCharmedPlant) return false; // 倒戈投手/射手子弹归僵尸阵营，不命中同类倒戈植物
 			ProjectileType t = proj.mProjectileType;
 			// 僵尸阵营/控制后僵尸子弹不攻击倒戈植物（它们同属僵尸阵营）；自定义 FromZombie 同理。
 			ModProjectileDefinition md = ModContentRegistry.GetProjectileDefinition((int)t);
