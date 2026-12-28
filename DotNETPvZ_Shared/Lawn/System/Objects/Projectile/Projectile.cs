@@ -1119,6 +1119,13 @@ namespace Lawn
 			}
 			if (this.mProjectileType == ProjectileType.PROJECTILE_COBBIG)
 			{
+				if (this.mFromCharmedPlant)
+				{
+					// 倒戈玉米加农炮沿用原版真实炮弹飞行/着陆动画，落点只伤普通植物，不计僵尸击杀成就。
+					PlantCharmSystem.DamageNormalPlantsInCobRadius(this);
+					this.Die();
+					return;
+				}
 				int liveGargantuarCount = this.mBoard.GetLiveGargantuarCount();
 				this.mBoard.KillAllZombiesInRadius(this.mRow, (int)this.mPosX + 80, (int)this.mPosY + 40, 115, 1, true, this.mDamageRangeFlags);
 				int liveGargantuarCount2 = this.mBoard.GetLiveGargantuarCount();

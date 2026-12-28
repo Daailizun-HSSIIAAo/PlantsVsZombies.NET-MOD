@@ -149,6 +149,189 @@ namespace Lawn
 			}
 		}
 
+		private static void UpdateCharmedInstant(Plant p, SeedType type)
+		{
+			// 保留原版引信：被魅惑后继续播放原版爆炸前摇，倒计时归零才生效，而不是立即引爆。
+			if (p.mDoSpecialCountdown > 0) p.mDoSpecialCountdown--;
+			if (p.mDoSpecialCountdown <= 0) DetonateInstant(p, type);
+		}
+
+		/// <summary>倒戈食人花完整复用原版 State：READY→咬合前摇70→吞咽/咀嚼动画→DIGESTING 4000→swallow→idle。</summary>
+		private static void UpdateCharmedChomper(Plant p)
+		{
+			if (p.mStateCountdown > 0) p.mStateCountdown--;
+			Reanimation reanimation = p.mApp.ReanimationTryToGet(p.mBodyReanimID);
+			if (p.mState == PlantState.STATE_READY)
+			{
+				Plant target = FindLeftInRow(p, p.mRow);
+				if (target != null && Math.Abs(target.mPlantCol - p.mPlantCol) <= 2)
+				{
+					p.PlayBodyReanim(GlobalMembersReanimIds.ReanimTrackId_anim_bite, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 20, 24f);
+					p.mState = PlantState.STATE_CHOMPER_BITING;
+					p.mStateCountdown = 70;
+				}
+				return;
+			}
+			if (p.mState == PlantState.STATE_CHOMPER_BITING)
+			{
+				if (p.mStateCountdown <= 0)
+				{
+					p.mApp.PlayFoley(FoleyType.FOLEY_BIGCHOMP);
+					Plant target = FindLeftInRow(p, p.mRow);
+					bool missed = target == null || Math.Abs(target.mPlantCol - p.mPlantCol) > 2;
+					if (missed) { p.mState = PlantState.STATE_CHOMPER_BITING_MISSED; return; }
+					// 普通植物被咬中立即击杀，之后原版咀嚼/消化/吞咽动画照常计时。
+					ModPlantDamageApi.Damage(target, 100000, ModPlantDamageKind.Special, p, 0U);
+					p.mState = PlantState.STATE_CHOMPER_BITING_GOT_ONE;
+				}
+				return;
+			}
+			if (p.mState == PlantState.STATE_CHOMPER_BITING_GOT_ONE)
+			{
+				if (reanimation != null && reanimation.mLoopCount > 0)
+				{
+					p.PlayBodyReanim(GlobalMembersReanimIds.ReanimTrackId_anim_chew, ReanimLoopType.REANIM_LOOP, 0, 15f);
+					p.mState = PlantState.STATE_CHOMPER_DIGESTING;
+					p.mStateCountdown = 4000;
+				}
+				return;
+			}
+			if (p.mState == PlantState.STATE_CHOMPER_DIGESTING)
+			{
+				if (p.mStateCountdown <= 0)
+				{
+					p.PlayBodyReanim(GlobalMembersReanimIds.ReanimTrackId_anim_swallow, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 20, 12f);
+					p.mState = PlantState.STATE_CHOMPER_SWALLOWING;
+				}
+				return;
+			}
+			if ((p.mState == PlantState.STATE_CHOMPER_SWALLOWING || p.mState == PlantState.STATE_CHOMPER_BITING_MISSED) && reanimation != null && reanimation.mLoopCount > 0)
+			{
+				p.PlayIdleAnim(reanimation.mDefinition.mFPS);
+				p.mState = PlantState.STATE_READY;
+			}
+		}
+
+		private static void DoCharmedSquashDamage(Plant p)
+		{
+			for (int i = 0; i < p.mBoard.mPlants.Count; i++)
+			{
+				Plant q = p.mBoard.mPlants[i];
+				if (q == null || q.mDead || q.mMindControlled || q.mPlantHealth <= 0 || q.mRow != p.mRow) continue;
+				if (Math.Abs((q.mX + q.mWidth / 2f) - (p.mX + p.mWidth / 2f)) > 85f) continue;
+				ModPlantDamageApi.Damage(q, 1800, ModPlantDamageKind.Special, p, 0U);
+			}
+		}
+
+		/// <summary>倒戈窝瓜原版时序：NOTREADY→LOOK(80)→PRE_LAUNCH(30)→RISING(50)→FALLING(10)，第4帧伤害，落地尘土/震屏，DONE_FALLING(100)后消失。</summary>
+		private static void UpdateCharmedSquash(Plant p)
+		{
+			if (p.mStateCountdown > 0) p.mStateCountdown--;
+			if (p.mState == PlantState.STATE_NOTREADY)
+			{
+				Plant target = FindLeftInRow(p, p.mRow);
+				if (target == null || target.mPlantCol < p.mPlantCol - 2) return;
+				p.mTargetX = target.mX + target.mWidth / 2 - p.mWidth / 2;
+				p.mState = PlantState.STATE_SQUASH_LOOK;
+				p.mStateCountdown = 80;
+				p.PlayBodyReanim(p.mTargetX < p.mX ? GlobalMembersReanimIds.ReanimTrackId_anim_lookleft : GlobalMembersReanimIds.ReanimTrackId_anim_lookright, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 10, 24f);
+				p.mApp.PlayFoley(FoleyType.FOLEY_SQUASH_HMM);
+				return;
+			}
+			if (p.mState == PlantState.STATE_SQUASH_LOOK)
+			{
+				if (p.mStateCountdown <= 0)
+				{
+					p.PlayBodyReanim(GlobalMembersReanimIds.ReanimTrackId_anim_jumpup, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 20, 24f);
+					p.mState = PlantState.STATE_SQUASH_PRE_LAUNCH;
+					p.mStateCountdown = 30;
+				}
+				return;
+			}
+			if (p.mState == PlantState.STATE_SQUASH_PRE_LAUNCH)
+			{
+				if (p.mStateCountdown <= 0)
+				{
+					Plant target = FindLeftInRow(p, p.mRow);
+					if (target != null && target.mPlantCol >= p.mPlantCol - 2) p.mTargetX = target.mX + target.mWidth / 2 - p.mWidth / 2;
+					p.mState = PlantState.STATE_SQUASH_RISING;
+					p.mStateCountdown = 50;
+					p.mRenderOrder = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_PROJECTILE, p.mRow, 0);
+				}
+				return;
+			}
+			int theGridX = p.mBoard.PixelToGridXKeepOnBoard(p.mTargetX, p.mY);
+			int thePositionEnd = p.mTargetX;
+			int num = p.mBoard.GridToPixelY(theGridX, p.mRow) + 8;
+			if (p.mState == PlantState.STATE_SQUASH_RISING)
+			{
+				int startX = p.mBoard.GridToPixelX(p.mPlantCol, p.mStartRow);
+				int startY = p.mBoard.GridToPixelY(p.mPlantCol, p.mStartRow);
+				p.mX = TodCommon.TodAnimateCurve(50, 20, p.mStateCountdown, startX, thePositionEnd, TodCurves.CURVE_EASE_IN_OUT);
+				p.mY = TodCommon.TodAnimateCurve(50, 20, p.mStateCountdown, startY, num - 120, TodCurves.CURVE_EASE_IN_OUT);
+				if (p.mStateCountdown <= 0)
+				{
+					p.PlayBodyReanim(GlobalMembersReanimIds.ReanimTrackId_anim_jumpdown, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 0, 60f);
+					p.mState = PlantState.STATE_SQUASH_FALLING;
+					p.mStateCountdown = 10;
+				}
+				return;
+			}
+			if (p.mState == PlantState.STATE_SQUASH_FALLING)
+			{
+				p.mY = TodCommon.TodAnimateCurve(10, 0, p.mStateCountdown, num - 120, num, TodCurves.CURVE_LINEAR);
+				if (p.mStateCountdown == 4) DoCharmedSquashDamage(p);
+				if (p.mStateCountdown <= 0)
+				{
+					if (p.mBoard.IsPoolSquare(theGridX, p.mRow))
+					{
+						p.mApp.AddReanimation(p.mX - 11f, p.mY + 20f, p.mRenderOrder + 1, ReanimationType.REANIM_SPLASH);
+						p.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
+						p.mApp.PlaySample(Resources.SOUND_ZOMBIESPLASH);
+						p.Die();
+						return;
+					}
+					p.mState = PlantState.STATE_SQUASH_DONE_FALLING;
+					p.mStateCountdown = 100;
+					p.mBoard.ShakeBoard(1, 4);
+					p.mApp.PlayFoley(FoleyType.FOLEY_THUMP);
+					float offsetY = 80f;
+					if (p.mBoard.StageHasRoof()) offsetY -= 11f;
+					p.mApp.AddTodParticle(p.mX + 40f, p.mY + offsetY, p.mRenderOrder + 4, ParticleEffect.PARTICLE_DUST_SQUASH);
+				}
+				return;
+			}
+			if (p.mState == PlantState.STATE_SQUASH_DONE_FALLING && p.mStateCountdown <= 0) p.Die();
+		}
+
+		/// <summary>倒戈玉米加农炮复用原版 ARMING/LOADING/READY/FIRING 状态、装填动画、射击动画、FOLEY_COBLAUNCH 与真实 PROJECTILE_COBBIG；就绪后自动向左瞄准普通植物。</summary>
+		private static void UpdateCharmedCob(Plant p)
+		{
+			p.UpdateShooting();
+			if (p.mStateCountdown > 0) p.mStateCountdown--;
+			p.UpdateCobCannon();
+			if (p.mState == PlantState.STATE_COBCANNON_READY)
+			{
+				Plant target = FindNearestLeftAnyRow(p);
+				if (target != null) p.CobCannonFire(target.mX + target.mWidth / 2, target.mY + target.mHeight / 2);
+			}
+		}
+
+		public static void DamageNormalPlantsInCobRadius(Projectile proj)
+		{
+			if (proj == null || proj.mBoard == null) return;
+			int cx = (int)proj.mPosX + 80, cy = (int)proj.mPosY + 40;
+			for (int i = 0; i < proj.mBoard.mPlants.Count; i++)
+			{
+				Plant q = proj.mBoard.mPlants[i];
+				if (q == null || q.mDead || q.mMindControlled || q.mPlantHealth <= 0) continue;
+				if (Math.Abs(q.mRow - proj.mRow) > 1) continue;
+				if (GameConstants.GetCircleRectOverlap(cx, cy, 115, q.GetPlantRect()))
+					ModPlantDamageApi.Apply(q, 1800, ModPlantDamageKind.Special, proj, 0U);
+			}
+			try { proj.mApp.PlayFoley(FoleyType.FOLEY_EXPLOSION); proj.mBoard.ShakeBoard(3, -4); } catch { }
+		}
+
 		public static bool ApplyCharmTint(Plant p, Reanimation body)
 		{
 			if (p == null || !p.mMindControlled || body == null) return false;
@@ -253,12 +436,22 @@ namespace Lawn
 			SeedType type = p.mSeedType;
 			if (type == SeedType.SEED_IMITATER) type = p.mImitaterType;
 
-			// 一次性爆炸/控制类：被魅惑后把原版范围镜像到普通植物。
+			// 一次性爆炸/控制类：沿用原版引信和动作，倒计时归零再按原版范围/表现镜像到普通植物。
 			if (type == SeedType.SEED_CHERRYBOMB || type == SeedType.SEED_DOOMSHROOM || type == SeedType.SEED_JALAPENO || type == SeedType.SEED_ICESHROOM)
 			{
-				DetonateInstant(p, type);
+				UpdateCharmedInstant(p, type);
 				return;
 			}
+			// 特殊植物完整复用原版有限状态机；不再由通用冷却直接扣血。
+			if (type == SeedType.SEED_CHOMPER) { UpdateCharmedChomper(p); return; }
+			if (type == SeedType.SEED_SQUASH) { UpdateCharmedSquash(p); return; }
+			if (type == SeedType.SEED_COBCANNON) { UpdateCharmedCob(p); return; }
+			if (type == SeedType.SEED_TORCHWOOD)
+			{
+				// 倒戈火炬树桩保持待机动画，但不为普通植物子弹增益；其自身不作为主动攻击手。
+				return;
+			}
+			if (p.mShootingCounter > 0) p.UpdateModFormShootingPresentation();
 
 			if (p.mCharmAttackCooldown > 0) { p.mCharmAttackCooldown--; return; }
 
@@ -330,32 +523,6 @@ namespace Lawn
 				p.mCharmAttackCooldown = 300;
 				return;
 			}
-			if (type == SeedType.SEED_CHOMPER)
-			{
-				Plant t = FindLeftInRow(p, p.mRow);
-				if (t != null && Math.Abs(t.mPlantCol - p.mPlantCol) <= 2) { DamagePlant(p, t, 100000); try { p.mApp.PlayFoley(FoleyType.FOLEY_BIGCHOMP); } catch { } p.mCharmAttackCooldown = 400; }
-				return;
-			}
-			if (type == SeedType.SEED_SQUASH)
-			{
-				Plant t = FindLeftInRow(p, p.mRow);
-				if (t != null && t.mPlantCol >= p.mPlantCol - 2)
-				{
-					DamagePlant(p, t, 100000);
-					try { p.mApp.PlayFoley(FoleyType.FOLEY_SPLAT); p.mApp.AddTodParticle(t.mX + t.mWidth / 2f, t.mY + t.mHeight / 2f, p.mRenderOrder + 1, ParticleEffect.PARTICLE_DUST_SQUASH); } catch { }
-					p.mCharmAttackCooldown = 150; p.Die();
-				}
-				return;
-			}
-			if (type == SeedType.SEED_COBCANNON)
-			{
-				Plant t = FindNearestLeftAnyRow(p);
-				if (t == null) return;
-				for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p) && Math.Abs(q.mRow - t.mRow) <= 1 && Math.Abs((q.mX + q.mWidth / 2) - (t.mX + t.mWidth / 2)) <= 120) DamagePlant(p, q, 1800); }
-				try { p.mApp.PlayFoley(FoleyType.FOLEY_EXPLOSION); p.mApp.AddTodParticle(t.mX + t.mWidth / 2f, t.mY + t.mHeight / 2f, p.mRenderOrder + 1, ParticleEffect.PARTICLE_DUST_SQUASH); } catch { }
-				p.mCharmAttackCooldown = 300;
-				return;
-			}
 			// 其余植物（向日葵/阳光菇等经济、磁力菇、大蒜、叶子保护伞、咖啡豆、南瓜头/花盆/睡莲等辅助、地雷/地刺/缠绕水草/墓碑吞噬者/寒冰菇之外的纯被动）魅惑后失效，仅保留承伤。
 		}
 
@@ -367,6 +534,7 @@ namespace Lawn
 			{
 				for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p)) { ModStatusRegistry.ApplyPlantButter(q, 400, p); ModStatusRegistry.ApplyPlantChill(q, 1000, 0.5f, p); } }
 				p.mApp.PlayFoley(FoleyType.FOLEY_FROZEN);
+				p.mApp.AddTodParticle(cx, cy, 400000, ParticleEffect.PARTICLE_ICE_TRAP);
 				p.Die();
 				return;
 			}
@@ -382,10 +550,42 @@ namespace Lawn
 				else if (type == SeedType.SEED_DOOMSHROOM) { int dx = qx - cx, dy = qy - cy; hit = dx * dx + dy * dy <= 250 * 250; }
 				if (hit) DamagePlant(p, q, damage);
 			}
-			if (type == SeedType.SEED_CHERRYBOMB) p.mApp.PlayFoley(FoleyType.FOLEY_CHERRYBOMB);
-			if (type == SeedType.SEED_JALAPENO) b.DoFwoosh(p.mRow);
-			if (type == SeedType.SEED_DOOMSHROOM) b.AddACrater(p.mPlantCol, p.mRow).mGridItemCounter = 18000;
-			p.Die();
+			if (type == SeedType.SEED_CHERRYBOMB)
+			{
+				try
+				{
+					p.mApp.PlayFoley(FoleyType.FOLEY_CHERRYBOMB); p.mApp.PlayFoley(FoleyType.FOLEY_JUICY);
+					p.mApp.AddTodParticle(cx, cy, 400000, ParticleEffect.PARTICLE_POWIE);
+					p.mApp.Vibrate(); b.ShakeBoard(3, -4);
+				}
+				catch { }
+				p.Die();
+				return;
+			}
+			if (type == SeedType.SEED_JALAPENO)
+			{
+				try
+				{
+					p.mApp.PlayFoley(FoleyType.FOLEY_JALAPENO_IGNITE); p.mApp.PlayFoley(FoleyType.FOLEY_JUICY);
+					b.DoFwoosh(p.mRow); b.ShakeBoard(3, -4); p.mApp.Vibrate();
+					if (b.mIceTimer[p.mRow] > 0) b.mIceTimer[p.mRow] = 20;
+				}
+				catch { }
+				p.Die();
+				return;
+			}
+			if (type == SeedType.SEED_DOOMSHROOM)
+			{
+				try
+				{
+					p.mApp.PlaySample(Resources.SOUND_DOOMSHROOM);
+					p.mApp.AddTodParticle(cx, cy, 400000, ParticleEffect.PARTICLE_DOOM);
+					b.AddACrater(p.mPlantCol, p.mRow).mGridItemCounter = 18000;
+					b.ShakeBoard(3, -4); p.mApp.Vibrate(); b.mDoomsUsed++;
+				}
+				catch { }
+				p.Die();
+			}
 		}
 
 		/// <summary>普通植物阵营的飞行子弹命中倒戈植物：返回true表示已消耗本次命中。</summary>

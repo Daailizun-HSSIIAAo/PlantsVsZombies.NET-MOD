@@ -1219,6 +1219,7 @@ namespace Lawn
             }
             Projectile projectile = this.mBoard.AddProjectile(num, num2, this.mRenderOrder + -1, theRow, projectileType);
             if (projectile == null) return;
+            if (this.mMindControlled) projectile.mFromCharmedPlant = true; // 倒戈植物通过原版 Fire 发射的敌对方子弹
             projectile.mDamageRangeFlags = this.GetDamageRangeFlags(thePlantWeapon);
             if (this.mSeedType == SeedType.SEED_CABBAGEPULT || this.mSeedType == SeedType.SEED_KERNELPULT || this.mSeedType == SeedType.SEED_MELONPULT || this.mSeedType == SeedType.SEED_WINTERMELON)
             {
