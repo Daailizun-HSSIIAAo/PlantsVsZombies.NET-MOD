@@ -21,6 +21,14 @@ namespace Lawn.Modding
 		Stack = 2
 	}
 
+	/// <summary>状态效果倾向：Neutral=中性（默认，兼容既有定义）；Buff=增益；Debuff=负面。由定义者按实际语义显式声明，不根据速度/伤害字段自动猜测。</summary>
+	public enum ModStatusPolarity
+	{
+		Neutral = 0,
+		Buff = 1,
+		Debuff = 2
+	}
+
 	/// <summary>状态作用目标过滤。</summary>
 	public enum ModStatusTarget
 	{
@@ -35,6 +43,10 @@ namespace Lawn.Modding
 		public bool IsActive { get; internal set; }
 		public string Id = string.Empty;
 		public string Name = string.Empty;
+		/// <summary>增益/负面分类。默认为 Neutral（中性）；不影响状态机制本身，供 UI 排序、筛选、驱散/免疫规则读取。</summary>
+		public ModStatusPolarity Polarity = ModStatusPolarity.Neutral;
+		public bool IsBuff { get { return this.Polarity == ModStatusPolarity.Buff; } }
+		public bool IsDebuff { get { return this.Polarity == ModStatusPolarity.Debuff; } }
 		public int DurationTicks = 100;
 		public int MaxStacks = 1;
 		public ModStatusStackMode StackMode = ModStatusStackMode.Refresh;
@@ -75,6 +87,9 @@ namespace Lawn.Modding
 		public Action<ModStatusContext> OnExpireHook;
 		/// <summary>被驱散/手动移除钩子（JSON on_remove effectGraph 可选）。</summary>
 		public Action<ModStatusContext> OnRemoveHook;
+		/// <summary>引擎内核原生效果的镜像标记：由原版计数器驱动，不参与通用 tick/速度/着色与 MOD 存档重复保存。</summary>
+		internal int NativeZombieKind;
+		internal bool NativeBacked { get { return this.NativeZombieKind != 0; } }
 	}
 
 	public sealed class ModStatusInstance
@@ -136,6 +151,16 @@ namespace Lawn.Modding
 		public const string PlantChillStatusId = "pvz:core.plant_chill";
 		/// <summary>引擎内置植物黄油状态：Target=Plant、默认定身 400 tick（施加时可指定其它时长）、无着色，Plant.Draw 会在植物上覆盖原版黄油贴图。</summary>
 		public const string PlantButterStatusId = "pvz:core.plant_butter";
+		/// <summary>原版僵尸减速/冰冻减速镜像状态：Debuff、Target=Zombie，剩余时间直接读取 mChilledCounter（普通冰冻1000、冰冻陷阱附带2000）；由原版移动/动画逻辑结算。</summary>
+		public const string ZombieChillStatusId = "pvz:core.zombie_chill";
+		/// <summary>原版僵尸黄油镜像状态：Debuff、Target=Zombie，定身且原版绘制黄油，剩余时间读取 mButteredCounter（默认400）。</summary>
+		public const string ZombieButterStatusId = "pvz:core.zombie_butter";
+		/// <summary>原版僵尸冰冻定身镜像状态：Debuff、Target=Zombie，剩余时间读取 mIceTrapCounter（冰瓜/冰冻陷阱的原版冰封，实际时长随命中状态变化）。</summary>
+		public const string ZombieFreezeStatusId = "pvz:core.zombie_freeze";
+
+		private const int NativeZombieChill = 1;
+		private const int NativeZombieButter = 2;
+		private const int NativeZombieFreeze = 3;
 
 		static ModStatusRegistry()
 		{
@@ -144,7 +169,21 @@ namespace Lawn.Modding
 			{
 				Id = PlantButterStatusId, Name = "黄油（植物）", OwnerId = "pvz:core", IsActive = true,
 				DurationTicks = 400, MaxStacks = 1, StackMode = ModStatusStackMode.Refresh,
-				SpeedMultiplier = 0f, TargetEntity = ModStatusTarget.Plant
+				SpeedMultiplier = 0f, TargetEntity = ModStatusTarget.Plant, Polarity = ModStatusPolarity.Debuff
+			};
+			sDefs[ZombieChillStatusId] = CreateNativeZombieStatusDefinition(ZombieChillStatusId, "冰冻减速（僵尸）", 1000, 0.5f, NativeZombieChill);
+			sDefs[ZombieButterStatusId] = CreateNativeZombieStatusDefinition(ZombieButterStatusId, "黄油（僵尸）", 400, 0f, NativeZombieButter);
+			sDefs[ZombieFreezeStatusId] = CreateNativeZombieStatusDefinition(ZombieFreezeStatusId, "冰冻（僵尸）", 400, 0f, NativeZombieFreeze);
+		}
+
+		private static ModStatusDefinition CreateNativeZombieStatusDefinition(string theId, string theName, int theDurationTicks, float theSpeedMultiplier, int theNativeKind)
+		{
+			return new ModStatusDefinition
+			{
+				Id = theId, Name = theName, OwnerId = "pvz:core", IsActive = true,
+				DurationTicks = theDurationTicks, MaxStacks = 1, StackMode = ModStatusStackMode.Refresh,
+				SpeedMultiplier = theSpeedMultiplier, TargetEntity = ModStatusTarget.Zombie,
+				Polarity = ModStatusPolarity.Debuff, PersistAcrossSave = true, NativeZombieKind = theNativeKind
 			};
 		}
 
@@ -155,7 +194,7 @@ namespace Lawn.Modding
 				Id = theId, Name = "冰冻减速（植物）", OwnerId = "pvz:core", IsActive = true,
 				DurationTicks = 300, MaxStacks = 1, StackMode = ModStatusStackMode.Refresh,
 				SpeedMultiplier = theSpeedMultiplier, TargetEntity = ModStatusTarget.Plant,
-				TintR = 140, TintG = 205, TintB = 255
+				TintR = 140, TintG = 205, TintB = 255, Polarity = ModStatusPolarity.Debuff
 			};
 		}
 		private static ModStatusContext MakeContext(ModStatusDefinition def, ModStatusInstance inst, object theEntity)
@@ -248,6 +287,7 @@ namespace Lawn.Modding
 			if (theDef.DamagePerTick < 0) throw new ArgumentException("状态 DamagePerTick 不能为负");
 			if (theDef.HealPerTick < 0) throw new ArgumentException("状态 HealPerTick 不能为负");
 			if (float.IsNaN(theDef.DamageReduction) || float.IsInfinity(theDef.DamageReduction) || theDef.DamageReduction < 0f || theDef.DamageReduction > 1f) throw new ArgumentException("状态 DamageReduction 必须在 0..1 之间且有限");
+			if (!Enum.IsDefined(typeof(ModStatusPolarity), theDef.Polarity)) throw new ArgumentException("状态 Polarity 无效: " + theDef.Polarity);
 			if ((theDef.DamagePerTick > 0 || theDef.HealPerTick > 0 || theDef.DamagePerTickResolver != null || theDef.HealPerTickResolver != null) && theDef.TickIntervalTicks <= 0) theDef.TickIntervalTicks = 50;
 			string owner = ModContext.ResolveOwner(System.Reflection.Assembly.GetCallingAssembly()).Id;
 			lock (sLock)
@@ -257,7 +297,7 @@ namespace Lawn.Modding
 					throw new InvalidOperationException("状态 Id 冲突: " + theDef.Id + " 已属于 MOD " + old.OwnerId + "，拒绝 " + owner + " 覆盖");
 				theDef.OwnerId = owner; theDef.IsActive = true;
 				sDefs[theDef.Id] = theDef;
-				Console.WriteLine("[mod_status] 注册状态 " + theDef.Id + " (" + theDef.Name + ") -> 持续=" + theDef.DurationTicks + " 速度=" + theDef.SpeedMultiplier + " 周期伤害=" + theDef.DamagePerTick + "/" + theDef.TickIntervalTicks + " 目标=" + theDef.TargetEntity + " 回复=" + theDef.HealPerTick + " 减伤=" + theDef.DamageReduction);
+				Console.WriteLine("[mod_status] 注册状态 " + theDef.Id + " (" + theDef.Name + ") -> 倾向=" + theDef.Polarity + " 持续=" + theDef.DurationTicks + " 速度=" + theDef.SpeedMultiplier + " 周期伤害=" + theDef.DamagePerTick + "/" + theDef.TickIntervalTicks + " 目标=" + theDef.TargetEntity + " 回复=" + theDef.HealPerTick + " 减伤=" + theDef.DamageReduction);
 				return theDef;
 			}
 		}
@@ -301,12 +341,143 @@ namespace Lawn.Modding
 			return n;
 		}
 
+		// ================= 原版僵尸原生状态镜像（黄油 / 减速 / 冰冻定身） =================
+		// 原版 Zombie.Update 自己递减 mButteredCounter/mChilledCounter/mIceTrapCounter 并执行定身、减速、动画与贴图；
+		// 这里只把这些真实计数器投影成可查询的状态实例，绝不重复 tick 或二次施加效果。原版存档字段负责恢复，镜像不写入 MOD 存档段。
+		private static void SyncNativeOne(Zombie theZombie, Runtime theRuntime, string theId, int theRemaining, bool raiseEvents, object theSource)
+		{
+			ModStatusInstance inst = theRuntime.Active.FirstOrDefault(i => string.Equals(i.StatusId, theId, StringComparison.OrdinalIgnoreCase));
+			if (theRemaining <= 0)
+			{
+				if (inst == null) return;
+				theRuntime.Remove(inst);
+				if (raiseEvents)
+				{
+					InvokeStatusHook(inst.Definition != null ? inst.Definition.OnExpireHook : null, inst.Definition, inst, theZombie, "OnExpire");
+					ModStatusEvents.RaiseExpired(theZombie, theId);
+				}
+				return;
+			}
+			ModStatusDefinition def;
+			if (!TryGetStatusDefinition(theId, out def) || def == null || !def.NativeBacked) return;
+			bool created = inst == null;
+			if (created)
+			{
+				inst = new ModStatusInstance { StatusId = theId, Definition = def, RemainingTicks = theRemaining, Stacks = 1, NextTickIn = 0 };
+				theRuntime.Add(inst);
+			}
+			else
+			{
+				inst.Definition = def; inst.RemainingTicks = theRemaining; inst.Stacks = 1; inst.NextTickIn = 0;
+			}
+			if (created && raiseEvents)
+			{
+				InvokeStatusHook(def.OnApplyHook, def, inst, theZombie, "OnApply");
+				ModStatusEvents.RaiseApplied(theZombie, theId, 1, theSource);
+			}
+		}
+
+		private static void SyncNativeZombieStatuses(Zombie theZombie, bool raiseEvents, object theSource = null)
+		{
+			if (theZombie == null) return;
+			int chill = Math.Max(0, theZombie.mChilledCounter);
+			int butter = Math.Max(0, theZombie.mButteredCounter);
+			int freeze = Math.Max(0, theZombie.mIceTrapCounter);
+			Runtime rt;
+			if (!sRuntime.TryGetValue(theZombie, out rt))
+			{
+				if (chill <= 0 && butter <= 0 && freeze <= 0) return;
+				rt = sRuntime.GetOrCreateValue(theZombie);
+			}
+			SyncNativeOne(theZombie, rt, ZombieChillStatusId, chill, raiseEvents, theSource);
+			SyncNativeOne(theZombie, rt, ZombieButterStatusId, butter, raiseEvents, theSource);
+			SyncNativeOne(theZombie, rt, ZombieFreezeStatusId, freeze, raiseEvents, theSource);
+		}
+
+		private static bool TryApplyNativeZombieStatus(Zombie theZombie, ModStatusDefinition def, int explicitDurationTicks)
+		{
+			if (theZombie == null || def == null) return false;
+			bool initialized = theZombie.mApp != null && theZombie.mBoard != null;
+			switch (def.NativeZombieKind)
+			{
+				case NativeZombieChill:
+					if (!initialized)
+					{
+						theZombie.mChilledCounter = explicitDurationTicks > 0 ? explicitDurationTicks : def.DurationTicks;
+						return true;
+					}
+					theZombie.ApplyChill(false);
+					if (theZombie.mChilledCounter <= 0) return false;
+					if (explicitDurationTicks > 0) theZombie.mChilledCounter = explicitDurationTicks;
+					return true;
+				case NativeZombieButter:
+					if (!initialized)
+					{
+						theZombie.mButteredCounter = explicitDurationTicks > 0 ? explicitDurationTicks : def.DurationTicks;
+						return true;
+					}
+					theZombie.ApplyButter();
+					if (theZombie.mButteredCounter <= 0) return false;
+					if (explicitDurationTicks > 0) theZombie.mButteredCounter = explicitDurationTicks;
+					return true;
+				case NativeZombieFreeze:
+					if (!initialized)
+					{
+						theZombie.mIceTrapCounter = explicitDurationTicks > 0 ? explicitDurationTicks : def.DurationTicks;
+						theZombie.mChilledCounter = Math.Max(theZombie.mChilledCounter, 2000);
+						return true;
+					}
+					bool frozen = theZombie.HitIceTrap();
+					if (!frozen || theZombie.mIceTrapCounter <= 0) return false;
+					if (explicitDurationTicks > 0) theZombie.mIceTrapCounter = explicitDurationTicks;
+					return true;
+				default: return false;
+			}
+		}
+
+		private static void ClearNativeZombieEffect(Zombie theZombie, string theStatusId)
+		{
+			if (theZombie == null || string.IsNullOrEmpty(theStatusId)) return;
+			bool initialized = theZombie.mApp != null && theZombie.mBoard != null;
+			if (string.Equals(theStatusId, ZombieButterStatusId, StringComparison.OrdinalIgnoreCase))
+			{
+				bool had = theZombie.mButteredCounter > 0 || theZombie.mIsButterShowing;
+				theZombie.mButteredCounter = 0;
+				if (had && initialized) { try { theZombie.RemoveButter(); } catch { } }
+			}
+			else if (string.Equals(theStatusId, ZombieFreezeStatusId, StringComparison.OrdinalIgnoreCase))
+			{
+				if (theZombie.mIceTrapCounter > 0 && initialized) { try { theZombie.RemoveIceTrap(); } catch { theZombie.mIceTrapCounter = 0; } }
+				else theZombie.mIceTrapCounter = 0;
+			}
+			else if (string.Equals(theStatusId, ZombieChillStatusId, StringComparison.OrdinalIgnoreCase))
+			{
+				if (theZombie.mChilledCounter > 0)
+				{
+					theZombie.mChilledCounter = 0;
+					if (initialized) { try { theZombie.UpdateAnimSpeed(); } catch { } }
+				}
+			}
+		}
+
+		private static void ClearAllNativeZombieEffects(Zombie theZombie)
+		{
+			if (theZombie == null) return;
+			ClearNativeZombieEffect(theZombie, ZombieButterStatusId);
+			ClearNativeZombieEffect(theZombie, ZombieFreezeStatusId);
+			ClearNativeZombieEffect(theZombie, ZombieChillStatusId);
+		}
+
 		private static bool TryResolveExisting(object theEntity, out Runtime theRuntime, out bool theIsPlant)
 		{
 			theRuntime = null;
 			theIsPlant = false;
 			Zombie z = theEntity as Zombie;
-			if (z != null) return sRuntime.TryGetValue(z, out theRuntime);
+			if (z != null)
+			{
+				SyncNativeZombieStatuses(z, true);
+				return sRuntime.TryGetValue(z, out theRuntime);
+			}
 			Plant p = theEntity as Plant;
 			if (p != null)
 			{
@@ -358,6 +529,20 @@ namespace Lawn.Modding
 			}
 			int duration = theDurationTicks > 0 ? theDurationTicks : def.DurationTicks;
 			int addStacks = Math.Max(1, theStacks);
+			if (z != null && def.NativeBacked)
+			{
+				int explicitTicks = theDurationTicks > 0 ? theDurationTicks : 0;
+				if (!TryApplyNativeZombieStatus(z, def, explicitTicks)) return false;
+				SyncNativeZombieStatuses(z, false, theSource);
+				Runtime nativeRt;
+				if (!sRuntime.TryGetValue(z, out nativeRt)) return false;
+				ModStatusInstance nativeInst = nativeRt.Active.FirstOrDefault(i => string.Equals(i.StatusId, def.Id, StringComparison.OrdinalIgnoreCase));
+				if (nativeInst == null) return false;
+				ModStatusEvents.RaiseApplied(theEntity, def.Id, nativeInst.Stacks, theSource);
+				if (def.IsActive && nativeRt.Active.Contains(nativeInst)) InvokeStatusHook(def.OnApplyHook, def, nativeInst, theEntity, "OnApply");
+				return true;
+			}
+			if (z != null) SyncNativeZombieStatuses(z, true);
 			Runtime rt = z != null ? sRuntime.GetOrCreateValue(z) : sPlantRuntime.GetOrCreateValue(p);
 			ModStatusInstance inst = rt.Active.FirstOrDefault(i => string.Equals(i.StatusId, def.Id, StringComparison.OrdinalIgnoreCase));
 			if (inst == null)
@@ -395,6 +580,11 @@ namespace Lawn.Modding
 			Runtime rt;
 			bool isPlant;
 			if (theEntity == null || string.IsNullOrEmpty(theStatusId) || !TryResolveExisting(theEntity, out rt, out isPlant)) return false;
+			if (!isPlant)
+			{
+				Zombie z = theEntity as Zombie;
+				if (z != null) ClearNativeZombieEffect(z, theStatusId);
+			}
 			var removed = rt.Active.FindAll(inst => string.Equals(inst.StatusId, theStatusId, StringComparison.OrdinalIgnoreCase));
 			if (removed.Count == 0) return false;
 			foreach (ModStatusInstance inst in removed) rt.Remove(inst);
@@ -440,6 +630,7 @@ namespace Lawn.Modding
 		{
 			Runtime rt; bool isPlant;
 			if (theEntity == null || !TryResolveExisting(theEntity, out rt, out isPlant)) return;
+			if (!isPlant) ClearAllNativeZombieEffects(theEntity as Zombie);
 			ModStatusInstance[] removedInstances = rt.Active.ToArray();
 			string[] removedIds = removedInstances.Select(i => i.StatusId).ToArray();
 			rt.Clear(); rt.SpeedCredit = 0; ResetTint(theEntity, rt, isPlant);
@@ -498,8 +689,11 @@ namespace Lawn.Modding
 		/// <summary>由 Board 僵尸更新循环调用：结算状态 tick/DoT/着色，并返回本帧应执行 Zombie.Update 的次数。</summary>
 		internal static int BeforeZombieUpdate(Zombie theZombie)
 		{
+			if (theZombie == null) return 1;
+			// 先同步原版计数器（含原版本次 Update 前的最新值）；原生镜像仅用于查询，下面跳过其通用倒计时/速度/着色处理。
+			SyncNativeZombieStatuses(theZombie, true);
 			Runtime rt;
-			if (theZombie == null || !sRuntime.TryGetValue(theZombie, out rt) || rt.Active.Count == 0) return 1;
+			if (!sRuntime.TryGetValue(theZombie, out rt) || rt.Active.Count == 0) return 1;
 			float speed = 1f;
 			SexyColor? tint = null;
 			// 钩子可能在本次更新期间移除或添加状态。
@@ -509,6 +703,7 @@ namespace Lawn.Modding
 				ModStatusInstance inst = snapshot[i];
 				if (!rt.Active.Contains(inst)) continue;
 				ModStatusDefinition def = inst.Definition;
+				if (def != null && def.NativeBacked) continue;
 				if (def == null || !def.IsActive) { if (!rt.Remove(inst)) continue; if (def != null) InvokeStatusHook(def.OnRemoveHook, def, inst, theZombie, "OnRemove"); ModStatusEvents.RaiseRemoved(theZombie, inst.StatusId); continue; }
 				inst.RemainingTicks--;
 				if ((def.DamagePerTick > 0 || def.HealPerTick > 0 || def.DamagePerTickResolver != null || def.HealPerTickResolver != null) && inst.Stacks > 0)
@@ -725,7 +920,7 @@ namespace Lawn.Modding
 			for (int i = 0; i < theRuntime.Active.Count; i++)
 			{
 				ModStatusInstance inst = theRuntime.Active[i];
-				if (inst == null || inst.Definition == null || !inst.Definition.IsActive || !inst.Definition.PersistAcrossSave) continue;
+				if (inst == null || inst.Definition == null || !inst.Definition.IsActive || !inst.Definition.PersistAcrossSave || inst.Definition.NativeBacked) continue; // 原版僵尸黄油/减速/冰冻由 Board 原生存档保存计数器，不重复写入 MOD 段
 				if (string.IsNullOrEmpty(inst.StatusId) || inst.RemainingTicks <= 0 || inst.Stacks <= 0) continue;
 				ModStatusSavedState s = new ModStatusSavedState();
 				s.EntityId = theEntityId; s.StatusId = inst.StatusId; s.RemainingTicks = inst.RemainingTicks;
@@ -770,6 +965,7 @@ namespace Lawn.Modding
 						continue;
 					}
 				}
+				if (def.NativeBacked) continue; // 原生镜像禁止从 MOD 段伪造，以免与原版计数器重复结算
 				Zombie z = null;
 				Plant p = null;
 				bool isPlant;

@@ -58,12 +58,27 @@ namespace Lawn.Modding
 				using (ModContext.Activate(new ModOwner(owner, "PlantStatusSelfTest", typeof(ModPlantStatusSelfTest).Assembly)))
 				{
 					// 注册校验
-					bool badHeal = false, badRed = false;
+					bool badHeal = false, badRed = false, badPolarity = false;
 					try { ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "bad_heal", HealPerTick = -1 }); } catch (ArgumentException) { badHeal = true; }
 					try { ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "bad_red", DamageReduction = 1.5f }); } catch (ArgumentException) { badRed = true; }
-					expect(badHeal && badRed, "registration validation");
+					try { ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "bad_polarity", Polarity = (ModStatusPolarity)99 }); } catch (ArgumentException) { badPolarity = true; }
+					expect(badHeal && badRed && badPolarity, "registration validation");
 					ModStatusDefinition dot = ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "plant_dot", Name = "Plant DoT", TargetEntity = ModStatusTarget.Plant, DurationTicks = 5, DamagePerTick = 10, TickIntervalTicks = 2, TintR = 200, TintG = 150, TintB = 100 });
-					expect(dot.TickIntervalTicks == 2 && dot.TargetEntity == ModStatusTarget.Plant, "registration tick interval");
+					expect(dot.TickIntervalTicks == 2 && dot.TargetEntity == ModStatusTarget.Plant && dot.Polarity == ModStatusPolarity.Neutral && !dot.IsBuff && !dot.IsDebuff, "registration tick interval + default Neutral polarity");
+					ModStatusDefinition buffProbe = ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "plant_buff_probe", Name = "增益探针", TargetEntity = ModStatusTarget.Plant, DurationTicks = 10, HealPerTick = 1, TickIntervalTicks = 5, Polarity = ModStatusPolarity.Buff });
+					ModStatusDefinition debuffProbe = ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "plant_debuff_probe", Name = "负面探针", TargetEntity = ModStatusTarget.Plant, DurationTicks = 10, DamagePerTick = 1, TickIntervalTicks = 5, Polarity = ModStatusPolarity.Debuff });
+					ModStatusDefinition builtInPlantChill = ModStatusRegistry.GetStatusDefinition(ModStatusRegistry.PlantChillStatusId);
+					ModStatusDefinition builtInPlantButter = ModStatusRegistry.GetStatusDefinition(ModStatusRegistry.PlantButterStatusId);
+					ModStatusDefinition builtInZombieChill = ModStatusRegistry.GetStatusDefinition(ModStatusRegistry.ZombieChillStatusId);
+					ModStatusDefinition builtInZombieButter = ModStatusRegistry.GetStatusDefinition(ModStatusRegistry.ZombieButterStatusId);
+					ModStatusDefinition builtInZombieFreeze = ModStatusRegistry.GetStatusDefinition(ModStatusRegistry.ZombieFreezeStatusId);
+					expect(buffProbe.IsBuff && !buffProbe.IsDebuff && debuffProbe.IsDebuff && !debuffProbe.IsBuff
+						&& builtInPlantChill != null && builtInPlantChill.IsDebuff && builtInPlantChill.TargetEntity == ModStatusTarget.Plant
+						&& builtInPlantButter != null && builtInPlantButter.IsDebuff && builtInPlantButter.TargetEntity == ModStatusTarget.Plant
+						&& builtInZombieChill != null && builtInZombieChill.IsDebuff && builtInZombieChill.TargetEntity == ModStatusTarget.Zombie
+						&& builtInZombieButter != null && builtInZombieButter.IsDebuff && builtInZombieButter.TargetEntity == ModStatusTarget.Zombie
+						&& builtInZombieFreeze != null && builtInZombieFreeze.IsDebuff && builtInZombieFreeze.TargetEntity == ModStatusTarget.Zombie,
+						"explicit Buff/Debuff polarity + Neutral default; plant native chill/butter and zombie native chill/butter/freeze are built-in Debuffs");
 
 					// DoT + 事件 + 到期 + 着色幂等
 					Plant p = NewPlant(300, 300);
@@ -211,6 +226,31 @@ namespace Lawn.Modding
 					int zu2 = ModStatusRegistry.BeforeZombieUpdate(zr);
 					expect(zu0 == 0 && zu1 == 1 && zu2 == 1 && zr.mBodyHealth == 70 && zr.mChilledCounter >= 2, "zombie speed credit / DoT / chill regression");
 					expect(!zr.mModHasStatusTint && zr.mBodyHealth == 70, "zombie tint restored on expiry");
+
+					// 原版僵尸原生状态镜像：不重复倒计时/不改速度（由原版计数器驱动），查询/施加/移除与 Debuff 分类保持一致。
+					Zombie zn = NewZombie();
+					expect(ModStatusRegistry.ApplyStatus(zn, ModStatusRegistry.ZombieButterStatusId), "native zombie butter applied through status registry");
+					expect(zn.mButteredCounter == 400 && ModStatusRegistry.HasStatus(zn, ModStatusRegistry.ZombieButterStatusId) && ModStatusRegistry.GetStatusRemainingTicks(zn, ModStatusRegistry.ZombieButterStatusId) == 400, "native zombie butter mirrors mButteredCounter");
+					expect(ModStatusRegistry.BeforeZombieUpdate(zn) == 1 && ModStatusRegistry.GetStatusRemainingTicks(zn, ModStatusRegistry.ZombieButterStatusId) == 400, "native zombie butter is not double-ticked by generic status pipeline");
+					zn.mButteredCounter = 399;
+					expect(ModStatusRegistry.GetStatusRemainingTicks(zn, ModStatusRegistry.ZombieButterStatusId) == 399, "native counter decrease reflected by status query");
+					zn.mButteredCounter = 0;
+					expect(!ModStatusRegistry.HasStatus(zn, ModStatusRegistry.ZombieButterStatusId), "native butter expiry removes mirror status");
+					expect(ModStatusRegistry.ApplyStatus(zn, ModStatusRegistry.ZombieButterStatusId, 123) && zn.mButteredCounter == 123 && ModStatusRegistry.RemoveStatus(zn, ModStatusRegistry.ZombieButterStatusId) && zn.mButteredCounter == 0 && !ModStatusRegistry.HasStatus(zn, ModStatusRegistry.ZombieButterStatusId), "explicit duration apply and removal clear native butter");
+
+					expect(ModStatusRegistry.ApplyStatus(zn, ModStatusRegistry.ZombieChillStatusId) && zn.mChilledCounter == 1000 && ModStatusRegistry.HasStatus(zn, ModStatusRegistry.ZombieChillStatusId) && ModStatusRegistry.GetStatusRemainingTicks(zn, ModStatusRegistry.ZombieChillStatusId) == 1000, "native zombie chill mirrors mChilledCounter");
+					zn.mChilledCounter = 950;
+					expect(ModStatusRegistry.GetStatusRemainingTicks(zn, ModStatusRegistry.ZombieChillStatusId) == 950 && ModStatusRegistry.RemoveStatus(zn, ModStatusRegistry.ZombieChillStatusId) && zn.mChilledCounter == 0, "native zombie chill decrease/removal");
+
+					expect(ModStatusRegistry.ApplyStatus(zn, ModStatusRegistry.ZombieFreezeStatusId, 350) && zn.mIceTrapCounter == 350 && zn.mChilledCounter == 2000, "native zombie freeze sets ice trap + native chill");
+					string[] frozenIds = ModStatusRegistry.GetActiveStatusIds(zn);
+					expect(frozenIds.Contains(ModStatusRegistry.ZombieFreezeStatusId) && frozenIds.Contains(ModStatusRegistry.ZombieChillStatusId)
+						&& ModStatusRegistry.GetStatusRemainingTicks(zn, ModStatusRegistry.ZombieFreezeStatusId) == 350
+						&& ModStatusRegistry.GetStatusRemainingTicks(zn, ModStatusRegistry.ZombieChillStatusId) == 2000, "freeze active with separate chill mirror and actual remaining ticks");
+					zn.mIceTrapCounter = 300;
+					expect(ModStatusRegistry.GetStatusRemainingTicks(zn, ModStatusRegistry.ZombieFreezeStatusId) == 300 && ModStatusRegistry.RemoveStatus(zn, ModStatusRegistry.ZombieFreezeStatusId) && zn.mIceTrapCounter == 0 && ModStatusRegistry.HasStatus(zn, ModStatusRegistry.ZombieChillStatusId), "removing freeze clears only ice trap, leaves native chill active");
+					ModStatusRegistry.ClearStatuses(zn);
+					expect(!ModStatusRegistry.HasStatus(zn, ModStatusRegistry.ZombieChillStatusId) && !ModStatusRegistry.HasStatus(zn, ModStatusRegistry.ZombieFreezeStatusId) && zn.mChilledCounter == 0 && zn.mIceTrapCounter == 0, "ClearStatuses removes native zombie status counters and mirrors");
 				}
 				// 对象池复用回归：被冰瓜减速的旧植物销毁后，Plant 对象被池复用为新种下的植物时不得继承旧状态/染色/速度累积。
 				Plant chilledOld = NewPlant(300, 300, (int)SeedType.SEED_PEASHOOTER);

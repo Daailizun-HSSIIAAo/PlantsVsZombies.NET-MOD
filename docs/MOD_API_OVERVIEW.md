@@ -61,7 +61,7 @@
 | `ModVanillaObjectApi` | 给原版植物、僵尸、子弹绑定行为对象或注册行为优先级 |
 | `ModPlantFormPoolDefinition` 等 | 植物多形态池与形态切换行为定义/结果类型 |
 | `ModArmorRegistry` / `ModArmorApi` | 自定义防具定义、槽位、状态、伤害流程、损坏事件及查询/施加 API |
-| `ModStatusRegistry` / `ModStatusEvents` | 通用持续状态注册、叠层、周期结算、目标过滤与状态变化事件 |
+| `ModStatusRegistry` / `ModStatusEvents` | 通用持续状态注册、叠层、周期结算、目标过滤与状态变化事件；`ModStatusDefinition.Polarity` 显式区分 `Neutral / Buff / Debuff`。原版植物冰冻/黄油与僵尸冰冻减速/黄油/冰封（`pvz:core.*`）为内置 Debuff，僵尸原生效果以真实原版计数器为镜像，不重复结算或写入 MOD 存档段 |
 | `ModZombieDamageApi` | 僵尸受伤前置拦截/修正 |
 | `ModPlantDamageApi` | 植物受伤前置拦截/修正 |
 | `ModSaveApi` | 棋盘与实体的 MOD 自定义持久化键值数据 |
