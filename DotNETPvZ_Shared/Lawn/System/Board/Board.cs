@@ -9175,6 +9175,21 @@ namespace Lawn
 					}
 				}
 			}
+			// 倒戈植物同样会被普通植物的范围爆炸/灰烬伤害命中（成为植物阵营的敌方目标）。
+			if (this.mPlants != null)
+			{
+				for (int pi = 0; pi < this.mPlants.Count; pi++)
+				{
+					Plant hostile = this.mPlants[pi];
+					if (hostile == null || hostile.mDead || !hostile.mMindControlled || hostile.mPlantHealth <= 0) continue;
+					int rowDiff = hostile.mRow - theRow;
+					if (rowDiff > theRowRange || rowDiff < -theRowRange) continue;
+					if (GameConstants.GetCircleRectOverlap(theX, theY, theRadius, hostile.GetPlantRect()))
+					{
+						Lawn.Modding.ModPlantDamageApi.Damage(hostile, 1800, Lawn.Modding.ModPlantDamageKind.Special, null, 0U);
+					}
+				}
+			}
 			int num3 = this.PixelToGridXKeepOnBoard(theX, theY);
 			int num4 = this.PixelToGridYKeepOnBoard(theX, theY);
 			int num5 = -1;

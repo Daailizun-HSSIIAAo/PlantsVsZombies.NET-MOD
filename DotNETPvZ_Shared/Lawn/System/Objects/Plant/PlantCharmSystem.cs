@@ -219,6 +219,56 @@ namespace Lawn
 		}
 
 		/// <summary>普通植物阵营的飞行子弹命中倒戈植物：返回true表示已消耗本次命中。</summary>
+		public static Plant FindCharmedPlantAtProjectile(Projectile proj)
+		{
+			if (proj == null || proj.mBoard == null || proj.mDead) return null;
+			Board b = proj.mBoard;
+			TRect pr = proj.GetProjectileRect();
+			Plant best = null; int bestCol = -1;
+			for (int i = 0; i < b.mPlants.Count; i++)
+			{
+				Plant q = b.mPlants[i];
+				if (q == null || q.mDead || !q.mMindControlled || !q.mIsOnBoard || q.mPlantHealth <= 0) continue;
+				if (q.mSeedType == SeedType.SEED_PUMPKINSHELL)
+				{
+					bool shieldsNormal = false;
+					for (int j = 0; j < b.mPlants.Count; j++) { Plant inner = b.mPlants[j]; if (inner != null && !ReferenceEquals(inner, q) && !inner.mDead && !inner.mMindControlled && inner.mRow == q.mRow && inner.mPlantCol == q.mPlantCol && inner.mSeedType != SeedType.SEED_PUMPKINSHELL) { shieldsNormal = true; break; } }
+					if (shieldsNormal) continue;
+				}
+				if (GameConstants.GetRectOverlap(pr, q.GetPlantRect()) < 0) continue;
+				if (q.mPlantCol > bestCol) { best = q; bestCol = q.mPlantCol; }
+			}
+			return best;
+		}
+
+		/// <summary>普通植物投手命中倒戈植物后的弹种附加效果（黄油/冰瓜减速，西瓜类对周围倒戈植物溅射）。</summary>
+		public static void ApplyNormalLobPlantEffects(Projectile proj, Plant target)
+		{
+			if (proj == null || target == null) return;
+			if (proj.mProjectileType == ProjectileType.PROJECTILE_BUTTER) ModStatusRegistry.ApplyPlantButter(target, 400, proj);
+			else if (proj.mProjectileType == ProjectileType.PROJECTILE_WINTERMELON)
+			{
+				ModStatusRegistry.ApplyPlantChill(target, 300, 0.5f, proj);
+				for (int i = 0; i < proj.mBoard.mPlants.Count; i++)
+				{
+					Plant q = proj.mBoard.mPlants[i];
+					if (q == null || q == target || q.mDead || !q.mMindControlled || q.mRow != target.mRow || Math.Abs(q.mPlantCol - target.mPlantCol) > 1) continue;
+					ModPlantDamageApi.Apply(q, 40, ModPlantDamageKind.Projectile, proj, (uint)proj.mDamageRangeFlags);
+					ModStatusRegistry.ApplyPlantChill(q, 300, 0.5f, proj);
+				}
+			}
+			else if (proj.mProjectileType == ProjectileType.PROJECTILE_MELON)
+			{
+				for (int i = 0; i < proj.mBoard.mPlants.Count; i++)
+				{
+					Plant q = proj.mBoard.mPlants[i];
+					if (q == null || q == target || q.mDead || !q.mMindControlled || q.mRow != target.mRow || Math.Abs(q.mPlantCol - target.mPlantCol) > 1) continue;
+					ModPlantDamageApi.Apply(q, 40, ModPlantDamageKind.Projectile, proj, (uint)proj.mDamageRangeFlags);
+				}
+			}
+		}
+
+		/// <summary>普通植物阵营的飞行子弹命中倒戈植物：返回true表示已消耗本次命中。</summary>
 		public static bool TryHitCharmedPlant(Projectile proj)
 		{
 			if (proj == null || proj.mBoard == null || proj.mDead) return false;

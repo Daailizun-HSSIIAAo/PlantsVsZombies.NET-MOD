@@ -1044,7 +1044,10 @@ namespace Lawn
 			}
 			else
 			{
-				zombie = this.FindCollisionTarget();
+				// 普通植物投手（卷心菜/玉米/黄油/西瓜/冰西瓜）的抛射物落点也可命中倒戈到僵尸阵营的魅惑植物。
+				if (this.mProjectileType == ProjectileType.PROJECTILE_CABBAGE || this.mProjectileType == ProjectileType.PROJECTILE_KERNEL || this.mProjectileType == ProjectileType.PROJECTILE_BUTTER || this.mProjectileType == ProjectileType.PROJECTILE_MELON || this.mProjectileType == ProjectileType.PROJECTILE_WINTERMELON)
+					plant = PlantCharmSystem.FindCharmedPlantAtProjectile(this);
+				if (plant == null) zombie = this.FindCollisionTarget();
 			}
 			float num2 = 80f;
 			if (this.mProjectileType == ProjectileType.PROJECTILE_COBBIG)
@@ -1095,7 +1098,11 @@ namespace Lawn
 						if (lobDealt > 0) Lawn.Modding.ModContentRegistry.NotifyZombieBulletHit(lobDealt, plant.mPlantHealth);
 						this.ApplyCustomZombiePlantHitEffects(modLobPlantDef, plant);
 					}
-					else this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
+					else
+					{
+						this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
+						if (plant.mMindControlled) PlantCharmSystem.ApplyNormalLobPlantEffects(this, plant);
+					}
 					plant.mEatenFlashCountdown = Math.Max(plant.mEatenFlashCountdown, 25);
 				}
 				this.Die();

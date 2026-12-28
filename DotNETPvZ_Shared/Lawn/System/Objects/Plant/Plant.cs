@@ -2129,9 +2129,9 @@ namespace Lawn
             int damageRangeFlags = this.GetDamageRangeFlags(PlantWeapon.WEAPON_PRIMARY);
             TRect plantAttackRect = this.GetPlantAttackRect(PlantWeapon.WEAPON_PRIMARY);
             int count = this.mBoard.mZombies.Count;
-            for (int i = 0; i < count; i++)
-            {
-                Zombie zombie = this.mBoard.mZombies[i];
+			for (int i = 0; i < count; i++)
+			{
+				Zombie zombie = this.mBoard.mZombies[i];
                 if (!zombie.mDead)
                 {
                     int diffInRow = zombie.mRow - this.mRow;
@@ -2174,6 +2174,16 @@ namespace Lawn
                         }
                     }
                 }
+            }
+            // 普通大喷菇/忧郁菇/地刺的伤害同样命中倒戈的魅惑植物。
+            for (int j = 0; j < this.mBoard.mPlants.Count; j++)
+            {
+                Plant hostile = this.mBoard.mPlants[j];
+                if (hostile == null || hostile.mDead || !hostile.mMindControlled || hostile.mPlantHealth <= 0) continue;
+                int rowDiff = hostile.mRow - this.mRow;
+                if (this.mSeedType == SeedType.SEED_GLOOMSHROOM ? (rowDiff < -1 || rowDiff > 1) : rowDiff != 0) continue;
+                if (GameConstants.GetRectOverlap(plantAttackRect, hostile.GetPlantRect()) > 0)
+                    Lawn.Modding.ModPlantDamageApi.Damage(hostile, theDamage, Lawn.Modding.ModPlantDamageKind.Special, this, theDamageFlags);
             }
         }
 
@@ -2551,10 +2561,16 @@ namespace Lawn
                     {
                         zombie.RemoveColdEffects();
                         zombie.ApplyBurn();
-                    }
-                }
-            }
-            int num2 = -1;
+					}
+				}
+			}
+			for (int j = 0; j < this.mBoard.mPlants.Count; j++)
+			{
+				Plant hostile = this.mBoard.mPlants[j];
+				if (hostile != null && !hostile.mDead && hostile.mMindControlled && hostile.mRow == theRow && hostile.mPlantHealth > 0)
+					Lawn.Modding.ModPlantDamageApi.Damage(hostile, 1800, Lawn.Modding.ModPlantDamageKind.Special, this, 0U);
+			}
+			int num2 = -1;
             GridItem gridItem = null;
             while (this.mBoard.IterateGridItems(ref gridItem, ref num2))
             {
@@ -2575,15 +2591,24 @@ namespace Lawn
         {
             int num = 0;
             int count = this.mBoard.mZombies.Count;
-            for (int i = 0; i < count; i++)
-            {
-                Zombie zombie = this.mBoard.mZombies[i];
+			for (int i = 0; i < count; i++)
+			{
+				Zombie zombie = this.mBoard.mZombies[i];
                 if (!zombie.mDead && zombie.HitIceTrap())
                 {
-                    num++;
-                }
-            }
-            this.mBoard.mIceTrapCounter = 300;
+					num++;
+				}
+			}
+			for (int j = 0; j < this.mBoard.mPlants.Count; j++)
+			{
+				Plant hostile = this.mBoard.mPlants[j];
+				if (hostile != null && !hostile.mDead && hostile.mMindControlled && hostile.mPlantHealth > 0)
+				{
+					Lawn.Modding.ModStatusRegistry.ApplyPlantButter(hostile, 400, this);
+					Lawn.Modding.ModStatusRegistry.ApplyPlantChill(hostile, 1000, 0.5f, this);
+				}
+			}
+			this.mBoard.mIceTrapCounter = 300;
             TodParticleSystem todParticleSystem = this.mApp.ParticleTryToGet(this.mBoard.mPoolSparklyParticleID);
             if (todParticleSystem != null)
             {
