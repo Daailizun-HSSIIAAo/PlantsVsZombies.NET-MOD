@@ -818,8 +818,9 @@ namespace Lawn.Modding
 				float dist = Math.Max(dx, dy);
 				float falloff = Math.Max(0f, 1f - dist / s);
 				byte a = (byte)Math.Max(0, Math.Min(255, centerAlpha * falloff));
-				// 阴影必须是黑色/预乘 alpha（RGB=0, A=a）；此前写成 (a,a,a,a) 会变成半透明白色叠加，在弹窗四周形成刺眼的泛白光晕。
-				pixels[y * size + x] = new Color((byte)0, (byte)0, (byte)0, a);
+				// 预乘 alpha 的灰度遮罩（RGB=A=a）；实际投影/光晕颜色由 DrawShadowRect 的 tint 决定。
+				// 直接在纹理里写死颜色会破坏可配置性（历史 bug：tint 默认白色时这里变成灰白泛光）。
+				pixels[y * size + x] = new Color(a, a, a, a);
 			}
 			Texture2D texture = null;
 			try
@@ -833,7 +834,7 @@ namespace Lawn.Modding
 			catch (Exception ex) { if (texture != null) { try { texture.Dispose(); } catch { } } Log("shadow texture unavailable: " + ex.Message); return null; }
 		}
 
-		internal static bool DrawShadowRect(int x, int y, int w, int h, int spread, byte alpha)
+		internal static bool DrawShadowRect(int x, int y, int w, int h, int spread, byte alpha, Color color)
 		{
 			if (w <= 0 || h <= 0 || alpha == 0) return true;
 			if (spread <= 0 || spread > MaxShadowSpread) return false;
@@ -856,7 +857,7 @@ namespace Lawn.Modding
 					int dw = dxs[col + 1] - dxs[col], dh = dys[row + 1] - dys[row];
 					int sw = sxs[col + 1] - sxs[col], sh = sys[row + 1] - sys[row];
 					if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) continue;
-					EnqueueQuad(tex, new Vector2(dxs[col], dys[row]), new Rectangle(sxs[col], sys[row], sw, sh), Color.White,
+					EnqueueQuad(tex, new Vector2(dxs[col], dys[row]), new Rectangle(sxs[col], sys[row], sw, sh), new Color(color.R, color.G, color.B, (byte)255),
 						0f, Vector2.Zero, new Vector2((float)dw / sw, (float)dh / sh), SpriteEffects.None);
 				}
 			}

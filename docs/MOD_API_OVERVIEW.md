@@ -100,7 +100,7 @@
 | `ModUIApi` / `ModUITheme` / `ModPanel` | MOD 面板、主题、控件增删、可见性、输入、焦点与键位基础框架 |
 | `ModUIWidgets` / `ModUIBuilder` | 按钮、列表、数据表、进度条、滑块、下拉、分段控件、折叠/滚动容器及链式构建、补间动画 |
 | `ModDialogApi` | 通用 MOD 弹窗/对话框打开与关闭管理 |
-| `ModUIPopupMenu`（`ModUIApi` 弹出菜单入口） | 自定义弹出菜单、勾选/单选/快捷键项 |
+| `ModUIPopupMenu`（`ModUIApi` 弹出菜单入口） | 自定义弹出菜单、勾选/单选/快捷键项；`ModPopupMenuStyle` 可为每个弹窗独立配置背景、圆角、描边、标题/正文/悬停/禁用文字颜色、勾选框配色，以及投影/光晕的颜色、扩散、浓度与偏移 |
 | `ModNativeDialogApi` | 调用原版风格原生对话框与按钮 |
 | `ModTextInputApi` / `ModClipboard` | MOD 文本框输入、IME/软键盘支持与剪贴板访问 |
 | `ModMenuRegistry` | MOD 功能面板条目与子页面注册（由 modMenu 面板消费） |

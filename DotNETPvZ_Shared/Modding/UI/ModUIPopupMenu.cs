@@ -21,7 +21,36 @@ namespace Lawn.Modding
 		public Action<ModPopupMenuItem> OnInvoke;
 	}
 
-	/// <summary>右键菜单式弹出列表：锚定在指定屏幕逻辑坐标，自动夹紧屏幕；非模态全屏列表。</summary>
+	/// <summary>弹出菜单的可选视觉样式（所有颜色/圆角/投影均为独立字段，可按 Spec 自由覆盖，不影响其他弹窗）。</summary>
+	public sealed class ModPopupMenuStyle
+	{
+		/// <summary>面板背景（含 Alpha）。</summary>
+		public SexyColor Background = new SexyColor(38, 26, 24, 250);
+		/// <summary>显式圆角描边颜色；为 null 时沿用当前 MOD UI 主题的黑灰渐变 ControlFrame。</summary>
+		public SexyColor? BorderColor;
+		public int BorderThickness = 2;
+		public int CornerRadius = 8;
+		/// <summary>面板外圈柔和投影/光晕：扩散半径（逻辑像素）；0 关闭。</summary>
+		public int ShadowSpread = 4;
+		/// <summary>投影/光晕不透明度：0 关闭，255 最浓；实际浓度还受扩散曲线影响。</summary>
+		public byte ShadowOpacity = 90;
+		/// <summary>投影/光晕 RGB 颜色（透明度由 ShadowOpacity 决定）；默认黑色即普通阴影，可设暖色/紫色/白色做辉光。</summary>
+		public SexyColor ShadowColor = new SexyColor(0, 0, 0);
+		public int ShadowOffsetX = 0;
+		public int ShadowOffsetY = 0;
+		public SexyColor TitleColor = new SexyColor(255, 225, 132, 255);
+		public SexyColor HeaderColor = new SexyColor(184, 160, 132, 255);
+		public SexyColor DividerColor = new SexyColor(170, 130, 88, 150);
+		public SexyColor HoverBackground = new SexyColor(98, 70, 112, 245);
+		public SexyColor TextColor = new SexyColor(248, 236, 214, 255);
+		public SexyColor CheckedTextColor = new SexyColor(255, 228, 146, 255);
+		public SexyColor DisabledTextColor = new SexyColor(122, 110, 98, 220);
+		public SexyColor CheckboxBackground = new SexyColor(44, 32, 32, 230);
+		public SexyColor CheckboxCheckedBackground = new SexyColor(118, 82, 190, 250);
+		public SexyColor CheckboxCheckColor = new SexyColor(255, 236, 160, 255);
+	}
+
+	/// <summary>右键菜单式弹出列表：锚定在指定屏幕逻辑坐标，自动夹紧屏幕；非模态全屏列表。可通过 Style 自定义背景、边框、文字与投影光晕。</summary>
 	public sealed class ModPopupMenuSpec
 	{
 		public string Id = string.Empty;
@@ -33,6 +62,7 @@ namespace Lawn.Modding
 		public int Padding = 8;
 		public string FontId;
 		public bool CloseOnOutsideClick = true;
+		public ModPopupMenuStyle Style = new ModPopupMenuStyle();
 		public List<ModPopupMenuItem> Items = new List<ModPopupMenuItem>();
 		public Action OnClosed;
 	}
@@ -107,34 +137,47 @@ namespace Lawn.Modding
 		{
 			PopupState st = w != null ? w.Tag as PopupState : null; if (st == null || st.Spec == null) return;
 			ModPopupMenuSpec spec = st.Spec; ModUIRect r = st.Handle.RectValue;
-			// 弹窗使用紧凑的暗色投影：仅贴边几像素、低透明度渐隐，避免四周出现过大的一圈光晕。
-			ModUIPaint.Shadow(r, 4, 90);
-			ModUIPaint.RoundedRect(r, 8, new SexyColor(38, 26, 24, 250));
-			ModUIPaint.ControlFrame(r, 8, ModUIFramework.CurrentTheme, false, 2);
+			ModPopupMenuStyle style = spec.Style ?? new ModPopupMenuStyle();
+			int shadowSpread = Math.Max(0, style.ShadowSpread);
+			if (shadowSpread > 0 && style.ShadowOpacity > 0)
+			{
+				ModUIRect shadowRect = new ModUIRect(r.X + style.ShadowOffsetX, r.Y + style.ShadowOffsetY, r.Width, r.Height);
+				ModUIPaint.Shadow(shadowRect, shadowSpread, style.ShadowOpacity, style.ShadowColor);
+			}
+			int radius = Math.Max(0, Math.Min(style.CornerRadius, Math.Min(r.Width, r.Height) / 2));
+			if (style.Background.mAlpha > 0) ModUIPaint.RoundedRect(r, radius, style.Background);
+			if (style.BorderColor.HasValue)
+			{
+				if (style.BorderThickness > 0) ModUIPaint.RoundedOutline(r, radius, style.BorderColor.Value, style.BorderThickness);
+			}
+			else
+			{
+				ModUIPaint.ControlFrame(r, radius, ModUIFramework.CurrentTheme, false, Math.Max(1, style.BorderThickness));
+			}
 			int innerX = r.X + spec.Padding;
 			int cy = r.Y + spec.Padding;
 			if (!string.IsNullOrEmpty(spec.Title))
 			{
-				PopupText(spec.Title, innerX + 2, cy + 4, new SexyColor(255, 225, 132, 255), DrawStringJustification.DS_ALIGN_LEFT, spec.FontId);
-				ModDrawApi.DrawLine(innerX, cy + 24, r.Right - spec.Padding, cy + 24, 1, new SexyColor(170, 130, 88, 150));
+				PopupText(spec.Title, innerX + 2, cy + 4, style.TitleColor, DrawStringJustification.DS_ALIGN_LEFT, spec.FontId);
+				ModDrawApi.DrawLine(innerX, cy + 24, r.Right - spec.Padding, cy + 24, 1, style.DividerColor);
 				cy += 26;
 			}
 			for (int i = 0; i < spec.Items.Count; i++)
 			{
 				ModPopupMenuItem item = spec.Items[i]; if (item == null) continue;
 				ModUIRect ir = st.Handle.ItemRects[i];
-				if (item.Kind == ModPopupMenuItemKind.Separator) { ModDrawApi.DrawLine(ir.X, ir.Y, ir.Right, ir.Y, 1, new SexyColor(170, 130, 88, 150)); continue; }
-				if (item.Kind == ModPopupMenuItemKind.Header) { PopupText(item.Text, ir.X + 2, ir.Y + 3, new SexyColor(184, 160, 132, 255), DrawStringJustification.DS_ALIGN_LEFT, spec.FontId); continue; }
+				if (item.Kind == ModPopupMenuItemKind.Separator) { ModDrawApi.DrawLine(ir.X, ir.Y, ir.Right, ir.Y, 1, style.DividerColor); continue; }
+				if (item.Kind == ModPopupMenuItemKind.Header) { PopupText(item.Text, ir.X + 2, ir.Y + 3, style.HeaderColor, DrawStringJustification.DS_ALIGN_LEFT, spec.FontId); continue; }
 				bool hov = i == st.HoverIndex && !item.Disabled;
-				if (hov) ModUIPaint.RoundedRect(ir, 5, new SexyColor(98, 70, 112, 245));
-				SexyColor fg = item.Disabled ? new SexyColor(122, 110, 98, 220) : (item.Checked ? new SexyColor(255, 228, 146, 255) : new SexyColor(248, 236, 214, 255));
+				if (hov) ModUIPaint.RoundedRect(ir, Math.Min(5, radius), style.HoverBackground);
+				SexyColor fg = item.Disabled ? style.DisabledTextColor : (item.Checked ? style.CheckedTextColor : style.TextColor);
 				int tx = ir.X + 8;
 				if (item.Kind == ModPopupMenuItemKind.Checkbox)
 				{
 					ModUIRect box = new ModUIRect(ir.X + 6, ir.Y + (ir.Height - 15) / 2, 15, 15);
-					ModUIPaint.RoundedRect(box, 3, item.Checked ? new SexyColor(118, 82, 190, 250) : new SexyColor(44, 32, 32, 230));
+					ModUIPaint.RoundedRect(box, 3, item.Checked ? style.CheckboxCheckedBackground : style.CheckboxBackground);
 					ModUIPaint.ControlFrame(box, 3, ModUIFramework.CurrentTheme, item.Checked, 1);
-					if (item.Checked) PopupText("✓", box.X + box.Width / 2, box.Y - 2, new SexyColor(255, 236, 160), DrawStringJustification.DS_ALIGN_CENTER, spec.FontId);
+					if (item.Checked) PopupText("✓", box.X + box.Width / 2, box.Y - 2, style.CheckboxCheckColor, DrawStringJustification.DS_ALIGN_CENTER, spec.FontId);
 					tx = ir.X + 30;
 				}
 				else if (item.Kind == ModPopupMenuItemKind.Radio)

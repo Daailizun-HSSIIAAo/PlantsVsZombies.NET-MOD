@@ -245,9 +245,14 @@ namespace Lawn.Modding
 		}
 		public static void Shadow(ModUIRect r, int spread = 8, byte alpha = 90)
 		{
+			Shadow(r, spread, alpha, new SexyColor(0, 0, 0));
+		}
+		/// <summary>带颜色的柔和投影/外发光：color 只用 RGB，透明度仍由 alpha 控制（0 关闭，越大越明显）。</summary>
+		public static void Shadow(ModUIRect r, int spread, byte alpha, SexyColor color)
+		{
 			if (r.Width <= 0 || r.Height <= 0 || alpha == 0) return;
-			if (ModRendering.DrawShadowRect(r.X, r.Y, r.Width, r.Height, spread, alpha)) return;
-			for (int i = spread; i >= 1; i--) ModDrawApi.FillRect(r.X - i, r.Y - i + spread / 2, r.Width + i * 2, r.Height + i * 2, new SexyColor(0, 0, 0, (byte)(alpha * (spread - i + 1) / (spread * 2))));
+			if (ModRendering.DrawShadowRect(r.X, r.Y, r.Width, r.Height, spread, alpha, new Microsoft.Xna.Framework.Color(color.mRed, color.mGreen, color.mBlue, (byte)255))) return;
+			for (int i = spread; i >= 1; i--) ModDrawApi.FillRect(r.X - i, r.Y - i + spread / 2, r.Width + i * 2, r.Height + i * 2, new SexyColor(color.mRed, color.mGreen, color.mBlue, (byte)(alpha * (spread - i + 1) / (spread * 2))));
 		}
 		public static void Circle(int cx, int cy, int radius, SexyColor color)
 		{
