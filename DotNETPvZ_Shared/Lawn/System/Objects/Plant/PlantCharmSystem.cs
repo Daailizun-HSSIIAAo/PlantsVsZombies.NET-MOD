@@ -326,19 +326,25 @@ namespace Lawn
 				Plant t = FindNearestLeftAnyRow(p);
 				if (t == null) return;
 				DamagePlant(p, t, 20, ModPlantDamageKind.Projectile);
+				try { p.mApp.PlayFoley(FoleyType.FOLEY_SPLAT); } catch { }
 				p.mCharmAttackCooldown = 300;
 				return;
 			}
 			if (type == SeedType.SEED_CHOMPER)
 			{
 				Plant t = FindLeftInRow(p, p.mRow);
-				if (t != null && Math.Abs(t.mPlantCol - p.mPlantCol) <= 2) { DamagePlant(p, t, 100000); p.mCharmAttackCooldown = 400; }
+				if (t != null && Math.Abs(t.mPlantCol - p.mPlantCol) <= 2) { DamagePlant(p, t, 100000); try { p.mApp.PlayFoley(FoleyType.FOLEY_BIGCHOMP); } catch { } p.mCharmAttackCooldown = 400; }
 				return;
 			}
 			if (type == SeedType.SEED_SQUASH)
 			{
 				Plant t = FindLeftInRow(p, p.mRow);
-				if (t != null && t.mPlantCol >= p.mPlantCol - 2) { DamagePlant(p, t, 100000); p.mCharmAttackCooldown = 150; p.Die(); }
+				if (t != null && t.mPlantCol >= p.mPlantCol - 2)
+				{
+					DamagePlant(p, t, 100000);
+					try { p.mApp.PlayFoley(FoleyType.FOLEY_SPLAT); p.mApp.AddTodParticle(t.mX + t.mWidth / 2f, t.mY + t.mHeight / 2f, p.mRenderOrder + 1, ParticleEffect.PARTICLE_DUST_SQUASH); } catch { }
+					p.mCharmAttackCooldown = 150; p.Die();
+				}
 				return;
 			}
 			if (type == SeedType.SEED_COBCANNON)
@@ -346,6 +352,7 @@ namespace Lawn
 				Plant t = FindNearestLeftAnyRow(p);
 				if (t == null) return;
 				for (int i = 0; i < b.mPlants.Count; i++) { Plant q = b.mPlants[i]; if (IsTargetableNormalPlant(q, p) && Math.Abs(q.mRow - t.mRow) <= 1 && Math.Abs((q.mX + q.mWidth / 2) - (t.mX + t.mWidth / 2)) <= 120) DamagePlant(p, q, 1800); }
+				try { p.mApp.PlayFoley(FoleyType.FOLEY_EXPLOSION); p.mApp.AddTodParticle(t.mX + t.mWidth / 2f, t.mY + t.mHeight / 2f, p.mRenderOrder + 1, ParticleEffect.PARTICLE_DUST_SQUASH); } catch { }
 				p.mCharmAttackCooldown = 300;
 				return;
 			}
