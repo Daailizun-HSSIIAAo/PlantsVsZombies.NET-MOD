@@ -818,7 +818,8 @@ namespace Lawn.Modding
 				float dist = Math.Max(dx, dy);
 				float falloff = Math.Max(0f, 1f - dist / s);
 				byte a = (byte)Math.Max(0, Math.Min(255, centerAlpha * falloff));
-				pixels[y * size + x] = new Color(a, a, a, a);
+				// 阴影必须是黑色/预乘 alpha（RGB=0, A=a）；此前写成 (a,a,a,a) 会变成半透明白色叠加，在弹窗四周形成刺眼的泛白光晕。
+				pixels[y * size + x] = new Color((byte)0, (byte)0, (byte)0, a);
 			}
 			Texture2D texture = null;
 			try
