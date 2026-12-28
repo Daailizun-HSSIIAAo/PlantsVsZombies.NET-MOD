@@ -102,18 +102,48 @@ namespace Lawn
 			bool straight = type == SeedType.SEED_PEASHOOTER || type == SeedType.SEED_SNOWPEA || type == SeedType.SEED_REPEATER || type == SeedType.SEED_SPLITPEA
 				|| type == SeedType.SEED_GATLINGPEA || type == SeedType.SEED_PUFFSHROOM || type == SeedType.SEED_SCAREDYSHROOM || type == SeedType.SEED_SEASHROOM || type == SeedType.SEED_CACTUS;
 			bool lobber = type == SeedType.SEED_CABBAGEPULT || type == SeedType.SEED_KERNELPULT || type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON;
-			if ((!straight && !lobber) || p.mCharmAttackCooldown > 0) return;
+			bool area = type == SeedType.SEED_FUMESHROOM || type == SeedType.SEED_GLOOMSHROOM;
+			if ((!straight && !lobber && !area) || p.mCharmAttackCooldown > 0) return;
 			Plant hostile = null;
 			for (int i = 0; i < p.mBoard.mPlants.Count; i++)
 			{
 				Plant q = p.mBoard.mPlants[i];
-				if (q == null || q.mDead || !q.mMindControlled || q.mPlantHealth <= 0 || q.mPlantCol <= p.mPlantCol) continue;
+				if (q == null || q.mDead || !q.mMindControlled || q.mPlantHealth <= 0) continue;
+				if (area)
+				{
+					int dc = q.mPlantCol - p.mPlantCol, dr = Math.Abs(q.mRow - p.mRow);
+					if (type == SeedType.SEED_GLOOMSHROOM ? (Math.Abs(dc) <= 1 && dr <= 1) : (dc > 0 && dc <= 4 && dr == 0)) { hostile = q; break; }
+					continue;
+				}
+				if (q.mPlantCol <= p.mPlantCol) continue;
 				if (straight && q.mRow != p.mRow) continue;
 				if (hostile == null || q.mPlantCol < hostile.mPlantCol || (lobber && q.mRow == p.mRow && q.mPlantCol == hostile.mPlantCol)) hostile = q;
 			}
 			if (hostile == null) return;
 			try
 			{
+				if (area)
+				{
+					// 原版喷射需要僵尸目标；无同行/范围内僵尸时才由倒戈植物接管目标，避免双重喷射。
+					if (p.FindTargetZombie(type == SeedType.SEED_GLOOMSHROOM ? Math.Max(0, p.mRow - 1) : p.mRow, PlantWeapon.WEAPON_PRIMARY) != null) return;
+					bool hitAny = false;
+					for (int i = 0; i < p.mBoard.mPlants.Count; i++)
+					{
+						Plant q = p.mBoard.mPlants[i];
+						if (q == null || ReferenceEquals(q, p) || q.mDead || !q.mMindControlled || q.mPlantHealth <= 0) continue;
+						int dc = q.mPlantCol - p.mPlantCol, dr = Math.Abs(q.mRow - p.mRow);
+						bool inArea = type == SeedType.SEED_GLOOMSHROOM ? (Math.Abs(dc) <= 1 && dr <= 1) : (dc > 0 && dc <= 4 && dr == 0);
+						if (!inArea) continue;
+						ModPlantDamageApi.Damage(q, 20, ModPlantDamageKind.Projectile, p, 0U);
+						hitAny = true;
+					}
+					if (hitAny)
+					{
+						if (type == SeedType.SEED_FUMESHROOM) { try { p.mApp.PlayFoley(FoleyType.FOLEY_FUME); } catch { } }
+						p.mCharmAttackCooldown = 150;
+					}
+					return;
+				}
 				if (lobber)
 				{
 					// 原版没有僵尸目标时瞄准屏幕外固定点；倒戈植物是合法敌方时改按原版抛物线初速度瞄准该植物。
