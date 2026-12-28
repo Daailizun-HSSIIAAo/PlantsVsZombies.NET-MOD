@@ -21,11 +21,15 @@ namespace EliteWaves
 		public int FinalArchetypeId { get; set; }
 		/// <summary>系统1当前波剩余点数预算（已扣除此前监听者的实际花费，当前监听者应在此额度内执行效果）。</summary>
 		public int RemainingBudget { get; set; }
+		/// <summary>系统1独立的普通僵尸点数预算（与精英点数预算分开；钩子对非精英僵尸抽法术等消耗写入 ZombiePointsSpent，不占用 RemainingBudget）。</summary>
+		public int RemainingZombieBudget { get; set; }
+		/// <summary>当前监听者希望从僵尸点数预算中扣除的点数；由 InvokeAll 汇总并受 RemainingZombieBudget 限幅。</summary>
+		public int ZombiePointsSpent { get; set; }
 	}
 
 	/// <summary>
 	/// 外部模组挂载点：Register 返回 IDisposable（Dispose 即注销）。
-	/// 回调参数为 EliteWavesPostSpawnContext 对象，返回正整数表示希望从当前波剩余点数预算中扣除的点数（仅系统1生效，系统2忽略返回值）。
+		/// 回调参数为 EliteWavesPostSpawnContext 对象：返回值正整数表示从精英点数预算 RemainingBudget 扣除；通过 ZombiePointsSpent 申报的消耗则从独立的 RemainingZombieBudget（僵尸点数）扣除（仅系统1生效，系统2忽略两类扣费）。
 	/// </summary>
 	public static class EliteWavesPostSpawnHooks
 	{
@@ -79,21 +83,34 @@ namespace EliteWaves
 		{
 			int system = theContext.SystemKind;
 			int available = Math.Max(0, theContext.RemainingBudget);
+			int availableZombie = Math.Max(0, theContext.RemainingZombieBudget);
 			long total = 0;
+			long totalZombie = 0;
 			for (int i = 0; i < snapshot.Length; i++)
 			{
 				try
 				{
 					theContext.SystemKind = system;
 					theContext.RemainingBudget = available;
+					theContext.RemainingZombieBudget = availableZombie;
+					theContext.ZombiePointsSpent = 0;
 					int r = snapshot[i](theContext);
-					if (r <= 0) continue;
-					if (system == 1)
+					int zr = Math.Max(0, theContext.ZombiePointsSpent);
+					if (r > 0)
 					{
-						r = Math.Min(available, r);
-						available -= r;
+						if (system == 1)
+						{
+							r = Math.Min(available, r);
+							available -= r;
+						}
+						total += r;
 					}
-					total += r;
+					if (zr > 0 && system == 1)
+					{
+						zr = Math.Min(availableZombie, zr);
+						availableZombie -= zr;
+						totalZombie += zr;
+					}
 				}
 				catch (Exception ex)
 				{
@@ -102,6 +119,8 @@ namespace EliteWaves
 			}
 			theContext.SystemKind = system;
 			theContext.RemainingBudget = available;
+			theContext.RemainingZombieBudget = availableZombie;
+			theContext.ZombiePointsSpent = totalZombie > int.MaxValue ? int.MaxValue : (int)totalZombie;
 			return total > int.MaxValue ? int.MaxValue : (int)total;
 		}
 	}

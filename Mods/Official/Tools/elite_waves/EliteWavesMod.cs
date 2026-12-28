@@ -38,6 +38,7 @@ namespace EliteWaves
 		private static EliteWavesEffective sEffective = EliteWavesEffective.Disabled;
 		private static EliteWavesWavePlan sCurrentPlan;
 		private static int sWaveEliteBudgetRemaining; // 本波剩余精英预算池（实际精英转化与抽法术共同从中真扣；区别于 PlanWave 预留后的剩余零头）
+		private static int sWaveZombieBudgetRemaining; // 本波普通僵尸点数侧预算：供非精英法术等额外消耗申报扣除，与精英预算完全隔离
 		private static int[] sRowPoints = Array.Empty<int>();
 		private static string sModDirectory;
 		private static int sCurrentWave = -1;
@@ -61,6 +62,7 @@ namespace EliteWaves
 			sEffective = EliteWavesEffective.Disabled;
 			sCurrentPlan = null;
 			sWaveEliteBudgetRemaining = 0;
+			sWaveZombieBudgetRemaining = 0;
 			sRowPoints = Array.Empty<int>();
 			sCurrentWave = -1;
 			sPoolRetryCooldown = 0;
@@ -237,6 +239,7 @@ namespace EliteWaves
 			ModSaveApi.ClearOwnerBoardData(sBoard);
 			sCurrentWave = -1;
 			sWaveEliteBudgetRemaining = 0;
+			sWaveZombieBudgetRemaining = 0;
 			sRowPoints = new int[ModNativeWorldApi.GetGridRows(sBoard)];
 			int gm = ModSceneQuery.GameMode(sBoard);
 			int waves = ModWaveApi.GetNumWaves(sBoard);
@@ -269,6 +272,7 @@ namespace EliteWaves
 			// 1) ModWaveApi 返回的该波僵尸点数已经过点数公式与绝对覆盖；2) 先按系统1预算比例算出基础精英点数（保留小数）；
 			// 3) 再乘本关“精英点数倍率”；4) 应用精英点数公式；若 SetWavePoints 为该波显式指定了精英点数，则最后直接覆盖。
 			int originalPoints = ModWaveApi.GetWaveZombiePoints(sBoard, wave);
+			sWaveZombieBudgetRemaining = Math.Max(0, originalPoints);
 			int explicitElitePoints = ModWaveApi.GetWaveElitePoints(sBoard, wave);
 			int ratioIdx = GetBudgetRatioIndex();
 			float zMult, eliteMult, effectiveMult; string multOwner;
@@ -482,7 +486,8 @@ namespace EliteWaves
 				BaseZombieType = e.ZombieType,
 				InitialArchetypeId = theInitialArchetypeId,
 				FinalArchetypeId = theFinalArchetypeId,
-				RemainingBudget = (sEffective == EliteWavesEffective.System1) ? Math.Max(0, sWaveEliteBudgetRemaining) : 0
+				RemainingBudget = (sEffective == EliteWavesEffective.System1) ? Math.Max(0, sWaveEliteBudgetRemaining) : 0,
+				RemainingZombieBudget = (sEffective == EliteWavesEffective.System1) ? Math.Max(0, sWaveZombieBudgetRemaining) : 0
 			};
 			if (theSystemKind != 1 || sEffective != EliteWavesEffective.System1)
 			{
@@ -492,7 +497,9 @@ namespace EliteWaves
 			// 整个钩子链独占调用前的余额。嵌套出怪不能再支取同一笔预算。
 			var plan = sCurrentPlan;
 			int available = sWaveEliteBudgetRemaining;
+			int availableZombie = sWaveZombieBudgetRemaining;
 			sWaveEliteBudgetRemaining = 0;
+			sWaveZombieBudgetRemaining = 0;
 			int spent = 0;
 			try { spent = EliteWavesPostSpawnHooks.InvokeAll(ctx); }
 			finally
@@ -500,8 +507,9 @@ namespace EliteWaves
 				if (ReferenceEquals(plan, sCurrentPlan) && ReferenceEquals(e.Board, sBoard))
 				{
 					sWaveEliteBudgetRemaining = Math.Max(0, available - spent);
+					sWaveZombieBudgetRemaining = Math.Max(0, availableZombie - Math.Max(0, ctx.ZombiePointsSpent));
 					if (plan != null) plan.Remaining = sWaveEliteBudgetRemaining;
-					if (spent > 0) SaveStateToBoard();
+					if (spent > 0 || ctx.ZombiePointsSpent > 0) SaveStateToBoard();
 				}
 			}
 		}
@@ -621,6 +629,7 @@ namespace EliteWaves
 				root["pending"] = pending;
 				root["poolBudget"] = sCurrentPlan.PoolPointsBudget;
 				root["waveEliteRemaining"] = sWaveEliteBudgetRemaining;
+				root["waveZombieRemaining"] = sWaveZombieBudgetRemaining;
 				root["unlimited"] = sCurrentPlan.Unlimited;
 				root["remaining"] = sCurrentPlan.Remaining;
 				root["spent"] = sCurrentPlan.Spent;
@@ -697,6 +706,7 @@ namespace EliteWaves
 				plan.Spent = root["spent"] != null ? (int)root["spent"] : 0;
 				plan.Remaining = root["remaining"] != null ? (int)root["remaining"] : Math.Max(0, plan.PoolPointsBudget - plan.Spent);
 				sWaveEliteBudgetRemaining = Math.Clamp((int)(root["waveEliteRemaining"] ?? plan.PoolPointsBudget), 0, Math.Max(0, plan.PoolPointsBudget));
+				sWaveZombieBudgetRemaining = root["waveZombieRemaining"] != null ? Math.Max(0, (int)root["waveZombieRemaining"]) : 0;
 				sCurrentPlan = plan;
 				sCurrentWave = (int)(root["wave"] ?? -1);
 				sRowPoints = restoredRows;
@@ -747,6 +757,7 @@ namespace EliteWaves
 				sCurrentPlan = null;
 			}
 			sWaveEliteBudgetRemaining = 0;
+			sWaveZombieBudgetRemaining = 0;
 			sRowPoints = Array.Empty<int>();
 			if (sBoard != null) ModSaveApi.RemoveBoardData(sBoard, StateKey);
 		}

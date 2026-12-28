@@ -162,6 +162,18 @@ namespace EliteWaves
 				plan.Unlimited = true;
 				return plan.CanAfford(entry, 0);
 			});
+			Test("post-spawn zombie-point spending is isolated from elite budget and ignored by system2", delegate
+			{
+				var ctx = new EliteWavesPostSpawnContext { SystemKind = 1, RemainingBudget = 5, RemainingZombieBudget = 10 };
+				int firstZ = -1, secondZ = -1;
+				int spent = EliteWavesPostSpawnHooks.InvokeSnapshot(ctx, new Func<object, int>[] {
+					c => { firstZ = ctx.RemainingZombieBudget; ctx.ZombiePointsSpent = 7; return 0; },
+					c => { secondZ = ctx.RemainingZombieBudget; ctx.ZombiePointsSpent = 6; return 2; } });
+				if (firstZ != 10 || secondZ != 3 || spent != 2 || ctx.RemainingBudget != 3 || ctx.RemainingZombieBudget != 0 || ctx.ZombiePointsSpent != 10) return false;
+				var ctx2 = new EliteWavesPostSpawnContext { SystemKind = 2, RemainingBudget = 5, RemainingZombieBudget = 10 };
+				EliteWavesPostSpawnHooks.InvokeSnapshot(ctx2, new Func<object, int>[] { c => { ctx2.ZombiePointsSpent = 7; return 2; } });
+				return ctx2.RemainingBudget == 5 && ctx2.RemainingZombieBudget == 10 && ctx2.ZombiePointsSpent == 0;
+			});
 			Test("system2 chance threshold is exactly 1/N", delegate
 			{
 				return EliteWavesSystem2.RollElite(5, Seq(0.0)) && EliteWavesSystem2.RollElite(5, Seq(0.199999))
