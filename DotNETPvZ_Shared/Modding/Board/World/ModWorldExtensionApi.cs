@@ -472,6 +472,8 @@ namespace Lawn.Modding
 		public virtual void OnUpdate(ModGridItem theItem) { }
 		public virtual void OnDraw(ModGridItem theItem, ModDrawContext theDraw) { }
 		public virtual void OnDeath(ModGridItem theItem) { }
+		/// <summary>可选：与飞行投射物碰撞时回调。返回 true 表示成功阻挡/消耗投射物（自行处理耐久扣减/移除）。</summary>
+		public virtual bool BlocksProjectile(ModGridItem theItem, object theProjectile) { return false; }
 		/// <summary>可选阻挡语义：若此实例声明占据该格并禁止原版种植，返回 true（Board.CanPlantAt 会拒绝种植）。</summary>
 		public virtual bool BlocksPlantingAt(ModGridItem theItem, int theGridX, int theGridY) { return false; }
 	}
@@ -560,6 +562,22 @@ namespace Lawn.Modding
 
 	public static class ModGridItemApi
 	{
+		internal static bool TryBlockProjectile(Board theBoard, Projectile theProjectile)
+		{
+			if (theBoard == null || theProjectile == null || theBoard.mModGridItems == null) return false;
+			for (int i = 0; i < theBoard.mModGridItems.Count; i++)
+			{
+				ModGridItem item = theBoard.mModGridItems[i];
+				if (item == null || item.IsDead || item.mDefinition == null) continue;
+				ModGridItemBehaviour behaviour = item.mDefinition.Behaviour;
+				if (behaviour == null) continue;
+				bool blocked = false;
+				try { blocked = behaviour.BlocksProjectile(item, theProjectile); } catch { }
+				if (blocked) return true;
+			}
+			return false;
+		}
+
 		private static readonly object sLock = new object();
 		private static readonly Dictionary<string, ModGridItemDefinition> sDefs = new Dictionary<string, ModGridItemDefinition>(StringComparer.OrdinalIgnoreCase);
 		private static int sNextNumericId = 1;

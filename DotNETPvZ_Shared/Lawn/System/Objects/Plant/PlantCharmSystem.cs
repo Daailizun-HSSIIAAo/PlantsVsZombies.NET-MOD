@@ -346,6 +346,7 @@ namespace Lawn
 		public static void UpdateNormalFallback(Plant p)
 		{
 			if (p == null || p.mDead || p.mMindControlled || p.mBoard == null || p.mApp == null || p.mSquished) return;
+			if (ModStatusRegistry.IsPlantTargetingBlocked(p)) return;
 			if (p.mCharmAttackCooldown > 0) p.mCharmAttackCooldown--;
 			SeedType type = p.mSeedType;
 			if (type == SeedType.SEED_IMITATER) type = p.mImitaterType;

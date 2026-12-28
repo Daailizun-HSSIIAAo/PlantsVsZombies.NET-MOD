@@ -47,6 +47,14 @@ namespace Lawn.Modding
 		public ModStatusPolarity Polarity = ModStatusPolarity.Neutral;
 		public bool IsBuff { get { return this.Polarity == ModStatusPolarity.Buff; } }
 		public bool IsDebuff { get { return this.Polarity == ModStatusPolarity.Debuff; } }
+		/// <summary>持有者无法进行植物索敌/开火（混乱类）。由宿主查找具有该标志的激活状态，不修改 Plant 字段。</summary>
+		public bool BlocksPlantTargeting = false;
+		/// <summary>持有者无法施放法术。</summary>
+		public bool BlocksPlantCasting = false;
+		/// <summary>持有者无法回复生命（仅减少不增加），状态周期治疗与内容层治疗入口应检查。</summary>
+		public bool BlocksHealing = false;
+		/// <summary>持有者无法接受新的增益状态（Buff）；已有状态到期后不再获得增益。</summary>
+		public bool BlocksBuffs = false;
 		public int DurationTicks = 100;
 		public int MaxStacks = 1;
 		public ModStatusStackMode StackMode = ModStatusStackMode.Refresh;
@@ -527,6 +535,7 @@ namespace Lawn.Modding
 				LogTargetRejected(def.Id, isPlant);
 				return false;
 			}
+			if (def.IsBuff && IsBuffBlocked(theEntity)) return false; // 圣光侵蚀/绝罚：禁止获得增益状态
 			int duration = theDurationTicks > 0 ? theDurationTicks : def.DurationTicks;
 			int addStacks = Math.Max(1, theStacks);
 			if (z != null && def.NativeBacked)
@@ -687,6 +696,44 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>由 Board 僵尸更新循环调用：结算状态 tick/DoT/着色，并返回本帧应执行 Zombie.Update 的次数。</summary>
+		/// <summary>通用状态语义查询：仅当实体当前拥有由 ModStatusRegistry 施加且尚未到期的对应标志状态时为 true。</summary>
+		private static bool HasActiveFlag(object theEntity, int theFlag)
+		{
+			Runtime rt;
+			if (theEntity is Zombie z)
+			{
+				if (z.mDead || !sRuntime.TryGetValue(z, out rt)) return false;
+			}
+			else if (theEntity is Plant p)
+			{
+				if (p.mDead || !sPlantRuntime.TryGetValue(p, out rt)) return false;
+			}
+			else return false;
+			for (int i = 0; i < rt.Active.Count; i++)
+			{
+				ModStatusInstance inst = rt.Active[i];
+				ModStatusDefinition def = inst != null ? inst.Definition : null;
+				if (def == null || !def.IsActive || inst.RemainingTicks <= 0) continue;
+				switch (theFlag)
+				{
+					case 1: if (def.BlocksPlantTargeting) return true; break;
+					case 2: if (def.BlocksPlantCasting) return true; break;
+					case 3: if (def.BlocksHealing) return true; break;
+					case 4: if (def.BlocksBuffs) return true; break;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>植物当前是否被状态禁止索敌（例如混乱）。</summary>
+		public static bool IsPlantTargetingBlocked(object theEntity) { return HasActiveFlag(theEntity, 1); }
+		/// <summary>植物当前是否被状态禁止施法（例如绝罚）。</summary>
+		public static bool IsPlantCastingBlocked(object theEntity) { return HasActiveFlag(theEntity, 2); }
+		/// <summary>实体当前是否被状态禁止治疗/回血（圣光侵蚀、绝罚、血雾目标检查等）。</summary>
+		public static bool IsHealingBlocked(object theEntity) { return HasActiveFlag(theEntity, 3); }
+		/// <summary>实体当前是否被状态禁止获得新的 Buff 状态。</summary>
+		public static bool IsBuffBlocked(object theEntity) { return HasActiveFlag(theEntity, 4); }
+
 		internal static int BeforeZombieUpdate(Zombie theZombie)
 		{
 			if (theZombie == null) return 1;
@@ -718,7 +765,7 @@ namespace Lawn.Modding
 						if (!def.IsActive || !rt.Active.Contains(inst)) continue;
 						if (dmgPerTick > 0) ModZombieDamageApi.Damage(theZombie, dmgPerTick * inst.Stacks, ModZombieDamageKind.StatusEffect, def.Id, 0U);
 						if (!def.IsActive || !rt.Active.Contains(inst)) continue;
-						if (healPerTick > 0 && !theZombie.mDead)
+						if (healPerTick > 0 && !theZombie.mDead && !IsHealingBlocked(theZombie))
 						{
 							int max = Math.Max(0, theZombie.mBodyMaxHealth);
 							if (theZombie.mBodyHealth < max) theZombie.mBodyHealth = Math.Min(max, theZombie.mBodyHealth + healPerTick * inst.Stacks);
@@ -785,7 +832,7 @@ namespace Lawn.Modding
 							if (thePlant.mDead) break;
 						}
 						if (!def.IsActive || !rt.Active.Contains(inst)) continue;
-						if (healPerTick > 0 && !thePlant.mDead)
+						if (healPerTick > 0 && !thePlant.mDead && !IsHealingBlocked(thePlant))
 						{
 							int max = Math.Max(0, thePlant.mPlantMaxHealth);
 							if (thePlant.mPlantHealth < max) thePlant.mPlantHealth = Math.Min(max, thePlant.mPlantHealth + healPerTick * inst.Stacks);

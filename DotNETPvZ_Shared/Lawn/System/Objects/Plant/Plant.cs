@@ -1324,6 +1324,7 @@ namespace Lawn
 
         public Zombie FindTargetZombie(int theRow, PlantWeapon thePlantWeapon)
         {
+            if (Lawn.Modding.ModStatusRegistry.IsPlantTargetingBlocked(this)) return null; // 混乱等状态：仅停止索敌，不改 Plant 持久字段
             int damageRangeFlags = this.GetDamageRangeFlags(thePlantWeapon);
             TRect plantAttackRect = this.GetPlantAttackRect(thePlantWeapon);
             int num = 0;
