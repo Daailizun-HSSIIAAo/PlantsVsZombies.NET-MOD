@@ -2128,8 +2128,9 @@ namespace Lawn
 				}
 				else
 				{
-					bool flag2 = plantsOnLawn.mUnderPlant != null && plantsOnLawn.mUnderPlant.mSeedType == SeedType.SEED_LILYPAD && plantsOnLawn.mUnderPlant.mOnBungeeState != PlantOnBungeeState.PLANT_GETTING_GRABBED_BY_BUNGEE;
-					bool flag3 = plantsOnLawn.mUnderPlant != null && plantsOnLawn.mUnderPlant.mSeedType == SeedType.SEED_FLOWERPOT && plantsOnLawn.mUnderPlant.mOnBungeeState != PlantOnBungeeState.PLANT_GETTING_GRABBED_BY_BUNGEE;
+					// 倒戈的睡莲/花盆不再为玩家植物提供水上/屋顶平台资格。
+					bool flag2 = plantsOnLawn.mUnderPlant != null && plantsOnLawn.mUnderPlant.mSeedType == SeedType.SEED_LILYPAD && !plantsOnLawn.mUnderPlant.mMindControlled && plantsOnLawn.mUnderPlant.mOnBungeeState != PlantOnBungeeState.PLANT_GETTING_GRABBED_BY_BUNGEE;
+					bool flag3 = plantsOnLawn.mUnderPlant != null && plantsOnLawn.mUnderPlant.mSeedType == SeedType.SEED_FLOWERPOT && !plantsOnLawn.mUnderPlant.mMindControlled && plantsOnLawn.mUnderPlant.mOnBungeeState != PlantOnBungeeState.PLANT_GETTING_GRABBED_BY_BUNGEE;
 					bool flag4 = this.GetCraterAt(theGridX, theGridY) != null;
 					if (flag4)
 					{
@@ -8604,7 +8605,7 @@ namespace Lawn
 			for (int i = 0; i < count; i++)
 			{
 				Plant plant = this.mPlants[i];
-				if (!plant.mDead && plant.mSeedType == SeedType.SEED_UMBRELLA && !plant.NotOnGround() && theGridX >= plant.mPlantCol - 1 && theGridX <= plant.mPlantCol + 1 && theGridY >= plant.mRow - 1 && theGridY <= plant.mRow + 1)
+				if (!plant.mDead && !plant.mMindControlled && plant.mSeedType == SeedType.SEED_UMBRELLA && !plant.NotOnGround() && theGridX >= plant.mPlantCol - 1 && theGridX <= plant.mPlantCol + 1 && theGridY >= plant.mRow - 1 && theGridY <= plant.mRow + 1)
 				{
 					return plant;
 				}
