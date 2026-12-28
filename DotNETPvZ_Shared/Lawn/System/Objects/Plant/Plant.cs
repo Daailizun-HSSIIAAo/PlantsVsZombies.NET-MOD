@@ -1959,6 +1959,7 @@ namespace Lawn
                 PlantCharmSystem.Update(this);
                 return;
             }
+            PlantCharmSystem.UpdateNormalFallback(this);
             bool customPlant = Lawn.Modding.ModContentRegistry.TickPlant(this);
             if (customPlant)
             {

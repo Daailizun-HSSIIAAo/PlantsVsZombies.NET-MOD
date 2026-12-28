@@ -89,6 +89,37 @@ namespace Lawn
 			return true;
 		}
 
+		/// <summary>
+		/// 普通直线射手的反向索敌补充：原版寻找僵尸打不到倒戈植物时，把右侧最近的魅惑植物视为敌方目标并走原有 Fire 发射植物阵营子弹。
+		/// 若该行原本就有正常僵尸目标，则完全交给原版 Shooting，避免重复开火。
+		/// </summary>
+		public static void UpdateNormalFallback(Plant p)
+		{
+			if (p == null || p.mDead || p.mMindControlled || p.mBoard == null || p.mApp == null || p.mSquished) return;
+			if (p.mCharmAttackCooldown > 0) p.mCharmAttackCooldown--;
+			SeedType type = p.mSeedType;
+			if (type == SeedType.SEED_IMITATER) type = p.mImitaterType;
+			bool straight = type == SeedType.SEED_PEASHOOTER || type == SeedType.SEED_SNOWPEA || type == SeedType.SEED_REPEATER || type == SeedType.SEED_SPLITPEA
+				|| type == SeedType.SEED_GATLINGPEA || type == SeedType.SEED_PUFFSHROOM || type == SeedType.SEED_SCAREDYSHROOM || type == SeedType.SEED_SEASHROOM || type == SeedType.SEED_CACTUS;
+			if (!straight || p.mCharmAttackCooldown > 0) return;
+			Plant hostile = null;
+			for (int i = 0; i < p.mBoard.mPlants.Count; i++)
+			{
+				Plant q = p.mBoard.mPlants[i];
+				if (q == null || q.mDead || !q.mMindControlled || q.mPlantHealth <= 0 || q.mRow != p.mRow || q.mPlantCol <= p.mPlantCol) continue;
+				if (hostile == null || q.mPlantCol < hostile.mPlantCol) hostile = q;
+			}
+			if (hostile == null) return;
+			try
+			{
+				if (p.FindTargetZombie(p.mRow, PlantWeapon.WEAPON_PRIMARY) != null) return;
+				// 原版 Fire 仅发射植物阵营子弹；其碰撞会先经 PlantCharmSystem.TryHitCharmedPlant 命中倒戈植物并附加寒冰/黄油等效果。
+				p.Fire(null, p.mRow, PlantWeapon.WEAPON_PRIMARY);
+				p.mCharmAttackCooldown = 150;
+			}
+			catch { }
+		}
+
 		public static void Update(Plant p)
 		{
 			if (p == null || !p.mMindControlled || p.mDead || p.mSquished) return;
