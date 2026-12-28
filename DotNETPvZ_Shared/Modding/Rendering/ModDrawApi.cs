@@ -94,6 +94,12 @@ namespace Lawn.Modding
 		{
 			return ModRendering.DrawArt(theArtId, theX, theY, new SexyColor(255, 255, 255, 255), 0f, false, false, theFrameIndex, theWidth, theHeight, true);
 		}
+		/// <summary>带颜色/透明度调制的拉伸绘制；适合作为面板、HUD 或弹窗背景图（可做成半透明压暗的贴图底）。</summary>
+		public static bool DrawImageStretched(string theArtId, int theX, int theY, int theWidth, int theHeight, SexyColor theTint, int theFrameIndex = 0)
+		{
+			if (theWidth <= 0 || theHeight <= 0) return false;
+			return ModRendering.DrawArt(theArtId, theX, theY, theTint, 0f, false, false, theFrameIndex, theWidth, theHeight, true);
+		}
 
 		/// <summary>把游戏内置图集（原版 IMAGE_* 资源，例如 IMAGE_ALMANAC_CLAY_TABLET / IMAGE_ALMANAC_PAPER）拉伸绘制到指定逻辑矩形。仅绘制，不注册新内容；资源不存在时返回 false。</summary>
 		public static bool DrawAtlasImageStretched(string theImageId, int theX, int theY, int theWidth, int theHeight)

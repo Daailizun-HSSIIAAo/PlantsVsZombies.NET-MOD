@@ -7,6 +7,8 @@ using Sexy.TodLib;
 namespace Lawn.Modding
 {
 	public enum ModPopupMenuItemKind { Normal, Checkbox, Radio, Separator, Header }
+	/// <summary>弹窗背景图片的适配方式：拉伸铺满 / 等比完整显示 / 原始尺寸居中 / 原始尺寸平铺。</summary>
+	public enum ModPopupBackgroundImageMode { Stretch, Fit, Center, Tile }
 
 	public sealed class ModPopupMenuItem
 	{
@@ -26,6 +28,14 @@ namespace Lawn.Modding
 	{
 		/// <summary>面板背景（含 Alpha）。</summary>
 		public SexyColor Background = new SexyColor(38, 26, 24, 250);
+		/// <summary>可选背景图（ModArtRegistry 注册的 Art Id 或可用资源逻辑 Id）；为空只用 Background 纯色/透明。</summary>
+		public string BackgroundImageArtId = string.Empty;
+		/// <summary>背景图帧序号（图集序列帧从 0 开始）。</summary>
+		public int BackgroundImageFrame = 0;
+		/// <summary>背景图适配方式，默认拉伸铺满面板矩形。</summary>
+		public ModPopupBackgroundImageMode BackgroundImageMode = ModPopupBackgroundImageMode.Stretch;
+		/// <summary>背景图颜色/透明度调制；默认不透明白色保持原图。</summary>
+		public SexyColor BackgroundImageTint = new SexyColor(255, 255, 255, 255);
 		/// <summary>显式圆角描边颜色；为 null 时沿用当前 MOD UI 主题的黑灰渐变 ControlFrame。</summary>
 		public SexyColor? BorderColor;
 		public int BorderThickness = 2;
@@ -100,6 +110,62 @@ namespace Lawn.Modding
 			ModDrawApi.DrawText(text ?? string.Empty, x, y, color, align, 1f, fontId);
 		}
 		private static int PopupTextH(string fontId) { try { int h = ModDrawApi.MeasureTextHeight(fontId); return h > 0 ? h : 18; } catch { return 18; } }
+		private static void DrawPopupBackgroundImage(ModPopupMenuStyle style, ModUIRect r)
+		{
+			string artId = style.BackgroundImageArtId != null ? style.BackgroundImageArtId.Trim() : string.Empty;
+			if (artId.Length == 0) return;
+			ModPopupBackgroundImageMode mode = style.BackgroundImageMode;
+			if (mode == ModPopupBackgroundImageMode.Stretch)
+			{
+				ModDrawApi.DrawImageStretched(artId, r.X, r.Y, r.Width, r.Height, style.BackgroundImageTint, style.BackgroundImageFrame);
+				return;
+			}
+			// Fit / Center / Tile 需要知道背景图原始帧尺寸。
+			int artW = 0, artH = 0;
+			try
+			{
+				ModArtDefinition def;
+				if (ModArtRegistry.TryGetArtById(artId, out def) && def != null)
+				{
+					if (def.FrameWidth > 0 && def.FrameHeight > 0) { artW = def.FrameWidth; artH = def.FrameHeight; }
+					else { Image img = ModArtRegistry.ResolveImage(artId, style.BackgroundImageFrame); if (img != null) { artW = img.mWidth; artH = img.mHeight; } }
+				}
+			}
+			catch { }
+			if (artW <= 0 || artH <= 0)
+			{
+				ModDrawApi.DrawImageStretched(artId, r.X, r.Y, r.Width, r.Height, style.BackgroundImageTint, style.BackgroundImageFrame);
+				return;
+			}
+			if (mode == ModPopupBackgroundImageMode.Tile)
+			{
+				ModDrawApi.SetClipRect(r.X, r.Y, r.Width, r.Height);
+				try
+				{
+					for (int y = r.Y; y < r.Bottom; y += artH)
+						for (int x = r.X; x < r.Right; x += artW)
+							ModDrawApi.DrawImageTinted(artId, x, y, style.BackgroundImageTint, style.BackgroundImageFrame);
+				}
+				finally { ModDrawApi.ClearClipRect(); }
+				return;
+			}
+			int dw = artW, dh = artH;
+			if (mode == ModPopupBackgroundImageMode.Fit)
+			{
+				float scale = Math.Min((float)r.Width / artW, (float)r.Height / artH);
+				dw = Math.Max(1, (int)Math.Round(artW * scale));
+				dh = Math.Max(1, (int)Math.Round(artH * scale));
+			}
+			int dx = r.X + (r.Width - dw) / 2;
+			int dy = r.Y + (r.Height - dh) / 2;
+			if (mode == ModPopupBackgroundImageMode.Center)
+			{
+				ModDrawApi.SetClipRect(r.X, r.Y, r.Width, r.Height);
+				try { ModDrawApi.DrawImageTinted(artId, dx, dy, style.BackgroundImageTint, style.BackgroundImageFrame); }
+				finally { ModDrawApi.ClearClipRect(); }
+			}
+			else ModDrawApi.DrawImageStretched(artId, dx, dy, dw, dh, style.BackgroundImageTint, style.BackgroundImageFrame);
+		}
 		private static void PopupLayout(PopupState st)
 		{
 			ModPopupMenuSpec spec = st.Spec;
@@ -146,6 +212,7 @@ namespace Lawn.Modding
 			}
 			int radius = Math.Max(0, Math.Min(style.CornerRadius, Math.Min(r.Width, r.Height) / 2));
 			if (style.Background.mAlpha > 0) ModUIPaint.RoundedRect(r, radius, style.Background);
+			DrawPopupBackgroundImage(style, r);
 			if (style.BorderColor.HasValue)
 			{
 				if (style.BorderThickness > 0) ModUIPaint.RoundedOutline(r, radius, style.BorderColor.Value, style.BorderThickness);
