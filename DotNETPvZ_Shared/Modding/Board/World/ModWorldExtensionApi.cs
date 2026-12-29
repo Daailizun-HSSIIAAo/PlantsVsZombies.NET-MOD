@@ -472,6 +472,8 @@ namespace Lawn.Modding
 		public virtual void OnUpdate(ModGridItem theItem) { }
 		public virtual void OnDraw(ModGridItem theItem, ModDrawContext theDraw) { }
 		public virtual void OnDeath(ModGridItem theItem) { }
+		/// <summary>可破坏格位物品被统一战斗伤害扣除生命后回调（仅存活时回调；耗尽仍随后走 Remove）。</summary>
+		public virtual void OnDamaged(ModGridItem theItem, int theDamage, object theSource) { }
 		/// <summary>可选：与飞行投射物碰撞时回调。返回 true 表示成功阻挡/消耗投射物（自行处理耐久扣减/移除）。</summary>
 		public virtual bool BlocksProjectile(ModGridItem theItem, object theProjectile) { return false; }
 		/// <summary>可选阻挡语义：若此实例声明占据该格并禁止原版种植，返回 true（Board.CanPlantAt 会拒绝种植）。</summary>
@@ -496,6 +498,20 @@ namespace Lawn.Modding
 		public Action<ModGridItem, ModDrawContext> DrawCallback;
 		public Action<ModGridItem> DeathCallback;
 		public ModGridItemBehaviour Behaviour;
+		/// <summary>植物视角阵营；默认中立。Zombie 表示植物方敌方。</summary>
+		public ModGridFaction Faction = ModGridFaction.Neutral;
+		/// <summary>是否可被子弹破坏；默认 false。原版等价物品默认同样不可破坏。</summary>
+		public bool Destructible = false;
+		/// <summary>是否允许被植物索敌/子弹命中；默认 false，可独立于可破坏标志设置。</summary>
+		public bool TargetableByPlants = false;
+		public bool TargetableByZombies = false;
+		/// <summary>是否作为实体路障阻挡普通步行僵尸；为 true 时僵尸停下并以原版啃咬帧伤攻击。</summary>
+		public bool BlocksZombieMovement = false;
+		public bool BlocksPlantProjectiles = false;
+		public bool BlocksZombieProjectiles = false;
+		public ModGridZombieInteraction ZombieInteractions = ModGridZombieInteraction.None;
+		/// <summary>可破坏物品生成时的生命值/上限（仅在 Destructible 时使用）。</summary>
+		public int MaxHealth = 0;
 		internal int NumericId;
 	}
 
@@ -520,6 +536,17 @@ namespace Lawn.Modding
 		public int Timer, Timer2;
 		public float CustomFloat;
 		public object Data;
+		/// <summary>运行时战斗元数据：生成时继承 Definition，可由 ModGridItemCombatApi 动态修改。</summary>
+		public ModGridFaction Faction = ModGridFaction.Neutral;
+		public bool Destructible = false;
+		public bool TargetableByPlants = false;
+		public bool TargetableByZombies = false;
+		public bool BlocksZombieMovement = false;
+		public bool BlocksPlantProjectiles = false;
+		public bool BlocksZombieProjectiles = false;
+		public ModGridZombieInteraction ZombieInteractions = ModGridZombieInteraction.None;
+		public int Health = 0;
+		public int MaxHealth = 0;
 		public bool IsDead { get; private set; }
 		/// <summary>是否仍存在棋盘的自定义物品列表。</summary>
 		public bool IsValid { get { return ModWorldRuntime.IsLive(this) && this.mBoard?.mModGridItems?.Contains(this) == true; } }
@@ -541,6 +568,7 @@ namespace Lawn.Modding
 				GridX = saved.GridX; GridY = saved.GridY; X = saved.X; Y = saved.Y;
 				Width = saved.Width; Height = saved.Height; LayerOrder = saved.LayerOrder; WorldZOrder = saved.WorldZOrder;
 				Age = saved.Age; Timer = saved.Timer; Timer2 = saved.Timer2; CustomFloat = saved.CustomFloat;
+				Faction = saved.Faction; Destructible = saved.Destructible; TargetableByPlants = saved.TargetableByPlants; TargetableByZombies = saved.TargetableByZombies; BlocksZombieMovement = saved.BlocksZombieMovement; BlocksPlantProjectiles = saved.BlocksPlantProjectiles; BlocksZombieProjectiles = saved.BlocksZombieProjectiles; ZombieInteractions = saved.ZombieInteractions; Health = saved.Health; MaxHealth = saved.MaxHealth;
 			};
 		}
 		public void MoveToCell(int theGridX, int theGridY)
@@ -569,6 +597,8 @@ namespace Lawn.Modding
 			{
 				ModGridItem item = theBoard.mModGridItems[i];
 				if (item == null || item.IsDead || item.mDefinition == null) continue;
+				// 已声明统一战斗元数据（僵尸方/可破坏/可索敌）的物品由宿主统一弹道伤害与溅射处理，避免与行为自定义扣血双算。
+				if (item.Faction == ModGridFaction.Zombie && item.Destructible && item.TargetableByPlants && item.Health > 0) continue;
 				ModGridItemBehaviour behaviour = item.mDefinition.Behaviour;
 				if (behaviour == null) continue;
 				bool blocked = false;
@@ -648,7 +678,7 @@ namespace Lawn.Modding
 		}
 		private static ModGridItem SpawnRaw(Board theBoard, ModGridItemDefinition theDef, int theGridX, int theGridY, int theX, int theY)
 		{
-			ModGridItem item = new ModGridItem { mBoard = theBoard, mDefinition = theDef, GridX = theGridX, GridY = theGridY, X = theX, Y = theY, Width = theDef.Width, Height = theDef.Height, LayerOrder = theDef.LayerOrder, WorldZOrder = theDef.WorldZOrder, mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal) };
+			ModGridItem item = new ModGridItem { mBoard = theBoard, mDefinition = theDef, GridX = theGridX, GridY = theGridY, X = theX, Y = theY, Width = theDef.Width, Height = theDef.Height, LayerOrder = theDef.LayerOrder, WorldZOrder = theDef.WorldZOrder, mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal), Faction = theDef.Faction, Destructible = theDef.Destructible, TargetableByPlants = theDef.TargetableByPlants, TargetableByZombies = theDef.TargetableByZombies, BlocksZombieMovement = theDef.BlocksZombieMovement, BlocksPlantProjectiles = theDef.BlocksPlantProjectiles, BlocksZombieProjectiles = theDef.BlocksZombieProjectiles, ZombieInteractions = theDef.ZombieInteractions, Health = theDef.Destructible ? Math.Max(0, theDef.MaxHealth) : 0, MaxHealth = theDef.Destructible ? Math.Max(0, theDef.MaxHealth) : 0 };
 			if (theBoard.mModGridItems == null) theBoard.mModGridItems = new List<ModGridItem>();
 			theBoard.mModGridItems.Add(item);
 			ModWorldRuntime.FireGridItemSpawn(item);

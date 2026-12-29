@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Sexy;
@@ -803,16 +803,26 @@ namespace Lawn
 		private void DrawAwardArrow(Graphics g, Lawn.Modding.ModUIRect r, bool left, bool enabled)
 		{
 			int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
-			int hw = r.Width / 2 - 8, hh = r.Height / 2 - 12;
-			SexyColor fill = enabled ? new SexyColor(224, 187, 98, 225) : new SexyColor(120, 110, 90, 110);
-			SexyColor stroke = enabled ? new SexyColor(90, 60, 30, 255) : new SexyColor(70, 65, 55, 140);
-			Lawn.Modding.ModUIPaint.RoundedRect(r, 10, fill);
-			Lawn.Modding.ModUIPaint.RoundedOutline(r, 10, stroke, 2);
+			int hw = r.Width / 2 - 5, hh = r.Height / 2 - 13;
+			// 不再绘制矩形按钮底板/描边：翻页控件本身就是实心左右箭头。
+			SexyColor fill = enabled ? new SexyColor(246, 211, 116, 255) : new SexyColor(135, 124, 102, 130);
+			SexyColor shadow = enabled ? new SexyColor(82, 51, 24, 235) : new SexyColor(70, 62, 48, 100);
 			int tipX = left ? cx - hw : cx + hw;
-			int baseX = left ? cx + hw : cx - hw;
-			g.SetColor(stroke);
-			g.DrawLine(tipX, cy, baseX, cy - hh);
-			g.DrawLine(tipX + (left ? 1 : -1), cy, baseX, cy + hh);
+			// 实心三角箭头：越靠近中轴越长，翼展上下对称；先画右下偏移的深色投影，再画金色主体。
+			for (int pass = 0; pass < 2; pass++)
+			{
+				bool outline = pass == 0;
+				g.SetColor(outline ? shadow : fill);
+				for (int dy = -hh; dy <= hh; dy++)
+				{
+					float ratio = 1f - Math.Abs(dy) / (float)(hh + 1);
+					int rowWidth = Math.Max(2, (int)Math.Round(hw * 2f * ratio));
+					int x = left ? tipX : tipX - rowWidth + 1;
+					int y = cy + dy;
+					// outline 行略向右下偏移，形成右侧/下侧暗边；主体覆盖在上方。
+					g.FillRect(x + (outline ? 2 : 0), y + (outline ? 2 : 0), rowWidth, 1);
+				}
+			}
 		}
 
 		public void DrawAwardSeed(Graphics g)

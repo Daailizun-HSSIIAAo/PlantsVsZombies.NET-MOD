@@ -312,6 +312,11 @@ namespace Lawn.Modding
 		public float HealthScale = 1f;
 		public int BonusHealth;
 		public float SpeedScale = 1f;
+		/// <summary>
+		/// 逻辑更新次数倍率（1=原版每游戏tick执行1次Update，2=加速执行2次，0.5=每2tick执行1次，0=暂停逻辑更新），最终与状态速度倍率相乘并钳制在0~10次/tick。
+		/// 与直接改mVelX不同：它像状态速度一样缩放整只僵尸的逻辑更新频率，位置移动、行走动画与啃咬节拍同步加速/减速。
+		/// </summary>
+		public float LogicUpdateMultiplier = 1f;
 		/// <summary>声明的远程攻击子弹类型（自定义 ProjectileType 数值或原版 int）；&gt;=0 时 ApplyZombieArchetype 会把本值与 ShootInterval 写入僵尸实例的 mModProjectileType/mModShootInterval/mModShootCounter 字段，-1 表示未声明远程攻击。引擎不会自动开火或递减这些字段，需在 Behaviour.OnTick 中实现远程攻击。</summary>
 		public int ProjectileType = -1;
 		/// <summary>声明的远程攻击间隔（tick）；仅当 ProjectileType&gt;=0 时写入实例字段（至少取 1），初值为间隔一半；不会自动计时或开火。</summary>
@@ -2346,6 +2351,11 @@ internal static bool TickPlant(Plant thePlant)
 			zombie.mBodyMaxHealth = zombie.mBodyHealth;
 			float speed = def.SpeedScale > 0f ? def.SpeedScale : 1f;
 			zombie.mVelX *= speed;
+			// 位置速度已放大时同步重算走路动画播放速率；否则首次绑定时动画仍保持初始化阶段按基础速度算出的慢速率，呈现滑步。
+			if (speed != 1f)
+			{
+				try { zombie.UpdateAnimSpeed(); } catch { }
+			}
 			// 持久原型着色写入 Zombie 字段，由 Zombie.Draw 每帧与基础颜色相乘；不再只写一次 reanim.mColorOverride（会被原版绘制覆盖）。
 			SetZombieArchetypeTint(zombie, def);
 			Console.WriteLine("[mod_content] 僵尸原型应用: " + def.Name + " 精英点数=" + def.ElitePoints + " 生命=" + zombie.mBodyHealth + " 远程子弹=" + def.ProjectileType + " 间隔=" + zombie.mModShootInterval);
@@ -2402,6 +2412,25 @@ internal static bool TickPlant(Plant thePlant)
 			if (theZombie == null || theDef == null || theZombie.mApp == null) return;
 			bool wantHelm = IsSupportedNativeHelmType(theDef.OriginalHelmType) && theDef.OriginalHelmHealth > 0;
 			bool wantShield = theDef.OriginalShieldType == ShieldType.SHIELDTYPE_DOOR && theDef.OriginalShieldHealth > 0;
+			if (!wantHelm && (theZombie.mHelmType == HelmType.HELMTYPE_PAIL || theZombie.mHelmType == HelmType.HELMTYPE_TRAFFIC_CONE))
+			{
+				// 原型没有声明原生头盔（例如铁桶精英1用矮坚果护甲替换原版铁桶）时，清除底型自带头盔的数值与标记。
+				// 若该原型同时装配了自定义头部防具，轨道 anim_bucket 归自定义防具接管；否则隐藏原版桶/路障轨道。
+				HelmType oldHelm = theZombie.mHelmType;
+				theZombie.mHelmType = HelmType.HELMTYPE_NONE;
+				theZombie.mHelmHealth = 0;
+				theZombie.mHelmMaxHealth = 0;
+				theZombie.mHasHelm = false;
+				if (theZombie.mModArmorHead == null)
+				{
+					try
+					{
+						if (oldHelm == HelmType.HELMTYPE_PAIL) theZombie.ReanimShowPrefix("anim_bucket", -1);
+						else if (oldHelm == HelmType.HELMTYPE_TRAFFIC_CONE) theZombie.ReanimShowPrefix("anim_cone", -1);
+					}
+					catch { }
+				}
+			}
 			if (!wantHelm && !wantShield) return;
 			try
 			{

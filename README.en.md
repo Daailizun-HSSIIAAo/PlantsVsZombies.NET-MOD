@@ -1,6 +1,6 @@
 # PlantsVsZombies.NET — MOD Edition
 
-> **MOD Edition v2.0.0** · An independently maintained fork of [Mewnojs/PlantsVsZombies.NET](https://github.com/Mewnojs/PlantsVsZombies.NET)
+> **MOD Edition v2.0.1** · An independently maintained fork of [Mewnojs/PlantsVsZombies.NET](https://github.com/Mewnojs/PlantsVsZombies.NET)
 > Maintainer: [@HSSIIAAo](https://github.com/HSSIIAAo) · Repository: [Daailizun-HSSIIAAo/PlantsVsZombies.NET-MOD](https://github.com/Daailizun-HSSIIAAo/PlantsVsZombies.NET-MOD)
 
 A C# / MonoGame remake of *Plants vs. Zombies* for Windows PC and Android. Built on the upstream codebase, this fork focuses on an **out-of-tree modding framework, developer API, in-game MOD menu, Android support, and gameplay/UI fixes**, packaged as a standalone **MOD Edition**.
@@ -26,8 +26,8 @@ A C# / MonoGame remake of *Plants vs. Zombies* for Windows PC and Android. Built
 |---|---|
 | Display name | 植物大战僵尸MOD版 |
 | Android package | `net.mnjs.pvzcsharp.mod` |
-| Android versionName / versionCode | `2.0.0` / `20000` |
-| PC version | `2.0.0` |
+| Android versionName / versionCode | `2.0.1` / `20001` |
+| PC version | `2.0.1` |
 
 The new package ID can coexist with the original `net.mnjs.pvzcsharp` app and keeps separate saves and mod directories.
 
@@ -110,7 +110,7 @@ LICENSE                MIT License
 
 - PC `LAWN.exe --mod-verify`: **PASS**, 6 official runtime mods loaded by default (`modmenu`, `add_all`, `elite_waves`, `head_tuner`, `cheat_debug`, `extra_levels`), hot reload **5/5** (shared `add_all` is not hot-reloadable by design). Sample sources under `Mods/Samples` remain on GitHub and are deployed only for development with `-IncludeSamples`.
 - `p0_selftest`: **PASS (108 checks)**.
-- The Android MOD pipeline was verified on a MuMu emulator and an Android 16 physical phone (full prepatched pipeline); the current MOD Edition release version is 2.0.0.
+- The Android MOD pipeline was verified on a MuMu emulator and an Android 16 physical phone (full prepatched pipeline); the current MOD Edition release version is 2.0.1.
 
 ## Contributing
 

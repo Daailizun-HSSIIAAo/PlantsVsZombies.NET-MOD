@@ -69,6 +69,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Core\ModContext.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModSceneQuery.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Combat\ModZombieDamageApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Combat\ModGridItemCombatApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Combat\ModArmorRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Combat\ModArmorApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModArmorSelfTest.cs" />
@@ -207,6 +208,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\MagnetItemType.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\Plant.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\PlantCharmSystem.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Projectile\PlantGridItemCombat.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Combat\CombatTarget.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\PlantDefinition.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\PlantID.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Lawn\System\Objects\Plant\PlantingReason.cs" />

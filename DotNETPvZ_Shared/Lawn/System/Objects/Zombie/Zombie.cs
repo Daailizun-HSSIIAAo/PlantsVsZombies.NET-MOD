@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Lawn.Modding;
 using Microsoft.Xna.Framework;
 using Sexy;
 using Sexy.TodLib;
@@ -9,6 +10,8 @@ namespace Lawn
 
     internal class Zombie : GameObject, IComparable
     {
+        // 上次对外通知的可见状态签名；仅变化时触发 ModZombieVisualEvents，避免 MOD 每帧扫描所有僵尸。
+        private int mModVisualStateSignature = -1;
 
         public static void PreallocateMemory()
         {
@@ -48,6 +51,7 @@ namespace Lawn
 
         public override void PrepareForReuse()
         {
+            this.mModVisualStateSignature = -1;
             Zombie.unusedObjects.Push(this);
         }
 
@@ -941,6 +945,18 @@ namespace Lawn
 
         public void CheckIfPreyCaught()
         {
+            // 可配置碾压：巨人/红眼按 GargantuarSmash 砸毁，冰车/雪橇按 VehicleCrush 碾压；只销毁启用了对应交互位的植物方障碍。
+            if (!this.mMindControlled && this.mBoard != null)
+            {
+                ModGridZombieInteraction crushFlag = ModGridZombieInteraction.None;
+                if (this.mZombieType == ZombieType.ZOMBIE_GARGANTUAR || this.mZombieType == ZombieType.ZOMBIE_REDEYE_GARGANTUAR) crushFlag = ModGridZombieInteraction.GargantuarSmash;
+                else if (this.mZombieType == ZombieType.ZOMBIE_ZAMBONI || this.mZombieType == ZombieType.ZOMBIE_BOBSLED) crushFlag = ModGridZombieInteraction.VehicleCrush;
+                if (crushFlag != ModGridZombieInteraction.None)
+                {
+                    CombatTarget crushed = CombatTarget.FindObstacleForZombie(this, crushFlag);
+                    if (crushed != null) crushed.DestroyObstacle(this);
+                }
+            }
             if (this.mZombieType == ZombieType.ZOMBIE_BUNGEE || this.mZombieType == ZombieType.ZOMBIE_GARGANTUAR || this.mZombieType == ZombieType.ZOMBIE_REDEYE_GARGANTUAR || this.mZombieType == ZombieType.ZOMBIE_ZAMBONI || this.mZombieType == ZombieType.ZOMBIE_CATAPULT || this.mZombieType == ZombieType.ZOMBIE_BOSS)
             {
                 return;
@@ -961,6 +977,9 @@ namespace Lawn
             {
                 return;
             }
+            // 植物方实体格位障碍（如植物召唤的土壁）：普通步行僵尸一进入啃咬框就停步播放啃咬，按原版帧伤节拍扣物品生命。
+            CombatTarget blockingWall = CombatTarget.FindBlockingGridObstacle(this);
+            if (blockingWall != null) this.StartEating();
             int num = GameConstants.TICKS_BETWEEN_EATS;
             if (this.mChilledCounter > 0)
             {
@@ -968,6 +987,11 @@ namespace Lawn
             }
             if (this.mZombieAge % num != 0)
             {
+                return;
+            }
+            if (blockingWall != null)
+            {
+                blockingWall.ApplyDamage(GameConstants.TICKS_BETWEEN_EATS, CombatDamageKind.Bite, this);
                 return;
             }
             Zombie zombie = this.FindZombieTarget();
@@ -1447,6 +1471,14 @@ namespace Lawn
             this.mY = (int)this.mPosY;
             GlobalMembersAttachment.AttachmentUpdateAndMove(ref this.mAttachmentID, this.mPosX, this.mPosY);
             this.UpdateReanim();
+            int modVisualState = (this.mInPool ? 1 : 0) | ((int)this.mZombieHeight << 1) | (this.mIsEating ? 1 << 8 : 0) | ((int)this.mZombiePhase << 9);
+            int modReanimHash = this.mBodyReanimID != null ? this.mBodyReanimID.GetHashCode() : 0;
+            int modVisualSignature = modVisualState ^ (modReanimHash * 397);
+            if (modVisualSignature != this.mModVisualStateSignature)
+            {
+                this.mModVisualStateSignature = modVisualSignature;
+                Lawn.Modding.ModLevelEventApi.RaiseZombie(this.mBoard, this, Lawn.Modding.ModLevelEventKind.ZombieVisualChanged);
+            }
         }
 
 
@@ -2166,6 +2198,15 @@ namespace Lawn
                 {
                     this.mAnimTicksPerFrame = 15;
                 }
+            }
+            // MOD 原型速度必须覆盖之后的所有原版步速重置：StartWalkAnim/通行恢复等会再次调用 PickRandomSpeed 写入原始速度，
+            // 若只在 ApplyZombieArchetype 时乘一次 SpeedScale，新召唤精英恢复行走后就会被洗回普通速度。
+            // 本体默认（无原型绑定时）不进入；同一原型重复调用 Apply 的既有非幂等语义不受影响。
+            if (this.mModZombieDefId > 0)
+            {
+                Lawn.Modding.ModZombieArchetypeDefinition modDef = Lawn.Modding.ModContentRegistry.GetZombieArchetype(this.mModZombieDefId);
+                float modSpeed = modDef != null && modDef.SpeedScale > 0f ? modDef.SpeedScale : 1f;
+                if (modSpeed != 1f) this.mVelX *= modSpeed;
             }
             this.UpdateAnimSpeed();
         }
@@ -3502,13 +3543,14 @@ namespace Lawn
             {
                 return;
             }
+            float modMoveMultiplier = Lawn.Modding.ModStatusRegistry.GetZombieMovementSpeedMultiplier(this);
             Reanimation reanimation = this.mApp.ReanimationTryToGet(this.mBodyReanimID);
             if (reanimation != null)
             {
                 float num;
                 if (this.IsBouncingPogo() || this.mZombiePhase == ZombiePhase.PHASE_BALLOON_FLYING || this.mZombiePhase == ZombiePhase.PHASE_DOLPHIN_RIDING || this.mZombiePhase == ZombiePhase.PHASE_SNORKEL_WALKING_IN_POOL || this.mZombieType == ZombieType.ZOMBIE_CATAPULT)
                 {
-                    num = this.mVelX;// * 3f;
+                    num = this.mVelX * modMoveMultiplier;// * 3f;
                     if (this.IsMovingAtChilledSpeed())
                     {
                         num *= GameConstants.CHILLED_SPEED_FACTOR;
@@ -3516,7 +3558,7 @@ namespace Lawn
                 }
                 else if (this.mZombieType == ZombieType.ZOMBIE_ZAMBONI || this.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING || this.mZombiePhase == ZombiePhase.PHASE_DOLPHIN_IN_JUMP || this.IsBobsledTeamWithSled() || this.mZombiePhase == ZombiePhase.PHASE_POLEVAULTER_IN_VAULT || this.mZombiePhase == ZombiePhase.PHASE_SNORKEL_INTO_POOL)
                 {
-                    num = this.mVelX;// * 3f;
+                    num = this.mVelX * modMoveMultiplier;// * 3f;
                 }
                 else if (this.mHasGroundTrack)
                 {
@@ -3525,7 +3567,7 @@ namespace Lawn
                 }
                 else
                 {
-                    num = this.mVelX;// * 3f;
+                    num = this.mVelX * modMoveMultiplier;// * 3f;
                     if (this.IsMovingAtChilledSpeed())
                     {
                         num *= GameConstants.CHILLED_SPEED_FACTOR;
@@ -3590,7 +3632,7 @@ namespace Lawn
             }
             if (flag)
             {
-                float num2 = this.mVelX;// * 3f;
+                float num2 = this.mVelX * modMoveMultiplier;// * 3f;
                 if (this.IsMovingAtChilledSpeed())
                 {
                     num2 *= GameConstants.CHILLED_SPEED_FACTOR;
@@ -5168,7 +5210,7 @@ namespace Lawn
                     return;
                 }
                 float num3 = (float)reanimation.mFrameCount / num2;
-                float theAnimRate = this.mVelX * num3 * 47f / this.mScaleZombie;
+                float theAnimRate = this.mVelX * Lawn.Modding.ModStatusRegistry.GetZombieMovementSpeedMultiplier(this) * num3 * 47f / this.mScaleZombie;
                 this.ApplyAnimRate(theAnimRate);
                 return;
             }
@@ -6715,7 +6757,7 @@ namespace Lawn
         {
             if (this.mZombiePhase == ZombiePhase.PHASE_ZOMBIE_NORMAL)
             {
-                if (this.mPosX <= (float)(650 + Constants.BOARD_EXTRA_ROOM) && this.FindCatapultTarget() != null && this.mSummonCounter > 0)
+                if (this.mPosX <= (float)(650 + Constants.BOARD_EXTRA_ROOM) && (this.FindCatapultTarget() != null || this.FindCatapultObstacle() != null) && this.mSummonCounter > 0)
                 {
                     this.mZombiePhase = ZombiePhase.PHASE_CATAPULT_LAUNCHING;
                     this.mPhaseCounter = 300;
@@ -6764,7 +6806,7 @@ namespace Lawn
             else if (this.mZombiePhase == ZombiePhase.PHASE_CATAPULT_RELOADING && this.mPhaseCounter == 0)
             {
                 Plant plant = this.FindCatapultTarget();
-                if (plant != null)
+                if (plant != null || this.FindCatapultObstacle() != null)
                 {
                     this.mZombiePhase = ZombiePhase.PHASE_CATAPULT_LAUNCHING;
                     this.mPhaseCounter = 300;
@@ -6804,6 +6846,12 @@ namespace Lawn
                 num3 = thePlant.mX;
                 num4 = thePlant.mY;
             }
+            else if (this.FindCatapultObstacle() is CombatTarget wall && wall != null)
+            {
+                // 没有植物目标时按配置投掷篮球砸植物方格位障碍；弹体走原版投射物统一受击，单次75伤害。
+                num3 = (int)wall.CenterX;
+                num4 = (int)(wall.CenterY - 30f);
+            }
             else
             {
                 num3 = (int)this.mPosX - 300;
@@ -6824,6 +6872,20 @@ namespace Lawn
             projectile.mVelY = 0f;
             projectile.mVelZ = -7f + num6 / num7;
             projectile.mAccZ = 0.115f;
+        }
+
+        /// <summary>投石车可把启用了 CatapultTarget 的同行植物方障碍当远程目标（优先于其后方植物，取最靠前的一格）。</summary>
+        public CombatTarget FindCatapultObstacle()
+        {
+            if (this.mMindControlled || this.mBoard == null) return null;
+            CombatTarget best = null;
+            foreach (CombatTarget t in CombatTarget.CollectEnemyGridItems(this.mBoard, CombatTeam.Zombie, false))
+            {
+                if (t.Row != this.mRow || !t.HasZombieInteraction(ModGridZombieInteraction.CatapultTarget) || !t.IsValid) continue;
+                if (this.mPosX < t.Rect.mX + 60) continue;
+                if (best == null || t.Rect.mX > best.Rect.mX) best = t;
+            }
+            return best;
         }
 
 
@@ -9518,6 +9580,13 @@ namespace Lawn
             }
             int theX = this.mBoard.PixelToGridX((int)num + 75, (int)num2);
             this.SquishAllInSquare(theX, this.mFireballRow, Zombie.ZombieAttackType.ATTACKTYPE_DRIVE_OVER);
+            // 僵王火球/冰球按各自交互位碾压植物方格障碍；未启用的墙不受影响。
+            ModGridZombieInteraction bossCrush = this.mIsFireBall ? ModGridZombieInteraction.BossFireCrush : ModGridZombieInteraction.BossIceCrush;
+            foreach (CombatTarget obstacle in CombatTarget.CollectEnemyGridItems(this.mBoard, CombatTeam.Zombie, false))
+            {
+                if (obstacle.Row != this.mFireballRow || !obstacle.HasZombieInteraction(bossCrush)) continue;
+                if (num + 100f >= obstacle.Rect.mX && num <= obstacle.Rect.mX + obstacle.Rect.mWidth) obstacle.DestroyObstacle(this);
+            }
             foreach (LawnMower lawnMower in this.mBoard.mLawnMowers)
             {
                 if (!lawnMower.mDead && lawnMower.mMowerState != LawnMowerState.MOWER_SQUISHED && lawnMower.mRow == this.mFireballRow && lawnMower.mPosX > num && lawnMower.mPosX < num + 50f)

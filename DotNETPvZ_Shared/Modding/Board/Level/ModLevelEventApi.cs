@@ -42,6 +42,8 @@ namespace Lawn.Modding
 		ZombieDied,
 		ZombieRemoved,
 		ZombieUpdated,
+		/// <summary>僵尸池/高度/啃食/重动画实例等可见状态发生变化（非每帧触发；Target 为 Zombie，IntA 为类型，IntB 为行）。</summary>
+		ZombieVisualChanged,
 		ProjectileAdded,
 		ProjectileHit,
 		ProjectileRemoved,

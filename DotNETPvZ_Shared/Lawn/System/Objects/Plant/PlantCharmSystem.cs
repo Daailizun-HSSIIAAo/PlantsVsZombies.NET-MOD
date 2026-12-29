@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Lawn.Modding;
+using Microsoft.Xna.Framework;
 using Sexy;
 using Sexy.TodLib;
 
@@ -336,6 +337,25 @@ namespace Lawn
 		{
 			if (p == null || !p.mMindControlled || body == null) return false;
 			body.mColorOverride = CharmTint;
+			return true;
+		}
+
+		/// <summary>
+		/// 魅惑植物的纯视觉镜像：围绕植物自身宽度中心压入水平翻转矩阵（x → 2·中心 − x），只影响绘制指令，
+		/// 不改 mX/mY、不改动画播放方向/帧、不生成额外表现，也不改变任何索敌或攻击逻辑。
+		/// 绘制结束由调用方 popTransform；矩阵栈会同时作用于 Reanimation 与静态贴图。
+		/// </summary>
+		internal static bool PushCharmedMirror(Graphics g, Plant p)
+		{
+			if (g == null || p == null || !p.mMindControlled) return false;
+			float s = Constants.S > 0f ? Constants.S : 0.8f;
+			float localHalfWidth = Math.Max(1, p.mWidth) * 0.5f * s;
+			float centerX = g.mTransX + localHalfWidth;
+			SexyTransform2D mirror = new SexyTransform2D(
+				Matrix.CreateTranslation(-centerX, 0f, 0f) *
+				Matrix.CreateScale(-1f, 1f, 1f) *
+				Matrix.CreateTranslation(centerX, 0f, 0f));
+			Graphics.PushTransform(ref mirror, true);
 			return true;
 		}
 

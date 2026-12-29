@@ -294,7 +294,8 @@ namespace Lawn.Modding
 					ModGridItem item = new ModGridItem
 					{
 						mBoard = src, mDefinition = itemDef, GridX = 4, GridY = 2, X = 460f, Y = 305f, Width = 70, Height = 74, LayerOrder = 17,
-						Age = 38, Timer = 456, Timer2 = -7, CustomFloat = 12.5f
+						Age = 38, Timer = 456, Timer2 = -7, CustomFloat = 12.5f,
+						Faction = ModGridFaction.Plant, Destructible = true, TargetableByZombies = true, BlocksZombieMovement = true, BlocksZombieProjectiles = true, Health = 432, MaxHealth = 1100, ZombieInteractions = ModGridZombieInteraction.AllPlantWall
 					};
 					src.mModGridItems.Add(item);
 					ModSaveApi.SetEntityData(item, "phase", "closed");
@@ -328,7 +329,7 @@ namespace Lawn.Modding
 					Sexy.Buffer buf = new Sexy.Buffer(); buf.WriteLong(0x309); ModSavePersistence.WriteSection(buf, src);
 					byte[] raw = new byte[buf.mData.Length]; Array.Copy(buf.mData.GetBuffer(), raw, raw.Length);
 					int version = BitConverter.ToInt32(raw, 8);
-					check(version == ModSavePersistence.SectionVersion && version == 4 && raw.Length < ModSavePersistence.MaxSectionTotalBytes, "R02 writes section version 4 within 1MB budget");
+					check(version == ModSavePersistence.SectionVersion && version == 6 && raw.Length < ModSavePersistence.MaxSectionTotalBytes, "R02 writes section version 6 within 1MB budget");
 					buf.SeekFront(); int head = buf.ReadLong(); ModSaveLoadedData loaded = ModSavePersistence.ReadSection(buf);
 					check(head == 0x309 && loaded.HadSection && loaded.StatusItems.Count == 2 && loaded.ModGridItems.Count == 1 && loaded.ModCoins.Count == 1 && loaded.GridAttributes.Count == 1 && loaded.AppliedMapId == mapDef.Id, "R03 v4 blocks parsed: 2 statuses / 1 item / 1 coin / 1 attr / map id");
 					if (!(loaded.BoardItems.Count == 1 && loaded.EntityItems.Count == 3)) ModSavePersistence.Log("v4 R04 diag boardItems=" + loaded.BoardItems.Count + " entityItems=" + loaded.EntityItems.Count);
@@ -341,6 +342,7 @@ namespace Lawn.Modding
 					check(ModStatusRegistry.HasStatus(dp, PersistP) && ModStatusRegistry.GetStatusRemainingTicks(dp, PersistP) == 54 && ModStatusRegistry.GetStatusStacks(dp, PersistP) == 1, "R06 plant persisted status restored remaining54");
 					check(!ModStatusRegistry.HasStatus(dz, NonPersist), "R07 non-persistent status not written/restored");
 					check(dst.mModGridItems.Count == 1 && dst.mModGridItems[0].DefinitionId == itemId && dst.mModGridItems[0].GridX == 4 && dst.mModGridItems[0].GridY == 2 && dst.mModGridItems[0].Age == 38 && dst.mModGridItems[0].Timer == 456 && dst.mModGridItems[0].Timer2 == -7 && Math.Abs(dst.mModGridItems[0].CustomFloat - 12.5f) < 0.001f && dst.mModGridItems[0].Width == 70 && dst.mModGridItems[0].LayerOrder == 17, "R08 custom ModGridItem recreated with definition/position/timers/float");
+					check(dst.mModGridItems[0].Faction == ModGridFaction.Plant && dst.mModGridItems[0].Destructible && dst.mModGridItems[0].TargetableByZombies && dst.mModGridItems[0].BlocksZombieMovement && dst.mModGridItems[0].BlocksZombieProjectiles && dst.mModGridItems[0].Health == 432 && dst.mModGridItems[0].MaxHealth == 1100 && dst.mModGridItems[0].ZombieInteractions == ModGridZombieInteraction.AllPlantWall, "R08b v6 per-instance grid combat metadata and interaction mask roundtrips");
 					check(dst.mModCoins.Count == 1 && dst.mModCoins[0].DefinitionId == coinId && Math.Abs(dst.mModCoins[0].X - 412.5f) < 0.001f && Math.Abs(dst.mModCoins[0].VelocityY - 2.25f) < 0.001f && dst.mModCoins[0].Age == 77 && dst.mModCoins[0].Timer == 11 && dst.mModCoins[0].Timer2 == -3 && dst.mModCoins[0].UseDefaultMotion == false, "R09 custom ModCoin recreated with definition/motion/timers/UseDefaultMotion");
 					string itemPhase = ModSaveApi.GetEntityData(dst.mModGridItems[0], Owner, "phase"); string itemNested = ModSaveApi.GetEntityData(dst.mModGridItems[0], Owner, "nested");
 					string coinTag = ModSaveApi.GetEntityData(dst.mModCoins[0], Owner, "tag");
@@ -379,7 +381,7 @@ namespace Lawn.Modding
 				ModCoinApi.ClearCoinsByOwner(Owner);
 				if (patched) { Constants.GRIDSIZEX = oldGX; Constants.MAX_GRIDSIZEY = oldGY; Constants.LAWN_XMIN = oldLX; Constants.LAWN_YMIN = oldLY; Constants.HIGH_GROUND_HEIGHT = oldHG; }
 			}
-			theReport.AppendLine("MOD 运行时存档 v4 自检: " + (failed == 0 ? "通过" : "失败") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " — " + string.Join(", ", fails) : "（版本4写入 / ModStatus 实例持久 / 自定义GridItem与Coin / 实体KV / 格位属性 / 地图恢复 / v3兼容 / 卸载清理）"));
+				theReport.AppendLine("MOD 运行时存档 v6 自检: " + (failed == 0 ? "通过" : "失败") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " — " + string.Join(", ", fails) : "（版本6写入 / ModStatus 实例持久 / 自定义GridItem战斗元数据与僵尸交互掩码 / Coin / 实体KV / 格位属性 / 地图恢复 / 旧版兼容 / 卸载清理）"));
 			return failed == 0;
 		}
 	}

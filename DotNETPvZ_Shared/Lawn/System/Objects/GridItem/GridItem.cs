@@ -63,6 +63,17 @@ namespace Lawn
 			this.mTransparentCounter = 0;
 			this.mSunCount = 0;
 			this.mMotionTrailCount = 0;
+			// 默认所有原版格位物品保持中立、不可破坏、不可被植物索敌；需要时由统一战斗元数据 API 显式配置。
+			this.mFaction = Lawn.Modding.ModGridFaction.Neutral;
+			this.mDestructible = false;
+			this.mTargetableByPlants = false;
+			this.mHealth = 0;
+			this.mMaxHealth = 0;
+			this.mTargetableByZombies = false;
+			this.mBlocksZombieMovement = false;
+			this.mBlocksPlantProjectiles = false;
+			this.mBlocksZombieProjectiles = false;
+			this.mZombieInteractions = Lawn.Modding.ModGridZombieInteraction.None;
 		}
 
 		/// <summary>MOD 持久化数据存储：owner → key → value（虽不继承 GameObject，也统一支持 ModSaveApi；池化回收时清空）。</summary>
@@ -95,6 +106,17 @@ namespace Lawn
 				b.WriteLong(this.mSunCount);
 				b.WriteLong(this.mTransparentCounter);
 				b.WriteLong((int)this.mZombieType);
+				// 追加于存档末尾：旧存档读越界得到默认0（中立/不可破坏/不可索敌/0血），天然兼容。
+				b.WriteLong((int)this.mFaction);
+				b.WriteBoolean(this.mDestructible);
+				b.WriteBoolean(this.mTargetableByPlants);
+				b.WriteLong(this.mHealth);
+				b.WriteLong(this.mMaxHealth);
+				b.WriteBoolean(this.mTargetableByZombies);
+				b.WriteBoolean(this.mBlocksZombieMovement);
+				b.WriteBoolean(this.mBlocksPlantProjectiles);
+				b.WriteBoolean(this.mBlocksZombieProjectiles);
+				b.WriteLong((int)this.mZombieInteractions);
 			}
 			catch (Exception ex)
 			{
@@ -133,6 +155,16 @@ namespace Lawn
 				this.mSunCount = b.ReadLong();
 				this.mTransparentCounter = b.ReadLong();
 				this.mZombieType = (ZombieType)b.ReadLong();
+				this.mFaction = (Lawn.Modding.ModGridFaction)b.ReadLong();
+				this.mDestructible = b.ReadBoolean();
+				this.mTargetableByPlants = b.ReadBoolean();
+				this.mHealth = b.ReadLong();
+				this.mMaxHealth = b.ReadLong();
+				this.mTargetableByZombies = b.ReadBoolean();
+				this.mBlocksZombieMovement = b.ReadBoolean();
+				this.mBlocksPlantProjectiles = b.ReadBoolean();
+				this.mBlocksZombieProjectiles = b.ReadBoolean();
+				this.mZombieInteractions = (Lawn.Modding.ModGridZombieInteraction)b.ReadLong();
 			}
 			catch (Exception ex)
 			{
@@ -809,6 +841,18 @@ namespace Lawn
 
 		
 		public int mGridItemCounter;
+
+		/// <summary>统一格位物品战斗元数据（仅显式配置的敌方可破坏物品会成为植物目标）。</summary>
+		public Lawn.Modding.ModGridFaction mFaction;
+		public bool mDestructible;
+		public bool mTargetableByPlants;
+		public bool mTargetableByZombies;
+		public bool mBlocksZombieMovement;
+		public bool mBlocksPlantProjectiles;
+		public bool mBlocksZombieProjectiles;
+		public Lawn.Modding.ModGridZombieInteraction mZombieInteractions;
+		public int mHealth;
+		public int mMaxHealth;
 
 		
 		public int mRenderOrder;

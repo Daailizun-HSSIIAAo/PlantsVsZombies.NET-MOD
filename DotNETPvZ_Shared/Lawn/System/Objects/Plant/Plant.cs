@@ -625,6 +625,10 @@ namespace Lawn
         public void Draw(Graphics g)
         {
             g.SetDrawMode(Graphics.DrawMode.DRAWMODE_NORMAL);
+            // 魅惑植物的动画镜像：仅在本次 Plant.Draw 期间压入水平翻转矩阵，绘制结束（含提前 return 分支）必定恢复。
+            bool charmMirrorPushed = PlantCharmSystem.PushCharmedMirror(g, this);
+            try
+            {
             // 通用空模板/自定义渲染：Empty 基线跳过全部原版植物绘制（阴影/本体/挂件），只执行 MOD DrawCallback。
             if (Lawn.Modding.ModContentRegistry.DispatchPlantDraw(this, g)) return;
             int theCelRow = 0;
@@ -822,6 +826,11 @@ namespace Lawn
                 this.DrawMagnetItems(g);
             }
             Lawn.Modding.ModContentRegistry.DispatchPlantOverlayDraw(this, g);
+            }
+            finally
+            {
+                if (charmMirrorPushed) g.popTransform();
+            }
         }
 
 
@@ -1251,8 +1260,18 @@ namespace Lawn
                 }
                 else
                 {
-                    num12 = 700f - (float)num;
-                    num13 = 0f;
+                    float gridAimX, gridAimY;
+                    if (PlantGridItemCombat.TryGetLobAim(this, out gridAimX, out gridAimY))
+                    {
+                        // 无僵尸目标时，投手对可破坏敌方格位物品抛射；沿用与僵尸目标相同的抛物线初速度公式。
+                        num12 = gridAimX - (float)num - 30f;
+                        num13 = gridAimY - num2;
+                    }
+                    else
+                    {
+                        num12 = 700f - (float)num;
+                        num13 = 0f;
+                    }
                 }
                 if (num12 < 40f)
                 {
@@ -1302,9 +1321,17 @@ namespace Lawn
                 }
                 if (this.mSeedType == SeedType.SEED_CATTAIL)
                 {
-                    projectile.mMotionType = ProjectileMotion.MOTION_HOMING;
-                    projectile.mVelX = 2f;
-                    projectile.mTargetZombieID = this.mBoard.ZombieGetID(theTargetZombie);
+                    if (theTargetZombie != null)
+                    {
+                        projectile.mMotionType = ProjectileMotion.MOTION_HOMING;
+                        projectile.mVelX = 2f;
+                        projectile.mTargetZombieID = this.mBoard.ZombieGetID(theTargetZombie);
+                    }
+                    else
+                    {
+                        // 无僵尸目标、由可破坏敌方格位物品触发时：沿自身行直线射出猫尾刺弹。
+                        projectile.mMotionType = ProjectileMotion.MOTION_STRAIGHT;
+                    }
                     return;
                 }
                 if (this.mSeedType == SeedType.SEED_COBCANNON)
@@ -1619,7 +1646,8 @@ namespace Lawn
         public bool FindTargetAndFire(int theRow, PlantWeapon thePlantWeapon)
         {
             Zombie zombie = this.FindTargetZombie(theRow, thePlantWeapon);
-            if (zombie == null)
+            // 原版僵尸仍是主目标；只有没有僵尸目标时，显式配置为敌方且可破坏/可索敌的格位物品才触发开火。
+            if (zombie == null && !PlantGridItemCombat.HasFallbackTarget(this, theRow, thePlantWeapon))
             {
                 return false;
             }
@@ -1736,7 +1764,7 @@ namespace Lawn
             {
                 flag = true;
             }
-            if (!flag)
+            if (!flag && !PlantGridItemCombat.HasThreepeaterFallback(this))
             {
                 return;
             }
@@ -2880,7 +2908,7 @@ namespace Lawn
 
         public void LaunchStarFruit()
         {
-            if (!this.FindStarFruitTarget())
+            if (!this.FindStarFruitTarget() && !PlantGridItemCombat.HasStarfruitFallback(this))
             {
                 return;
             }
@@ -3765,7 +3793,7 @@ namespace Lawn
                 if (this.mShootingCounter == 19)
                 {
                     Zombie zombie = this.FindTargetZombie(this.mRow, PlantWeapon.WEAPON_PRIMARY);
-                    if (zombie != null)
+                    if (zombie != null || PlantGridItemCombat.HasFallbackTarget(this, this.mRow, PlantWeapon.WEAPON_PRIMARY))
                     {
                         this.Fire(zombie, this.mRow, PlantWeapon.WEAPON_PRIMARY);
                     }

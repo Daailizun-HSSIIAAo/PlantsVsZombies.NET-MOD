@@ -700,6 +700,29 @@ namespace Lawn.Modding
 			catch (Exception ex) { LogException("GetArmor", ex); return null; }
 		}
 
+		/// <summary>
+		/// 重新把已装备防具的轨道/当前状态图像绑定到僵尸本体重动画。
+		/// 用于 OnSpawn 时本体重动画尚未创建、或重动画被重建的场景；重复调用幂等，未就绪时返回 false 且不刷错误日志。
+		/// </summary>
+		public static bool RefreshVisual(object zombie, ModArmorSlot slot)
+		{
+			try
+			{
+				Zombie z;
+				if (!TryResolveLive(zombie, "refresh-visual", string.Empty, slot, out z)) return false;
+				ModArmorRuntime inst = GetSlot(z, slot);
+				if (inst == null || inst.Definition == null || !inst.Definition.IsActive) return false;
+				ModArmorVisual visual = inst.Definition.Visual;
+				if (visual == null) return false;
+				Reanimation reanim = GetBodyReanimation(z);
+				if (reanim == null) return false;
+				if (!string.IsNullOrWhiteSpace(visual.TrackName) && !TrackExistsIgnoreCase(reanim, visual.TrackName)) return false;
+				ApplyEquipVisual(z, slot, inst);
+				return true;
+			}
+			catch (Exception ex) { LogException("RefreshVisual", ex); return false; }
+		}
+
 		public static int GetArmorHealth(object zombie, ModArmorSlot slot)
 		{
 			try

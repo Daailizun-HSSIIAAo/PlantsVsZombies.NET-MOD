@@ -838,6 +838,8 @@ namespace Lawn
 			}
 			// 植物阵营飞行子弹先检查倒戈到僵尸阵营的原生魅惑植物；命中则消耗子弹并按其原生伤害/附加效果结算。
 			if (Lawn.Modding.ModGridItemApi.TryBlockProjectile(this.mBoard, this)) return;
+			// 植物阵营直射子弹命中显式配置为敌方且可破坏的 GridItem/ModGridItem（按原弹种伤害与溅射；状态效果不施加于物品）。
+			if (PlantGridItemCombat.TryHitStraight(this)) return;
 			if (PlantCharmSystem.TryHitCharmedPlant(this)) return;
 			// 倒戈植物发射的植物外观系子弹（豌豆/寒冰/孢子/刺/杨桃）反向检查普通植物；原版僵尸弹仍走下面的僵尸弹分支。
 			if (PlantCharmSystem.TryHitNormalPlantByHostileProjectile(this)) return;
@@ -1040,6 +1042,8 @@ namespace Lawn
 			}
 			// 抛物线弹药进入落点判定前同样可被自定义格位障碍（土壁等）拦截；回调负责扣耐久并消耗弹药。
 			if (Lawn.Modding.ModGridItemApi.TryBlockProjectile(this.mBoard, this)) return;
+			// 敌方战斗格位物品：原版投手在无僵尸目标时以真实抛物线命中它，结算主伤害与火球/西瓜溅射。
+			if (PlantGridItemCombat.TryHitLob(this)) return;
 			Plant plant = null;
 			Zombie zombie = null;
 			Lawn.Modding.ModProjectileDefinition customLobTargetDef = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
@@ -1277,6 +1281,8 @@ namespace Lawn
 					}
 				}
 			}
+			// 原版僵尸溅射结算保持不变；统一受击适配额外结算同一爆心范围内的敌对可破坏格位物品（植物方/僵尸方按投射物阵营判断）。
+			PlantGridItemCombat.ApplyCrossSplash(this, null, includeZombies: false, includeItems: true, skipPrimary: false);
 		}
 
 		

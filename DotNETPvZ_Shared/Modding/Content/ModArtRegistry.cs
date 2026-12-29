@@ -380,6 +380,15 @@ namespace Lawn.Modding
             if (raw.StartsWith("IMAGE_", StringComparison.OrdinalIgnoreCase))
             {
                 if (Lawn.ResourcePacks.ResourcePackManager.TryGetImage("pvz:image/" + raw, out packImage) && packImage != null) return packImage;
+                // 兼容原版图集公开字段名（如防具三态复用 IMAGE_REANIM_WALLNUT_BODY/CRACKED1/CRACKED2）。
+                // 这些是已加载的原版常驻图集纹理，不走自定义资源租约/释放；仅在实际换装状态时解析，不在每帧路径。
+                try
+                {
+                    System.Reflection.FieldInfo atlasField = typeof(AtlasResources).GetField(raw, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.IgnoreCase);
+                    Image atlasImage = atlasField != null ? atlasField.GetValue(null) as Image : null;
+                    if (atlasImage != null) return atlasImage;
+                }
+                catch { }
             }
             else if (!string.IsNullOrEmpty(ownerId) && raw.IndexOf(':') < 0)
             {

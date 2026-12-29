@@ -166,6 +166,53 @@ namespace Lawn.Modding
 			return true;
 		}
 
+		/// <summary>僵尸当前动画身体包围盒的正中心（逻辑虚拟屏800x480坐标），只按重动画实际可见贴图轨道计算，不取对象坐标。</summary>
+		public static bool TryGetZombieAnimationCenter(object theZombie, out float theScreenX, out float theScreenY)
+		{
+			theScreenX = 0f; theScreenY = 0f;
+			Zombie z = theZombie as Zombie;
+			if (z == null) return false;
+			Board board = null; try { board = z.mBoard; } catch { }
+			float s = Scale;
+			int anchorX = z.mX, anchorY = z.mY;
+			if (anchorX == 0 && anchorY == 0 && (z.mPosX != 0f || z.mPosY != 0f)) { anchorX = (int)z.mPosX; anchorY = (int)z.mPosY; }
+			float transX = BoardOffsetX(board) + (float)(int)((float)anchorX * s);
+			float transY = BoardOffsetY(board) + (float)(int)((float)anchorY * s);
+			float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+			Reanimation reanim = TryGetBodyReanim(z);
+			if (reanim == null || reanim.mDead) return false;
+			if (!AccumulateReanimBounds(reanim, transX, transY, ref minX, ref minY, ref maxX, ref maxY)) return false;
+			if (!(maxX > minX) || !(maxY > minY)) return false;
+			theScreenX = (minX + maxX) * 0.5f; theScreenY = (minY + maxY) * 0.5f;
+			return true;
+		}
+
+		/// <summary>法术施法位置统一入口：僵尸当前动画脚底（包围盒底边中心），返回设计像素坐标。无有效重动画返回false，由调用方决定兜底。</summary>
+		public static bool TryGetZombieAnimationFootDesign(object theZombie, out float theDesignX, out float theDesignY)
+		{
+			theDesignX = 0f; theDesignY = 0f;
+			float sx, sy;
+			if (!TryGetZombieAnimationFoot(theZombie, out sx, out sy)) return false;
+			Board board = null; try { board = ((Zombie)theZombie).mBoard; } catch { }
+			if (board == null) return false;
+			theDesignX = ModNativeWorldApi.ScreenToDesignX(board, sx);
+			theDesignY = ModNativeWorldApi.ScreenToDesignY(board, sy);
+			return !float.IsNaN(theDesignX) && !float.IsNaN(theDesignY) && !float.IsInfinity(theDesignX) && !float.IsInfinity(theDesignY);
+		}
+
+		/// <summary>范围判定统一入口：僵尸当前动画身体正中心，返回设计像素坐标。无有效重动画/边界返回false。</summary>
+		public static bool TryGetZombieAnimationCenterDesign(object theZombie, out float theDesignX, out float theDesignY)
+		{
+			theDesignX = 0f; theDesignY = 0f;
+			float sx, sy;
+			if (!TryGetZombieAnimationCenter(theZombie, out sx, out sy)) return false;
+			Board board = null; try { board = ((Zombie)theZombie).mBoard; } catch { }
+			if (board == null) return false;
+			theDesignX = ModNativeWorldApi.ScreenToDesignX(board, sx);
+			theDesignY = ModNativeWorldApi.ScreenToDesignY(board, sy);
+			return !float.IsNaN(theDesignX) && !float.IsNaN(theDesignY) && !float.IsInfinity(theDesignX) && !float.IsInfinity(theDesignY);
+		}
+
 		// ================= 只读查询（供法术/UI 模块使用；原版实体类型为 internal，故仅程序集内可见） =================
 		internal static bool TryGetPlantBounds(Plant thePlant, out float x, out float y, out float w, out float h) { ModVisualBounds b = GetPlantBounds(thePlant); x = b.X; y = b.Y; w = b.Width; h = b.Height; return b.IsValid; }
 		internal static bool TryGetZombieBounds(Zombie theZombie, out float x, out float y, out float w, out float h) { ModVisualBounds b = GetZombieBounds(theZombie); x = b.X; y = b.Y; w = b.Width; h = b.Height; return b.IsValid; }

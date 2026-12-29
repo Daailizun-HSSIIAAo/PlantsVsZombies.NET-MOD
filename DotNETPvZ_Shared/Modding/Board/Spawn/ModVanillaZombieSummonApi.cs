@@ -66,6 +66,27 @@ namespace Lawn.Modding
 		private static readonly Random sRng = new Random();
 
 		/// <summary>
+		/// 一步生成指定的原型/精英：自动按该原型的基础僵尸类型构造“单项精英库（权重1）+ 100%概率”的原生召唤选项，
+		/// 复用 <see cref="TryPickEliteArchetype"/> 与 SpawnVanillaZombieAt(options) 的事件前强制套用流程，不会被默认精英表随机替换。
+		/// 棋盘/原型无效、未激活或基础类型不合法时返回 null。
+		/// </summary>
+		public static object SpawnEliteArchetypeAt(object theBoard, int theRow, int thePixelX, int theArchetypeId)
+		{
+			ModZombieArchetypeDefinition def = ModContentRegistry.GetZombieArchetype(theArchetypeId);
+			if (def == null || !def.IsActive) return null;
+			ModVanillaZombieSpawnOptions options = new ModVanillaZombieSpawnOptions { EliteChance = 1f };
+			options.AddElite(theArchetypeId, 1f);
+			return ModContentRegistry.SpawnVanillaZombieAt(theBoard, theRow, thePixelX, def.BaseZombieType, options);
+		}
+
+		/// <summary>按稳定内容 Id（owner:local）一步生成指定原型/精英；语义同数字 Id 重载。</summary>
+		public static object SpawnEliteArchetypeAt(object theBoard, int theRow, int thePixelX, string theArchetypeKey)
+		{
+			int id = ModContentRegistry.GetZombieArchetypeId(theArchetypeKey);
+			return id > 0 ? SpawnEliteArchetypeAt(theBoard, theRow, thePixelX, id) : null;
+		}
+
+		/// <summary>
 		/// 按选项掷精英概率并从精英库按权重选出 1 个可用原型 Id。
 		/// 返回 false 表示本次保持非精英：概率未命中、精英库为空、候选原型不存在/未激活/基础类型不符/权重非法等。
 		/// 概率判定成功但所有候选都无效时返回 false（不会退化为其它精英）。

@@ -60,6 +60,14 @@ namespace Lawn.Modding
 		public ModStatusStackMode StackMode = ModStatusStackMode.Refresh;
 		/// <summary>速度倍率（僵尸=移动速度；植物=作用速率；1=原速, 0.5=减速一半, 0=抑制, &gt;1 加速；小数累积到逻辑帧）。</summary>
 		public float SpeedMultiplier = 1f;
+		/// <summary>仅僵尸：SpeedMultiplier 是否作用于实际移动速度（行走位移及行走动画，不改变固定帧率的啃咬动画）。默认 false；植物忽略此开关，始终按作用/更新速率处理。</summary>
+		public bool AffectsSpeed = false;
+		/// <summary>仅僵尸：SpeedMultiplier 是否作用于逻辑更新次数（按倍率增减 Zombie.Update 调用次数，小数累积）。默认 true；植物忽略此开关，始终按作用/更新速率处理。</summary>
+		public bool AffectsLogicUpdates = true;
+		/// <summary>仅作用于逻辑更新次数的独立倍率。为 null 时沿用 SpeedMultiplier（兼容旧状态）；显式设置后逻辑更新改为使用本数值，不再与 SpeedMultiplier 相乘。例如 SpeedMultiplier=0.5、LogicUpdateMultiplier=2、两个开关均true：每tick逻辑更新2次且每次行走位移×0.5，啃咬动画翻倍而净行走速度不变。植物始终按更新/作用速率处理：本值非空时用它，否则用 SpeedMultiplier。</summary>
+		public float? LogicUpdateMultiplier = null;
+		/// <summary>可选公式化的独立逻辑更新倍率；非空时取代 LogicUpdateMultiplier，每tick求值。返回无效值按1处理。</summary>
+		public Func<ModStatusContext, float> LogicUpdateMultiplierResolver;
 		/// <summary>每次周期伤害值（按层数相乘）；0=无持续伤害。</summary>
 		public int DamagePerTick;
 		/// <summary>周期伤害/治疗间隔 tick；&lt;=0 且设置了 DamagePerTick、HealPerTick 或对应的公式求值器时，注册阶段默认设为 50。</summary>
@@ -234,6 +242,19 @@ namespace Lawn.Modding
 			if (def == null || inst == null) return 1f;
 			try { float v = def.SpeedMultiplierResolver != null ? def.SpeedMultiplierResolver(MakeContext(def, inst, entity)) : def.SpeedMultiplier; return float.IsNaN(v) || float.IsInfinity(v) ? 0f : Math.Max(0f, v); }
 			catch (Exception ex) { Console.WriteLine("[mod_status] SpeedMultiplierResolver 异常(" + def.Id + "): " + ex.Message); return 1f; }
+		}
+		private static float ResolveLogicUpdateMultiplier(ModStatusDefinition def, ModStatusInstance inst, object entity)
+		{
+			if (def == null || inst == null) return 1f;
+			try
+			{
+				float v;
+				if (def.LogicUpdateMultiplierResolver != null) v = def.LogicUpdateMultiplierResolver(MakeContext(def, inst, entity));
+				else if (def.LogicUpdateMultiplier.HasValue) v = def.LogicUpdateMultiplier.Value;
+				else return ResolveStatusSpeed(def, inst, entity);
+				return float.IsNaN(v) || float.IsInfinity(v) || v < 0f ? 1f : v;
+			}
+			catch (Exception ex) { Console.WriteLine("[mod_status] LogicUpdateMultiplierResolver 异常(" + def.Id + "): " + ex.Message); return 1f; }
 		}
 
 		/// <summary>读档时按 Id 重建动态减速变体（pvz:core.plant_chill_&lt;千分率&gt;）：变体定义在首次施加时才创建，
@@ -739,9 +760,26 @@ namespace Lawn.Modding
 			if (theZombie == null) return 1;
 			// 先同步原版计数器（含原版本次 Update 前的最新值）；原生镜像仅用于查询，下面跳过其通用倒计时/速度/着色处理。
 			SyncNativeZombieStatuses(theZombie, true);
+			// 原型注册的逻辑更新倍率与状态速度共用同一分数累积器：0.5 -> 每2帧更新1次；2 -> 每帧2次；最终与状态倍率相乘。
+			float archetypeUpdates = 1f;
+			if (theZombie.mModZombieDefId > 0)
+			{
+				ModZombieArchetypeDefinition updateDef = ModContentRegistry.GetZombieArchetype(theZombie.mModZombieDefId);
+				if (updateDef != null)
+				{
+					float configured = updateDef.LogicUpdateMultiplier;
+					if (!float.IsNaN(configured) && !float.IsInfinity(configured) && configured >= 0f)
+						archetypeUpdates = Math.Max(0f, Math.Min(10f, configured));
+				}
+			}
 			Runtime rt;
-			if (!sRuntime.TryGetValue(theZombie, out rt) || rt.Active.Count == 0) return 1;
-			float speed = 1f;
+			if (!sRuntime.TryGetValue(theZombie, out rt))
+			{
+				if (archetypeUpdates == 1f) return 1;
+				rt = sRuntime.GetOrCreateValue(theZombie);
+			}
+			else if (rt.Active.Count == 0 && archetypeUpdates == 1f) return 1;
+			float speed = archetypeUpdates;
 			SexyColor? tint = null;
 			// 钩子可能在本次更新期间移除或添加状态。
 			var snapshot = rt.Snapshot();
@@ -778,7 +816,8 @@ namespace Lawn.Modding
 				float factor = ResolveStatusSpeed(def, inst, theZombie);
 				if (!def.IsActive || !rt.Active.Contains(inst)) continue;
 				if (def.ApplyChill) theZombie.mChilledCounter = Math.Max(theZombie.mChilledCounter, 2);
-				speed *= factor;
+				// 逻辑更新倍率只作用于声明了 AffectsLogicUpdates 的状态；仅影响移动速度的状态不占用/不抑制 Update 次数。
+				if (def.AffectsLogicUpdates) speed *= ResolveLogicUpdateMultiplier(def, inst, theZombie);
 				if (def.HasTint && tint == null) tint = new SexyColor(def.TintR, def.TintG, def.TintB);
 			}
 			if (tint.HasValue)
@@ -786,15 +825,40 @@ namespace Lawn.Modding
 				ApplyColor(theZombie, tint.Value); rt.TintApplied = true;
 			}
 			else if (rt.TintApplied) ResetTint(theZombie, rt, false);
-			if (rt.Active.Count == 0) { rt.SpeedCredit = 0; return 1; }
+			if (rt.Active.Count == 0 && speed == 1f) { rt.SpeedCredit = 0; return 1; }
 			if (speed <= 0f) return 0;
 			rt.SpeedCredit += speed;
 			int updates = (int)Math.Floor(rt.SpeedCredit);
 			rt.SpeedCredit -= updates;
-			return Math.Max(0, Math.Min(4, updates));
+			return Math.Max(0, Math.Min(10, updates));
 		}
 
-		/// <summary>由 Board 植物更新循环调用：结算植物状态（DoT/治疗/作用速率/着色），返回本帧执行 Plant.Update 的次数（0=抑制，小数速率累积，>1=加速，上限4；但生命值已 &lt;=0 时至少返回 1，以便 Update 触发死亡）。</summary>
+		/// <summary>僵尸实际行走速度倍率：仅累计显式声明 AffectsSpeed 的激活状态，与逻辑更新次数倍率完全独立。默认无此状态时返回1。</summary>
+		internal static float GetZombieMovementSpeedMultiplier(Zombie theZombie)
+		{
+			if (theZombie == null || !sRuntime.TryGetValue(theZombie, out Runtime rt) || rt.Active.Count == 0) return 1f;
+			float speed = 1f;
+			ModStatusInstance[] snapshot = rt.Snapshot();
+			for (int i = 0; i < snapshot.Length; i++)
+			{
+				ModStatusInstance inst = snapshot[i];
+				if (inst == null || !rt.Active.Contains(inst)) continue;
+				ModStatusDefinition def = inst.Definition;
+				if (def == null || !def.IsActive || def.NativeBacked || !def.AffectsSpeed) continue;
+				float factor = ResolveStatusSpeed(def, inst, theZombie);
+				if (!float.IsNaN(factor) && !float.IsInfinity(factor) && factor >= 0f)
+				{
+					speed *= factor;
+					// 移动倍率不参与 Update 循环次数，不存在逻辑更新上限；仅防止浮点溢出。
+					if (float.IsInfinity(speed)) return float.MaxValue;
+					if (float.IsNaN(speed)) return 1f;
+				}
+				if (speed <= 0f) return 0f;
+			}
+			return speed;
+		}
+
+		/// <summary>由 Board 植物更新循环调用：结算植物状态（DoT/治疗/作用速率/着色），返回本帧执行 Plant.Update 的次数（0=抑制，小数速率累积，>1=加速，上限10；但生命值已 &lt;=0 时至少返回 1，以便 Update 触发死亡）。</summary>
 		internal static int BeforePlantUpdate(Plant thePlant)
 		{
 			Runtime rt;
@@ -849,7 +913,8 @@ namespace Lawn.Modding
 				}
 				float factor = ResolveStatusSpeed(def, inst, thePlant);
 				if (!def.IsActive || !rt.Active.Contains(inst)) continue;
-				speed *= factor;
+				// 植物不区分实际移动速度与逻辑更新：所有速度倍率一律作为更新/作用速率（攻击、生产、行动频率）处理，不受僵尸专用的 AffectsSpeed/AffectsLogicUpdates 开关影响。
+				speed *= ResolveLogicUpdateMultiplier(def, inst, thePlant);
 				if (def.HasTint && tint == null) tint = new SexyColor(def.TintR, def.TintG, def.TintB);
 			}
 			if (tint.HasValue)
@@ -866,7 +931,7 @@ namespace Lawn.Modding
 				rt.SpeedCredit += speed;
 				updates = (int)Math.Floor(rt.SpeedCredit);
 				rt.SpeedCredit -= updates;
-				updates = Math.Max(0, Math.Min(4, updates));
+				updates = Math.Max(0, Math.Min(10, updates));
 			}
 			// Plant.Update 用 mPlantHealth <= 0 判死：抑制/无更新次数时 DoT 把生命打到 0 或负数也必须给 1 次 Update 触发 Die()。
 			if (thePlant.mPlantHealth <= 0 && updates < 1) updates = 1;

@@ -64,7 +64,8 @@
 | `ModStatusRegistry` / `ModStatusEvents` | 通用持续状态注册、叠层、周期结算、目标过滤与状态变化事件；`ModStatusDefinition.Polarity` 显式区分 `Neutral / Buff / Debuff`。原版植物冰冻/黄油与僵尸冰冻减速/黄油/冰封（`pvz:core.*`）为内置 Debuff，僵尸原生效果以真实原版计数器为镜像，不重复结算或写入 MOD 存档段 |
 | `ModZombieDamageApi` | 僵尸受伤前置拦截/修正 |
 | `ModPlantDamageApi` | 植物受伤前置拦截/修正 |
-| `ModPlantCharmApi` | 宿主原生植物魅惑：`Charm / Restore / IsCharmed`；永久倒戈到僵尸阵营、紫色染色并随原版棋盘存档保存。魅惑植物停止辅助能力并攻击普通植物，僵尸无视并穿过，玩家不可铲除。射手/投手使用反向真实弹道；食人花复用咬合/咀嚼/消化/吞咽状态，窝瓜复用观察/蓄力跃起/下落/尘土时序，玉米加农炮复用装填/发射状态并发射真实玉米炮弹；一次性植物沿用原版引信、爆炸粒子与音效。其余生产/支援/无对应目标的植物作为被动敌方承伤 |
+| `ModPlantCharmApi` | 宿主原生植物魅惑：`Charm / Restore / IsCharmed`；永久倒戈到僵尸阵营、紫色染色、全部植物动画水平镜像，并随原版棋盘存档保存。魅惑植物停止辅助能力并攻击普通植物，僵尸无视并穿过，玩家不可铲除。射手/投手使用反向真实弹道；食人花复用咬合/咀嚼/消化/吞咽状态，窝瓜复用观察/蓄力跃起/下落/尘土时序，玉米加农炮复用装填/发射状态并发射真实玉米炮弹；一次性植物沿用原版引信、爆炸粒子与音效。其余生产/支援/无对应目标的植物作为被动敌方承伤 |
+| `ModGridItemCombatApi` / `CombatTarget` | 原生 `GridItem` 与 `ModGridItem` 统一战斗元数据：`Faction`（Neutral/Plant/Zombie）、`Destructible`、`TargetableByPlants`、`TargetableByZombies`、`BlocksZombieMovement`、`BlocksPlantProjectiles`、`BlocksZombieProjectiles`、`Health/MaxHealth`，每实例元数据随 MOD 存档 v5 持久化。`CombatTarget` 把僵尸、植物、原生及自定义格位物品统一为阵营/有效矩形/生命/受击入口，双向投射物阻断、植物无僵尸兜底索敌、原版火球/西瓜跨类型溅射均走该适配；状态效果仅作用于有状态语义的实体，不施加于物品。植物方实体土壁阻挡普通步行僵尸并承受原版帧伤，越障/碾压单位直接越过。 |
 | `ModSaveApi` | 棋盘与实体的 MOD 自定义持久化键值数据 |
 | `ModSaveEvents` | 棋盘存档/读档流程事件及数据迁入观察 |
 

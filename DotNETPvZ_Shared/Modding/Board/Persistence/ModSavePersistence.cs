@@ -52,6 +52,12 @@ namespace Lawn.Modding
 		public int Width, Height, LayerOrder;
 		public int Age, Timer, Timer2;
 		public float CustomFloat;
+		// v5：每实例统一战斗元数据（允许同一定义生成不同阵营/阻挡行为的土壁）。
+		public bool HasCombatMetadata;
+		public ModGridFaction Faction;
+		public bool Destructible, TargetableByPlants, TargetableByZombies, BlocksZombieMovement, BlocksPlantProjectiles, BlocksZombieProjectiles;
+		public int Health, MaxHealth;
+		public ModGridZombieInteraction ZombieInteractions;
 	}
 
 	/// <summary>v4：MOD 自定义金币/阳光投影运行时状态（定义命名空间 Id + 坐标/速度/计时/业务字段）。</summary>
@@ -103,7 +109,7 @@ namespace Lawn.Modding
 	{
 		internal const int SectionMagic = 0x3153444D; // 'MDS1' 的小端序整数值
 		/// <summary>v4 = v3 防具尾 + 状态实例 + 自定义格位物品 + 自定义金币 + 格位属性 + 生效地图 Id。</summary>
-		internal const int SectionVersion = 4;
+	internal const int SectionVersion = 6;
 		internal const int LegacySectionVersion = 1;
 		internal const int ContentSectionVersion = 2;
 		internal const int ArmorSectionVersion = 3;
@@ -432,6 +438,7 @@ namespace Lawn.Modding
 						s.GridX = item.GridX; s.GridY = item.GridY; s.X = item.X; s.Y = item.Y;
 						s.Width = item.Width; s.Height = item.Height; s.LayerOrder = item.LayerOrder;
 						s.Age = item.Age; s.Timer = item.Timer; s.Timer2 = item.Timer2; s.CustomFloat = item.CustomFloat;
+						s.HasCombatMetadata = true; s.Faction = item.Faction; s.Destructible = item.Destructible; s.TargetableByPlants = item.TargetableByPlants; s.TargetableByZombies = item.TargetableByZombies; s.BlocksZombieMovement = item.BlocksZombieMovement; s.BlocksPlantProjectiles = item.BlocksPlantProjectiles; s.BlocksZombieProjectiles = item.BlocksZombieProjectiles; s.ZombieInteractions = item.ZombieInteractions; s.Health = item.Health; s.MaxHealth = item.MaxHealth;
 						modGridItemStates.Add(s);
 					}
 				}
@@ -494,6 +501,8 @@ namespace Lawn.Modding
 							w.Write(s.GridX); w.Write(s.GridY); w.Write(s.X); w.Write(s.Y);
 							w.Write(s.Width); w.Write(s.Height); w.Write(s.LayerOrder);
 							w.Write(s.Age); w.Write(s.Timer); w.Write(s.Timer2); w.Write(s.CustomFloat);
+							w.Write((int)s.Faction); w.Write(s.Destructible); w.Write(s.TargetableByPlants); w.Write(s.TargetableByZombies); w.Write(s.BlocksZombieMovement); w.Write(s.BlocksPlantProjectiles); w.Write(s.BlocksZombieProjectiles); w.Write(s.Health); w.Write(s.MaxHealth);
+							w.Write((int)s.ZombieInteractions);
 						}
 						w.Write(modCoinStates.Count);
 						for (int i = 0; i < modCoinStates.Count; i++)
@@ -746,6 +755,11 @@ namespace Lawn.Modding
 							item.GridX = r.ReadInt32(); item.GridY = r.ReadInt32(); item.X = r.ReadSingle(); item.Y = r.ReadSingle();
 							item.Width = r.ReadInt32(); item.Height = r.ReadInt32(); item.LayerOrder = r.ReadInt32();
 							item.Age = r.ReadInt32(); item.Timer = r.ReadInt32(); item.Timer2 = r.ReadInt32(); item.CustomFloat = r.ReadSingle();
+							if (version >= 5)
+							{
+								item.Faction = (ModGridFaction)r.ReadInt32(); item.Destructible = r.ReadBoolean(); item.TargetableByPlants = r.ReadBoolean(); item.TargetableByZombies = r.ReadBoolean(); item.BlocksZombieMovement = r.ReadBoolean(); item.BlocksPlantProjectiles = r.ReadBoolean(); item.BlocksZombieProjectiles = r.ReadBoolean(); item.Health = r.ReadInt32(); item.MaxHealth = r.ReadInt32(); item.HasCombatMetadata = true;
+								if (version >= 6) item.ZombieInteractions = (ModGridZombieInteraction)r.ReadInt32();
+							}
 							result.ModGridItems.Add(item);
 						}
 						if (ms.Length - ms.Position < 4) throw new InvalidDataException("v4 MOD 段缺少 modCoinCount 块");
@@ -1266,6 +1280,10 @@ namespace Lawn.Modding
 							item.LayerOrder = s.LayerOrder;
 							item.Age = Math.Max(0, s.Age); item.Timer = s.Timer; item.Timer2 = s.Timer2;
 							item.CustomFloat = FiniteOr(s.CustomFloat, 0f);
+							if (s.HasCombatMetadata)
+							{
+								item.Faction = s.Faction; item.Destructible = s.Destructible; item.TargetableByPlants = s.TargetableByPlants; item.TargetableByZombies = s.TargetableByZombies; item.BlocksZombieMovement = s.BlocksZombieMovement; item.BlocksPlantProjectiles = s.BlocksPlantProjectiles; item.BlocksZombieProjectiles = s.BlocksZombieProjectiles; item.ZombieInteractions = s.ZombieInteractions; item.Health = Math.Max(0, s.Health); item.MaxHealth = Math.Max(1, s.MaxHealth);
+							}
 						}
 						else Log("还原自定义格位物品时 OnSpawn 将其移除: " + s.DefinitionId);
 					}
