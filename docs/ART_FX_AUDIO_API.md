@@ -55,7 +55,8 @@ ModArtRegistry.RegisterArt(new ModArtDefinition
 `ModDrawApi` 提供以下接口，坐标是游戏逻辑像素，颜色为 `Sexy.SexyColor`：
 
 - 形状：`FillRect`、`DrawRect`、`DrawOutlineRect`、`DrawLine`、`DrawThickLine`。
-- 图片：`DrawImage(artId,x,y,frameIndex)`；需要旋转时使用 `DrawImageRotated`；带色调使用 `DrawImageTinted`；以及 `DrawImageStretched`、`DrawImageCentered`。
+- 图片：`DrawImage(artId,x,y,frameIndex)`；需要旋转时使用 `DrawImageRotated`；带色调使用 `DrawImageTinted`；以及 `DrawImageStretched`、`DrawImageCentered`。内置原版 `IMAGE_*` 图集（包含只存在于 `AtlasResources` 的 `IMAGE_RAIN` 等常驻图集）可用 `DrawAtlasImageStretched(imageId,x,y,w,h,tint)` 直接拉伸/着色；`tint` 为预乘 alpha 颜色。
+- 程序化软雾：`DrawSoftFog(centerX,centerY,width,height,rotation,tint,variant)` 提交一个由域扭曲 fBm 噪声与椭圆软遮罩生成的云团（4 种变体），没有硬边或圆形轮廓；中心定位、可旋转/非等比缩放，低 alpha 多层漂移叠加可组成雾带，适合血雾、蒸汽、烟尘等。
 - 文字：`DrawText` 支持左对齐、描边、阴影；`MeasureTextWidth` / `MeasureTextHeight` 用于布局。
 - 状态：`SetAdditiveBlend(bool)`、`SetClipRect(x,y,w,h)`、`ClearClipRect()`、`PushTransform()` / `PopTransform()`、`Translate(dx,dy)` / `TranslateTransform(dx,dy)`、`Scale(sx,sy)` / `ScaleTransform(sx,sy)`。需要单独图片旋转时用 `DrawImageRotated`。
 

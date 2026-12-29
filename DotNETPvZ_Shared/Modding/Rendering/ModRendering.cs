@@ -117,6 +117,7 @@ namespace Lawn.Modding
 		private static SpriteBatch sBatch;
 		private static Texture2D sWhite;
 		private static Texture2D sGlow;
+		private static Texture2D[] sFogTextures;
 		private static readonly RasterizerState sRasterScissor = new RasterizerState { CullMode = CullMode.None, ScissorTestEnable = true };
 
 		private static int sFlushBatchBegins, sFlushCommandCount;
@@ -313,6 +314,69 @@ namespace Lawn.Modding
 				}
 				sGlow.SetData(glow);
 			}
+			if (sFogTextures == null || sFogTextures.Length != 4 || sFogTextures[0] == null || sFogTextures[0].GraphicsDevice != d)
+			{
+				if (sFogTextures != null) for (int i = 0; i < sFogTextures.Length; i++) { try { if (sFogTextures[i] != null && !sFogTextures[i].IsDisposed) sFogTextures[i].Dispose(); } catch { } }
+				sFogTextures = new Texture2D[4];
+				for (int variant = 0; variant < sFogTextures.Length; variant++) sFogTextures[variant] = CreateFogTexture(d, variant);
+			}
+		}
+
+		// 程序化体积雾贴图：低频 fBm 噪声经域扭曲与椭圆软遮罩，生成边缘完全透明、无硬轮廓的絮状 alpha。
+		// 纹素使用预乘白 (a,a,a,a)，实际颜色/浓度由绘制时的 tint 决定；四种变体避免成片重复感。
+		private static Texture2D CreateFogTexture(GraphicsDevice d, int variant)
+		{
+			const int w = 192, h = 96;
+			Texture2D tex = new Texture2D(d, w, h, false, SurfaceFormat.Color);
+			Color[] pixels = new Color[w * h];
+			for (int y = 0; y < h; y++)
+			for (int x = 0; x < w; x++)
+			{
+				float u = (x + 0.5f) / w * 2f - 1f, v = (y + 0.5f) / h * 2f - 1f;
+				int seed = 173 + variant * 131;
+				// 域扭曲让团块边界呈不规则卷曲，而不是同心圆。
+				float wx = (FogNoise(u * 1.7f + variant * 3.1f, v * 2.2f + 5.3f, seed) - 0.5f) * 0.9f;
+				float wy = (FogNoise(u * 1.9f + 9.7f, v * 1.8f + variant * 1.9f, seed + 17) - 0.5f) * 0.9f;
+				float n = FogFbm(u * 2.15f + wx + variant * 1.37f, v * 4.2f + wy + 2.4f, seed + 41);
+				float wisp = FogFbm(u * 4.6f - wy * 1.7f, v * 8.5f + wx * 1.3f, seed + 79);
+				// 提高阈值对比：低密度处完全留空、高密度处形成团絮，避免整张纹理只是均匀模糊的椭圆。
+				float billow = Smooth01((n * 0.68f + wisp * 0.32f - 0.405f) / 0.23f);
+				float dist = (float)Math.Sqrt(u * u + v * v);
+				float window = Smooth01((1f - dist) / 0.72f);
+				window = window * window;
+				float alpha = Math.Max(0f, Math.Min(0.98f, window * (0.035f + billow * 0.965f) * (0.55f + wisp * 0.62f)));
+				pixels[y * w + x] = new Color(alpha, alpha, alpha, alpha);
+			}
+			tex.SetData(pixels);
+			return tex;
+		}
+		private static float Smooth01(float t) { t = t <= 0f ? 0f : (t >= 1f ? 1f : t); return t * t * (3f - 2f * t); }
+		private static float FogHash(int x, int y, int seed)
+		{
+			unchecked
+			{
+				uint h = (uint)(x * 374761393 + y * 668265263 + seed * 1446641);
+				h = (h ^ (h >> 13)) * 1274126177u;
+				return ((h ^ (h >> 16)) & 0x7FFFFFFF) / (float)0x7FFFFFFF;
+			}
+		}
+		private static float FogNoise(float x, float y, int seed)
+		{
+			int xi = (int)Math.Floor(x), yi = (int)Math.Floor(y);
+			float tx = x - xi, ty = y - yi;
+			tx = tx * tx * (3f - 2f * tx); ty = ty * ty * (3f - 2f * ty);
+			float a = FogHash(xi, yi, seed), b = FogHash(xi + 1, yi, seed), c = FogHash(xi, yi + 1, seed), d = FogHash(xi + 1, yi + 1, seed);
+			return (a + (b - a) * tx) * (1f - ty) + (c + (d - c) * tx) * ty;
+		}
+		private static float FogFbm(float x, float y, int seed)
+		{
+			float sum = 0f, amp = 0.54f, norm = 0f;
+			for (int o = 0; o < 4; o++)
+			{
+				sum += FogNoise(x, y, seed + o * 53) * amp; norm += amp;
+				x = x * 2.03f + 7.1f; y = y * 2.03f - 3.7f; amp *= 0.5f;
+			}
+			return sum / norm;
 		}
 
 		private static void DisposeCachedTextures()
@@ -983,7 +1047,9 @@ namespace Lawn.Modding
 		internal static bool DrawAtlasImageStretched(string imageId, int x, int y, int width, int height, SexyColor tint)
 		{
 			if (string.IsNullOrEmpty(imageId) || width <= 0 || height <= 0) return false;
-			Image img = ModArtRegistry.AcquireParticleImage(imageId);
+			// 与防具/粒子解析同一双来源链：资源包 > MOD 注册图 > AtlasResources 静态字段 > mResourceManager。
+			// 部分原版常驻图集（如雷暴雨幕 IMAGE_RAIN）只在 AtlasResources，不在 mResourceManager 命名资源表，因此不能只走 AcquireParticleImage。
+			Image img = ModArtRegistry.AcquireImageForOwner(imageId, "pvz");
 			if (img == null || img.Texture == null) return false;
 			try
 			{
@@ -1003,6 +1069,25 @@ namespace Lawn.Modding
 			}
 			catch (Exception ex) { Log("atlas image draw failed for " + imageId + ": " + ex.Message); return false; }
 			finally { ModArtRegistry.ReleaseParticleImage(img); }
+		}
+
+		/// <summary>绘制一张程序化软雾团（中心旋转、非圆形噪声边缘）。tint 为预乘 alpha 颜色；不创建常驻 GPU 状态，仅缓存四张静态噪声贴图。</summary>
+		internal static bool DrawSoftFog(float cx, float cy, float width, float height, float rotation, Color tint, int variant)
+		{
+			if (width <= 0f || height <= 0f || tint.A == 0 || float.IsNaN(cx) || float.IsNaN(cy) || float.IsNaN(width) || float.IsNaN(height) || float.IsNaN(rotation)) return false;
+			GraphicsDevice d = Device;
+			if (d == null || d.IsDisposed) return false;
+			EnsureResources(d);
+			Texture2D tex = sFogTextures[((variant % sFogTextures.Length) + sFogTextures.Length) % sFogTextures.Length];
+			if (tex == null || tex.IsDisposed) return false;
+			BeginOperation();
+			try
+			{
+				EnqueueQuad(tex, new Vector2(cx, cy), null, tint, rotation, new Vector2(tex.Width * 0.5f, tex.Height * 0.5f), new Vector2(width / tex.Width, height / tex.Height), SpriteEffects.None);
+				return true;
+			}
+			catch (Exception ex) { Log("soft fog draw failed: " + ex.Message); return false; }
+			finally { EndOperation(); }
 		}
 
 		// ---- 粒子 ---------------------------------------------------------------------

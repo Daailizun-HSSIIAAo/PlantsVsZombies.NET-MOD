@@ -139,6 +139,17 @@ namespace Lawn.Modding
 			return result;
 		}
 
+		/// <summary>
+		/// 绘制程序化体积雾/烟云团：由非圆形 fBm 噪声与完全透明的软边缘构成，可旋转、非等比拉伸和叠层。
+		/// 坐标单位为逻辑像素，中心点定位；theTint 的 alpha 控制浓度（低 alpha 多层叠加可形成沿行飘动的雾带），theVariant 选择 4 种噪声变体。
+		/// 仅提交一个纹理四边形，不逐像素分配；颜色使用预乘 alpha，theTint 可直接传 new SexyColor(r,g,b,a)。
+		/// </summary>
+		public static bool DrawSoftFog(float theCenterX, float theCenterY, float theWidth, float theHeight, float theRotation, SexyColor theTint, int theVariant = 0)
+		{
+			if (theWidth <= 0f || theHeight <= 0f || theTint.mAlpha == 0) return false;
+			return ModRendering.DrawSoftFog(theCenterX, theCenterY, theWidth, theHeight, theRotation, theTint.Color, theVariant);
+		}
+
 		// ---------------- 文本 ----------------
 
 		/// <summary>使用默认的本地化字体绘制单行文本。</summary>

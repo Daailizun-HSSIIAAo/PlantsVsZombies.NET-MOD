@@ -38,6 +38,7 @@ namespace ZombieStressMod
 		private static bool sFocusTest;
 		private static bool sFocusTested;
 		private static bool sReloadAppearance;
+		private static string sWeatherStyle = string.Empty;
 		private static string sPoleShotPath = string.Empty;
 		private static bool sPoleShotDone;
 		private static readonly List<object> sPoleTracked = new List<object>();
@@ -119,6 +120,7 @@ namespace ZombieStressMod
 				else if (a.StartsWith("--pole-style=", StringComparison.Ordinal)) sPoleStyle = a.Substring("--pole-style=".Length);
 				else if (a == "--focus-regression") sFocusTest = true;
 				else if (a == "--reload-appearance") sReloadAppearance = true;
+				else if (a.StartsWith("--weather-style=", StringComparison.Ordinal)) sWeatherStyle = a.Substring("--weather-style=".Length);
 			}
 			if (!sEnabled) return;
 			sClock = Stopwatch.StartNew();
@@ -380,8 +382,37 @@ namespace ZombieStressMod
 				}
 			}
 			catch (Exception ex) { Log("pole spawn failed: " + ex); }
-			if (z != null) { sPoleTracked.Add(z); sZombiesAfterSpawn = CountZombies(board); Log("pole spawned mode=" + sPoleMode + " count=" + sZombiesAfterSpawn + " record=" + PoleRecord(board, z)); ApplyPoleStyle(z); if (sReloadAppearance) ReloadAppearanceRegression(board); }
+			if (z != null) { sPoleTracked.Add(z); sZombiesAfterSpawn = CountZombies(board); Log("pole spawned mode=" + sPoleMode + " count=" + sZombiesAfterSpawn + " record=" + PoleRecord(board, z)); ApplyPoleStyle(z); if (sReloadAppearance) ReloadAppearanceRegression(board); if (!string.IsNullOrEmpty(sWeatherStyle)) InjectWeatherAura(board, sPoleTracked.Count > 0 ? sPoleTracked[0] : z); }
 			else { sSpawnFailures = 1; sZombiesAfterSpawn = CountZombies(board); Log("pole spawn returned null mode=" + sPoleMode); }
+		}
+
+		private static void InjectWeatherAura(object board, object caster)
+		{
+			try
+			{
+				Type content = null;
+				foreach (Assembly loaded in AppDomain.CurrentDomain.GetAssemblies())
+				{
+					content = loaded.GetType("MagicEdition.Gameplay.MagicFlagZombieContent", false);
+					if (content != null) break;
+				}
+				if (content == null) { Log("weather-style inject failed: MagicFlagZombieContent not loaded"); return; }
+				Type auraType = content.GetNestedType("AuraSource", BindingFlags.NonPublic);
+				FieldInfo listField = content.GetField("sAuraSources", BindingFlags.Static | BindingFlags.NonPublic);
+				System.Collections.IList list = (System.Collections.IList)listField.GetValue(null);
+				object aura = Activator.CreateInstance(auraType, true);
+				BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+				auraType.GetField("Board", flags).SetValue(aura, board);
+				auraType.GetField("Caster", flags).SetValue(aura, caster);
+				auraType.GetField("EntityId", flags).SetValue(aura, -777);
+				auraType.GetField("AcidExpireTick", flags).SetValue(aura, sWeatherStyle == "blood" ? 0 : int.MaxValue);
+				auraType.GetField("BloodExpireTick", flags).SetValue(aura, sWeatherStyle == "acid" ? 0 : int.MaxValue);
+				auraType.GetField("BloodAcidExpireTick", flags).SetValue(aura, sWeatherStyle == "bloodacid" ? int.MaxValue : 0);
+				auraType.GetField("JueFaExpireTick", flags).SetValue(aura, 0);
+				list.Add(aura);
+				Log("weather-style injected=" + sWeatherStyle + " suffix=" + sWeatherStyle.Contains("blood") + " auraCount=" + list.Count);
+			}
+			catch (Exception ex) { Log("weather-style inject failed: " + ex); }
 		}
 
 		private static void ReloadAppearanceRegression(object board)
