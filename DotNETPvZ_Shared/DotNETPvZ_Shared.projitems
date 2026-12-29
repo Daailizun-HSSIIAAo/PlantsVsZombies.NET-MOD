@@ -91,6 +91,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Visuals\ModAnimTrackApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Visuals\ModEntityAnimationApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModAnimTrackSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModAnimationRenderSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModEntityAnimationSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModProjectileLobSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModProjectileTrajectorySelfTest.cs" />

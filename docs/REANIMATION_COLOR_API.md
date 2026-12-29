@@ -6,7 +6,9 @@
 
 任何持有 `Reanimation` 字段的实例：`Zombie`、`Plant`、`Projectile` 附件、`GridItem`、带重动画字段的 `LawnMower`/`Coin`/UI Widget/过场、直接传入的 `Reanimation`，以及持有重动画字段的 MOD 包装对象。解析为通用字段反射并递归去重附件子重动画，不限于原版类型清单。可用 `GetAnimationCount(entity)` 查询。
 
-所有状态在运行时重动画/轨道实例上，不写存档；重动画和轨道回池时清零。不会复制、读回、替换原始纹理，也不会破坏动画帧、变换、裁剪、z顺序或附属效果。
+运行时真源在重动画/轨道实例上，回池时清零。对可入档实体（`Zombie`、`Plant`、`Projectile`、`Coin`、`LawnMower`、`GridItem`、`ModGridItem`、`ModCoin`）的每次 API 修改，会自动把整对象/分轨道 Overlay 与 MultiplyTint 状态快照写入该实体的持久化 KV，随 MOD 存档段保存；重进 Board 读档时在原生重建与 OnSpawn 之后自动回放，因此整身和分轨道颜色均不会因 `Reanimation.Reset`/池化丢失。清除全部着色会同步移除快照，避免旧色在下次读档复活；没有快照的新实体保持 OnSpawn 默认。直接传入的 `Reanimation`、纯 UI/过场等没有存档载体的对象只在当前实例内存活。不会复制、读回、替换原始纹理，也不会破坏动画帧、变换、裁剪、z顺序或附属效果。
+
+持久化是宿主内建行为，MOD 无需手动调用 `ModSaveApi`。内部保留 Owner 为 `pvz.render.v1`、Key 为 `animations`；请勿用同名 Owner 写入业务数据。
 
 ## 一、GPU Overlay：保留纹理 alpha 轮廓，替换/混入 RGB
 

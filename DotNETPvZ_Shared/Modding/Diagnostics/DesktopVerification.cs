@@ -63,6 +63,7 @@ namespace DotNETPvZ
             bool modArtAudioSelfTest = Lawn.Modding.ModArtAudioSelfTest.Run(sb);
             bool modReanimSelfTest = Lawn.Modding.ModReanimSelfTest.Run(sb);
             bool modAnimTrackSelfTest = Lawn.Modding.ModAnimTrackSelfTest.Run(sb);
+            bool modAnimationRenderSelfTest = Lawn.Modding.ModAnimationRenderSelfTest.Run(sb);
             bool modReanimXnbSelfTest = Lawn.Modding.ModReanimXnbSelfTest.Run(sb);
             bool modLegacyReanimSelfTest = Lawn.Modding.ModLegacyReanimSelfTest.Run(sb);
             bool modLevelEliteSelfTest = Lawn.Modding.ModLevelEliteSelfTest.Run(sb);
@@ -86,7 +87,7 @@ namespace DotNETPvZ
                 modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modAwardSelfTest &&
                 modNamespaceSelfTest && modPlantStatusSelfTest && modPlantCharmSelfTest && modArmorSelfTest && modMapSelfTest &&
                 modSeedPacketStyleSelfTest && modCustomContentSelfTest && modArtAudioSelfTest && modReanimSelfTest &&
-                modAnimTrackSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest &&
+                modAnimTrackSelfTest && modAnimationRenderSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest &&
                 modLevelSpawnSelfTest && modPoolSpawnSelfTest && modGridSpawnSelfTest && modAlmanacVisibilitySelfTest &&
                 modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest &&
                 modLevelFlowSelfTest && modFontSelfTest && modSoundLoopSelfTest && resourcePackSelfTest &&

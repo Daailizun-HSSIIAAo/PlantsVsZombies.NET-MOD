@@ -37,6 +37,7 @@ namespace ZombieStressMod
 		private static string sPoleStyle = string.Empty;
 		private static bool sFocusTest;
 		private static bool sFocusTested;
+		private static bool sReloadAppearance;
 		private static string sPoleShotPath = string.Empty;
 		private static bool sPoleShotDone;
 		private static readonly List<object> sPoleTracked = new List<object>();
@@ -117,6 +118,7 @@ namespace ZombieStressMod
 				else if (a.StartsWith("--pole-shot=", StringComparison.Ordinal)) sPoleShotPath = a.Substring("--pole-shot=".Length);
 				else if (a.StartsWith("--pole-style=", StringComparison.Ordinal)) sPoleStyle = a.Substring("--pole-style=".Length);
 				else if (a == "--focus-regression") sFocusTest = true;
+				else if (a == "--reload-appearance") sReloadAppearance = true;
 			}
 			if (!sEnabled) return;
 			sClock = Stopwatch.StartNew();
@@ -378,8 +380,44 @@ namespace ZombieStressMod
 				}
 			}
 			catch (Exception ex) { Log("pole spawn failed: " + ex); }
-			if (z != null) { sPoleTracked.Add(z); sZombiesAfterSpawn = CountZombies(board); Log("pole spawned mode=" + sPoleMode + " count=" + sZombiesAfterSpawn + " record=" + PoleRecord(board, z)); ApplyPoleStyle(z); }
+			if (z != null) { sPoleTracked.Add(z); sZombiesAfterSpawn = CountZombies(board); Log("pole spawned mode=" + sPoleMode + " count=" + sZombiesAfterSpawn + " record=" + PoleRecord(board, z)); ApplyPoleStyle(z); if (sReloadAppearance) ReloadAppearanceRegression(board); }
 			else { sSpawnFailures = 1; sZombiesAfterSpawn = CountZombies(board); Log("pole spawn returned null mode=" + sPoleMode); }
+		}
+
+		private static void ReloadAppearanceRegression(object board)
+		{
+			try
+			{
+				Assembly asm = typeof(ModDebugApi).Assembly;
+				Type saveType = asm.GetType("Lawn.GlobalMembersSaveGame", true);
+				MethodInfo save = saveType.GetMethod("LawnSaveGame", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+				MethodInfo load = saveType.GetMethod("LawnLoadGame", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+				string path = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods", "render-reload-regression.sav");
+				bool saved = (bool)save.Invoke(null, new object[] { board, path });
+				bool loaded = saved && (bool)load.Invoke(null, new object[] { board, path });
+				BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+				System.Collections.IEnumerable zs = (System.Collections.IEnumerable)sBoardType.GetField("mZombies", flags).GetValue(board);
+				System.Collections.IEnumerable ps = (System.Collections.IEnumerable)sBoardType.GetField("mPlants", flags).GetValue(board);
+				List<object> liveZ = new List<object>(); List<object> liveP = new List<object>();
+				foreach (object z in zs) if (z != null && !(bool)z.GetType().GetField("mDead", flags).GetValue(z)) liveZ.Add(z);
+				foreach (object p in ps) if (p != null && !(bool)p.GetType().GetField("mDead", flags).GetValue(p)) liveP.Add(p);
+				object target = liveZ.Count > 0 ? liveZ[0] : null;
+				Sexy.SexyColor wc = default(Sexy.SexyColor), hc = default(Sexy.SexyColor), pc = default(Sexy.SexyColor); float ws = 0f, hs = 0f, psVal = 0f; bool wo = false, ho = false;
+				if (target != null)
+				{
+					wo = ModAnimationRenderApi.TryGetColorOverlay(target, out wc, out ws);
+					ho = ModAnimationRenderApi.TryGetTrackColorOverlay(target, "anim_head1", out bool trackEnabled, out hc, out hs);
+					if (!ho) { wc = default(Sexy.SexyColor); hc = default(Sexy.SexyColor); }
+				}
+				bool plantOn = liveP.Count > 0 && ModAnimationRenderApi.TryGetColorOverlay(liveP[0], out pc, out psVal);
+				Log("reload-appearance saved=" + saved + " loaded=" + loaded + " zombies=" + liveZ.Count + " plants=" + liveP.Count + " zombieWhole=" + (wo ? wc.mRed + "," + wc.mGreen + "," + wc.mBlue + "@" + ws.ToString("F2", Inv) : "none") + " zombieHead=" + (ho ? hc.mRed + "," + hc.mGreen + "," + hc.mBlue + "@" + hs.ToString("F2", Inv) : "none") + " plantWhole=" + (plantOn ? pc.mRed + "," + pc.mGreen + "," + pc.mBlue + "@" + psVal.ToString("F2", Inv) : "none"));
+				if (loaded)
+				{
+					sPoleTracked.Clear(); sPoleTracked.AddRange(liveZ); sPoleSignatures.Clear();
+					sPolePlants.Clear(); sPolePlants.AddRange(liveP);
+				}
+			}
+			catch (Exception ex) { Log("reload-appearance exception: " + ex); }
 		}
 
 		private static void ApplyPoleStyle(object z)

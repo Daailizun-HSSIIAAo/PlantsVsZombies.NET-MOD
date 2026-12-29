@@ -1217,8 +1217,11 @@ namespace Lawn.Modding
 						Log("还原防具异常（已跳过该僵尸）: entityId=" + item.EntityId + " error=" + ex.Message);
 					}
 				}
-				// 定义级动画轨道规则在读档恢复 mModZombieDefId / 形态后按当前定义重施加；运行时单体覆盖按设计不入存档。
+				// 定义级动画轨道规则在读档恢复 mModZombieDefId / 形态后按当前定义重施加。
 				ApplyLoadedTrackRules(theBoard);
+				// 通用重动画外观 API 的运行时整对象/分轨道 Overlay 与 MultiplyTint 自动随实体 KV 入档，在此回放到新建/重置后的重动画。
+				int restoredAppearances = ModAnimationRenderApi.RestoreSavedAppearances(theBoard);
+				if (restoredAppearances > 0) Log("读档回放通用重动画外观 " + restoredAppearances + " 个实体");
 			}
 			catch (Exception ex)
 			{
