@@ -1,0 +1,9 @@
+{
+  "id": "zombie_stress_probe",
+  "name": "Zombie Stress Probe (isolated test only)",
+  "version": "1.0.0",
+  "assembly": "ZombieStressMod.dll",
+  "order": 100,
+  "author": "performance-test",
+  "description": "仅响应 --zombie-stress 参数，在真实游戏进程中生成指定数量僵尸并采样 UpdateGameObjects 耗时/分配与渲染帧间隔。"
+}

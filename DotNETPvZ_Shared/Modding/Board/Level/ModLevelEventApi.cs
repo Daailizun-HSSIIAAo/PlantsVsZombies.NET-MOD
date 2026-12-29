@@ -230,7 +230,9 @@ namespace Lawn.Modding
 
 		private static readonly object sLock = new object();
 		private static readonly List<HandlerEntry> sHandlers = new List<HandlerEntry>();
-		// 快照按事件类型共享。关卡键在使用时匹配，不为任意自定义关卡累积缓存。
+		// 快照按事件类型共享。发布后数组只读，订阅变化时在锁内写时复制替换；
+		// 读取走 volatile 数组，无订阅命中热路径时无需每次加锁查字典。
+		// 关卡键在使用时匹配，不为任意自定义关卡累积缓存。
 		private sealed class HandlerSnapshot
 		{
 			public readonly HandlerEntry[] Regular;
@@ -242,8 +244,18 @@ namespace Lawn.Modding
 				Bridge = bridge;
 			}
 		}
-		private static readonly Dictionary<ModLevelEventKind, HandlerSnapshot> sSnapshots = new Dictionary<ModLevelEventKind, HandlerSnapshot>();
+		private static volatile HandlerSnapshot[] sSnapshots = new HandlerSnapshot[64];
 		private static long sNextSequence;
+
+		private static void InvalidateSnapshotLocked(ModLevelEventKind kind)
+		{
+			int index = (int)kind;
+			HandlerSnapshot[] current = sSnapshots;
+			if ((uint)index >= (uint)current.Length || current[index] == null) return;
+			HandlerSnapshot[] next = (HandlerSnapshot[])current.Clone();
+			next[index] = null;
+			sSnapshots = next;
+		}
 
 		public static int IsolatedExceptionCount;
 		public static bool HasSubscribers { get { lock (sLock) return sHandlers.Count > 0; } }
@@ -271,7 +283,7 @@ namespace Lawn.Modding
 			{
 				if (mEntry == null) return;
 				lock (sLock)
-					if (sHandlers.Remove(mEntry)) sSnapshots.Remove(mEntry.Kind);
+					if (sHandlers.Remove(mEntry)) InvalidateSnapshotLocked(mEntry.Kind);
 			}
 		}
 
@@ -307,7 +319,7 @@ namespace Lawn.Modding
 				for (int i = sHandlers.Count - 1; i >= 0; i--)
 					if (!sHandlers[i].IsBridge && string.Equals(sHandlers[i].OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase))
 					{
-						sSnapshots.Remove(sHandlers[i].Kind);
+						InvalidateSnapshotLocked(sHandlers[i].Kind);
 						sHandlers.RemoveAt(i);
 						n++;
 					}
@@ -323,7 +335,7 @@ namespace Lawn.Modding
 				for (int i = sHandlers.Count - 1; i >= 0; i--)
 					if (!sHandlers[i].IsBridge && string.Equals(sHandlers[i].LevelKey, theLevelKey.Trim(), StringComparison.OrdinalIgnoreCase))
 					{
-						sSnapshots.Remove(sHandlers[i].Kind);
+						InvalidateSnapshotLocked(sHandlers[i].Kind);
 						sHandlers.RemoveAt(i);
 					}
 			}
@@ -340,7 +352,7 @@ namespace Lawn.Modding
 					Delegate d = sHandlers[i].Handler;
 					if (!sHandlers[i].IsBridge && d?.Method.DeclaringType?.Assembly == theAssembly)
 					{
-						sSnapshots.Remove(sHandlers[i].Kind);
+						InvalidateSnapshotLocked(sHandlers[i].Kind);
 						sHandlers.RemoveAt(i);
 					}
 				}
@@ -359,15 +371,25 @@ namespace Lawn.Modding
 			{
 				entry.Sequence = ++sNextSequence;
 				sHandlers.Add(entry);
-				sSnapshots.Remove(entry.Kind);
+				InvalidateSnapshotLocked(entry.Kind);
 			}
 		}
 
 		private static HandlerSnapshot Snapshot(ModLevelEventKind kind)
 		{
+			int kindIndex = (int)kind;
+			HandlerSnapshot[] current = sSnapshots;
+			if ((uint)kindIndex < (uint)current.Length)
+			{
+				HandlerSnapshot cached = current[kindIndex];
+				if (cached != null) return cached;
+			}
 			lock (sLock)
 			{
-				if (sSnapshots.TryGetValue(kind, out var cached)) return cached;
+				current = sSnapshots;
+				if ((uint)kindIndex >= (uint)current.Length) throw new ArgumentOutOfRangeException(nameof(kind));
+				HandlerSnapshot cached = current[kindIndex];
+				if (cached != null) return cached;
 				HandlerEntry bridge = null;
 				int count = 0;
 				foreach (HandlerEntry e in sHandlers)
@@ -388,7 +410,11 @@ namespace Lawn.Modding
 						return c != 0 ? c : a.Sequence.CompareTo(b.Sequence);
 					});
 				}
-				return sSnapshots[kind] = new HandlerSnapshot(regular, bridge);
+				HandlerSnapshot built = new HandlerSnapshot(regular, bridge);
+				HandlerSnapshot[] next = (HandlerSnapshot[])current.Clone();
+				next[kindIndex] = built;
+				sSnapshots = next;
+				return built;
 			}
 		}
 

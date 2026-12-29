@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -19,6 +19,22 @@ namespace Sexy
 			this.basicEffect.VertexColorEnabled = true;
 			this.basicEffect.LightingEnabled = false;
 			this.basicEffect.FogEnabled = false;
+			try
+			{
+				// WindowsDX 的 GraphicsDevice 类型名与 DesktopGL 相同（均为 Microsoft.Xna.Framework.Graphics.GraphicsDevice），
+				// 不能靠类型名判后端；直接先试 DirectX_11 字节码（错误后端会迅速报 different platform），失败再试 OpenGL。
+				byte[] primary = Convert.FromBase64String(RecolorShaderData.DxBase64);
+				byte[] fallback = Convert.FromBase64String(RecolorShaderData.GlBase64);
+				string firstError = string.Empty;
+				try { this.modRecolorEffect = new Effect(graphicsDevice, primary); }
+				catch (Exception ex1)
+				{
+					firstError = ex1.ToString();
+					try { this.modRecolorEffect = new Effect(graphicsDevice, fallback); }
+					catch (Exception ex2) { this.modRecolorLoadError = "primary=" + firstError + " || fallback=" + ex2; }
+				}
+			}
+			catch (Exception ex) { this.modRecolorEffect = null; this.modRecolorLoadError = ex.GetType().Name + ":" + ex.Message; }
 		}
 
 		
@@ -62,10 +78,10 @@ namespace Sexy
 		}
 
 		
-		public void Draw(Image img, TRect destination, TRect source, ref Matrix transform, Vector2 center, Color colour, bool extraOffset, bool sourceOffsetsUsed)
+		public void Draw(Image img, TRect destination, TRect source, ref Matrix transform, Vector2 center, Color colour, bool extraOffset, bool sourceOffsetsUsed, bool recolor = false, Color recolorColor = default(Color), float recolorStrength = 0f)
 		{
 			Matrix? matrix = new Matrix?(transform);
-			this.Draw(img, destination, source, ref matrix, center, colour, extraOffset, sourceOffsetsUsed, PrimitiveBatchEffects.None);
+			this.Draw(img, destination, source, ref matrix, center, colour, extraOffset, sourceOffsetsUsed, PrimitiveBatchEffects.None, recolor, recolorColor, recolorStrength);
 		}
 
 		
@@ -80,7 +96,7 @@ namespace Sexy
 		}
 
 		
-		public void Draw(Image img, TRect destination, TRect source, ref Matrix? transform, Vector2 center, Color colour, bool extraOffset, bool sourceOffsetsUsed, PrimitiveBatchEffects effects)
+		public void Draw(Image img, TRect destination, TRect source, ref Matrix? transform, Vector2 center, Color colour, bool extraOffset, bool sourceOffsetsUsed, PrimitiveBatchEffects effects, bool recolor = false, Color recolorColor = default(Color), float recolorStrength = 0f)
 		{
 			if (destination.IsEmpty)
 			{
@@ -93,12 +109,17 @@ namespace Sexy
 				value.M42 += value.M12 * -center.X + value.M22 * -center.Y;
 				this.Transform = value;
 				this.mHasTransform = true;
+				// 精灵/重动画只使用二维仿射矩阵。原 Vector3.Transform 还要无条件计算 Z 行与投影项；
+				// 对严格二维矩阵直接按 X/Y 两行变换（结果数学上相同），逐顶点省去多余乘法。
+				this.mAffine2DTransform = value.M13 == 0f && value.M23 == 0f && value.M31 == 0f && value.M32 == 0f && value.M33 == 1f && value.M43 == 0f;
 			}
 			else
 			{
 				this.Transform = Matrix.Identity;
 				this.mHasTransform = false;
 			}
+			// 仅纹理绘制且 MOD 开启颜色覆盖时切换像素着色器；普通原版/其它 MOD 继续走原 BasicEffect。
+			this.ApplyModRecolor(recolor && img != null, recolorColor, recolorStrength);
 			this.Texture = img;
 			// Reserve the quad as a whole. A flush between its vertices and indices
 			// would leave the new batch pointing into the previous vertex buffer.
@@ -170,6 +191,7 @@ namespace Sexy
 				if (this.basicEffect != null)
 				{
 					this.basicEffect.Dispose();
+					if (this.modRecolorEffect != null) this.modRecolorEffect.Dispose();
 					this.rasterizerState.Dispose();
 				}
 				this.isDisposed = true;
@@ -224,7 +246,7 @@ namespace Sexy
 			{
 				this.Transform = Matrix.Identity;
 			}
-			if (!switched) this.basicEffect.CurrentTechnique.Passes[0].Apply();
+			if (!switched) this.ApplyCurrentSpriteEffect();
 		}
 
 		
@@ -299,7 +321,18 @@ namespace Sexy
 			vertex.Position.Y = vertex.Position.Y + (float)this.OffsetY;
 			if (this.mHasTransform)
 			{
-				Vector3.Transform(ref vertex.Position, ref this.Transform, out vertex.Position);
+				if (this.mAffine2DTransform)
+				{
+					float x = vertex.Position.X;
+					float y = vertex.Position.Y;
+					vertex.Position.X = x * this.Transform.M11 + y * this.Transform.M21 + this.Transform.M41;
+					vertex.Position.Y = x * this.Transform.M12 + y * this.Transform.M22 + this.Transform.M42;
+					vertex.Position.Z = 0f;
+				}
+				else
+				{
+					Vector3.Transform(ref vertex.Position, ref this.Transform, out vertex.Position);
+				}
 			}
 			vertex.Position.X = vertex.Position.X - 0.5f;
 			vertex.Position.Y = vertex.Position.Y - 0.5f;
@@ -403,8 +436,42 @@ namespace Sexy
 					this.basicEffect.TextureEnabled = false;
 					this.basicEffect.Texture = null;
 				}
-				this.basicEffect.CurrentTechnique.Passes[0].Apply();
+				this.ApplyCurrentSpriteEffect();
 			}
+		}
+
+		/// <summary>
+		/// MOD 重动画/精灵 GPU 颜色覆盖：0=原贴图，1=纯指定色；alpha 轮廓始终取自原贴图，不读回/替换纹理。
+		/// 仅改变着色器参数；普通绘制完全不进入该路径。切换状态时先 Flush，保证先前顶点用原 Effect 提交。
+		/// </summary>
+		private void ApplyModRecolor(bool enabled, Color color, float strength)
+		{
+			if (this.modRecolorEffect == null) enabled = false;
+			strength = Math.Max(0f, Math.Min(1f, strength));
+			if (this.modRecolorActive == enabled && (!enabled || (this.modRecolorColor == color && this.modRecolorStrength == strength))) return;
+			if (this.positionInBuffer > 0) this.Flush();
+			this.modRecolorActive = enabled;
+			this.modRecolorColor = color;
+			this.modRecolorStrength = strength;
+			if (this.hasBegun && this.texture != null) this.ApplyCurrentSpriteEffect();
+		}
+
+		private void ApplyCurrentSpriteEffect()
+		{
+			if (this.modRecolorActive && this.modRecolorEffect != null)
+			{
+				EffectParameter textureParam = this.modRecolorEffect.Parameters["RecolorSampler"];
+				if (textureParam != null) textureParam.SetValue(this.texture != null ? this.texture.Texture : null);
+				EffectParameter colorParam = this.modRecolorEffect.Parameters["RecolorColor"];
+				if (colorParam != null) colorParam.SetValue(new Vector3(this.modRecolorColor.R / 255f, this.modRecolorColor.G / 255f, this.modRecolorColor.B / 255f));
+				EffectParameter strengthParam = this.modRecolorEffect.Parameters["RecolorStrength"];
+				if (strengthParam != null) strengthParam.SetValue(this.modRecolorStrength);
+				EffectParameter matrixParam = this.modRecolorEffect.Parameters["RecolorWorldViewProjection"];
+				if (matrixParam != null) matrixParam.SetValue(this.basicEffect.World * this.basicEffect.View * this.basicEffect.Projection);
+				this.modRecolorEffect.CurrentTechnique.Passes[0].Apply();
+				return;
+			}
+			this.basicEffect.CurrentTechnique.Passes[0].Apply();
 		}
 
 		
@@ -464,6 +531,36 @@ namespace Sexy
 		private int screenScaleVersion = -1;
 		
 		private bool mHasTransform = true;
+
+		private bool mAffine2DTransform;
+
+		private Effect modRecolorEffect;
+		private string modRecolorLoadError = string.Empty;
+		private bool modRecolorActive;
+		private Color modRecolorColor = Color.White;
+		private float modRecolorStrength;
+		internal bool ModRecolorAvailable
+		{
+			get
+			{
+				return this.modRecolorEffect != null
+					&& this.modRecolorEffect.Parameters["RecolorSampler"] != null
+					&& this.modRecolorEffect.Parameters["RecolorColor"] != null
+					&& this.modRecolorEffect.Parameters["RecolorStrength"] != null
+					&& this.modRecolorEffect.Parameters["RecolorWorldViewProjection"] != null;
+			}
+		}
+
+		internal string ModRecolorDiagnostic
+		{
+			get
+			{
+				if (this.modRecolorEffect == null) return "effect=null device=" + (this.device != null ? this.device.GetType().FullName : "null") + " error=" + this.modRecolorLoadError;
+				string names = string.Empty;
+				foreach (EffectParameter p in this.modRecolorEffect.Parameters) names += p.Name + ",";
+				return "effect=ok device=" + this.device.GetType().FullName + " parameters=" + names;
+			}
+		}
 		
 		private SamplerState lastUsedSamplerState;
 		

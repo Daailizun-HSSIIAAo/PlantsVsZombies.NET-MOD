@@ -460,6 +460,8 @@ namespace Lawn
 				this.mZombies[i].PrepareForReuse();
 			}
 			this.mZombies.Clear();
+			this.mZombieRowIndexedCount = 0;
+			this.mNextZombieSpawnSequence = 0;
 			for (int j = 0; j < this.mPlants.Count; j++)
 			{
 				this.mPlants[j].PrepareForReuse();
@@ -531,6 +533,9 @@ namespace Lawn
 		
 		private int mUsedRenderItems;
 
+		// 每次真正遍历渲染列表时递增；供同一帧内先画的影子与后画的本体复用纯值 GetDrawPos 结果。
+		internal int mRenderDrawSerial;
+
 		private void PrepareRenderItems(int required)
 		{
 			// Only entries touched by the preceding frame can own stale references.
@@ -547,6 +552,7 @@ namespace Lawn
 
 		public void DrawGameObjects(Graphics g)
 		{
+			unchecked { this.mRenderDrawSerial++; }
 			var effects = mApp.mEffectSystem;
 			PrepareRenderItems(checked(16 + Constants.MOD_MAX_GRIDSIZEY + 3 * mPlants.Count +
 				5 * mZombies.Count + mCoins.Count + mLawnMowers.Count + 2 * mProjectiles.Count +
@@ -755,7 +761,9 @@ namespace Lawn
 			{
 				Array.Sort<RenderItem>(this.aRenderList, 0, num, null);
 			}
-			this.SortZombieRowLists();
+			// 原版逐帧按 X 排序八个行列表是给旧版按行位图绘制使用的；当前渲染完全按 aRenderList 的 (Z,插入序) 绘制，
+			// 行索引只用于候选过滤/增删查（并列顺序由 mZombieSpawnSequence 保证），无需在每帧绘制中做八次 List.Sort。
+			// SortZombieRowLists 仍保留给显式需要的调用方/诊断。
 			for (int l = 0; l < num; l++)
 			{
 				RenderItem renderItem12 = this.aRenderList[l];
@@ -1657,9 +1665,13 @@ namespace Lawn
 			}
 			else if (this.mCursorObject.mCursorType == CursorType.CURSOR_TYPE_PLANT_FROM_BANK)
 			{
-				Debug.ASSERT(this.mCursorObject.mSeedBankIndex >= 0 && this.mCursorObject.mSeedBankIndex < this.mSeedBank.mNumPackets);
-				SeedPacket seedPacket = this.mSeedBank.mSeedPackets[this.mCursorObject.mSeedBankIndex];
-				seedPacket.Activate();
+				int index = this.mCursorObject.mSeedBankIndex;
+				// 持卡期间卡槽被停用等待重新就绪；取消选择/失焦/死鼠标时必须无条件还原，不能留下“未选中但仍冷却”的永久灰槽。
+				if (this.mSeedBank != null && index >= 0 && index < this.mSeedBank.mNumPackets && index < this.mSeedBank.mSeedPackets.Length)
+				{
+					SeedPacket seedPacket = this.mSeedBank.mSeedPackets[index];
+					if (seedPacket != null && seedPacket.mPacketType != SeedType.SEED_NONE) seedPacket.Activate();
+				}
 			}
 			this.ClearCursor();
 		}
@@ -3791,7 +3803,6 @@ namespace Lawn
 		
 		public void Pause(bool thePause)
 		{
-			if (thePause && Lawn.Modding.ModDebugApi.PreventPause) return;
 			if (this.mPaused == thePause)
 			{
 				return;
@@ -3917,6 +3928,7 @@ namespace Lawn
 			{
 				if (this.mZombies[j].mDead)
 				{
+					if (this.mZombies[j].mZombieSpawnSequence != 0 && this.mZombieRowIndexedCount > 0) this.mZombieRowIndexedCount--;
 					if (this.mZombies[j].mZombieType == ZombieType.ZOMBIE_BOSS)
 					{
 						for (int k = 0; k < 6; k++)
@@ -6515,6 +6527,9 @@ namespace Lawn
 		public void AddToZombieList(Zombie aZombie)
 		{
 			this.mZombies.Add(aZombie);
+			aZombie.mZombieSpawnSequence = ++this.mNextZombieSpawnSequence;
+			this.mZombieRowIndexedCount++;
+			if (aZombie.mMindControlled) this.mEverHadMindControlledZombie = true;
 			if (aZombie.mZombieType == ZombieType.ZOMBIE_BOSS)
 			{
 				for (int i = 0; i < 6; i++)
@@ -6532,6 +6547,9 @@ namespace Lawn
 		public void AddToZombieList(Zombie aZombie, int row)
 		{
 			this.mZombies.Add(aZombie);
+			aZombie.mZombieSpawnSequence = ++this.mNextZombieSpawnSequence;
+			this.mZombieRowIndexedCount++;
+			if (aZombie.mMindControlled) this.mEverHadMindControlledZombie = true;
 			List<Zombie> zombiesInRow = this.GetZombiesInRow(row);
 			zombiesInRow.Add(aZombie);
 		}
@@ -11234,6 +11252,8 @@ namespace Lawn
 			this.mZombiesRow6.Clear();
 			this.mZombiesRow7.Clear();
 			this.mZombiesRow8.Clear();
+			this.mZombieRowIndexedCount = 0;
+			this.mNextZombieSpawnSequence = 0;
 			for (int num18 = 0; num18 < num17; num18++)
 			{
 				Zombie newZombie = Zombie.GetNewZombie();
@@ -11432,6 +11452,23 @@ namespace Lawn
 
 		
 		public List<Zombie> mZombiesRow8 = new List<Zombie>();
+
+		/// <summary>已同时登记进 mZombies 与 8 个逐行列表的存活/待清理僵尸数（Boss 只计一次）。</summary>
+		internal int mZombieRowIndexedCount;
+		/// <summary>主列表插入序号，用于逐行索引在 mX 相同时仍精确复现“主列表先出现者优先”。</summary>
+		private int mNextZombieSpawnSequence;
+		/// <summary>单调提示：本棋盘曾出现被魅惑僵尸。false 时普通僵尸绝无魅惑同类可攻击，可免扫描；true 仅失去快路径，不影响正确性。</summary>
+		internal bool mEverHadMindControlledZombie;
+
+		/// <summary>仅当逐行列表与主表完全同步时才可用于精确等价加速；测试夹具/外部直接增删列表会返回 false 并走原全表路径。</summary>
+		internal bool TryGetTrustedZombieRow(int row, out List<Zombie> list)
+		{
+			list = null;
+			if (row < 0 || row > 7 || mZombies == null || mZombiesRow1 == null || mZombiesRow8 == null) return false;
+			if (mZombies.Count == 0 || mZombieRowIndexedCount != mZombies.Count) return false;
+			list = GetZombiesInRow(row);
+			return list != null;
+		}
 
 		
 		public bool mPaused;

@@ -62,10 +62,23 @@ namespace Lawn
             Lawn.Modding.ModStatusRegistry.ClearForReuse(this);
             Lawn.Modding.ModContentRegistry.ClearEntityRuntimeForReuse(this);
             base.Reset();
+            this.mZombieSpawnSequence = 0;
             this.lastPlayedReanimName = string.Empty;
             this.lastPlayedReanimLoopType = ReanimLoopType.REANIM_PLAY_ONCE;
             this.lastPlayedReanimBlendTime = 0;
             this.lastPlayedReanimAnimRate = 0f;
+            this.mDrawPosCacheSerial = 0;
+            this.mDrawPosCache = default(ZombieDrawPosition);
+            this.mModRecolorEnabled = false;
+            this.mModRecolorColor = SexyColor.White;
+            this.mModRecolorStrength = 0f;
+            this.mModBiteRateMultiplier = 1f;
+            this.mModExtraPoleVaultsRemaining = 0;
+            this.mModNextPoleVaultBonusDistance = 0f;
+            this.mModPoleVaultCompletedCount = 0;
+            this.mModLastPoleVaultedPlant = null;
+            this.mModCurrentPoleVaultTarget = null;
+            this.mModSkipLastPoleTarget = false;
             this.doLoot = true;
             this.doParticle = true;
             this.draggedByTangleKelp = false;
@@ -985,6 +998,11 @@ namespace Lawn
             {
                 num *= 6;
             }
+            if (this.mModBiteRateMultiplier > 1f)
+            {
+                // MOD 啃咬加速只缩短实际咬击结算间隔，不改变行走速度/逻辑帧次数；与冰冻先乘后除，至少1 tick。
+                num = Math.Max(1, (int)Math.Round((double)num / this.mModBiteRateMultiplier));
+            }
             if (this.mZombieAge % num != 0)
             {
                 return;
@@ -1551,7 +1569,19 @@ namespace Lawn
                 return;
             }
             ZombieDrawPosition zombieDrawPosition = default(ZombieDrawPosition);
-            this.GetDrawPos(ref zombieDrawPosition);
+            if (this.mBoard != null && this.mBoard.mRenderDrawSerial != 0 && this.mDrawPosCacheSerial == this.mBoard.mRenderDrawSerial)
+            {
+                zombieDrawPosition = this.mDrawPosCache;
+            }
+            else
+            {
+                this.GetDrawPos(ref zombieDrawPosition);
+                if (this.mBoard != null)
+                {
+                    this.mDrawPosCache = zombieDrawPosition;
+                    this.mDrawPosCacheSerial = this.mBoard.mRenderDrawSerial;
+                }
+            }
             if (this.mApp.mGameScene == GameScenes.SCENE_ZOMBIES_WON && !this.SetupDrawZombieWon(g))
             {
                 return;
@@ -2217,6 +2247,12 @@ namespace Lawn
             if (this.mZombiePhase == ZombiePhase.PHASE_POLEVAULTER_PRE_VAULT && this.mHasHead && this.mZombieHeight == ZombieHeight.HEIGHT_ZOMBIE_NORMAL)
             {
                 Plant plant = this.FindPlantTarget(Zombie.ZombieAttackType.ATTACKTYPE_VAULT);
+                if (plant != null && this.mModSkipLastPoleTarget)
+                {
+                    // 额外翻越恢复 PRE 时落地位置仍与原植物重叠：跳过刚越过的那一株，直到走到下一株右键范围。
+                    if (ReferenceEquals(plant, this.mModLastPoleVaultedPlant)) plant = null;
+                    else this.mModSkipLastPoleTarget = false;
+                }
                 if (plant != null)
                 {
                     if (this.mBoard.GetLadderAt(plant.mPlantCol, plant.mRow) != null)
@@ -2233,6 +2269,13 @@ namespace Lawn
                     Reanimation reanimation = this.mApp.ReanimationGet(this.mBodyReanimID);
                     float num = (float)reanimation.mFrameCount / reanimation.mAnimRate * 100f;
                     int num2 = this.mX - plant.mX - 80;
+                    this.mModCurrentPoleVaultTarget = plant;
+                    if (this.mModNextPoleVaultBonusDistance > 0f)
+                    {
+                        // MOD 额外翻越（撑杆精英1第二跳）：在标准一跳空中位移上再增加设计像素跨度，仍沿用原版动画与 Tall-nut 阻挡。
+                        num2 += (int)Math.Round(this.mModNextPoleVaultBonusDistance);
+                        this.mModNextPoleVaultBonusDistance = 0f;
+                    }
                     if (this.mApp.IsWallnutBowlingLevel())
                     {
                         num2 = 0;
@@ -2268,6 +2311,12 @@ namespace Lawn
                 {
                     flag = true;
                     this.mPosX -= 150f;
+                    if (this.mModCurrentPoleVaultTarget != null && this.mZombieHeight != ZombieHeight.HEIGHT_FALLING)
+                    {
+                        this.mModPoleVaultCompletedCount++;
+                        this.mModLastPoleVaultedPlant = this.mModCurrentPoleVaultTarget;
+                    }
+                    this.mModCurrentPoleVaultTarget = null;
                 }
                 if (reanimation2.ShouldTriggerTimedEvent(0.2f))
                 {
@@ -2283,6 +2332,10 @@ namespace Lawn
                     this.mZombiePhase = ZombiePhase.PHASE_POLEVAULTER_POST_VAULT;
                     this.mZombieAttackRect = new TRect(50, 0, 20, 115);
                     this.StartWalkAnim(0);
+                    if (this.mZombieHeight == ZombieHeight.HEIGHT_ZOMBIE_NORMAL && this.mModExtraPoleVaultsRemaining > 0)
+                    {
+                        this.ModArmExtraPoleVault();
+                    }
                 }
                 else 
                 {
@@ -2292,6 +2345,28 @@ namespace Lawn
                     this.mPosX = num3;
                 }
             }
+        }
+
+        /// <summary>
+        /// MOD 扩展入口：清除落地后可能残留的进食状态，恢复带杆快走动画并进入 PRE_VAULT，
+        /// 下一株前方植物自动走原版起跳流程；下一次起跳额外增加160设计像素（80px×2格）。
+        /// </summary>
+        public void ModArmExtraPoleVault()
+        {
+            if (this.mModExtraPoleVaultsRemaining <= 0 || !this.mHasHead || this.IsDeadOrDying()) return;
+            this.mModExtraPoleVaultsRemaining--;
+            this.mModNextPoleVaultBonusDistance = 160f;
+            this.mModSkipLastPoleTarget = true;
+            this.mZombiePhase = ZombiePhase.PHASE_POLEVAULTER_PRE_VAULT;
+            this.mHasObject = true;
+            this.mZombieHeight = ZombieHeight.HEIGHT_ZOMBIE_NORMAL;
+            this.mZombieAttackRect = new TRect(-29, 0, 70, 115);
+            this.mIsEating = false;
+            this.mTargetPlantID = null;
+            this.mX = (int)this.mPosX;
+            this.mPosY = this.GetPosYBasedOnRow(this.mRow);
+            this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_run, ReanimLoopType.REANIM_LOOP, 20, 0f);
+            this.PickRandomSpeed();
         }
 
 
@@ -4359,6 +4434,7 @@ namespace Lawn
             zombie.mRelatedZombieID = this.mBoard.ZombieGetID(this);
             zombie.SetAnimRate(0f);
             zombie.mMindControlled = this.mMindControlled;
+            if (zombie.mMindControlled && this.mBoard != null) this.mBoard.mEverHadMindControlledZombie = true;
             int num = (int)zombie.mPosX + 60;
             int num2 = (int)zombie.mPosY + 110;
             if (zombie.IsOnHighGround())
@@ -4692,6 +4768,9 @@ namespace Lawn
             {
                 return;
             }
+            reanimation.mModRecolorEnabled = this.mModRecolorEnabled;
+            reanimation.mModRecolorColor = this.mModRecolorEnabled ? this.mModRecolorColor.Color : Microsoft.Xna.Framework.Color.White;
+            reanimation.mModRecolorStrength = this.mModRecolorEnabled ? this.mModRecolorStrength : 0f;
             g.SetDrawMode(Graphics.DrawMode.DRAWMODE_NORMAL);
             float offsetX = theDrawPos.mImageOffsetX;
             float offsetY = theDrawPos.mImageOffsetY + theDrawPos.mBodyY;
@@ -5546,7 +5625,19 @@ namespace Lawn
         {
             if (Lawn.Modding.ModContentRegistry.DispatchZombieDraw(this, g, true)) return;
             ZombieDrawPosition zombieDrawPosition = default(ZombieDrawPosition);
-            this.GetDrawPos(ref zombieDrawPosition);
+            if (this.mBoard != null && this.mBoard.mRenderDrawSerial != 0 && this.mDrawPosCacheSerial == this.mBoard.mRenderDrawSerial)
+            {
+                zombieDrawPosition = this.mDrawPosCache;
+            }
+            else
+            {
+                this.GetDrawPos(ref zombieDrawPosition);
+                if (this.mBoard != null)
+                {
+                    this.mDrawPosCache = zombieDrawPosition;
+                    this.mDrawPosCacheSerial = this.mBoard.mRenderDrawSerial;
+                }
+            }
             if (this.mApp.mGameScene == GameScenes.SCENE_ZOMBIES_WON && !this.SetupDrawZombieWon(g))
             {
                 return;
@@ -6386,6 +6477,7 @@ namespace Lawn
         {
             this.mApp.PlaySample(Resources.SOUND_MINDCONTROLLED);
             this.mMindControlled = true;
+            if (this.mBoard != null) this.mBoard.mEverHadMindControlledZombie = true;
             this.mLastPortalX = -1;
             if (this.mZombieType == ZombieType.ZOMBIE_DANCER)
             {
@@ -6878,6 +6970,7 @@ namespace Lawn
         public CombatTarget FindCatapultObstacle()
         {
             if (this.mMindControlled || this.mBoard == null) return null;
+            if (!CombatTarget.HasAnyGridItems(this.mBoard)) return null;
             CombatTarget best = null;
             foreach (CombatTarget t in CombatTarget.CollectEnemyGridItems(this.mBoard, CombatTeam.Zombie, false))
             {
@@ -7288,6 +7381,39 @@ namespace Lawn
             if (this.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING) return null;
             // 普通僵尸每次进食都会查找敌对僵尸。没有异阵营目标时不必计算攻击框。
             var zombies = this.mBoard.mZombies;
+            // 正式棋盘从未出现过被魅惑僵尸时，普通僵尸所有同类均同阵营，原扫描必返回 null，直接 O(1) 返回。
+            // 测试夹具/行列表未同步时不启用该提示，保证直接改写 mMindControlled 的自检语义不变。
+            List<Zombie> rowCandidates = null;
+            bool trustedRows = this.mRow >= 0 && this.mRow <= 7 && this.mBoard.TryGetTrustedZombieRow(this.mRow, out rowCandidates) && rowCandidates != null;
+            if (!this.mMindControlled && trustedRows && !this.mBoard.mEverHadMindControlledZombie) return null;
+            if (trustedRows && rowCandidates.Count * 2 < zombies.Count)
+            {
+                // 同行候选中返回主列表顺序的首个命中；行列表为绘制按 X 重排，故用插入序号取最小者。
+                Zombie best = null;
+                int bestSpawnSequence = 0;
+                bool rowHasRect = false;
+                TRect rowAttackRect = default(TRect);
+                int rowCount = rowCandidates.Count;
+                for (int i = 0; i < rowCount; i++)
+                {
+                    Zombie zombie = rowCandidates[i];
+                    if (this.mMindControlled == zombie.mMindControlled || zombie.mRow != this.mRow || zombie.mDead) continue;
+                    if (zombie.IsFlying() || zombie.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING ||
+                        zombie.mZombiePhase == ZombiePhase.PHASE_BUNGEE_DIVING || zombie.mZombiePhase == ZombiePhase.PHASE_BUNGEE_DIVING_SCREAMING ||
+                        zombie.mZombiePhase == ZombiePhase.PHASE_BUNGEE_RISING || zombie.mZombieHeight == ZombieHeight.HEIGHT_GETTING_BUNGEE_DROPPED ||
+                        zombie.IsDeadOrDying()) continue;
+                    if (!rowHasRect)
+                    {
+                        rowAttackRect = this.GetZombieAttackRect();
+                        rowHasRect = true;
+                    }
+                    int rectOverlap = GameConstants.GetRectOverlap(rowAttackRect, zombie.GetZombieRect());
+                    if (rectOverlap < 20 && !(rectOverlap >= 0 && zombie.mIsEating)) continue;
+                    int sequence = zombie.mZombieSpawnSequence;
+                    if (best == null || sequence < bestSpawnSequence) { best = zombie; bestSpawnSequence = sequence; }
+                }
+                return best;
+            }
             int count = zombies.Count;
             bool hasRect = false;
             TRect zombieAttackRect = default;
@@ -11287,7 +11413,10 @@ namespace Lawn
         public int mIceTrapCounter;
 
 
-        public bool mMindControlled;
+		public bool mMindControlled;
+
+		/// <summary>Board.AddToZombieList 分配的主列表插入序号；0 表示未经正式生成入口的测试夹具。</summary>
+		internal int mZombieSpawnSequence;
 
 
         public bool mBlowingAway;
@@ -11300,6 +11429,24 @@ namespace Lawn
 
 
         public bool mHasObject;
+
+        // ===== MOD 扩展运行态（由内容 MOD 设置；Reset 清零，默认不改变原版） =====
+        /// <summary>MOD 重动画颜色覆盖：继续使用原贴图 alpha 轮廓，GPU 像素着色器把 RGB 渐变为指定颜色。</summary>
+        public bool mModRecolorEnabled;
+        public SexyColor mModRecolorColor = SexyColor.White;
+        public float mModRecolorStrength;
+        /// <summary>MOD 啃咬结算速度倍率，1 为原版；仅影响 CheckIfPreyCaught 的咬击间隔。</summary>
+        public float mModBiteRateMultiplier = 1f;
+        /// <summary>MOD 额外翻越次数；原版0。落地后自动恢复持杆 PRE_VAULT 并再扫下一株植物。</summary>
+        public int mModExtraPoleVaultsRemaining;
+        /// <summary>下一次 MOD 翻越在空中标准位移上额外增加的设计像素。</summary>
+        public float mModNextPoleVaultBonusDistance;
+        /// <summary>真正成功落地（非 Tall-nut HEIGHT_FALLING 阻挡）的 MOD 翻越累计次数。</summary>
+        public int mModPoleVaultCompletedCount;
+        /// <summary>最近一次成功翻越越过的植物，供内容 MOD 结算跳过伤害/法术。</summary>
+        public object mModLastPoleVaultedPlant;
+        private object mModCurrentPoleVaultTarget;
+        private bool mModSkipLastPoleTarget;
 
 
         public bool mInPool;
@@ -11513,6 +11660,10 @@ namespace Lawn
 
 
         private float lastPlayedReanimAnimRate;
+
+        // 仅绘制阶段使用：影子与本体共用同一帧同一份纯值 GetDrawPos 结果，避免每只每帧重复分支求值。
+        private int mDrawPosCacheSerial;
+        private ZombieDrawPosition mDrawPosCache;
 
 
         public static bool WinningZombieReachedDesiredY = false;

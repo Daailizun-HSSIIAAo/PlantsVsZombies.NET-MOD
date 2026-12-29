@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ZombieStressMod</AssemblyName>
+    <RootNamespace>ZombieStressMod</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <LawnHint Condition="'$(LawnHint)' == ''">$(MSBuildThisFileDirectory)..\..\..\DotNETPvZ_DX_PC\bin\Release\net10.0-windows\LAWN.dll</LawnHint>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="LAWN">
+      <HintPath>$(LawnHint)</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(MSBuildThisFileDirectory)..\..\..\DotNETPvZ_DX_PC\bin\Release\net10.0-windows\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="MonoGame.Framework">
+      <HintPath>$(MSBuildThisFileDirectory)..\..\..\DotNETPvZ_DX_PC\bin\Release\net10.0-windows\MonoGame.Framework.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

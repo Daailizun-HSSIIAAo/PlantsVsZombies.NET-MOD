@@ -470,7 +470,7 @@ namespace Lawn.Modding
 		{
 			for (int i = 0; i < theEntries.Length; i++)
 			{
-				object backup = ShallowStateClone(theArgs);
+				HookStateBackup backup = CaptureHookState(theArgs);
 				try
 				{
 					string hookOwner = ResolveEntryOwner(theEntries[i]);
@@ -479,7 +479,7 @@ namespace Lawn.Modding
 				}
 				catch (Exception ex)
 				{
-					RestoreStateFields(theArgs, backup);
+					RestoreHookState(theArgs, backup);
 					Interlocked.Increment(ref sIsolatedExceptionCount);
 					TryLogIsolated(ex);
 				}
@@ -490,7 +490,7 @@ namespace Lawn.Modding
 		{
 			for (int i = 0; i < theEntries.Length; i++)
 			{
-				object backup = ShallowStateClone(theArgs);
+				HookStateBackup backup = CaptureHookState(theArgs);
 				try
 				{
 					string hookOwner = ResolveEntryOwner(theEntries[i]);
@@ -499,7 +499,7 @@ namespace Lawn.Modding
 				}
 				catch (Exception ex)
 				{
-					RestoreStateFields(theArgs, backup);
+					RestoreHookState(theArgs, backup);
 					Interlocked.Increment(ref sIsolatedExceptionCount);
 					TryLogIsolated(ex);
 				}
@@ -526,18 +526,44 @@ namespace Lawn.Modding
 			return ResolveOwnerId(theEntry.Owner);
 		}
 
-		private static readonly MethodInfo sMemberwiseClone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);
-		private static object ShallowStateClone(object state) { try { return state != null && sMemberwiseClone != null ? sMemberwiseClone.Invoke(state, null) : null; } catch { return null; } }
-		private static void RestoreStateFields(object target, object backup)
+		// 异常回滚快照使用栈上副本；稳定成功路径零反射、零额外对象分配。
+		// 仅注册表内置的 5 种 sealed 参数类型可进入派发（Register 会校验槽位泛型类型）。
+		private struct HookStateBackup
 		{
-			if (target == null || backup == null || target.GetType() != backup.GetType()) return;
-			try
+			public int Kind;
+			public string HookName;
+			public object Instance;
+			public bool Canceled;
+			public int I0, I1, I2, I3, I4;
+			public uint U0;
+			public object O0;
+		}
+
+		private static HookStateBackup CaptureHookState(ModHookArgs args)
+		{
+			HookStateBackup b = default(HookStateBackup);
+			if (args == null) return b;
+			b.HookName = args.HookName; b.Instance = args.Instance; b.Canceled = args.Canceled;
+			if (args is ModUpdateGameObjectsArgs up) { b.Kind = 1; b.I0 = up.Level; }
+			else if (args is ModAddPlantArgs ap) { b.Kind = 2; b.I0 = ap.GridX; b.I1 = ap.GridY; b.I2 = ap.SeedType; b.I3 = ap.ImitaterType; b.O0 = ap.Plant; }
+			else if (args is ModAddCoinArgs ac) { b.Kind = 3; b.I0 = ac.X; b.I1 = ac.Y; b.I2 = ac.CoinType; b.I3 = ac.CoinMotion; b.O0 = ac.Coin; }
+			else if (args is ModAddProjectileArgs aj) { b.Kind = 4; b.I0 = aj.X; b.I1 = aj.Y; b.I2 = aj.RenderOrder; b.I3 = aj.Row; b.I4 = aj.ProjectileType; b.O0 = aj.Projectile; }
+			else if (args is ModTakeDamageArgs td) { b.Kind = 5; b.I0 = td.ZombieType; b.I1 = td.Damage; b.U0 = td.DamageFlags; b.O0 = td.Zombie; }
+			return b;
+		}
+
+		private static void RestoreHookState(ModHookArgs target, HookStateBackup b)
+		{
+			if (target == null || b.Kind == 0) return;
+			target.HookName = b.HookName; target.Instance = b.Instance; target.Canceled = b.Canceled;
+			switch (b.Kind)
 			{
-				for (Type t = target.GetType(); t != null && t != typeof(object); t = t.BaseType)
-					foreach (FieldInfo f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-						if (!f.IsInitOnly) f.SetValue(target, f.GetValue(backup));
+				case 1: if (target is ModUpdateGameObjectsArgs up) up.Level = b.I0; break;
+				case 2: if (target is ModAddPlantArgs ap) { ap.GridX = b.I0; ap.GridY = b.I1; ap.SeedType = b.I2; ap.ImitaterType = b.I3; ap.Plant = b.O0; } break;
+				case 3: if (target is ModAddCoinArgs ac) { ac.X = b.I0; ac.Y = b.I1; ac.CoinType = b.I2; ac.CoinMotion = b.I3; ac.Coin = b.O0; } break;
+				case 4: if (target is ModAddProjectileArgs aj) { aj.X = b.I0; aj.Y = b.I1; aj.RenderOrder = b.I2; aj.Row = b.I3; aj.ProjectileType = b.I4; aj.Projectile = b.O0; } break;
+				case 5: if (target is ModTakeDamageArgs td) { td.ZombieType = b.I0; td.Damage = b.I1; td.DamageFlags = b.U0; td.Zombie = b.O0; } break;
 			}
-			catch { }
 		}
 	}
 }

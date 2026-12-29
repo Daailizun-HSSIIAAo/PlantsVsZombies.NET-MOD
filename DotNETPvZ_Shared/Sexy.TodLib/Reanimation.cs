@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace Sexy.TodLib
 {
@@ -80,6 +81,11 @@ namespace Sexy.TodLib
             this.mEnableExtraAdditiveDraw = false;
             this.mExtraOverlayColor = new SexyColor(Color.White);
             this.mEnableExtraOverlayDraw = false;
+            this.mModRecolorEnabled = false;
+            this.mModRecolorColor = Color.White;
+            this.mModRecolorStrength = 0f;
+            this.mModMultiplyTintEnabled = false;
+            this.mModMultiplyTintColor = new SexyColor(Color.White);
             this.mLoopCount = 0;
             this.mIsAttachment = false;
             this.mRenderOrder = 0;
@@ -352,6 +358,12 @@ namespace Sexy.TodLib
             }
             // One temporary per active draw call. Nested attachment draws get their own sample.
             ReanimatorTransform scratch = null;
+            bool previousRecolorEnabled = g.mModRecolorEnabled;
+            Color previousRecolorColor = g.mModRecolorColor;
+            float previousRecolorStrength = g.mModRecolorStrength;
+            g.mModRecolorEnabled = this.mModRecolorEnabled;
+            g.mModRecolorColor = this.mModRecolorColor;
+            g.mModRecolorStrength = this.mModRecolorStrength;
             try
             {
                 for (int i = 0; i < (int)this.mDefinition.mTrackCount; i++)
@@ -376,6 +388,17 @@ namespace Sexy.TodLib
                             reanimation.mColorOverride = this.mColorOverride;
                             reanimation.mExtraAdditiveColor = this.mExtraAdditiveColor;
                             reanimation.mExtraOverlayColor = this.mExtraOverlayColor;
+                            if (this.mModRecolorEnabled)
+                            {
+                                reanimation.mModRecolorEnabled = true;
+                                reanimation.mModRecolorColor = this.mModRecolorColor;
+                                reanimation.mModRecolorStrength = this.mModRecolorStrength;
+                            }
+                            if (this.mModMultiplyTintEnabled)
+                            {
+                                reanimation.mModMultiplyTintEnabled = true;
+                                reanimation.mModMultiplyTintColor = this.mModMultiplyTintColor;
+                            }
                         }
                     }
                     GlobalMembersAttachment.AttachmentDraw(mAttachmentID, g, !drawn, false);
@@ -383,6 +406,9 @@ namespace Sexy.TodLib
             }
             finally
             {
+                g.mModRecolorEnabled = previousRecolorEnabled;
+                g.mModRecolorColor = previousRecolorColor;
+                g.mModRecolorStrength = previousRecolorStrength;
                 scratch?.PrepareForReuse();
             }
         }
@@ -402,13 +428,21 @@ namespace Sexy.TodLib
             }
             int i = (int)(reanimatorTransform.mFrame + 0.5f);
             ReanimatorTrackInstance reanimatorTrackInstance = this.mTrackInstances[theTrackIndex];
+            // 分轨道 GPU 覆盖优先级：轨道覆盖 > 整动画覆盖；未设置轨道覆盖的轨道继续继承整动画设置。
+            g.mModRecolorEnabled = reanimatorTrackInstance.mModRecolorSet ? reanimatorTrackInstance.mModRecolorEnabled : this.mModRecolorEnabled;
+            g.mModRecolorColor = reanimatorTrackInstance.mModRecolorSet ? reanimatorTrackInstance.mModRecolorColor : this.mModRecolorColor;
+            g.mModRecolorStrength = reanimatorTrackInstance.mModRecolorSet ? reanimatorTrackInstance.mModRecolorStrength : this.mModRecolorStrength;
             SexyColor mTrackColor = reanimatorTrackInstance.mTrackColor;
-            if (!reanimatorTrackInstance.mIgnoreColorOverride && this.mColorOverride.Color.PackedValue != uint.MaxValue)
+            // 分轨道乘法染色：轨道自定义 > 整动画 MOD 乘法染色 > 原版逐帧 mColorOverride（精神控制/冰冻/受击等）。
+            SexyColor effectiveOverride = this.mColorOverride;
+            if (reanimatorTrackInstance.mModMultiplyTintSet) effectiveOverride = reanimatorTrackInstance.mModMultiplyTintColor;
+            else if (this.mModMultiplyTintEnabled) effectiveOverride = this.mModMultiplyTintColor;
+            if (!reanimatorTrackInstance.mIgnoreColorOverride && effectiveOverride.Color.PackedValue != uint.MaxValue)
             {
-                mTrackColor.Color.R = (byte)((float)(this.mColorOverride.mRed * mTrackColor.mRed) / 255f);
-                mTrackColor.Color.G = (byte)((float)(this.mColorOverride.mGreen * mTrackColor.mGreen) / 255f);
-                mTrackColor.Color.B = (byte)((float)(this.mColorOverride.mBlue * mTrackColor.mBlue) / 255f);
-                mTrackColor.Color.A = (byte)((float)(this.mColorOverride.mAlpha * mTrackColor.mAlpha) / 255f);
+                mTrackColor.Color.R = (byte)((float)(effectiveOverride.mRed * mTrackColor.mRed) / 255f);
+                mTrackColor.Color.G = (byte)((float)(effectiveOverride.mGreen * mTrackColor.mGreen) / 255f);
+                mTrackColor.Color.B = (byte)((float)(effectiveOverride.mBlue * mTrackColor.mBlue) / 255f);
+                mTrackColor.Color.A = (byte)((float)(effectiveOverride.mAlpha * mTrackColor.mAlpha) / 255f);
             }
             if (g.mColorizeImages)
             {
@@ -1535,17 +1569,34 @@ namespace Sexy.TodLib
                 return;
             }
 
+            // 同一只重动画的相邻轨道通常使用完全相同的裁剪矩形：首条走原 HardwareClip 打开/恢复裁剪，
+            // 后续直接复用当前裁剪状态，只保留 deferred 标记切换，避免每轨重复构造缩放矩形与压栈/出栈。
+            bool reusedHardwareClip = false;
+            bool openedHardwareClip = false;
             if (isHardwareClipRequired) // 2021-7-19	Solving the malfunction of SPRITES on the BOARD.
             {
-                g.HardwareClip();   //	Enable HardwareClip
+                if (g.TryReuseHardwareClipForTrack(theClipRect))
+                {
+                    reusedHardwareClip = true;
+                }
+                else
+                {
+                    g.HardwareClip();   //	Enable HardwareClip
+                    openedHardwareClip = true;
+                }
 
             }
-            TodCommon.TodBltMatrix(g, theImage, ref theTransform, theClipRect, theColor, theDrawMode, theSrcRect, this.mClip);
-            if (isHardwareClipRequired)
+            // TryReuseHardwareClipForTrack 已核对同一 theClipRect；无需在 TodBltMatrix 再缩放/比较一次。
+            TodCommon.TodBltMatrix(g, theImage, ref theTransform, theClipRect, theColor, theDrawMode, theSrcRect, this.mClip, reusedHardwareClip);
+            if (openedHardwareClip)
             {
                 // 新的硬件裁剪按栈嵌套：本方法每次 HardwareClip 都必须成对弹出，外层裁剪会由栈自动恢复。
                 g.EndHardwareClip();
 
+            }
+            else if (reusedHardwareClip)
+            {
+                g.EndReusedHardwareClip();
             }
         }
 
@@ -1610,6 +1661,14 @@ namespace Sexy.TodLib
 
 
         public SexyColor mColorOverride;
+
+        /// <summary>仅由 Zombie.DrawReanim 同步；GPU 像素着色器色彩覆盖，不修改/读取原贴图像素。</summary>
+        internal bool mModRecolorEnabled;
+        internal Color mModRecolorColor = Color.White;
+        internal float mModRecolorStrength;
+        /// <summary>整动画 MOD 乘法染色；优先于原版逐帧 mColorOverride，可被轨道 mModMultiplyTintSet 覆盖。</summary>
+        internal bool mModMultiplyTintEnabled;
+        internal SexyColor mModMultiplyTintColor = new SexyColor(Color.White);
 
 
         public ReanimatorTrackInstance[] mTrackInstances = new ReanimatorTrackInstance[100];

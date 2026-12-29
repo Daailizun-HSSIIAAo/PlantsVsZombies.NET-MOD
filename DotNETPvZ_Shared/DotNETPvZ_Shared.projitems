@@ -26,6 +26,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Level\ModLevelFeatureApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModLevelFlowSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Rendering\ModDrawApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Visuals\ModAnimationRenderApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Rendering\ModDisplayApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Rendering\ModRendering.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Content\ModArtRegistry.cs" />
@@ -471,6 +472,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Graphics\Graphics.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Graphics\GraphicsState.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Graphics\PrimitiveBatch.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Sexy\Graphics\Shaders\RecolorShaderData.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Graphics\PrimitiveBatchEffects.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\InputController.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\Insets.cs" />

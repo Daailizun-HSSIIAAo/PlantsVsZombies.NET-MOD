@@ -72,6 +72,12 @@ namespace Sexy.TodLib
 			this.mModHasTransformOverride = false;
 			this.mModOffsetX = 0f; this.mModOffsetY = 0f; this.mModRotationDegrees = 0f;
 			this.mModScaleX = 1f; this.mModScaleY = 1f;
+			this.mModRecolorSet = false;
+			this.mModRecolorEnabled = false;
+			this.mModRecolorColor = Color.White;
+			this.mModRecolorStrength = 0f;
+			this.mModMultiplyTintSet = false;
+			this.mModMultiplyTintColor = new SexyColor(Color.White);
 		}
 
 		
@@ -114,6 +120,14 @@ namespace Sexy.TodLib
 		public float mModRotationDegrees;
 		public float mModScaleX = 1f;
 		public float mModScaleY = 1f;
+
+		// MOD 分轨道外观：GPU 色彩覆盖与分轨道原版乘法染色（均为运行时值，回池清零）。
+		internal bool mModRecolorSet;
+		internal bool mModRecolorEnabled;
+		internal Color mModRecolorColor = Color.White;
+		internal float mModRecolorStrength;
+		internal bool mModMultiplyTintSet;
+		internal SexyColor mModMultiplyTintColor = new SexyColor(Color.White);
 
 		
 		public bool mTruncateDisappearingFrames;

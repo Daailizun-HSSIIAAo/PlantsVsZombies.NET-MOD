@@ -80,12 +80,13 @@ namespace Lawn.Modding
 			public Subscription(Entry theEntry) { mEntry = theEntry; }
 			public void Dispose()
 			{
-				lock (sLock) if (sEntries.Remove(mEntry)) sSnapshot = null;
+				lock (sLock) if (sEntries.Remove(mEntry)) { sSnapshot = null; sEntryCount = sEntries.Count; }
 			}
 		}
 
 		private static readonly object sLock = new object();
 		private static readonly List<Entry> sEntries = new List<Entry>();
+		private static volatile int sEntryCount;
 		private static long sNextSequence;
 		private static string sSnapshotLevel;
 		private static Entry[] sSnapshot;
@@ -105,6 +106,7 @@ namespace Lawn.Modding
 			{
 				e.Sequence = ++sNextSequence;
 				sEntries.Add(e);
+				sEntryCount = sEntries.Count;
 				sSnapshot = null;
 			}
 			return new Subscription(e);
@@ -117,6 +119,7 @@ namespace Lawn.Modding
 			{
 				for (int i = sEntries.Count - 1; i >= 0; i--)
 					if (string.Equals(sEntries[i].LevelKey, theLevelKey.Trim(), StringComparison.OrdinalIgnoreCase)) { sEntries.RemoveAt(i); sSnapshot = null; }
+				sEntryCount = sEntries.Count;
 			}
 		}
 
@@ -128,6 +131,7 @@ namespace Lawn.Modding
 				int n = 0;
 				for (int i = sEntries.Count - 1; i >= 0; i--)
 					if (string.Equals(sEntries[i].OwnerId, theOwnerId, StringComparison.OrdinalIgnoreCase)) { sEntries.RemoveAt(i); sSnapshot = null; n++; }
+				sEntryCount = sEntries.Count;
 				return n;
 			}
 		}
@@ -140,7 +144,7 @@ namespace Lawn.Modding
 				for (int i = sEntries.Count - 1; i >= 0; i--)
 				{
 					Type t = sEntries[i].Feature.GetType();
-					if (t.Assembly == theAssembly) { sEntries.RemoveAt(i); sSnapshot = null; }
+					if (t.Assembly == theAssembly) { sEntries.RemoveAt(i); sSnapshot = null; sEntryCount = sEntries.Count; }
 				}
 			}
 		}
@@ -148,10 +152,10 @@ namespace Lawn.Modding
 		// 仅缓存当前关卡的成员。注册变更只更换快照，不修改正在派发的数组。
 		private static Entry[] EntriesForBoard(Board board)
 		{
-			if (board == null) return Array.Empty<Entry>();
+			if (board == null || sEntryCount == 0) return Array.Empty<Entry>();
 			lock (sLock)
 			{
-				if (sEntries.Count == 0) return Array.Empty<Entry>();
+				if (sEntryCount == 0) return Array.Empty<Entry>();
 				string key = ModLevelSpawnApi.GetLevelKeyForBoard(board);
 				if (string.IsNullOrEmpty(key)) return Array.Empty<Entry>();
 				if (sSnapshot != null && string.Equals(sSnapshotLevel, key, StringComparison.OrdinalIgnoreCase)) return sSnapshot;

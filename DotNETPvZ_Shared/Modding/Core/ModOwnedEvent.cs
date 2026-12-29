@@ -14,6 +14,7 @@ namespace Lawn.Modding
 	{
 		private readonly object mGate = new object();
 		private readonly List<KeyValuePair<T, string>> mSlots = new List<KeyValuePair<T, string>>();
+		private volatile int mCount;
 
 		// 已发布的数组是只读的。正在进行的派发保留自己的快照，
 		// 而嵌套派发会看到当前回调对订阅所做的更改。
@@ -33,6 +34,7 @@ namespace Lawn.Modding
 			lock (mGate)
 			{
 				mSlots.Add(new KeyValuePair<T, string>(handler, owner ?? "unknown"));
+				mCount = mSlots.Count;
 				InvalidateLocked();
 			}
 		}
@@ -46,6 +48,7 @@ namespace Lawn.Modding
 				{
 					if (!object.Equals(mSlots[i].Key, handler)) continue;
 					mSlots.RemoveAt(i);
+					mCount = mSlots.Count;
 					InvalidateLocked();
 					break;
 				}
@@ -90,7 +93,7 @@ namespace Lawn.Modding
 				return mDelegates = snapshot;
 			}
 		}
-		public int Count { get { lock (mGate) return mSlots.Count; } }
+		public int Count { get { return mCount; } }
 		public int RemoveByOwner(string owner)
 		{
 			if (string.IsNullOrEmpty(owner)) return 0;
@@ -103,6 +106,7 @@ namespace Lawn.Modding
 					mSlots.RemoveAt(i);
 					n++;
 				}
+				if (n > 0) mCount = mSlots.Count;
 				if (n > 0) InvalidateLocked();
 			}
 			return n;
@@ -124,6 +128,7 @@ namespace Lawn.Modding
 						n++;
 					}
 				}
+				if (n > 0) mCount = mSlots.Count;
 				if (n > 0) InvalidateLocked();
 			}
 			return n;

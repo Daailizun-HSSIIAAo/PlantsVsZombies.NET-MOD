@@ -552,7 +552,7 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 ### 作弊调试 MOD 新功能（cheat_debug）
 - 菜单新增「一键通关冒险模式(获得银向日葵)」：设置首通状态（`mFinishedAdventure=1` 银向日葵阶段）、解锁小游戏/解谜/生存模式入口并保存档案。
 - 菜单新增「一键通过全部小游戏模式」：将全部 `GAMEMODE_CHALLENGE_*` 模式挑战记录设为通关并解锁入口。
-- 配置新增（均要求先勾选作弊模式）：`后台运行(禁止暂停)`（`ModDebugApi.PreventPause` 拦截失焦自动暂停与 `Board.Pause(true)`）、`自动收集(阳光/金币)`（每逻辑帧调用 `CollectAllCoins`）、`关卡加速`（1x/2x/4x/8x/20x，`ModDebugApi.SpeedMultiplier` 驱动 LawnApp 逻辑帧倍速）。
+- 配置新增（均要求先勾选作弊模式）：`后台运行(失焦继续，手动暂停仍有效)`（`ModDebugApi.RunInBackground`/`PreventPause` 仅让窗口失去焦点时不自动暂停、继续更新与音乐；手动/菜单/显式 `Board.Pause(true)` 仍正常暂停且暂停时不推进逻辑）、`自动收集(阳光/金币)`（每逻辑帧调用 `CollectAllCoins`）、`关卡加速`（1x/2x/4x/8x/20x，`ModDebugApi.SpeedMultiplier` 驱动 LawnApp 逻辑帧倍速）。
 
 ### 冒险模式关卡新增与奖励植物
 - `ModLevelCategory.Adventure`：`ModLevelDefinition.AdventureTemplateLevel`（1~50，以原版 QuickPlay 对应关卡运行，复用原版布局/波次/美术且不污染主线进度），`RewardPlantSeedType`（SeedType int，首次通关自动解锁并持久化；支持商店植物与基础植物奖励位）。

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <UseAppHost>false</UseAppHost>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>NativeStressBench</AssemblyName>
+    <RootNamespace>NativeStressBench</RootNamespace>
+    <Nullable>disable</Nullable>
+    <TieredCompilation>false</TieredCompilation>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <GameDir Condition="'$(GameDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\DotNETPvZ_GL_PC\bin\Release\net10.0</GameDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="LAWN">
+      <HintPath>$(GameDir)\LAWN.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

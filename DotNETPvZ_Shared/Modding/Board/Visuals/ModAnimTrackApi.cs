@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Sexy;
 using Sexy.TodLib;
@@ -64,45 +65,33 @@ namespace Lawn.Modding
 			catch { }
 		}
 
-		private static List<Reanimation> ResolveReanimations(object entity)
+		internal static List<Reanimation> ResolveReanimations(object entity)
 		{
 			List<Reanimation> list = new List<Reanimation>();
 			HashSet<Reanimation> seen = new HashSet<Reanimation>();
 			if (entity == null) return list;
 			try
 			{
-				Zombie z = entity as Zombie;
-				if (z != null)
-				{
-					AddAnimation(list, seen, z.mBodyReanimID);
-					AddAnimation(list, seen, z.mSpecialHeadReanimID);
-					AddAnimation(list, seen, z.mMoweredReanimID);
-					return list;
-				}
-				Plant p = entity as Plant;
-				if (p != null)
-				{
-					AddAnimation(list, seen, p.mBodyReanimID);
-					AddAnimation(list, seen, p.mHeadReanimID);
-					AddAnimation(list, seen, p.mHeadReanimID2);
-					AddAnimation(list, seen, p.mHeadReanimID3);
-					AddAnimation(list, seen, p.mBlinkReanimID);
-					AddAnimation(list, seen, p.mLightReanimID);
-					AddAnimation(list, seen, p.mSleepingReanimID);
-					return list;
-				}
-				Projectile pr = entity as Projectile;
-				if (pr != null)
-				{
-					if (pr.mAttachmentID != null && EffectSystem.gEffectSystem != null)
-					{
-						Reanimation child = GlobalMembersAttachment.FindReanimAttachment(pr.mAttachmentID);
-						if (child != null) AddAnimation(list, seen, child);
-					}
-					return list;
-				}
 				Reanimation direct = entity as Reanimation;
-				if (direct != null) AddAnimation(list, seen, direct);
+				if (direct != null) { AddAnimation(list, seen, direct); return list; }
+				// 通用动画对象解析：任何持有 Reanimation 字段的原版/自定义对象（僵尸、植物、格位物品、投射物、
+				// UI/过场、LawnMower/Coin 的动画槽、ReanimationWidget、MOD 自定义包装等）都可直接传 entity。
+				for (Type t = entity.GetType(); t != null && t != typeof(object); t = t.BaseType)
+				{
+					FieldInfo[] fields = t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+					for (int i = 0; i < fields.Length; i++)
+					{
+						FieldInfo f = fields[i];
+						if (!typeof(Reanimation).IsAssignableFrom(f.FieldType)) continue;
+						try { AddAnimation(list, seen, f.GetValue(entity) as Reanimation); } catch { }
+					}
+				}
+				// 原版非直接字段：投射物等通过 Attachment 持有重动画。
+				Projectile pr = entity as Projectile;
+				if (pr != null && pr.mAttachmentID != null && EffectSystem.gEffectSystem != null)
+				{
+					try { AddAnimation(list, seen, GlobalMembersAttachment.FindReanimAttachment(pr.mAttachmentID)); } catch { }
+				}
 			}
 			catch (Exception ex) { ModDiagnostics.Log("AnimTrack", "ResolveReanimations 异常: " + ex.Message); }
 			return list;

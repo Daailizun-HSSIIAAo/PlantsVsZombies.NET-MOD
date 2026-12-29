@@ -878,6 +878,9 @@ namespace Lawn.Modding
 		}
 		internal static void GetPointerPosition(out int x, out int y) { x = sX; y = sY; }
 		private static void CancelCapture() { ModCustomWidget w = sPressed > 0 ? FindWidgetRaw(sPressed) : null; sCapture = false; sPressed = 0; sCaptureKey = 0; if (w == null) { EndDrag(); return; } w.IsPressed = false; w.IsDragging = false; ModUIPointerEvent e = new ModUIPointerEvent { X = sX, Y = sY, mWidget = w }; Invoke(w.OnPointerCancel, w, e); if (Drag.Source == w) { Invoke(w.OnDragEnd, w, e); EndDrag(); } }
+
+		/// <summary>窗口失焦时取消 MOD 框架控件的按压/拖拽捕获；不触发点击，只派发取消与拖拽结束。</summary>
+		internal static void CancelCaptureForFocusLoss() { try { CancelCapture(); } catch { } }
 		private static void EndDrag() { Drag.Active = false; Drag.Source = null; Drag.DeltaX = Drag.DeltaY = 0; }
 		private static ModCustomWidget FindWidgetRaw(int handle) { lock (sLock) { foreach (Root r in SnapshotRoots().Roots) if (r.Widget != null && r.Widget.Handle == handle) return r.Widget; } return null; }
 		internal static bool HandleKey(int keyCode)

@@ -209,7 +209,9 @@ namespace Sexy
 			while (_texturefuncs.Count > 0)
 				_texturefuncs.Dequeue().RunSynchronously();
 
-			if (!base.IsActive)
+			bool active = base.IsActive;
+			bool backgroundRun = !active && Lawn.Modding.ModDebugApi.PreventPause;
+			if (!active && !backgroundRun)
 			{
 				return;
 			}
@@ -217,7 +219,9 @@ namespace Sexy
 			{
 				base.Exit();
 			}
-			this.HandleInput(gameTime);
+			// 后台运行时窗口已失焦：不读取桌面键鼠/游戏手柄，避免把系统报告为按住的旧键鼠状态当成游戏输入。
+			// 普通失焦且未开后台运行仍直接返回，保留原有前台运行语义。
+			if (active) this.HandleInput(gameTime);
 			GlobalStaticVars.gSexyAppBase.UpdateApp(gameTime);
 			if (!Main.trialModeChecked)
 			{
@@ -417,6 +421,7 @@ namespace Sexy
 			if (GlobalStaticVars.gSexyAppBase != null)
 			{
 				GlobalStaticVars.gSexyAppBase.GotFocus();
+				base.InactiveSleepTime = TimeSpan.FromMilliseconds(20);
 				if (!GlobalStaticVars.gSexyAppBase.mMusicInterface.isStopped)
 				{
 					GlobalStaticVars.gSexyAppBase.mMusicInterface.ResumeMusic();
@@ -428,11 +433,20 @@ namespace Sexy
 		protected override void OnDeactivated(object sender, EventArgs args)
 		{
 			GlobalStaticVars.gSexyAppBase.LostFocus();
-			if (!GlobalStaticVars.gSexyAppBase.mMusicInterface.isStopped)
+			bool backgroundRun = Lawn.Modding.ModDebugApi.PreventPause;
+			if (backgroundRun)
+			{
+				// 失焦继续运行：不按后台休眠，不暂停音乐，也不执行 AppEnteredBackground 的保存/回写。
+				base.InactiveSleepTime = TimeSpan.Zero;
+			}
+			else if (!GlobalStaticVars.gSexyAppBase.mMusicInterface.isStopped)
 			{
 				GlobalStaticVars.gSexyAppBase.mMusicInterface.PauseMusic();
 			}
-			GlobalStaticVars.gSexyAppBase.AppEnteredBackground();
+			if (!backgroundRun) GlobalStaticVars.gSexyAppBase.AppEnteredBackground();
+			this.previousMouseState = default(MouseState);
+			this.previousKeyboardState = default(KeyboardState);
+			this.previousGamepadState = default(GamePadState);
 			base.OnDeactivated(sender, args);
 		}
 

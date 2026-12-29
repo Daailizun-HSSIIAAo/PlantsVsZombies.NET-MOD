@@ -111,6 +111,15 @@ namespace Lawn
 			{
 				return;
 			}
+			// 失焦/输入异常可能让“已从卡槽拿起”的卡停留为 mActive=false 但 mRefreshing=false、mRefreshTime=0。
+			// 这种状态不是正常冷却：只要鼠标已不再持有该卡，就恢复可用，避免永久灰槽。真实冷却/槽位机/传送带不受影响。
+			if (!this.mActive && !this.mRefreshing && this.mRefreshTime == 0 && this.mSlotMachineCountDown == 0
+				&& this.mBoard != null && !this.mBoard.HasConveyorBeltSeedBank() && !this.mApp.IsSlotMachineLevel())
+			{
+				CursorObject cursor = this.mBoard.mCursorObject;
+				bool heldByCursor = cursor != null && cursor.mCursorType == CursorType.CURSOR_TYPE_PLANT_FROM_BANK && cursor.mSeedBankIndex == this.mIndex;
+				if (!heldByCursor) this.Activate();
+			}
 			if (this.mModBankPointerDown) this.UpdateModBankPointerLongPress();
 			if (this.mBoard.mMainCounter == 0)
 			{

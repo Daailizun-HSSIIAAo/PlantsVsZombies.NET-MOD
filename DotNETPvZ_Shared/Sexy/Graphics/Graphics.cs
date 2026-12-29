@@ -760,24 +760,18 @@ namespace Sexy
 				Graphics.GetTransform(out transform);
 				Graphics.primitiveBatch.Begin(PrimitiveType.TriangleList, this.mTransX, this.mTransY, transform, texture, Graphics.NormalSamplerState);
 				if (Graphics.hardwareClippingEnabled) this.GraphicsDevice.RasterizerState = Graphics.hardwareClipState;
+				// 绘制模式/裁剪光栅状态只在开启新批次时应用。已打开批次时每轨再 SetDrawMode 会重复写入
+				// GraphicsDevice.RasterizerState；显式 SetDrawMode 调用仍会即时生效，不依赖这里重复刷新。
+				this.SetDrawMode(this.mDrawMode);
 			}
 			else
 			{
-				Matrix? matrix;
-				Graphics.GetTransform(out matrix);
-				if (matrix != null)
-				{
-					Graphics.primitiveBatch.Transform = matrix.Value;
-				}
-				else
-				{
-					Graphics.primitiveBatch.Transform = Matrix.Identity;
-				}
+				// 已打开批次：PrimitiveBatch.Draw 每次都会按本次调用的矩阵/单位矩阵覆盖 Transform，
+				// 这里无需重复查询变换栈并写一份马上被覆盖的矩阵；只切纹理并同步平移参数即可。
 				Graphics.primitiveBatch.Texture = texture;
 				Graphics.primitiveBatch.OffsetX = this.mTransX;
 				Graphics.primitiveBatch.OffsetY = this.mTransY;
 			}
-			this.SetDrawMode(this.mDrawMode);
 		}
 
 		
@@ -835,8 +829,13 @@ namespace Sexy
 			{
 				theColor.A = 0;
 			}
-			Graphics.primitiveBatch.Draw(theImage, destination, theSrcRect, ref theTransform, center2, theColor, false, true);
+			Graphics.primitiveBatch.Draw(theImage, destination, theSrcRect, ref theTransform, center2, theColor, false, true, this.mModRecolorEnabled, this.mModRecolorColor, this.mModRecolorStrength);
 		}
+
+		// 由 Reanimation.DrawRenderGroup 在重动画绘制期间设置的逐轨道GPU色彩覆盖参数；嵌套附件绘制会保存/恢复。
+		internal bool mModRecolorEnabled;
+		internal Color mModRecolorColor = Color.White;
+		internal float mModRecolorStrength;
 
 		
 		public void DrawImageRotatedScaled(Image theImage, TRect dest, TRect src, Color col, float rotation, Vector2 scale, Vector2 origin)
@@ -1671,7 +1670,34 @@ namespace Sexy
 			return Graphics.hardwareClippedRectangle == clip.Intersection(new TRect(0, 0, base.mScreenWidth, base.mScreenHeight));
 		}
 
-		
+		/// <summary>
+		/// 重动画连续轨道复用当前已生效且矩形相同的硬件裁剪，省去重复构造/缩放矩形及压栈。
+		/// 必须与 EndReusedHardwareClip 配对；若返回 false，调用方走原 HardwareClip/EndHardwareClip。
+		/// </summary>
+		internal bool TryReuseHardwareClipForTrack(TRect clip)
+		{
+			if (!Graphics.hardwareClippingEnabled
+				|| !(Graphics.spritebatchBegan || HasPrimitiveBatchBegun)
+				|| !this.MatchesHardWareClipRect(clip))
+			{
+				return false;
+			}
+			// 绘制期间不能保持 deferred=true，否则 DrawImageTransformed→BeginPrimitiveBatch 会把每轨
+			// 都当成裁剪结束而去 Settle，关闭裁剪批次并导致每轨道重建批次。
+			Graphics.hardwareClipDeferredRestore = false;
+			return true;
+		}
+
+		internal void EndReusedHardwareClip()
+		{
+			// 顶层裁剪结束时延迟恢复；嵌套在其它裁剪内则由外层继续持有，与 EndHardwareClip 的栈语义一致。
+			if (Graphics.hardwareClipRects.Count == 0)
+			{
+				Graphics.hardwareClipDeferredRestore = true;
+			}
+		}
+
+
 		public void HardwareClip()
 		{
 			this.HardwareClip(SpriteSortMode.Deferred);

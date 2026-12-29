@@ -205,6 +205,7 @@ namespace Lawn
 
         public override void GotFocus()
         {
+            try { if (this.mWidgetManager != null) this.mWidgetManager.GotFocus(); } catch { }
             if (this.mSoundManager != null)
             {
                 this.mSoundManager.Enable(true);
@@ -229,6 +230,16 @@ namespace Lawn
         public override void LostFocus()
         {
             base.LostFocus();
+            // 输入复位与是否自动暂停/是否后台运行无关：窗口失去焦点后 OS 不再送达 MouseUp，
+            // 必须先丢弃原生控件按压、MOD UI 捕获和选卡游标，否则回焦点后会永久按住或卡槽一直停用。
+            try { if (this.mWidgetManager != null) { this.mWidgetManager.LostFocus(); this.mWidgetManager.CancelMouseInput(); } } catch { }
+            try { Lawn.Modding.ModUIApi.CancelInputForFocusLoss(); } catch { }
+            try { if (this.mBoard != null) this.mBoard.RefreshSeedPacketFromCursor(); } catch { }
+            // 后台运行=失焦仍继续；手动/显式 Pause 仍然生效。防止暂停的开关不再用于“暂停时继续跑”。
+            if (Lawn.Modding.ModDebugApi.PreventPause)
+            {
+                return;
+            }
             if (this.mSoundManager != null)
             {
                 this.mSoundManager.StopAllSounds();
@@ -237,7 +248,7 @@ namespace Lawn
             {
                 this.mBoard.mBoardFadeOutCounter = 3;
             }
-            if (!Lawn.Modding.ModDebugApi.PreventPause && !this.mTodCheatKeys && this.CanPauseNow())
+            if (!this.mTodCheatKeys && this.CanPauseNow())
             {
                 if (this.mBoard != null)
                 {

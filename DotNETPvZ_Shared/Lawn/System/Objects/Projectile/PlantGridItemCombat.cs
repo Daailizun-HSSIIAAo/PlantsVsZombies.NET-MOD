@@ -40,6 +40,7 @@ namespace Lawn
 		{
 			found = null;
 			if (p == null || p.mBoard == null || p.mMindControlled || p.mDead || p.mSeedType == SeedType.SEED_NONE) return false;
+			if (!CombatTarget.HasAnyGridItems(p.mBoard)) return false;
 			SeedType seed = p.mSeedType == SeedType.SEED_IMITATER ? p.mImitaterType : p.mSeedType;
 			if (!IsStraightBulbSeed(seed)) return false;
 			bool left = (seed == SeedType.SEED_SPLITPEA && weapon == PlantWeapon.WEAPON_SECONDARY) || (seed == SeedType.SEED_LEFTPEATER && weapon == PlantWeapon.WEAPON_PRIMARY);
@@ -61,6 +62,7 @@ namespace Lawn
 		{
 			found = null;
 			if (p == null || p.mBoard == null || p.mMindControlled || p.mDead) return false;
+			if (!CombatTarget.HasAnyGridItems(p.mBoard)) return false;
 			SeedType seed = p.mSeedType == SeedType.SEED_IMITATER ? p.mImitaterType : p.mSeedType;
 			if (!IsLobSeed(seed)) return false;
 			float sx = ShooterCenterDesignX(p);
@@ -95,6 +97,7 @@ namespace Lawn
 		internal static bool HasStarfruitFallback(Plant p)
 		{
 			if (p == null || p.mBoard == null || p.mMindControlled) return false;
+			if (!CombatTarget.HasAnyGridItems(p.mBoard)) return false;
 			float sx = ShooterCenterDesignX(p);
 			foreach (CombatTarget t in Collect(p.mBoard, CombatTeam.Plant)) if (t.CenterX > sx) return true;
 			return false;
@@ -136,6 +139,7 @@ namespace Lawn
 			if (team == CombatTeam.Neutral) return;
 			ProjectileType type = p.mProjectileType;
 			if (type != ProjectileType.PROJECTILE_MELON && type != ProjectileType.PROJECTILE_WINTERMELON && type != ProjectileType.PROJECTILE_FIREBALL) return;
+			if (includeItems && !includeZombies && !CombatTarget.HasAnyGridItems(p.mBoard)) return;
 			int damage = Math.Max(1, p.GetProjectileDef().mDamage);
 			int impactRow = (type == ProjectileType.PROJECTILE_MELON || type == ProjectileType.PROJECTILE_WINTERMELON) && primary != null ? primary.Row : p.mRow;
 			List<CombatTarget> candidates = new List<CombatTarget>();
@@ -178,6 +182,8 @@ namespace Lawn
 
 		private static CombatTarget PickOverlap(Projectile p, bool lob)
 		{
+			// 每枚直射/未命中道具的抛射物每 tick 都进入这里；空物品表直接返回，避免 New List<CombatTarget>。
+			if (!CombatTarget.HasAnyGridItems(p.mBoard)) return null;
 			CombatTeam team = CombatTarget.ProjectileTeam(p);
 			if (team == CombatTeam.Neutral) return null;
 			TRect pr = p.GetProjectileRect();

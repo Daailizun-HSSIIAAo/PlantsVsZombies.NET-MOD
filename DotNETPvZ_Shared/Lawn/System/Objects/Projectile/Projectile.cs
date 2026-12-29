@@ -931,10 +931,57 @@ namespace Lawn
 		{
 			if (this.PeaAboutToHitTorchwood()) return null;
 			TRect projectileRect = this.GetProjectileRect();
-			Zombie target = null;
-			int bestX = 0;
 			bool ignoreRow = this.IgnoresZombieRowForCollision();
 			bool skipDigger = this.mProjectileType == ProjectileType.PROJECTILE_STAR && this.mProjectileAge < 25 && !(this.mVelX < 0f);
+			// 普通直射/落点弹只可能命中本行普通僵尸或任意行 Boss。Board 的普通行列表与主表同步时按本行扫描，
+			// 并用主表插入序号处理同 X 并列，保持与原全表扫描完全相同的目标与并列优先规则（不依赖绘制排序）。
+			// 本行占比过半（例如刻意全挤一行）时直接走原全表路径，避免多一层并列比较拖慢最坏形态。
+			List<Zombie> rowCandidates = null;
+			if (!ignoreRow && this.mRow >= 0 && this.mRow <= 7 && this.mBoard.TryGetTrustedZombieRow(this.mRow, out rowCandidates) && rowCandidates != null
+				&& rowCandidates.Count * 2 < this.mBoard.mZombies.Count)
+				return this.FindCollisionTargetInRow(projectileRect, skipDigger, rowCandidates);
+			return this.FindCollisionTargetFullScan(projectileRect, ignoreRow, skipDigger);
+		}
+
+		private Zombie FindCollisionTargetInRow(TRect projectileRect, bool skipDigger, List<Zombie> rowCandidates)
+		{
+			Zombie target = null;
+			int bestX = 0;
+			int bestSpawnSequence = 0;
+			int count = rowCandidates.Count;
+			for (int i = 0; i < count; i++)
+			{
+				Zombie candidate = rowCandidates[i];
+				if (candidate.mRow != this.mRow && candidate.mZombieType != ZombieType.ZOMBIE_BOSS) continue;
+				if (candidate.mDead) continue;
+				if (target != null)
+				{
+					int candidateX = candidate.mX;
+					if (candidateX > bestX) continue;
+					int candidateSequence = candidate.mZombieSpawnSequence;
+					if (candidateX == bestX && candidateSequence >= bestSpawnSequence) continue;
+				}
+				if (candidate.mZombiePhase == ZombiePhase.PHASE_SNORKEL_WALKING_IN_POOL && !(this.mPosZ > 45f)) continue;
+				if (skipDigger && candidate.mZombieType == ZombieType.ZOMBIE_DIGGER) continue;
+
+				// 已缓存的命中框可先排除不相交的目标。首次求框时仍先检查伤害条件。
+				bool cached = candidate.cachedZombieRectUpToDate;
+				if (cached && GameConstants.GetRectOverlap(projectileRect, candidate.GetZombieRect()) < 0) continue;
+				if (!candidate.EffectedByDamage((uint)this.mDamageRangeFlags)) continue;
+				if (!cached && GameConstants.GetRectOverlap(projectileRect, candidate.GetZombieRect()) < 0) continue;
+				target = candidate;
+				bestX = candidate.mX;
+				bestSpawnSequence = candidate.mZombieSpawnSequence;
+			}
+			return target;
+		}
+
+		// 保留原方法体作为独立回退路径：忽略行自定义弹、越界行、极端单行集中、以及未登记行列表的测试夹具均不受新增逻辑影响。
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		private Zombie FindCollisionTargetFullScan(TRect projectileRect, bool ignoreRow, bool skipDigger)
+		{
+			Zombie target = null;
+			int bestX = 0;
 			var zombies = this.mBoard.mZombies;
 			// 沿用主列表的生成顺序，同 X 保留首个命中。行列表会按绘制位置重排。
 			int count = zombies.Count;
@@ -946,7 +993,6 @@ namespace Lawn
 				if (candidate.mZombiePhase == ZombiePhase.PHASE_SNORKEL_WALKING_IN_POOL && !(this.mPosZ > 45f)) continue;
 				if (skipDigger && candidate.mZombieType == ZombieType.ZOMBIE_DIGGER) continue;
 
-				// 已缓存的命中框可先排除不相交的目标。首次求框时仍先检查伤害条件。
 				bool cached = candidate.cachedZombieRectUpToDate;
 				if (cached && GameConstants.GetRectOverlap(projectileRect, candidate.GetZombieRect()) < 0) continue;
 				if (!candidate.EffectedByDamage((uint)this.mDamageRangeFlags)) continue;

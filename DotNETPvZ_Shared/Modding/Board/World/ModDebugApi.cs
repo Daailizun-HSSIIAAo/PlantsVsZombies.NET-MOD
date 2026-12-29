@@ -11,9 +11,18 @@ namespace Lawn.Modding
 	public static class ModDebugApi
 	{
 		private static int sSpeedMultiplier = 1;
-		/// <summary>为 true 时阻止自动/手动暂停棋盘（后台运行调试用）。</summary>
+		/// <summary>
+		/// 后台运行开关：为 true 时窗口失焦不自动暂停、不停止更新/音乐，游戏继续实际运行。
+		/// 它不禁止显式/手动暂停：调用 Board.Pause(true) 或游戏自身暂停（菜单/暂停对话框）仍会暂停且不会在暂停时继续推进逻辑。
+		/// </summary>
 		// 保持 public 静态字段 ABI（已编译外部 MOD 直接 ldsfld/stsfld）；其清理由 cheat_debug 自身卸载入口/UpdateFrame 负责。
 		public static bool PreventPause;
+		/// <summary>语义化读写别名：true=失焦继续在后台运行；不覆盖手动暂停。</summary>
+		public static bool RunInBackground
+		{
+			get { return PreventPause; }
+			set { SetPreventPause(value); }
+		}
 		private static bool sPreventPause;
 		/// <summary>受管设置禁止自动暂停：按调用方 MOD Owner 记录，卸载/热重载时自动恢复，兼容旧字段直接写入。</summary>
 		public static void SetPreventPause(bool theValue)

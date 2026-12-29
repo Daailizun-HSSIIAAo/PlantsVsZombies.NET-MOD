@@ -36,7 +36,7 @@ namespace CheatDebug
 				Console.WriteLine("[cheat_debug] 无限阳光=" + (on ? "开" : "关"));
 			}, true);
 			sInfiniteSun = sun.BoolValue;
-			ModConfigItem background = ModConfigRegistry.RegisterToggle("cheat_debug.background_run", "后台运行(禁止暂停)", false, delegate(bool on)
+			ModConfigItem background = ModConfigRegistry.RegisterToggle("cheat_debug.background_run", "后台运行(失焦继续，手动暂停仍有效)", false, delegate(bool on)
 			{
 				sBackgroundRun = on;
 				ModDebugApi.SetPreventPause(on && ModDebugApi.IsCheatModeEnabled());

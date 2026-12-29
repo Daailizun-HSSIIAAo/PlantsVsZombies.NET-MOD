@@ -386,6 +386,15 @@ namespace Lawn.Modding
 			return captured;
 		}
 
+		/// <summary>原生窗口失焦时统一复位旧版 MOD UI 与框架控件的捕获状态，避免松开事件未到达导致永久按住。</summary>
+		internal static void CancelInputForFocusLoss()
+		{
+			sCapture = false;
+			sPressed = 0;
+			sDragList = 0;
+			try { ModUIFramework.CancelCaptureForFocusLoss(); } catch { }
+		}
+
 		/// <summary>键盘事件链钩子。获得焦点的文本输入框只消费编辑类按键；获得焦点的按钮响应回车键（13）。</summary>
 		internal static bool HandleKey(int keyCode)
 		{

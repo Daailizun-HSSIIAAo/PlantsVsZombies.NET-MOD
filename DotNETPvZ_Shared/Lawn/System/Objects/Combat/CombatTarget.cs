@@ -145,6 +145,12 @@ namespace Lawn
 			return list;
 		}
 
+		/// <summary>棋盘是否至少有一个格位物品（原生或自定义）。供逐僵尸/逐弹道入口在空棋盘零分配早退。</summary>
+		internal static bool HasAnyGridItems(Board b)
+		{
+			return b != null && ((b.mGridItems != null && b.mGridItems.Count != 0) || (b.mModGridItems != null && b.mModGridItems.Count != 0));
+		}
+
 		/// <summary>投射物统一阵营：倒戈植物/僵尸原生弹为 Zombie；普通植物弹、火球、西瓜等为 Plant。未识别默认 Neutral。</summary>
 		public static CombatTeam ProjectileTeam(Projectile p)
 		{
@@ -194,6 +200,8 @@ namespace Lawn
 		public static CombatTarget FindBlockingGridObstacle(Zombie z)
 		{
 			if (!CanZombieBiteGridObstacle(z) || z.mBoard == null) return null;
+			// 绝大多数普通/无尽前中期与压力棋盘没有格位物品。空集合无需计算攻击框，更不必分配候选列表。
+			if (!HasAnyGridItems(z.mBoard)) return null;
 			TRect bite = z.GetZombieAttackRect();
 			CombatTarget best = null;
 			foreach (CombatTarget t in CollectEnemyGridItems(z.mBoard, CombatTeam.Zombie, false))
@@ -209,6 +217,7 @@ namespace Lawn
 		public static CombatTarget FindObstacleForZombie(Zombie z, ModGridZombieInteraction required)
 		{
 			if (z == null || z.mBoard == null || z.mDead) return null;
+			if (!HasAnyGridItems(z.mBoard)) return null;
 			TRect rect = z.GetZombieAttackRect();
 			CombatTarget best = null;
 			foreach (CombatTarget t in CollectEnemyGridItems(z.mBoard, CombatTeam.Zombie, false))

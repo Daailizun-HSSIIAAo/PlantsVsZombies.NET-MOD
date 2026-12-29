@@ -358,6 +358,31 @@ namespace Sexy
 			}
 		}
 
+		/// <summary>
+		/// 窗口失焦/接管输入时取消按住与捕获状态：不派发 MouseUp（避免把失焦当作一次点击或拖放完成），
+		/// 只清除按钮、按压控件与悬停状态，确保重新获得焦点后的第一次点击可正常命中。
+		/// </summary>
+		internal void CancelMouseInput()
+		{
+			if (this.mLastDownWidget != null)
+			{
+				this.mLastDownWidget.mIsDown = false;
+				this.mLastDownWidget = null;
+			}
+			if (this.mOverWidget != null)
+			{
+				Widget over = this.mOverWidget;
+				this.mOverWidget = null;
+				this.MouseLeave(over);
+			}
+			this.mDownButtons = 0;
+			this.mActualDownButtons = 0;
+			this.mLastDownButtonId = 0;
+			this.mMouseIn = false;
+			this.mLastMouseX = WidgetManager.NO_TOUCH_MOUSE_POS.mX;
+			this.mLastMouseY = WidgetManager.NO_TOUCH_MOUSE_POS.mY;
+		}
+
 		
 		public void DeferOverlay(Widget theWidget, int thePriority)
 		{

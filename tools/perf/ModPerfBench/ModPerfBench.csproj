@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <UseAppHost>false</UseAppHost>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>ModPerfBench</AssemblyName>
+    <RootNamespace>ModPerfBench</RootNamespace>
+    <Nullable>disable</Nullable>
+    <TieredCompilation>false</TieredCompilation>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <GameDir Condition="'$(GameDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\DotNETPvZ_GL_PC\bin\Release\net10.0</GameDir>
+    <MagicDir Condition="'$(MagicDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\MagicEdition\bin\Release</MagicDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 编译/运行前可用 -p:GameDir=... -p:MagicDir=... 指向基线或优化后的真实程序集。 -->
+    <Reference Include="LAWN">
+      <HintPath>$(GameDir)\LAWN.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="MagicLib">
+      <HintPath>$(MagicDir)\MagicLib.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="MagicEdition">
+      <HintPath>$(MagicDir)\MagicEdition.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(GameDir)\0Harmony.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(GameDir)\Newtonsoft.Json.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

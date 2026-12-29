@@ -1360,10 +1360,17 @@ namespace Lawn
             bool portalModeAndLinearBullet = this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_PORTAL_COMBAT &&
                 (this.mSeedType == SeedType.SEED_PEASHOOTER || this.mSeedType == SeedType.SEED_CACTUS || this.mSeedType == SeedType.SEED_REPEATER);
             var zombies = this.mBoard.mZombies;
-            int count = zombies.Count;
+            int bestSpawnSequence = 0;
+            // 普通同行射手（非传送门模式、非三叶草全屏索敌、非忧郁菇多行范围）只可能命中同行普通僵尸或任意行 Boss。
+            // 正式棋盘维护的行列表含这两类候选；用主表插入序号保证同坐标并列仍选主列表先出现者。夹具/不同步时走原全表。
+            List<Zombie> rowCandidates = null;
+            bool useRowIndex = !portalModeAndLinearBullet && this.mSeedType != SeedType.SEED_CATTAIL && this.mSeedType != SeedType.SEED_GLOOMSHROOM
+                && theRow >= 0 && theRow <= 5 && this.mBoard.TryGetTrustedZombieRow(theRow, out rowCandidates) && rowCandidates != null
+                && rowCandidates.Count * 2 < zombies.Count;
+            int count = useRowIndex ? rowCandidates.Count : zombies.Count;
             for (int i = 0; i < count; i++)
             {
-                Zombie it = zombies[i];
+                Zombie it = useRowIndex ? rowCandidates[i] : zombies[i];
                 if (it.mDead) continue;
                 if (portalModeAndLinearBullet)
                 {
@@ -1440,10 +1447,11 @@ namespace Lawn
                                     num4 += 10000;
                                 }
                             }
-                            if (result == null || num4 > num)
+                            if (result == null || num4 > num || (num4 == num && it.mZombieSpawnSequence < bestSpawnSequence))
                             {
                                 num = num4;
                                 result = it;
+                                bestSpawnSequence = it.mZombieSpawnSequence;
                             }
                         }
                     }

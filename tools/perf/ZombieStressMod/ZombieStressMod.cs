@@ -1,0 +1,664 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+using Lawn.Modding;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+
+namespace ZombieStressMod
+{
+	/// <summary>
+	/// 真实 LAWN.exe 进程内的僵尸压力探针。仅在命令行含 --zombie-stress=N 时启用；
+	/// 通过 ModHooks 包围真实 Board.UpdateGameObjects（完整原版更新 + 已加载 MOD 的 Hook），
+	/// 通过 ModEvents.UpdateFrame 采样实际渲染主循环的帧间隔。无渲染替代、无伪造：僵尸由正式
+	/// ModContentRegistry.SpawnVanillaZombieAt → Board.AddZombieInRow 创建。
+	/// </summary>
+	public static class ZombieStressProbe
+	{
+		private const string Owner = "zombie_stress_probe";
+		private static readonly object sGate = new object();
+		private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+		private static Stopwatch sClock;
+		private static string sOutPath;
+		private static int sTargetCount = 1000;
+		private static int sWarmupZeroTicks = 15;
+		private static int sMeasureZeroTicks = 30;
+		private static int sWarmupLoadedTicks = 5;
+		private static int sMeasureLoadedTicks = 30;
+		private static int sTimeoutSeconds = 180;
+		private static bool sEnabled;
+		private static string sPoleMode = string.Empty;
+		private static string sPoleStyle = string.Empty;
+		private static bool sFocusTest;
+		private static bool sFocusTested;
+		private static string sPoleShotPath = string.Empty;
+		private static bool sPoleShotDone;
+		private static readonly List<object> sPoleTracked = new List<object>();
+		private static readonly List<object> sPolePlants = new List<object>();
+		private static readonly Dictionary<object,string> sPoleSignatures = new Dictionary<object,string>();
+		private static bool sStartedGameplay;
+		private static bool sAutoStartRequested;
+		private static bool sStartPlayingRequested;
+		private static bool sLoadingAdvanceRequested;
+		private static int sWaitLogs;
+		private static bool sFinished;
+		private static int sTicks;
+		private static int sPhase = -1;
+		private static long sTickStart;
+		private static long sTickAllocStart;
+		private static long sDrawStart;
+		private static long sDrawAllocStart;
+		private static int sDrawCalls;
+		private static readonly int[] sDrawPhaseCalls = new int[4];
+		private static readonly List<double> sZeroDrawMs = new List<double>();
+		private static readonly List<double> sLoadedDrawMs = new List<double>();
+		private static long sLastFrameStamp;
+		private static long sWallStart;
+		private static int sZombiesAtStart;
+		private static int sZombiesAfterSpawn;
+		private static int sSpawnFailures;
+		private static double sSpawnMs;
+		private static double sSpawnAllocKB;
+		private static string sError = string.Empty;
+		private static object sBoard;
+		private static Type sBoardType, sZombieType, sLawnAppType;
+		private static FieldInfo sBoardZombies, sBoardRows, sBoardApp, sAppScene, sAppPaused;
+		private static PropertyInfo sGlobalLawnApp;
+		private static PropertyInfo sAppPlayerInfo;
+		private static FieldInfo sAppProfileMgr;
+		private static FieldInfo sLoadingCompletedField, sLoadingFailedField, sLoadingTasksField, sTitleScreenField, sGameSelectorField;
+		private static MethodInfo sProfileAdd;
+		private static MethodInfo sPreNewGame, sStartPlaying, sSkipLevelIntro, sLoadingCompletedMethod;
+		private static object sAdventureMode;
+		private static readonly List<double> sZeroUpdateMs = new List<double>();
+		private static readonly List<double> sLoadedUpdateMs = new List<double>();
+		private static readonly List<double> sZeroAlloc = new List<double>();
+		private static readonly List<double> sLoadedAlloc = new List<double>();
+		private static readonly List<double> sZeroFrameGaps = new List<double>();
+		private static readonly List<double> sLoadedFrameGaps = new List<double>();
+		private static readonly List<string> sEvents = new List<string>();
+		private static IDisposable sPrefix, sPostfix;
+		private static Timer sWatchdog;
+
+		private static void Log(string msg)
+		{
+			lock (sGate)
+			{
+				string line = (sClock != null ? sClock.Elapsed.TotalSeconds.ToString("F3", Inv) : "0.000") + " " + msg;
+				sEvents.Add(line);
+				if (!string.IsNullOrEmpty(sOutPath))
+				{
+					try { File.AppendAllText(Path.ChangeExtension(sOutPath, ".progress.txt"), line + Environment.NewLine, new UTF8Encoding(false)); } catch { }
+				}
+			}
+		}
+
+		public static void OnModLoaded(ModInfo info)
+		{
+			string[] args = Environment.GetCommandLineArgs();
+			for (int i = 0; i < args.Length; i++)
+			{
+				string a = args[i];
+				if (a == "--zombie-stress") sEnabled = true;
+				else if (a.StartsWith("--zombie-stress=", StringComparison.Ordinal)) { sEnabled = true; int.TryParse(a.Substring("--zombie-stress=".Length), out sTargetCount); }
+				else if (a.StartsWith("--stress-out=", StringComparison.Ordinal)) sOutPath = a.Substring("--stress-out=".Length);
+				else if (a.StartsWith("--stress-zero-warmup=", StringComparison.Ordinal)) int.TryParse(a.Substring("--stress-zero-warmup=".Length), out sWarmupZeroTicks);
+				else if (a.StartsWith("--stress-zero-measure=", StringComparison.Ordinal)) int.TryParse(a.Substring("--stress-zero-measure=".Length), out sMeasureZeroTicks);
+				else if (a.StartsWith("--stress-warmup=", StringComparison.Ordinal)) int.TryParse(a.Substring("--stress-warmup=".Length), out sWarmupLoadedTicks);
+				else if (a.StartsWith("--stress-measure=", StringComparison.Ordinal)) int.TryParse(a.Substring("--stress-measure=".Length), out sMeasureLoadedTicks);
+				else if (a.StartsWith("--stress-timeout=", StringComparison.Ordinal)) int.TryParse(a.Substring("--stress-timeout=".Length), out sTimeoutSeconds);
+				else if (a.StartsWith("--pole-smoke=", StringComparison.Ordinal)) { sEnabled = true; sPoleMode = a.Substring("--pole-smoke=".Length); }
+				else if (a.StartsWith("--pole-shot=", StringComparison.Ordinal)) sPoleShotPath = a.Substring("--pole-shot=".Length);
+				else if (a.StartsWith("--pole-style=", StringComparison.Ordinal)) sPoleStyle = a.Substring("--pole-style=".Length);
+				else if (a == "--focus-regression") sFocusTest = true;
+			}
+			if (!sEnabled) return;
+			sClock = Stopwatch.StartNew();
+			if (string.IsNullOrEmpty(sOutPath)) sOutPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "zombie_stress_report.json");
+			sTargetCount = Math.Max(0, Math.Min(1024, sTargetCount));
+			Log("enabled target=" + sTargetCount + " ticks zero(warmup=" + sWarmupZeroTicks + ",measure=" + sMeasureZeroTicks + ") loaded(warmup=" + sWarmupLoadedTicks + ",measure=" + sMeasureLoadedTicks + ") timeout=" + sTimeoutSeconds);
+			Assembly lawn = typeof(ModDebugApi).Assembly;
+			sBoardType = lawn.GetType("Lawn.Board", true);
+			sZombieType = lawn.GetType("Lawn.Zombie", true);
+			sLawnAppType = lawn.GetType("Lawn.LawnApp", true);
+			sBoardZombies = sBoardType.GetField("mZombies", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sBoardRows = sBoardType.GetField("ActiveGridRows", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sBoardApp = sBoardType.GetField("mApp", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sAppScene = sLawnAppType.GetField("mGameScene", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sAppPaused = sLawnAppType.GetField("mPaused", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sAppPlayerInfo = sLawnAppType.GetProperty("mPlayerInfo", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sAppProfileMgr = sLawnAppType.GetField("mProfileMgr", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sProfileAdd = lawn.GetType("Lawn.ProfileMgr", true).GetMethod("AddProfile", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sLoadingCompletedField = lawn.GetType("Sexy.SexyAppBase", true).GetField("mLoadingThreadCompleted", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sLoadingFailedField = sLawnAppType.GetField("mLoadingFailed", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sLoadingTasksField = lawn.GetType("Sexy.SexyAppBase", true).GetField("mNumLoadingThreadTasks", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sTitleScreenField = sLawnAppType.GetField("mTitleScreen", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sGameSelectorField = sLawnAppType.GetField("mGameSelector", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			sGlobalLawnApp = lawn.GetType("Sexy.GlobalStaticVars", true).GetProperty("gLawnApp", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+			sPreNewGame = sLawnAppType.GetMethod("PreNewGame", new[] { lawn.GetType("Lawn.GameMode", true), typeof(bool), typeof(bool) });
+			sStartPlaying = sLawnAppType.GetMethod("StartPlaying", Type.EmptyTypes);
+			sSkipLevelIntro = lawn.GetType("Lawn.CutScene", true).GetMethod("SkipLevelIntro", Type.EmptyTypes);
+			sLoadingCompletedMethod = sLawnAppType.GetMethod("LoadingCompleted", Type.EmptyTypes);
+			sAdventureMode = Enum.Parse(lawn.GetType("Lawn.GameMode", true), "GAMEMODE_ADVENTURE");
+			using (ModContext.Activate(new ModOwner(Owner, Owner, typeof(ZombieStressProbe).Assembly)))
+			{
+				sPrefix = ModHooks.AddPrefix<ModUpdateGameObjectsArgs>(ModHookNames.UpdateGameObjects, OnUpdatePrefix);
+				sPostfix = ModHooks.AddPostfix<ModUpdateGameObjectsArgs>(ModHookNames.UpdateGameObjects, OnUpdatePostfix);
+				ModEvents.UpdateFrame += OnUpdateFrame;
+			}
+			sWatchdog = new Timer(OnWatchdog, null, 1000, 1000);
+		}
+
+		public static void OnModUnloading(ModInfo info)
+		{
+			if (!sEnabled) return;
+			try { sPrefix?.Dispose(); sPostfix?.Dispose(); } catch { }
+			try { ModEvents.UpdateFrame -= OnUpdateFrame; } catch { }
+			sWatchdog?.Dispose();
+		}
+
+		private static bool IsPlaying(object board)
+		{
+			if (board == null) return false;
+			try
+			{
+				object app = sBoardApp.GetValue(board);
+				if (app == null || sAppPaused.GetValue(app) is true) return false;
+				object scene = sAppScene.GetValue(app);
+				return scene != null && scene.ToString() == "SCENE_PLAYING";
+			}
+			catch { return false; }
+		}
+
+		private static int CountZombies(object board)
+		{
+			try { return ((IList)sBoardZombies.GetValue(board)).Count; } catch { return -1; }
+		}
+
+		private static int ActiveRows(object board)
+		{
+			try { object v = sBoardRows.GetValue(board); return v is int ? Math.Max(1, (int)v) : 6; } catch { return 6; }
+		}
+
+		private static void OnUpdateFrame(object sender, ModFrameEventArgs e)
+		{
+			if (!sEnabled || sFinished) return;
+			long now = Stopwatch.GetTimestamp();
+			try
+			{
+				object app = sGlobalLawnApp != null ? sGlobalLawnApp.GetValue(null) : null;
+				if (app == null) return;
+				if (!sAutoStartRequested)
+				{
+					object playerProfile = sAppPlayerInfo.GetValue(app);
+					object currentScene = sAppScene.GetValue(app);
+					string sceneName = currentScene != null ? currentScene.ToString() : string.Empty;
+					if (playerProfile == null)
+					{
+						try
+						{
+							object profileMgr = sAppProfileMgr.GetValue(app);
+							if (profileMgr != null)
+							{
+								playerProfile = sProfileAdd.Invoke(profileMgr, new object[] { "StressProbe" });
+								if (playerProfile != null) { sAppPlayerInfo.SetValue(app, playerProfile); Log("bootstrap profile assigned"); }
+							}
+						}
+						catch (Exception ex) { Log("bootstrap profile failed: " + ex); }
+					}
+					if (!sLoadingAdvanceRequested && sLoadingCompletedField.GetValue(app) is bool && (bool)sLoadingCompletedField.GetValue(app))
+					{
+						sLoadingAdvanceRequested = true;
+						try { sLoadingCompletedMethod.Invoke(app, null); Log("LoadingCompleted invoked"); }
+						catch (Exception ex) { Log("LoadingCompleted failed: " + ex); }
+					}
+					if (playerProfile == null || sceneName == "SCENE_LOADING")
+					{
+					if (sWaitLogs++ % 120 == 0) Log("waiting before auto-start: profile=" + (playerProfile != null) + " scene=" + sceneName + " completed=" + sLoadingCompletedField.GetValue(app) + " failed=" + sLoadingFailedField.GetValue(app) + " tasks=" + sLoadingTasksField.GetValue(app) + " title=" + (sTitleScreenField.GetValue(app) != null) + " selector=" + (sGameSelectorField.GetValue(app) != null));
+						return;
+					}
+					sAutoStartRequested = true;
+					Log("auto-start request: app=" + app.GetType().Name + " playerInfo=" + (playerProfile != null) + " scene=" + sceneName);
+					try { sPreNewGame.Invoke(app, new object[] { sAdventureMode, false, false }); Log("PreNewGame invoked"); }
+					catch (Exception ex) { sError = "PreNewGame: " + ex; Log("auto-start PreNewGame failed: " + ex); }
+				}
+				object board = ModDebugApi.CurrentBoard;
+				if (board != null && !sStartPlayingRequested)
+				{
+					sStartPlayingRequested = true;
+					try
+					{
+						object cutscene = sBoardType.GetField("mCutScene", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(board);
+						if (cutscene != null) sSkipLevelIntro.Invoke(cutscene, null);
+						sStartPlaying.Invoke(app, null);
+						Log("StartPlaying invoked; scene=" + sAppScene.GetValue(app));
+					}
+					catch (Exception ex) { sError = "StartPlaying: " + ex; Log("auto-start StartPlaying failed: " + ex); }
+				}
+				if (!IsPlaying(board))
+				{
+					if (sWaitLogs++ % 120 == 0) Log("waiting for playing board; current=" + (board == null ? "null" : "non-null") + " scene=" + Convert.ToString(sAppScene.GetValue(app)));
+					return;
+				}
+				sBoard = board;
+				if (!sStartedGameplay)
+				{
+					sStartedGameplay = true;
+					sWallStart = now;
+					ModDebugApi.SetPreventPause(true);
+					ModDebugApi.SpeedMultiplier = 1;
+					int before = CountZombies(board);
+					int killed = ModDebugApi.KillAllZombies(board);
+					Log("playing board detected; rows=" + ActiveRows(board) + " zombiesBeforeKill=" + before + " killed=" + killed);
+					if (sFocusTest && !sFocusTested) { sFocusTested = true; RunFocusRegression(board, app); }
+					TransitionTo(0, now);
+				}
+			}
+			catch (Exception ex)
+			{
+				sError = ex.ToString();
+				Log("frame exception " + sError);
+				Finish("exception");
+			}
+		}
+
+		private static void RunFocusRegression(object board, object app)
+		{
+			try
+			{
+				BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+				object cursor = sBoardType.GetField("mCursorObject", flags).GetValue(board);
+				object bank = sBoardType.GetField("mSeedBank", flags).GetValue(board);
+				Array packets = (Array)bank.GetType().GetField("mSeedPackets", flags).GetValue(bank);
+				object packet = null;
+				for (int i = 0; i < packets.Length; i++)
+				{
+					object p = packets.GetValue(i); if (p == null) continue;
+					bool active = (bool)p.GetType().GetField("mActive", flags).GetValue(p);
+					int ptype = Convert.ToInt32(p.GetType().GetField("mPacketType", flags).GetValue(p));
+					if (active && ptype >= 0) { packet = p; break; }
+				}
+				if (packet == null) { Log("focus-test no active packet"); return; }
+				bool activeBefore = (bool)packet.GetType().GetField("mActive", flags).GetValue(packet);
+				int packetTypeBefore = Convert.ToInt32(packet.GetType().GetField("mPacketType", flags).GetValue(packet));
+				int cursorBefore = Convert.ToInt32(cursor.GetType().GetField("mCursorType", flags).GetValue(cursor));
+				// 直接调用短按释放后的原版拿卡入口（真实鼠标在此前按下/松开阶段已由 WidgetManager 消费）。
+				packet.GetType().GetMethod("SelectPacketOnClick", flags).Invoke(packet, null);
+				bool activeAfter = (bool)packet.GetType().GetField("mActive", flags).GetValue(packet);
+				int cursorAfter = Convert.ToInt32(cursor.GetType().GetField("mCursorType", flags).GetValue(cursor));
+				bool selected = activeAfter == false && cursorAfter != 0;
+				Log("focus-test select probe activeBefore=" + activeBefore + " packetType=" + packetTypeBefore + " cursorBefore=" + cursorBefore + " activeAfter=" + activeAfter + " cursorAfter=" + cursorAfter + " boardPaused=" + btPaused(board));
+				app.GetType().GetMethod("LostFocus", BindingFlags.Instance | BindingFlags.Public).Invoke(app, null);
+				bool restored = (bool)packet.GetType().GetField("mActive", flags).GetValue(packet) && Convert.ToInt32(cursor.GetType().GetField("mCursorType", flags).GetValue(cursor)) == 0;
+				app.GetType().GetMethod("GotFocus", BindingFlags.Instance | BindingFlags.Public).Invoke(app, null);
+				object mgr = app.GetType().GetField("mWidgetManager", flags).GetValue(app);
+				int downButtons = Convert.ToInt32(mgr.GetType().GetField("mDownButtons", flags).GetValue(mgr));
+				int actualDown = Convert.ToInt32(mgr.GetType().GetField("mActualDownButtons", flags).GetValue(mgr));
+				Log("focus-test selectedWhileHeld=" + selected + " restoredAfterLostFocus=" + restored + " widgetDownButtons=" + downButtons + " actualDownButtons=" + actualDown);
+			}
+			catch (Exception ex) { Log("focus-test exception: " + ex); }
+			try
+			{
+				Type bt = board.GetType(); FieldInfo paused = bt.GetField("mPaused", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+				MethodInfo pause = bt.GetMethod("Pause", BindingFlags.Instance | BindingFlags.Public);
+				bool prevent = ModDebugApi.PreventPause;
+				pause.Invoke(board, new object[] { true }); bool afterPause = (bool)paused.GetValue(board);
+				pause.Invoke(board, new object[] { false }); bool afterResume = (bool)paused.GetValue(board);
+				Log("background-semantics PreventPause=" + prevent + " manualPauseApplied=" + afterPause + " explicitResumeApplied=" + !afterResume);
+			}
+			catch (Exception ex) { Log("pause-test exception: " + ex); }
+		}
+		private static string btPaused(object board) { try { return Convert.ToString(board.GetType().GetField("mPaused", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(board)); } catch { return "?"; } }
+
+		private static void TransitionTo(int phase, long now)
+		{
+			lock (sGate) { sPhase = phase; sLastFrameStamp = now; }
+			Log("phase=" + phase + " ticks=" + sTicks);
+			try { File.WriteAllText(Path.ChangeExtension(sOutPath, ".progress.txt"), "phase=" + phase + "\r\nticks=" + sTicks + "\r\n" + string.Join("\r\n", sEvents), new UTF8Encoding(false)); } catch { }
+		}
+
+		private static void SpawnCrowd(object board, long now)
+		{
+			if (!string.IsNullOrEmpty(sPoleMode)) { SpawnPoleScenario(board); return; }
+			int rows = ActiveRows(board);
+			long a0 = GC.GetAllocatedBytesForCurrentThread();
+			long t0 = Stopwatch.GetTimestamp();
+			sZombiesAtStart = CountZombies(board);
+			int success = 0, failure = 0;
+			for (int i = 0; i < sTargetCount; i++)
+			{
+				int row = i % rows;
+				int slot = rows <= 1 ? i : i / rows;
+				int x = 90 + (slot % 170) * 4;
+				object z = ModContentRegistry.SpawnVanillaZombieAt(board, row, x, 0, ModZombieElitePolicy.MustNotBeElite);
+				if (z == null) failure++; else success++;
+			}
+			long t1 = Stopwatch.GetTimestamp(), a1 = GC.GetAllocatedBytesForCurrentThread();
+			sSpawnMs = (t1 - t0) * 1000.0 / Stopwatch.Frequency;
+			sSpawnAllocKB = (a1 - a0) / 1024.0;
+			sSpawnFailures = failure;
+			sZombiesAfterSpawn = CountZombies(board);
+			Log("spawned requested=" + sTargetCount + " success=" + success + " failure=" + failure + " countAfter=" + sZombiesAfterSpawn + " spawnMs=" + sSpawnMs.ToString("F3", Inv) + " allocKB=" + sSpawnAllocKB.ToString("F2", Inv));
+		}
+
+		private static void SpawnPoleScenario(object board)
+		{
+			sPoleTracked.Clear(); sPolePlants.Clear(); sPoleSignatures.Clear();
+			try
+			{
+				Type seedType = typeof(ModDebugApi).Assembly.GetType("Lawn.SeedType", true);
+				object wallnut = Enum.Parse(seedType, "SEED_WALLNUT"), none = Enum.Parse(seedType, "SEED_NONE");
+				MethodInfo add = sBoardType.GetMethod("AddPlant", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(int), typeof(int), seedType, seedType, typeof(int) }, null);
+				int[] cols = { 6, 4, 2 };
+				for (int i = 0; i < cols.Length; i++) { object p = add.Invoke(board, new object[] { cols[i], 2, wallnut, none, -1 }); if (p != null) sPolePlants.Add(p); }
+				Log("pole plants=" + sPolePlants.Count + " cols=6,4,2 row=2");
+			}
+			catch (Exception ex) { Log("pole plant add failed: " + ex); }
+			object z = null;
+			try
+			{
+				if (sPoleMode == "base") z = ModContentRegistry.SpawnVanillaZombieAt(board, 2, 720, (int)Lawn.ZombieType.ZOMBIE_POLEVAULTER, ModZombieElitePolicy.MustNotBeElite);
+				else
+				{
+					string id = "magic_edition:pole_vault_zombie_elite" + sPoleMode.Substring(1);
+					int arch = ModContentRegistry.GetZombieArchetypeId(id);
+					Log("pole archetype " + id + "=" + arch);
+					if (arch > 0)
+					{
+						// 先以 MustNotBeElite 生成原版撑杆，再确定性套用指定精英原型，避免随机精英波次抢先转化为另一只精英。
+						z = ModContentRegistry.SpawnVanillaZombieAt(board, 2, 720, (int)Lawn.ZombieType.ZOMBIE_POLEVAULTER, ModZombieElitePolicy.MustNotBeElite);
+						if (z != null) ModContentRegistry.ApplyZombieArchetype(z, arch);
+					}
+				}
+			}
+			catch (Exception ex) { Log("pole spawn failed: " + ex); }
+			if (z != null) { sPoleTracked.Add(z); sZombiesAfterSpawn = CountZombies(board); Log("pole spawned mode=" + sPoleMode + " count=" + sZombiesAfterSpawn + " record=" + PoleRecord(board, z)); ApplyPoleStyle(z); }
+			else { sSpawnFailures = 1; sZombiesAfterSpawn = CountZombies(board); Log("pole spawn returned null mode=" + sPoleMode); }
+		}
+
+		private static void ApplyPoleStyle(object z)
+		{
+			if (string.IsNullOrEmpty(sPoleStyle)) return;
+			try
+			{
+				if (sPoleStyle == "red") { ModAnimationRenderApi.SetColorOverlay(z, new Sexy.SexyColor(255, 72, 40, 255), 1f); Log("style=whole red 255,72,40@1.0"); }
+				else if (sPoleStyle == "track")
+				{
+					// 整只半透明蓝，再把名称包含 pole 的轨道改为不透明橙、头轨改红：验证分轨道优先级与轮廓保留。
+					ModAnimationRenderApi.SetColorOverlay(z, new Sexy.SexyColor(70, 150, 255, 255), 1f);
+					bool pole = ModAnimationRenderApi.SetColorOverlayByPrefix(z, "zombie_polevaulter_", new Sexy.SexyColor(255, 160, 32, 255), 1f);
+					bool head = ModAnimationRenderApi.SetColorOverlay(z, "anim_head1", new Sexy.SexyColor(255, 56, 72, 255), 1f);
+					string names = string.Join(",", ModAnimTrackApi.GetTrackNames(z));
+					Log("style=track whole blue polePrefix=" + pole + " head=" + head + " tracks=" + names);
+				}
+				else if (sPoleStyle == "plant")
+				{
+					ModAnimationRenderApi.SetColorOverlay(z, new Sexy.SexyColor(255, 72, 40, 255), 1f);
+					for (int i = 0; i < sPolePlants.Count; i++)
+					{
+						bool ok = ModAnimationRenderApi.SetColorOverlay(sPolePlants[i], new Sexy.SexyColor(64, 160, 255, 255), 1f);
+						if (i == 0) Log("style=plant overlay ok=" + ok + " anims=" + ModAnimationRenderApi.GetAnimationCount(sPolePlants[i]));
+					}
+				}
+				else if (sPoleStyle == "tint")
+				{
+					// 原版乘法染色通用对象 + 分轨道：整只红色调，尝试将头轨改绿色；结果应保留贴图明暗。
+					bool plantOk = ModAnimationRenderApi.SetMultiplyTint(sPolePlants[0], new Sexy.SexyColor(255, 80, 80, 255));
+					bool wholeOk = ModAnimationRenderApi.SetMultiplyTint(z, new Sexy.SexyColor(110, 220, 255, 255));
+					bool trackOk = ModAnimationRenderApi.SetTrackMultiplyTint(z, "anim_head1", new Sexy.SexyColor(255, 160, 64, 255));
+					Log("style=tint plantMultiply=" + plantOk + " wholeMultiply=" + wholeOk + " trackHeadMultiply=" + trackOk);
+				}
+			}
+			catch (Exception ex) { Log("style apply failed: " + ex); }
+		}
+
+		private static string PoleRecord(object board, object z)
+		{
+			try
+			{
+				Type t = z.GetType();
+				Func<string,object> f = n => t.GetField(n, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(z);
+				object last = f("mModLastPoleVaultedPlant"); string lp = "null";
+				if (last != null) lp = "col" + Convert.ToString(last.GetType().GetField("mPlantCol", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(last)) + "/hp" + Convert.ToString(last.GetType().GetField("mPlantHealth", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(last));
+				string pr = "?";
+				try
+				{
+					foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies()) if (asm.GetName().Name == "MagicEdition")
+					{
+						Type ct = asm.GetType("MagicEdition.Gameplay.MagicPoleVaultZombieContent", true);
+						MethodInfo so = ct.GetMethod("StateOf", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+						object pst = so.Invoke(null, new[] { z }); if (pst != null) { object rv = pst.GetType().GetField("Role").GetValue(pst); pr = rv + ":" + (pst.GetType().GetField("FeiyueApplied").GetValue(pst) is bool fb && fb); }
+						break;
+					}
+				}
+				catch (Exception rex) { pr = "err:" + rex.InnerException?.Message; }
+				Sexy.SexyColor oc; float os; bool recolor = ModAnimationRenderApi.TryGetColorOverlay(z, out oc, out os);
+				string overlay = (recolor ? oc.mRed + "," + oc.mGreen + "," + oc.mBlue + "@" + os.ToString("F2", Inv) : "none") + " shader=" + ModAnimationRenderApi.IsColorOverlaySupported + " [" + ModAnimationRenderApi.ColorOverlayBackendDiagnostic + "]";
+				return "row=" + f("mRow") + " posX=" + Convert.ToSingle(f("mPosX")).ToString("F1", Inv) + " hp=" + f("mBodyHealth") + "/" + f("mBodyMaxHealth") + " phase=" + f("mZombiePhase") + " height=" + f("mZombieHeight") + " hasObject=" + f("mHasObject") + " vel=" + Convert.ToSingle(f("mVelX")).ToString("F3", Inv) + " biteMul=" + Convert.ToSingle(f("mModBiteRateMultiplier")).ToString("F2", Inv) + " completed=" + f("mModPoleVaultCompletedCount") + " last=" + lp + " overlay=" + overlay + " magicRole=" + pr + " eating=" + f("mIsEating") + " extraRemain=" + f("mModExtraPoleVaultsRemaining") + " bonus=" + Convert.ToSingle(f("mModNextPoleVaultBonusDistance")).ToString("F0", Inv);
+			}
+			catch (Exception ex) { return "record-error=" + ex.Message; }
+		}
+
+		private static void PoleObserve(object board)
+		{
+			if (string.IsNullOrEmpty(sPoleMode)) return;
+			for (int i = 0; i < sPoleTracked.Count; i++)
+			{
+				string sig = PoleRecord(board, sPoleTracked[i]); string prev; sPoleSignatures.TryGetValue(sPoleTracked[i], out prev);
+				// 粗粒度变化过滤：仅状态、目标、属性变化才记，位置每tick移动不逐条刷日志。
+				string coarse = System.Text.RegularExpressions.Regex.Replace(sig, "posX=[^ ]+ |vel=[^ ]+ ", "");
+				string prevCoarse; sPoleSignatures.TryGetValue("__coarse", out prevCoarse);
+				if (coarse != prevCoarse) { sPoleSignatures["__coarse"] = coarse; Log("pole[" + i + "] " + sig); }
+			}
+			for (int i = 0; i < sPolePlants.Count; i++)
+			{
+				object p = sPolePlants[i]; string sig;
+				try { sig = "plant col" + p.GetType().GetField("mPlantCol", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(p) + " hp=" + p.GetType().GetField("mPlantHealth", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(p) + " dead=" + p.GetType().GetField("mDead", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(p); } catch { sig = "error"; }
+				string prev; sPoleSignatures.TryGetValue(p, out prev); if (sig != prev) { sPoleSignatures[p] = sig; Log("poleF[" + i + "] " + sig); }
+			}
+		}
+
+		private static void OnUpdatePrefix(ModUpdateGameObjectsArgs args)
+		{
+			if (!sEnabled || sFinished) return;
+			if (sPhase == 1 || sPhase == 3)
+			{
+				sTickStart = Stopwatch.GetTimestamp();
+				sTickAllocStart = GC.GetAllocatedBytesForCurrentThread();
+			}
+		}
+
+		// 由 Harmony 补丁包围 SexyAppBase.DrawGame：只读计时真实绘制回调（含棋盘/僵尸/UI 的完整绘制）。
+		internal static void OnDrawPrefix()
+		{
+			sDrawCalls++;
+			if (sPhase >= 0 && sPhase <= 3) sDrawPhaseCalls[sPhase]++;
+			long now = Stopwatch.GetTimestamp();
+			if (sPhase == 1) sZeroFrameGaps.Add((now - sLastFrameStamp) * 1000.0 / Stopwatch.Frequency);
+			else if (sPhase == 3) sLoadedFrameGaps.Add((now - sLastFrameStamp) * 1000.0 / Stopwatch.Frequency);
+			sLastFrameStamp = now;
+			if (!sEnabled || sFinished) return;
+			if (sPhase == 1 || sPhase == 3)
+			{
+				sDrawStart = Stopwatch.GetTimestamp();
+				sDrawAllocStart = GC.GetAllocatedBytesForCurrentThread();
+			}
+		}
+
+		internal static void OnDrawPostfix()
+		{
+			if (!sEnabled || sFinished) return;
+			int phase = sPhase;
+			if (phase == 1) sZeroDrawMs.Add((Stopwatch.GetTimestamp() - sDrawStart) * 1000.0 / Stopwatch.Frequency);
+			else if (phase == 3) sLoadedDrawMs.Add((Stopwatch.GetTimestamp() - sDrawStart) * 1000.0 / Stopwatch.Frequency);
+			// 只在真实完成一次绘制后切换阶段，避免 MonoGame 追赶逻辑时同帧连续 Update 提前耗尽采样窗口。
+			if (phase == 0 && sDrawPhaseCalls[0] >= sWarmupZeroTicks) TransitionTo(1, Stopwatch.GetTimestamp());
+			else if (phase == 1 && sDrawPhaseCalls[1] >= sMeasureZeroTicks)
+			{
+				Log("zero phase done draws=" + sDrawPhaseCalls[1] + " ticks=" + sZeroUpdateMs.Count);
+				SpawnCrowd(sBoard, Stopwatch.GetTimestamp());
+				TransitionTo(2, Stopwatch.GetTimestamp());
+			}
+			else if (phase == 2 && sDrawPhaseCalls[2] >= sWarmupLoadedTicks) TransitionTo(3, Stopwatch.GetTimestamp());
+			else if (phase == 3 && sDrawPhaseCalls[3] >= sMeasureLoadedTicks)
+			{
+				Log("loaded phase done draws=" + sDrawPhaseCalls[3] + " ticks=" + sLoadedUpdateMs.Count);
+				TryCapturePoleShot();
+				Finish("ok");
+			}
+		}
+
+		private static void TryCapturePoleShot()
+		{
+			if (string.IsNullOrEmpty(sPoleShotPath) || sPoleShotDone) return;
+			sPoleShotDone = true;
+			try
+			{
+				Assembly lawn = typeof(ModDebugApi).Assembly;
+				object pb = lawn.GetType("Sexy.Graphics", true).GetField("gPrimitiveBatch", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).GetValue(null);
+				GraphicsDevice device = (GraphicsDevice)pb.GetType().GetField("device", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).GetValue(pb);
+				int w = device.PresentationParameters.BackBufferWidth, h = device.PresentationParameters.BackBufferHeight;
+				Color[] data = new Color[w * h];
+				device.GetBackBufferData<Color>(data);
+				using (Texture2D tex = new Texture2D(device, w, h, false, SurfaceFormat.Color))
+				using (System.IO.FileStream fs = System.IO.File.Create(sPoleShotPath))
+				{
+					tex.SetData<Color>(data);
+					tex.SaveAsPng(fs, w, h);
+				}
+				Log("pole screenshot saved " + w + "x" + h + " " + sPoleShotPath);
+			}
+			catch (Exception ex) { Log("pole screenshot failed: " + ex); }
+		}
+
+		private static void OnUpdatePostfix(ModUpdateGameObjectsArgs args)
+		{
+			if (!sEnabled || sFinished) return;
+			int phase = sPhase;
+			if (phase == 1 || phase == 3)
+			{
+				long now = Stopwatch.GetTimestamp();
+				double ms = (now - sTickStart) * 1000.0 / Stopwatch.Frequency;
+				long alloc = GC.GetAllocatedBytesForCurrentThread() - sTickAllocStart;
+				if (phase == 1)
+				{
+					sZeroUpdateMs.Add(ms);
+					sZeroAlloc.Add(alloc);
+				}
+				else
+				{
+					sLoadedUpdateMs.Add(ms);
+					sLoadedAlloc.Add(alloc);
+				}
+			}
+			// 一次 UpdateGameObjects 对应一次原版逻辑 tick；即使一帧 catch-up 多次也会分别调用 Prefix/Postfix。
+			if (phase >= 0 && phase <= 3) sTicks++;
+			PoleObserve(args != null ? args.Instance : null);
+		}
+
+		private static void OnWatchdog(object state)
+		{
+			if (!sEnabled || sFinished) return;
+			try
+			{
+				if (sClock.Elapsed.TotalSeconds >= sTimeoutSeconds)
+				{
+					sError = "watchdog timeout after " + sTimeoutSeconds + "s";
+					Finish("timeout");
+				}
+			}
+			catch { }
+		}
+
+		private static void Finish(string status)
+		{
+			lock (sGate)
+			{
+				if (sFinished) return;
+				sFinished = true;
+				try
+				{
+					List<string> csv = new List<string>();
+					csv.Add("phase,tick,update_ms,alloc_bytes");
+					for (int i = 0; i < sZeroUpdateMs.Count; i++) csv.Add("zero," + i + "," + sZeroUpdateMs[i].ToString("F4", Inv) + "," + (long)sZeroAlloc[i]);
+					for (int i = 0; i < sLoadedUpdateMs.Count; i++) csv.Add("loaded," + i + "," + sLoadedUpdateMs[i].ToString("F4", Inv) + "," + (long)sLoadedAlloc[i]);
+					string csvPath = Path.ChangeExtension(sOutPath, ".ticks.csv");
+					File.WriteAllLines(csvPath, csv, new UTF8Encoding(false));
+					StringBuilder sb = new StringBuilder();
+					sb.AppendLine("{");
+					sb.AppendLine("  \"status\": \"" + status + "\",");
+					sb.AppendLine("  \"error\": \"" + Escape(sError) + "\",");
+					sb.AppendLine("  \"timestamp\": \"" + DateTimeOffset.Now.ToString("o", Inv) + "\",");
+					sb.AppendLine("  \"processId\": " + Environment.ProcessId + ",");
+					sb.AppendLine("  \"runtime\": \"" + Environment.Version + "\",");
+					sb.AppendLine("  \"targetCount\": " + sTargetCount + ",");
+					sb.AppendLine("  \"activeRows\": " + (sBoard != null ? ActiveRows(sBoard) : 0) + ",");
+					sb.AppendLine("  \"zombiesBeforeSpawn\": " + sZombiesAtStart + ",");
+					sb.AppendLine("  \"zombiesAfterSpawn\": " + sZombiesAfterSpawn + ",");
+					sb.AppendLine("  \"spawnFailures\": " + sSpawnFailures + ",");
+					sb.AppendLine("  \"spawnMs\": " + sSpawnMs.ToString("F4", Inv) + ",");
+					sb.AppendLine("  \"spawnAllocKB\": " + sSpawnAllocKB.ToString("F3", Inv) + ",");
+					sb.AppendLine("  \"wallSeconds\": " + sClock.Elapsed.TotalSeconds.ToString("F4", Inv) + ",");
+					sb.AppendLine("  \"zeroUpdateMs\": " + JsonStats(sZeroUpdateMs) + ",");
+					sb.AppendLine("  \"loadedUpdateMs\": " + JsonStats(sLoadedUpdateMs) + ",");
+					sb.AppendLine("  \"zeroAllocBytes\": " + JsonStats(sZeroAlloc) + ",");
+					sb.AppendLine("  \"loadedAllocBytes\": " + JsonStats(sLoadedAlloc) + ",");
+					sb.AppendLine("  \"zeroFrameGapMs\": " + JsonStats(sZeroFrameGaps) + ",");
+					sb.AppendLine("  \"loadedFrameGapMs\": " + JsonStats(sLoadedFrameGaps) + ",");
+					sb.AppendLine("  \"zeroDrawMs\": " + JsonStats(sZeroDrawMs) + ",");
+					sb.AppendLine("  \"loadedDrawMs\": " + JsonStats(sLoadedDrawMs) + ",");
+					sb.AppendLine("  \"drawCalls\": " + sDrawCalls + ",");
+					sb.AppendLine("  \"drawPhaseCalls\": [" + sDrawPhaseCalls[0] + "," + sDrawPhaseCalls[1] + "," + sDrawPhaseCalls[2] + "," + sDrawPhaseCalls[3] + "],");
+					sb.AppendLine("  \"events\": [" + string.Join(",", sEvents.ConvertAll(x => "\"" + Escape(x) + "\"")) + "]");
+					sb.AppendLine("}");
+					File.WriteAllText(sOutPath, sb.ToString(), new UTF8Encoding(false));
+				}
+				catch (Exception ex)
+				{
+					try { File.WriteAllText(sOutPath + ".failed.txt", ex.ToString()); } catch { }
+				}
+			}
+			try { sWatchdog?.Dispose(); } catch { }
+			Thread.Sleep(100);
+			Environment.Exit(status == "ok" ? 0 : 3);
+		}
+
+		private static string Escape(string s)
+		{
+			if (s == null) return string.Empty;
+			return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ");
+		}
+
+		private static string JsonStats(List<double> values)
+		{
+			if (values == null || values.Count == 0) return "{\"count\":0}";
+			double[] a = values.ToArray();
+			Array.Sort(a);
+			double sum = 0; for (int i = 0; i < a.Length; i++) sum += a[i];
+			int p95 = Math.Min(a.Length - 1, (int)Math.Ceiling(a.Length * 0.95) - 1);
+			return string.Format(Inv, "{{\"count\":{0},\"min\":{1:F4},\"median\":{2:F4},\"mean\":{3:F4},\"p95\":{4:F4},\"max\":{5:F4}}}",
+				a.Length, a[0], a[a.Length / 2], sum / a.Length, a[p95], a[a.Length - 1]);
+		}
+	}
+
+	[HarmonyLib.HarmonyPatch]
+	public static class RealDrawTimingPatch
+	{
+		private static MethodBase TargetMethod()
+		{
+			Assembly lawn = typeof(ModDebugApi).Assembly;
+			// 虚拟分派实际进入 LawnApp 的 override；SexyAppBase 基类实现不会被调用，必须补在 LawnApp 上。
+			Type lawnApp = lawn.GetType("Lawn.LawnApp", true);
+			return lawnApp.GetMethod("DrawGame", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+		}
+
+		private static void Prefix() { ZombieStressProbe.OnDrawPrefix(); }
+		private static void Postfix() { ZombieStressProbe.OnDrawPostfix(); }
+	}
+}

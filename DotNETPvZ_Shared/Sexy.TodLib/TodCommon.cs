@@ -534,11 +534,17 @@ namespace Sexy.TodLib
 
         public static void TodBltMatrix(Graphics g, Image theImage, ref Matrix theTransform, TRect theClipRect, SexyColor theColor, Graphics.DrawMode theDrawMode, TRect theSrcRect, bool clip)
         {
+            TodCommon.TodBltMatrix(g, theImage, ref theTransform, theClipRect, theColor, theDrawMode, theSrcRect, clip, false);
+        }
+
+        // 与8参数原入口并存以保持已编译 MOD 的二进制兼容；重动画复用裁剪时由调用方传入已验证标记省去二次缩放比较。
+        public static void TodBltMatrix(Graphics g, Image theImage, ref Matrix theTransform, TRect theClipRect, SexyColor theColor, Graphics.DrawMode theDrawMode, TRect theSrcRect, bool clip, bool hardwareClipAlreadyMatched)
+        {
             if (g.mDrawMode != theDrawMode)
             {
                 g.SetDrawMode(theDrawMode);
             }
-            if (g.IsHardWareClipping() && !g.MatchesHardWareClipRect(theClipRect))
+            if (!hardwareClipAlreadyMatched && g.IsHardWareClipping() && !g.MatchesHardWareClipRect(theClipRect))
             {
                 if (TodCommon.OffsetForGraphicsTranslation)
                 {
