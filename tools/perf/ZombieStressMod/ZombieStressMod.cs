@@ -50,6 +50,8 @@ namespace ZombieStressMod
 		private static int sLastWeatherAudio = -1;
 		private static string sPlantFlashMode = string.Empty;
 		private static int sPlantFlashLogged = -1;
+		private static string sSprayFxMode = string.Empty;
+		private static int sSprayFxCount;
 		private static string sPoleShotPath = string.Empty;
 		private static bool sPoleShotDone;
 		private static readonly List<object> sPoleTracked = new List<object>();
@@ -134,6 +136,7 @@ namespace ZombieStressMod
 				else if (a.StartsWith("--weather-style=", StringComparison.Ordinal)) sWeatherStyle = a.Substring("--weather-style=".Length);
 				else if (a.StartsWith("--weather-ttl=", StringComparison.Ordinal)) int.TryParse(a.Substring("--weather-ttl=".Length), out sWeatherTtlTicks);
 				else if (a.StartsWith("--plant-flash=", StringComparison.Ordinal)) sPlantFlashMode = a.Substring("--plant-flash=".Length);
+				else if (a.StartsWith("--spray-fx=", StringComparison.Ordinal)) sSprayFxMode = a.Substring("--spray-fx=".Length);
 				else if (a.StartsWith("--lobber-smoke=", StringComparison.Ordinal)) { sEnabled = true; sTargetCount = 0; sLobberMode = a.Substring("--lobber-smoke=".Length); }
 			}
 			if (!sEnabled) return;
@@ -744,11 +747,28 @@ namespace ZombieStressMod
 			catch (Exception ex) { Log("plant-flash failed: " + ex.Message); }
 		}
 
+		private static void SprayFxProbe()
+		{
+			if (string.IsNullOrEmpty(sSprayFxMode) || sFinished || sPoleTracked.Count == 0 || sBoard == null || sTicks % 55 != 0) return;
+			try
+			{
+				Type content = null;
+				foreach (Assembly loaded in AppDomain.CurrentDomain.GetAssemblies()) { content = loaded.GetType("MagicEdition.Gameplay.MagicPoleVaultZombieContent", false); if (content != null) break; }
+				if (content == null) return;
+				MethodInfo play = content.GetMethod("PlaySprayFx", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+				if (play == null) return;
+				play.Invoke(null, new[] { sBoard, sPoleTracked[0] });
+				if (sSprayFxCount++ < 2) Log("spray-fx invoked mode=" + sSprayFxMode + " tick=" + sTicks);
+			}
+			catch (Exception ex) { Log("spray-fx failed: " + ex.Message); }
+		}
+
 		private static void OnUpdatePostfix(ModUpdateGameObjectsArgs args)
 		{
 			if (!sEnabled || sFinished) return;
 			WeatherAudioObserve();
 			PlantFlashProbe();
+			SprayFxProbe();
 			int phase = sPhase;
 			if (phase == 1 || phase == 3)
 			{
