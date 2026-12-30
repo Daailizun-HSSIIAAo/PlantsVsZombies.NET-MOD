@@ -37,6 +37,7 @@ namespace ZombieStressMod
 		private static string sPoleStyle = string.Empty;
 		private static string sPoleCols = string.Empty;
 		private static int sPolePlantHp;
+		private static bool sPoleShotOnFire;
 		private static bool sFocusTest;
 		private static bool sFocusTested;
 		private static bool sReloadAppearance;
@@ -57,6 +58,7 @@ namespace ZombieStressMod
 		private static bool sPoleSprayTest, sSprayArmed, sSprayPrevStanding;
 		private static int sSprayLastNext = -1, sSprayPrevTargets = -1, sSprayStandStartTick = -1, sSprayLastHoldTick = -1, sSprayResumeCheckTick = -1;
 		private static float sSprayStandStartX, sSprayEndX;
+		private static int sPoleShotFireTick = -1;
 		private static Type sPoleContentType;
 		private static MethodInfo sPoleStateOf, sPoleSprayTargets;
 		private static string sPoleShotPath = string.Empty;
@@ -140,6 +142,7 @@ namespace ZombieStressMod
 				else if (a.StartsWith("--pole-style=", StringComparison.Ordinal)) sPoleStyle = a.Substring("--pole-style=".Length);
 				else if (a.StartsWith("--pole-cols=", StringComparison.Ordinal)) sPoleCols = a.Substring("--pole-cols=".Length);
 				else if (a.StartsWith("--pole-plant-hp=", StringComparison.Ordinal)) int.TryParse(a.Substring("--pole-plant-hp=".Length), out sPolePlantHp);
+				else if (a.StartsWith("--pole-shot-fire=", StringComparison.Ordinal)) sPoleShotOnFire = string.Equals(a.Substring("--pole-shot-fire=".Length), "on", StringComparison.OrdinalIgnoreCase);
 				else if (a == "--focus-regression") sFocusTest = true;
 				else if (a == "--reload-appearance") sReloadAppearance = true;
 				else if (a.StartsWith("--weather-style=", StringComparison.Ordinal)) sWeatherStyle = a.Substring("--weather-style=".Length);
@@ -459,6 +462,7 @@ namespace ZombieStressMod
 		{
 			sPoleTracked.Clear(); sPolePlants.Clear(); sPoleSignatures.Clear();
 			sSprayArmed = false; sSprayPrevStanding = false; sSprayLastNext = -1; sSprayPrevTargets = -1; sSprayStandStartTick = -1; sSprayLastHoldTick = -1; sSprayResumeCheckTick = -1;
+			sPoleShotFireTick = -1;
 			try
 			{
 				Type seedType = typeof(ModDebugApi).Assembly.GetType("Lawn.SeedType", true);
@@ -716,11 +720,26 @@ namespace ZombieStressMod
 				{
 					sSprayLastNext = next;
 					Log("pole-spray fire tick=" + sTicks + " next=" + next + " phase=" + phase + " completed=" + completed + " vault=" + vault + " targets=" + targets + " cols=" + targetCols + " standing=" + standing + " posX=" + posX.ToString("F1", Inv));
+					if (sPoleShotOnFire && sPoleShotFireTick < 0) sPoleShotFireTick = sTicks + 12;
 				}
 				if (standing && !sSprayPrevStanding)
 				{
 					sSprayStandStartTick = sTicks; sSprayStandStartX = posX; sSprayLastHoldTick = sTicks;
 					Log("pole-spray stance begin tick=" + sTicks + " phase=" + phase + " completed=" + completed + " vault=" + vault + " targets=" + targets + " posX=" + posX.ToString("F1", Inv) + " vel=" + vel.ToString("F3", Inv));
+					MethodInfo getTrack = z.GetType().GetMethod("GetTrackPosition", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+					if (getTrack != null)
+					{
+						foreach (string track in new[] { "anim_head1", "zombie_polevaulter_body1", "zombie_polevaulter_body2", "zombie_polevaulter_outerarm_lower", "zombie_polevaulter_innerarm_lower", "zombie_polevaulter_pole" })
+						{
+							try
+							{
+								object[] ta = new object[] { track, 0f, 0f };
+								getTrack.Invoke(z, ta);
+								Log("pole-spray track " + track + " x=" + Convert.ToSingle(ta[1]).ToString("F1", Inv) + " y=" + Convert.ToSingle(ta[2]).ToString("F1", Inv));
+							}
+							catch { }
+						}
+					}
 				}
 				else if (!standing && sSprayPrevStanding)
 				{
@@ -792,6 +811,11 @@ namespace ZombieStressMod
 		internal static void OnDrawPostfix()
 		{
 			if (!sEnabled || sFinished) return;
+			if (sPoleShotOnFire && sPoleShotFireTick > 0 && sTicks >= sPoleShotFireTick)
+			{
+				sPoleShotFireTick = -1;
+				TryCapturePoleShot();
+			}
 			int phase = sPhase;
 			if (phase == 1) sZeroDrawMs.Add((Stopwatch.GetTimestamp() - sDrawStart) * 1000.0 / Stopwatch.Frequency);
 			else if (phase == 3) sLoadedDrawMs.Add((Stopwatch.GetTimestamp() - sDrawStart) * 1000.0 / Stopwatch.Frequency);
