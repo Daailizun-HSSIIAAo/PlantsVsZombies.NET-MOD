@@ -31,6 +31,8 @@ namespace Lawn.Modding
 		public int HealthAfter;
 		/// <summary>本次伤害实际适用的状态减伤比例（0..1；无减伤或 StatusEffect 种类为 0）。</summary>
 		public float DamageReductionApplied;
+		/// <summary>本次伤害生效后是否显示原版植物受击白闪。事件订阅者可置 false 关闭；调用方显式传 false 时不可被事件重新打开。</summary>
+		public bool ShowHitEffect = true;
 		public bool IsDead { get { return this.HealthBefore <= 0; } }
 
 		public int Amount
@@ -50,6 +52,8 @@ namespace Lawn.Modding
 
 	public static class ModPlantDamageApi
 	{
+		/// <summary>原版植物受击白闪持续时间（tick），与原版子弹/啃咬命中设置的 mEatenFlashCountdown=25 一致。</summary>
+		public const int HitFlashTicks = 25;
 		[ThreadStatic] private static bool tDispatching;
 		/// <summary>当前线程是否正在派发 PlantTakingDamage（期间框架可延迟结算嵌套伤害，避免重入放大）。</summary>
 		public static bool IsInEvent { get { return tDispatching; } }
@@ -65,12 +69,31 @@ namespace Lawn.Modding
 		/// <summary>统一植物受伤函数（公开便捷入口）。返回最终实际扣除的伤害值（被取消时为 0）。</summary>
 		public static int Damage(object thePlant, int theDamage)
 		{
-			return Apply(thePlant as Plant, theDamage, ModPlantDamageKind.Generic, null, 0U);
+			return Apply(thePlant as Plant, theDamage, ModPlantDamageKind.Generic, null, 0U, true);
+		}
+
+		/// <summary>便捷重载：显式控制命中后是否同步显示原版受击白闪（类似僵尸受击闪光）。</summary>
+		public static int Damage(object thePlant, int theDamage, bool theShowHitEffect)
+		{
+			return Apply(thePlant as Plant, theDamage, ModPlantDamageKind.Generic, null, 0U, theShowHitEffect);
 		}
 
 		public static int Damage(object thePlant, int theDamage, ModPlantDamageKind theKind, object theSource = null, uint theDamageFlags = 0U)
 		{
-			return Apply(thePlant as Plant, theDamage, theKind, theSource, theDamageFlags);
+			// 周期状态伤害不是“被击中”：默认不闪；显式布尔重载仍可按需强制显示。
+			return Apply(thePlant as Plant, theDamage, theKind, theSource, theDamageFlags, theKind != ModPlantDamageKind.StatusEffect);
+		}
+
+		/// <summary>完整重载：显式选择是否显示受击白闪。theShowHitEffect=false 时只扣血、无任何闪光/附加特效。</summary>
+		public static int Damage(object thePlant, int theDamage, ModPlantDamageKind theKind, object theSource, uint theDamageFlags, bool theShowHitEffect)
+		{
+			return Apply(thePlant as Plant, theDamage, theKind, theSource, theDamageFlags, theShowHitEffect);
+		}
+
+		/// <summary>指定伤害种类并显式控制受击白闪；无需来源与标志时使用。</summary>
+		public static int Damage(object thePlant, int theDamage, ModPlantDamageKind theKind, bool theShowHitEffect)
+		{
+			return Apply(thePlant as Plant, theDamage, theKind, null, 0U, theShowHitEffect);
 		}
 
 		/// <summary>查询植物当前能否作为有效伤害目标。</summary>
@@ -80,7 +103,7 @@ namespace Lawn.Modding
 			return p != null && !p.mDead && p.mPlantHealth > 0;
 		}
 
-		internal static int Apply(Plant thePlant, int theDamage, ModPlantDamageKind theKind, object theSource, uint theDamageFlags)
+		internal static int Apply(Plant thePlant, int theDamage, ModPlantDamageKind theKind, object theSource, uint theDamageFlags, bool theShowHitEffect = true)
 		{
 			if (thePlant == null || thePlant.mDead || thePlant.mPlantHealth <= 0 || theDamage <= 0) return 0;
 			ModPlantDamageContext ctx = new ModPlantDamageContext();
@@ -89,6 +112,7 @@ namespace Lawn.Modding
 			ctx.Kind = theKind;
 			ctx.Amount = theDamage;
 			ctx.DamageFlags = theDamageFlags;
+			ctx.ShowHitEffect = theShowHitEffect;
 			ctx.HealthBefore = thePlant.mPlantHealth;
 			var list = sTakingDamage.SnapshotOwned();
 			if (list.Length > 0)
@@ -112,6 +136,12 @@ namespace Lawn.Modding
 			}
 			thePlant.mPlantHealth -= ctx.Amount;
 			ctx.HealthAfter = thePlant.mPlantHealth;
+			// 与 zombies 的受击闪光同源表现：植物已有 mEatenFlashCountdown 驱动原版白色加色闪烁；
+			// 统一伤害入口在真实扣血后同步点亮，调用方/事件可关闭。取消、0伤害或被减伤归零时不闪。
+			if (theShowHitEffect && ctx.ShowHitEffect && ctx.Amount > 0)
+			{
+				thePlant.mEatenFlashCountdown = Math.Max(thePlant.mEatenFlashCountdown, HitFlashTicks);
+			}
 			return ctx.Amount;
 		}
 	}

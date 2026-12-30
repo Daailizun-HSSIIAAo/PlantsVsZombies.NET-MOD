@@ -540,7 +540,7 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 - 构建脚本与部署目录已移除旧的 `elite_forms_api`；原 `Mods\Official\eliteFormsApi` 源目录已删除。
 
 ### 统一植物受伤函数
-- `Lawn.Modding.ModPlantDamageApi.Damage(object plant, int amount[, ModPlantDamageKind kind, object source, uint flags])`：所有植物受伤的统一入口。公开事件 `PlantTakingDamage` 接收 `ModPlantDamageContext`（`Plant/Source/Kind/Amount/DamageFlags/Before/After/Cancelled`），订阅者可改伤害、改标志或 `Cancel()`；逐订阅者异常隔离。
+- `Lawn.Modding.ModPlantDamageApi.Damage(object plant, int amount[, ModPlantDamageKind kind, object source, uint flags])`：所有植物受伤的统一入口。真实扣血后默认同步触发原版白色受击闪光（`mEatenFlashCountdown` + 加色层，持续 `HitFlashTicks=25` tick，所有植物类型生效），便于确认命中。需要静默伤害时可调用 `Damage(plant, amount, false)`，完整重载末尾也可传 `theShowHitEffect=false`；指定 `ModPlantDamageKind.StatusEffect` 的周期 DoT 默认不闪，可用 `Damage(plant, amount, kind, true)` 显式打开。公开事件 `PlantTakingDamage` 接收 `ModPlantDamageContext`（`Plant/Source/Kind/Amount/DamageFlags/ShowHitEffect/Before/After/Cancelled`），订阅者可改伤害、改标志、置 `ShowHitEffect=false` 关闭闪光或 `Cancel()`；调用方显式 false 时不可被事件重新打开；取消/归零伤害不闪。逐订阅者异常隔离。
 - LAWN 内部所有 `mPlantHealth` 扣减（僵尸啃食两处、植物子弹命中、僵尸阵营自定义子弹、孢子/普通子弹、钢刺地雷自伤等）已全部改为走该函数，不再有绕过统一管线的直接扣血。
 - AddAll API 还提供 `AddAllContentApi.DamagePlant`、`OnPlantTakingDamage`、`RemovePlantTakingDamageHandler` 快捷入口。
 

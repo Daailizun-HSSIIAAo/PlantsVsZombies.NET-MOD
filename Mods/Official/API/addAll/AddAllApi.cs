@@ -166,6 +166,7 @@ namespace PvZ.Modding.AddAll
 		}
 
 		public static int DamagePlant(object thePlant, int theAmount) { return ModPlantDamageApi.Damage(thePlant, theAmount); }
+		public static int DamagePlant(object thePlant, int theAmount, bool theShowHitEffect) { return ModPlantDamageApi.Damage(thePlant, theAmount, theShowHitEffect); }
 		/// <summary>P1-9 统一僵尸伤害公开入口。</summary>
 		public static int DamageZombie(object theZombie, int theAmount, ModZombieDamageKind theKind = ModZombieDamageKind.Generic, object theSource = null, uint theFlags = 0U) { return ModZombieDamageApi.Damage(theZombie, theAmount, theKind, theSource, theFlags); }
 		public static void OnZombieTakingDamage(Action<ModZombieDamageContext> theHandler) { if (theHandler != null) ModZombieDamageApi.ZombieTakingDamage += theHandler; }

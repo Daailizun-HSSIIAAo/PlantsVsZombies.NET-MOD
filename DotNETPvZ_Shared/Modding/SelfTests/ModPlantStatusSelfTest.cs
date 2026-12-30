@@ -146,6 +146,39 @@ namespace Lawn.Modding
 					ModStatusRegistry.ClearStatuses(pa);
 					expect(ModStatusRegistry.GetBestDamageReduction(pa) == 0f, "clearStatuses reduction zero");
 
+					// 统一植物受击入口同步驱动原版白色受击闪光；默认近战/弹道显示，纯状态 DoT 默认不闪，可显式开关，事件可关闭。
+					Plant pfDefault = NewPlant(300, 300);
+					int pfDefaultDealt = ModPlantDamageApi.Damage(pfDefault, 20);
+					expect(pfDefaultDealt == 20 && pfDefault.mPlantHealth == 280 && pfDefault.mEatenFlashCountdown == ModPlantDamageApi.HitFlashTicks, "plant damage default syncs hit flash");
+					Plant pfOff = NewPlant(300, 300);
+					int pfOffDealt = ModPlantDamageApi.Damage(pfOff, 20, false);
+					expect(pfOffDealt == 20 && pfOff.mPlantHealth == 280 && pfOff.mEatenFlashCountdown == 0, "plant damage explicit no-flash still applies damage");
+					Plant pfProjectile = NewPlant(300, 300);
+					ModPlantDamageApi.Damage(pfProjectile, 20, ModPlantDamageKind.Projectile, null);
+					expect(pfProjectile.mPlantHealth == 280 && pfProjectile.mEatenFlashCountdown == ModPlantDamageApi.HitFlashTicks, "projectile hit flash default on");
+					Plant pfDot = NewPlant(300, 300);
+					ModPlantDamageApi.Damage(pfDot, 20, ModPlantDamageKind.StatusEffect, "plant_dot");
+					expect(pfDot.mPlantHealth == 280 && pfDot.mEatenFlashCountdown == 0, "status DoT default stays silent");
+					Plant pfDotForced = NewPlant(300, 300);
+					ModPlantDamageApi.Damage(pfDotForced, 20, ModPlantDamageKind.StatusEffect, true);
+					expect(pfDotForced.mPlantHealth == 280 && pfDotForced.mEatenFlashCountdown == ModPlantDamageApi.HitFlashTicks, "status DoT explicit force flash");
+					Plant pfFullOff = NewPlant(300, 300);
+					ModPlantDamageApi.Damage(pfFullOff, 20, ModPlantDamageKind.Projectile, null, 0U, false);
+					expect(pfFullOff.mPlantHealth == 280 && pfFullOff.mEatenFlashCountdown == 0, "full overload explicit no-flash");
+					Plant pfEventOff = NewPlant(300, 300);
+					bool eventSawShow = false;
+					Action<ModPlantDamageContext> flashPolicy = c => { if (ReferenceEquals(c.Plant, pfEventOff)) { eventSawShow = c.ShowHitEffect; c.ShowHitEffect = false; } };
+					ModPlantDamageApi.PlantTakingDamage += flashPolicy;
+					int pfEventDealt = ModPlantDamageApi.Damage(pfEventOff, 20, ModPlantDamageKind.ZombieBite, null);
+					ModPlantDamageApi.PlantTakingDamage -= flashPolicy;
+					expect(pfEventDealt == 20 && pfEventOff.mPlantHealth == 280 && eventSawShow && pfEventOff.mEatenFlashCountdown == 0, "damage event can suppress hit flash");
+					Plant pfCancelled = NewPlant(300, 300);
+					Action<ModPlantDamageContext> cancelPolicy = c => { if (ReferenceEquals(c.Plant, pfCancelled)) c.Cancel(); };
+					ModPlantDamageApi.PlantTakingDamage += cancelPolicy;
+					int pfCancelledDealt = ModPlantDamageApi.Damage(pfCancelled, 20);
+					ModPlantDamageApi.PlantTakingDamage -= cancelPolicy;
+					expect(pfCancelledDealt == 0 && pfCancelled.mPlantHealth == 300 && pfCancelled.mEatenFlashCountdown == 0, "cancelled damage does not flash");
+
 					// TargetEntity 过滤：仅植物 / 仅僵尸 / 两者
 					Zombie z = NewZombie();
 					expect(!ModStatusRegistry.ApplyStatus(z, "plant_dot") && ModStatusRegistry.GetStatusDefinitions().Length > 0, "plant-only rejects zombie");

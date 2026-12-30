@@ -4994,7 +4994,10 @@ namespace Lawn
                 flag = true;
                 reanimation.mEnableExtraOverlayDraw = false;
             }
-            if (this.mSeedType != SeedType.SEED_SUNFLOWER && this.mSeedType != SeedType.SEED_TWINSUNFLOWER && this.mSeedType != SeedType.SEED_SUNSHROOM && reanimation.mEnableExtraAdditiveDraw)
+            // 受击白闪复用原版加色层；除产阳光植物外，仅 mEatenFlashCountdown>0 期间保留该层，
+            // 否则此前无条件关闭会让非向日葵植物的子弹/啃咬/API 受击闪光完全不可见。
+            if (this.mSeedType != SeedType.SEED_SUNFLOWER && this.mSeedType != SeedType.SEED_TWINSUNFLOWER && this.mSeedType != SeedType.SEED_SUNSHROOM
+                && this.mEatenFlashCountdown <= 0 && reanimation.mEnableExtraAdditiveDraw)
             {
                 flag = true;
                 reanimation.mEnableExtraAdditiveDraw = false;

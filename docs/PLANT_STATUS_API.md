@@ -42,6 +42,7 @@ ModStatusRegistry.ClearStatuses(entity);
 - `TargetEntity` 不符时 `ApplyStatus` 返回 `false` 并记日志。
 - 植物作用速率经 Board 植物更新循环同构多次 `plant.Update()` 实现：`0` = 抑制（不开火/不产阳光/动画冻结），`0.5` 按帧累积减半，`2` 每帧更新两次；上限4。
 - 植物 DoT 经 `ModPlantDamageApi.Damage(..., ModPlantDamageKind.StatusEffect, 状态Id, ...)`，受 `PlantTakingDamage` 订阅者异常隔离与取消语义保护。
+- 植物 DoT 默认不触发受击白闪（周期效果非单次命中）；可通过 `ModPlantDamageApi.Damage(plant, amount, ModPlantDamageKind.StatusEffect, true)` 显式开启。其它伤害种类统一入口默认同步原版白色受击闪光，`Damage(plant, amount, false)` 可静默，事件可将 `ctx.ShowHitEffect` 置 false。
 - 减伤在 `PlantTakingDamage` 事件之后结算；`ModPlantDamageContext.DamageReductionApplied` 记录实际适用比例；DoT（`StatusEffect`）穿透减伤。
 - 着色为每帧幂重算 `形态色 × 状态色`，不会逐帧累乘变暗；到期/移除后下一帧还原形态色（无形态色则白色）。头等附件同步刷新。
 - 状态为对局内临时效果，不写入原版存档；`mPlantHealth`/`mPlantMaxHealth` 变化随原版植物存档保存。

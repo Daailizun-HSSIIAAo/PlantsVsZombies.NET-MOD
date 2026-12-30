@@ -48,6 +48,8 @@ namespace ZombieStressMod
 		private static int sWeatherTtlRemaining;
 		private static object sWeatherBoard;
 		private static int sLastWeatherAudio = -1;
+		private static string sPlantFlashMode = string.Empty;
+		private static int sPlantFlashLogged = -1;
 		private static string sPoleShotPath = string.Empty;
 		private static bool sPoleShotDone;
 		private static readonly List<object> sPoleTracked = new List<object>();
@@ -131,6 +133,7 @@ namespace ZombieStressMod
 				else if (a == "--reload-appearance") sReloadAppearance = true;
 				else if (a.StartsWith("--weather-style=", StringComparison.Ordinal)) sWeatherStyle = a.Substring("--weather-style=".Length);
 				else if (a.StartsWith("--weather-ttl=", StringComparison.Ordinal)) int.TryParse(a.Substring("--weather-ttl=".Length), out sWeatherTtlTicks);
+				else if (a.StartsWith("--plant-flash=", StringComparison.Ordinal)) sPlantFlashMode = a.Substring("--plant-flash=".Length);
 				else if (a.StartsWith("--lobber-smoke=", StringComparison.Ordinal)) { sEnabled = true; sTargetCount = 0; sLobberMode = a.Substring("--lobber-smoke=".Length); }
 			}
 			if (!sEnabled) return;
@@ -713,10 +716,29 @@ namespace ZombieStressMod
 			catch (Exception ex) { Log("weather-audio observe failed: " + ex.Message); sLastWeatherAudio = -2; }
 		}
 
+		private static void PlantFlashProbe()
+		{
+			if (string.IsNullOrEmpty(sPlantFlashMode) || sFinished || sPolePlants.Count == 0 || sTicks % 10 != 0) return;
+			try
+			{
+				bool show = !string.Equals(sPlantFlashMode, "off", StringComparison.OrdinalIgnoreCase);
+				int dealt = ModPlantDamageApi.Damage(sPolePlants[0], 1, ModPlantDamageKind.Projectile, null, 0U, show);
+				if (sPlantFlashLogged != dealt)
+				{
+					sPlantFlashLogged = dealt;
+					object plant = sPolePlants[0];
+					BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+					Log("plant-flash mode=" + sPlantFlashMode + " dealt=" + dealt + " hp=" + plant.GetType().GetField("mPlantHealth", flags).GetValue(plant) + " flash=" + plant.GetType().GetField("mEatenFlashCountdown", flags).GetValue(plant));
+				}
+			}
+			catch (Exception ex) { Log("plant-flash failed: " + ex.Message); }
+		}
+
 		private static void OnUpdatePostfix(ModUpdateGameObjectsArgs args)
 		{
 			if (!sEnabled || sFinished) return;
 			WeatherAudioObserve();
+			PlantFlashProbe();
 			int phase = sPhase;
 			if (phase == 1 || phase == 3)
 			{
