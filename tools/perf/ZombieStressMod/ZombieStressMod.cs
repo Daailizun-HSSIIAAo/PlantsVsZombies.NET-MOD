@@ -56,6 +56,9 @@ namespace ZombieStressMod
 		private static string sSprayFxMode = string.Empty;
 		private static int sSprayFxCount;
 		private static bool sPoleSprayTest, sSprayArmed, sSprayPrevStanding;
+		private static string sBloodMistMode = string.Empty;
+		private static object sBloodCaster, sBloodHealTarget, sBloodFullTarget, sBloodOtherRow;
+		private static int sBloodLastCastTick = -1000000, sBloodCasts;
 		private static int sSprayLastNext = -1, sSprayPrevTargets = -1, sSprayStandStartTick = -1, sSprayLastHoldTick = -1, sSprayResumeCheckTick = -1;
 		private static float sSprayStandStartX, sSprayEndX;
 		private static int sPoleShotFireTick = -1;
@@ -150,6 +153,7 @@ namespace ZombieStressMod
 				else if (a.StartsWith("--plant-flash=", StringComparison.Ordinal)) sPlantFlashMode = a.Substring("--plant-flash=".Length);
 				else if (a.StartsWith("--spray-fx=", StringComparison.Ordinal)) sSprayFxMode = a.Substring("--spray-fx=".Length);
 				else if (a.StartsWith("--pole-spray=", StringComparison.Ordinal)) sPoleSprayTest = string.Equals(a.Substring("--pole-spray=".Length), "on", StringComparison.OrdinalIgnoreCase);
+				else if (a.StartsWith("--bloodmist-smoke=", StringComparison.Ordinal)) { sEnabled = true; sTargetCount = 0; sBloodMistMode = a.Substring("--bloodmist-smoke=".Length); }
 				else if (a.StartsWith("--lobber-smoke=", StringComparison.Ordinal)) { sEnabled = true; sTargetCount = 0; sLobberMode = a.Substring("--lobber-smoke=".Length); }
 			}
 			if (!sEnabled) return;
@@ -436,6 +440,7 @@ namespace ZombieStressMod
 
 		private static void SpawnCrowd(object board, long now)
 		{
+			if (!string.IsNullOrEmpty(sBloodMistMode)) { SpawnBloodMistScenario(board); return; }
 			if (!string.IsNullOrEmpty(sPoleMode)) { SpawnPoleScenario(board); return; }
 			int rows = ActiveRows(board);
 			long a0 = GC.GetAllocatedBytesForCurrentThread();
@@ -456,6 +461,60 @@ namespace ZombieStressMod
 			sSpawnFailures = failure;
 			sZombiesAfterSpawn = CountZombies(board);
 			Log("spawned requested=" + sTargetCount + " success=" + success + " failure=" + failure + " countAfter=" + sZombiesAfterSpawn + " spawnMs=" + sSpawnMs.ToString("F3", Inv) + " allocKB=" + sSpawnAllocKB.ToString("F2", Inv));
+		}
+
+		private static void BloodSetHealth(object zombie, int hp, int max)
+		{
+			if (zombie == null) return;
+			BindingFlags f = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+			zombie.GetType().GetField("mBodyHealth", f).SetValue(zombie, hp);
+			zombie.GetType().GetField("mBodyMaxHealth", f).SetValue(zombie, max);
+		}
+
+		private static string BloodRecord(object zombie)
+		{
+			if (zombie == null) return "null";
+			BindingFlags f = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+			return "r" + Convert.ToInt32(zombie.GetType().GetField("mRow", f).GetValue(zombie)) + " " + Convert.ToInt32(zombie.GetType().GetField("mBodyHealth", f).GetValue(zombie)) + "/" + Convert.ToInt32(zombie.GetType().GetField("mBodyMaxHealth", f).GetValue(zombie)) + " dead=" + (bool)zombie.GetType().GetField("mDead", f).GetValue(zombie);
+		}
+
+		private static void SpawnBloodMistScenario(object board)
+		{
+			sBloodCaster = sBloodHealTarget = sBloodFullTarget = sBloodOtherRow = null;
+			sBloodCasts = 0; sBloodLastCastTick = sTicks - 100;
+			try
+			{
+				sBloodCaster = ModContentRegistry.SpawnVanillaZombieAt(board, 2, 560, (int)Lawn.ZombieType.ZOMBIE_FLAG, ModZombieElitePolicy.MustNotBeElite);
+				int elite1 = ModContentRegistry.GetZombieArchetypeId("magic_edition:flag_zombie_elite1");
+				if (sBloodCaster != null && elite1 > 0) ModContentRegistry.ApplyZombieArchetype(sBloodCaster, elite1);
+				sBloodHealTarget = ModContentRegistry.SpawnVanillaZombieAt(board, 2, 500, (int)Lawn.ZombieType.ZOMBIE_NORMAL, ModZombieElitePolicy.MustNotBeElite);
+				sBloodFullTarget = ModContentRegistry.SpawnVanillaZombieAt(board, 2, 440, (int)Lawn.ZombieType.ZOMBIE_NORMAL, ModZombieElitePolicy.MustNotBeElite);
+				sBloodOtherRow = ModContentRegistry.SpawnVanillaZombieAt(board, 0, 500, (int)Lawn.ZombieType.ZOMBIE_NORMAL, ModZombieElitePolicy.MustNotBeElite);
+				BloodSetHealth(sBloodCaster, 3000, 3000);
+				BloodSetHealth(sBloodHealTarget, 800, 1000);
+				BloodSetHealth(sBloodFullTarget, 1000, 1000);
+				BloodSetHealth(sBloodOtherRow, 500, 1000);
+				Log("bloodmist spawned tick=" + sTicks + " elite1=" + elite1 + " caster=" + BloodRecord(sBloodCaster) + " heal=" + BloodRecord(sBloodHealTarget) + " full=" + BloodRecord(sBloodFullTarget) + " otherRow=" + BloodRecord(sBloodOtherRow));
+			}
+			catch (Exception ex) { Log("bloodmist spawn failed: " + ex); }
+		}
+
+		private static void BloodMistObserve(object board)
+		{
+			if (string.IsNullOrEmpty(sBloodMistMode) || sFinished || sBloodCaster == null || sBloodCasts >= 4) return;
+			if (sTicks - sBloodLastCastTick < 100) return;
+			sBloodLastCastTick = sTicks;
+			try
+			{
+				Type content = null;
+				foreach (Assembly loaded in AppDomain.CurrentDomain.GetAssemblies()) { content = loaded.GetType("MagicEdition.Gameplay.MagicFlagZombieContent", false); if (content != null) break; }
+				MethodInfo cast = content != null ? content.GetMethod("CastBloodMistForTest", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) : null;
+				if (cast == null) { Log("bloodmist cast helper missing"); sBloodCasts = 4; return; }
+				object ok = cast.Invoke(null, new[] { board, sBloodCaster });
+				sBloodCasts++;
+				Log("bloodmist cast=" + sBloodCasts + " tick=" + sTicks + " ok=" + ok + " caster=" + BloodRecord(sBloodCaster) + " heal=" + BloodRecord(sBloodHealTarget) + " full=" + BloodRecord(sBloodFullTarget) + " otherRow=" + BloodRecord(sBloodOtherRow));
+			}
+			catch (Exception ex) { Log("bloodmist cast failed: " + ex); sBloodCasts = 4; }
 		}
 
 		private static void SpawnPoleScenario(object board)
@@ -936,6 +995,7 @@ namespace ZombieStressMod
 			}
 			// 一次 UpdateGameObjects 对应一次原版逻辑 tick；即使一帧 catch-up 多次也会分别调用 Prefix/Postfix。
 			if (phase >= 0 && phase <= 3) sTicks++;
+			BloodMistObserve(args != null ? args.Instance : null);
 			PoleObserve(args != null ? args.Instance : null);
 			LobberObserve(args != null ? args.Instance : null);
 		}
