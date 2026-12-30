@@ -73,6 +73,7 @@ namespace Lawn
             this.mModRecolorColor = SexyColor.White;
             this.mModRecolorStrength = 0f;
             this.mModBiteRateMultiplier = 1f;
+            this.mModStandStill = false;
             this.mModExtraPoleVaultsRemaining = 0;
             this.mModNextPoleVaultBonusDistance = 0f;
             this.mModPoleVaultCompletedCount = 0;
@@ -3614,6 +3615,11 @@ namespace Lawn
 
         public void UpdateZombieWalking()
         {
+            // MOD 原地锁定优先于原版位移路径：某些状态（如撑杆站定喷火）要求位置不动但仍播放自身待机动画。
+            if (this.mModStandStill)
+            {
+                return;
+            }
             if (this.ZombieNotWalking())
             {
                 return;
@@ -11437,6 +11443,8 @@ namespace Lawn
         public float mModRecolorStrength;
         /// <summary>MOD 啃咬结算速度倍率，1 为原版；仅影响 CheckIfPreyCaught 的咬击间隔。</summary>
         public float mModBiteRateMultiplier = 1f;
+        /// <summary>MOD 原地锁定：为 true 时 UpdateZombieWalking 不执行任何行走位移（含 _ground 轨道与 mVelX），但动画、啃咬和状态照常更新；由设置它的内容 MOD 负责解除。</summary>
+        public bool mModStandStill;
         /// <summary>MOD 额外翻越次数；原版0。落地后自动恢复持杆 PRE_VAULT 并再扫下一株植物。</summary>
         public int mModExtraPoleVaultsRemaining;
         /// <summary>下一次 MOD 翻越在空中标准位移上额外增加的设计像素。</summary>

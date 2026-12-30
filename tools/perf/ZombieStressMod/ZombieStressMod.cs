@@ -35,6 +35,8 @@ namespace ZombieStressMod
 		private static bool sEnabled;
 		private static string sPoleMode = string.Empty;
 		private static string sPoleStyle = string.Empty;
+		private static string sPoleCols = string.Empty;
+		private static int sPolePlantHp;
 		private static bool sFocusTest;
 		private static bool sFocusTested;
 		private static bool sReloadAppearance;
@@ -52,6 +54,11 @@ namespace ZombieStressMod
 		private static int sPlantFlashLogged = -1;
 		private static string sSprayFxMode = string.Empty;
 		private static int sSprayFxCount;
+		private static bool sPoleSprayTest, sSprayArmed, sSprayPrevStanding;
+		private static int sSprayLastNext = -1, sSprayPrevTargets = -1, sSprayStandStartTick = -1, sSprayLastHoldTick = -1, sSprayResumeCheckTick = -1;
+		private static float sSprayStandStartX, sSprayEndX;
+		private static Type sPoleContentType;
+		private static MethodInfo sPoleStateOf, sPoleSprayTargets;
 		private static string sPoleShotPath = string.Empty;
 		private static bool sPoleShotDone;
 		private static readonly List<object> sPoleTracked = new List<object>();
@@ -131,12 +138,15 @@ namespace ZombieStressMod
 				else if (a.StartsWith("--pole-smoke=", StringComparison.Ordinal)) { sEnabled = true; sPoleMode = a.Substring("--pole-smoke=".Length); }
 				else if (a.StartsWith("--pole-shot=", StringComparison.Ordinal)) sPoleShotPath = a.Substring("--pole-shot=".Length);
 				else if (a.StartsWith("--pole-style=", StringComparison.Ordinal)) sPoleStyle = a.Substring("--pole-style=".Length);
+				else if (a.StartsWith("--pole-cols=", StringComparison.Ordinal)) sPoleCols = a.Substring("--pole-cols=".Length);
+				else if (a.StartsWith("--pole-plant-hp=", StringComparison.Ordinal)) int.TryParse(a.Substring("--pole-plant-hp=".Length), out sPolePlantHp);
 				else if (a == "--focus-regression") sFocusTest = true;
 				else if (a == "--reload-appearance") sReloadAppearance = true;
 				else if (a.StartsWith("--weather-style=", StringComparison.Ordinal)) sWeatherStyle = a.Substring("--weather-style=".Length);
 				else if (a.StartsWith("--weather-ttl=", StringComparison.Ordinal)) int.TryParse(a.Substring("--weather-ttl=".Length), out sWeatherTtlTicks);
 				else if (a.StartsWith("--plant-flash=", StringComparison.Ordinal)) sPlantFlashMode = a.Substring("--plant-flash=".Length);
 				else if (a.StartsWith("--spray-fx=", StringComparison.Ordinal)) sSprayFxMode = a.Substring("--spray-fx=".Length);
+				else if (a.StartsWith("--pole-spray=", StringComparison.Ordinal)) sPoleSprayTest = string.Equals(a.Substring("--pole-spray=".Length), "on", StringComparison.OrdinalIgnoreCase);
 				else if (a.StartsWith("--lobber-smoke=", StringComparison.Ordinal)) { sEnabled = true; sTargetCount = 0; sLobberMode = a.Substring("--lobber-smoke=".Length); }
 			}
 			if (!sEnabled) return;
@@ -448,14 +458,38 @@ namespace ZombieStressMod
 		private static void SpawnPoleScenario(object board)
 		{
 			sPoleTracked.Clear(); sPolePlants.Clear(); sPoleSignatures.Clear();
+			sSprayArmed = false; sSprayPrevStanding = false; sSprayLastNext = -1; sSprayPrevTargets = -1; sSprayStandStartTick = -1; sSprayLastHoldTick = -1; sSprayResumeCheckTick = -1;
 			try
 			{
 				Type seedType = typeof(ModDebugApi).Assembly.GetType("Lawn.SeedType", true);
 				object wallnut = Enum.Parse(seedType, "SEED_WALLNUT"), none = Enum.Parse(seedType, "SEED_NONE");
 				MethodInfo add = sBoardType.GetMethod("AddPlant", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(int), typeof(int), seedType, seedType, typeof(int) }, null);
 				int[] cols = { 6, 4, 2 };
-				for (int i = 0; i < cols.Length; i++) { object p = add.Invoke(board, new object[] { cols[i], 2, wallnut, none, -1 }); if (p != null) sPolePlants.Add(p); }
-				Log("pole plants=" + sPolePlants.Count + " cols=6,4,2 row=2");
+				if (!string.IsNullOrEmpty(sPoleCols))
+				{
+					List<int> parsed = new List<int>();
+					foreach (string part in sPoleCols.Split(','))
+					{
+						int col;
+						if (int.TryParse(part.Trim(), out col) && col >= 0 && col <= 8) parsed.Add(col);
+					}
+					if (parsed.Count > 0) cols = parsed.ToArray();
+				}
+				for (int i = 0; i < cols.Length; i++)
+				{
+					object p = add.Invoke(board, new object[] { cols[i], 2, wallnut, none, -1 });
+					if (p != null)
+					{
+						if (sPolePlantHp > 0)
+						{
+							BindingFlags pf = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+							p.GetType().GetField("mPlantHealth", pf).SetValue(p, sPolePlantHp);
+							p.GetType().GetField("mPlantMaxHealth", pf).SetValue(p, sPolePlantHp);
+						}
+						sPolePlants.Add(p);
+					}
+				}
+				Log("pole plants=" + sPolePlants.Count + " cols=" + string.Join(",", cols) + " row=2");
 			}
 			catch (Exception ex) { Log("pole plant add failed: " + ex); }
 			object z = null;
@@ -619,9 +653,99 @@ namespace ZombieStressMod
 			catch (Exception ex) { return "record-error=" + ex.Message; }
 		}
 
+		private static void PoleSprayObserve(object board)
+		{
+			if (sPoleTracked.Count == 0) return;
+			try
+			{
+				if (sPoleContentType == null)
+				{
+					foreach (Assembly loaded in AppDomain.CurrentDomain.GetAssemblies())
+					{
+						sPoleContentType = loaded.GetType("MagicEdition.Gameplay.MagicPoleVaultZombieContent", false);
+						if (sPoleContentType != null) break;
+					}
+				}
+				if (sPoleContentType == null) return;
+				if (sPoleStateOf == null) sPoleStateOf = sPoleContentType.GetMethod("StateOf", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+				if (sPoleStateOf == null) return;
+				object z = sPoleTracked[0];
+				object st = sPoleStateOf.Invoke(null, new[] { z });
+				if (st == null) return;
+				if (!sSprayArmed)
+				{
+					st.GetType().GetField("HasSpray", BindingFlags.Instance | BindingFlags.Public).SetValue(st, true);
+					sSprayArmed = true; sSprayLastNext = 0;
+					Log("pole-spray-test armed tick=" + sTicks + " record=" + PoleRecord(board, z));
+				}
+				BindingFlags zf = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+				bool standing = (bool)st.GetType().GetField("SprayStanding", BindingFlags.Instance | BindingFlags.Public).GetValue(st);
+				int next = (int)st.GetType().GetField("NextSprayTick", BindingFlags.Instance | BindingFlags.Public).GetValue(st);
+				int vault = (int)st.GetType().GetField("VaultCount", BindingFlags.Instance | BindingFlags.Public).GetValue(st);
+				float posX = Convert.ToSingle(z.GetType().GetField("mPosX", zf).GetValue(z));
+				float vel = Convert.ToSingle(z.GetType().GetField("mVelX", zf).GetValue(z));
+				int completed = Convert.ToInt32(z.GetType().GetField("mModPoleVaultCompletedCount", zf).GetValue(z));
+				string phase = Convert.ToString(z.GetType().GetField("mZombiePhase", zf).GetValue(z));
+				int targets = -1;
+				string targetCols = string.Empty;
+				try
+				{
+					if (sPoleSprayTargets == null) sPoleSprayTargets = sPoleContentType.GetMethod("SprayTargets", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+					if (sPoleSprayTargets != null)
+					{
+						object list = sPoleSprayTargets.Invoke(null, new[] { board, z });
+						if (list != null)
+						{
+							targets = Convert.ToInt32(list.GetType().GetProperty("Count").GetValue(list));
+							List<string> tc = new List<string>();
+							foreach (object tp in (System.Collections.IEnumerable)list)
+							{
+								if (tp != null) tc.Add(Convert.ToString(tp.GetType().GetField("mPlantCol", zf).GetValue(tp)));
+							}
+							targetCols = string.Join(",", tc);
+						}
+					}
+				}
+				catch { }
+				if (targets != sSprayPrevTargets)
+				{
+					sSprayPrevTargets = targets;
+					Log("pole-spray targets=" + targets + " cols=" + targetCols + " tick=" + sTicks + " phase=" + phase + " completed=" + completed + " vault=" + vault + " standing=" + standing + " posX=" + posX.ToString("F1", Inv));
+				}
+				if (next != sSprayLastNext)
+				{
+					sSprayLastNext = next;
+					Log("pole-spray fire tick=" + sTicks + " next=" + next + " phase=" + phase + " completed=" + completed + " vault=" + vault + " targets=" + targets + " cols=" + targetCols + " standing=" + standing + " posX=" + posX.ToString("F1", Inv));
+				}
+				if (standing && !sSprayPrevStanding)
+				{
+					sSprayStandStartTick = sTicks; sSprayStandStartX = posX; sSprayLastHoldTick = sTicks;
+					Log("pole-spray stance begin tick=" + sTicks + " phase=" + phase + " completed=" + completed + " vault=" + vault + " targets=" + targets + " posX=" + posX.ToString("F1", Inv) + " vel=" + vel.ToString("F3", Inv));
+				}
+				else if (!standing && sSprayPrevStanding)
+				{
+					sSprayEndX = posX; sSprayResumeCheckTick = sTicks + 20;
+					Log("pole-spray stance end tick=" + sTicks + " lasted=" + (sTicks - sSprayStandStartTick) + " deltaX=" + (posX - sSprayStandStartX).ToString("F3", Inv) + " phase=" + phase + " completed=" + completed + " posX=" + posX.ToString("F1", Inv) + " vel=" + vel.ToString("F3", Inv));
+				}
+				else if (standing && sTicks - sSprayLastHoldTick >= 40)
+				{
+					sSprayLastHoldTick = sTicks;
+					Log("pole-spray stance hold tick=" + sTicks + " elapsed=" + (sTicks - sSprayStandStartTick) + " deltaX=" + (posX - sSprayStandStartX).ToString("F3", Inv) + " posX=" + posX.ToString("F1", Inv) + " vel=" + vel.ToString("F3", Inv) + " targets=" + targets + " completed=" + completed);
+				}
+				if (!standing && sSprayResumeCheckTick > 0 && sTicks >= sSprayResumeCheckTick)
+				{
+					sSprayResumeCheckTick = -1;
+					Log("pole-spray resume tick=" + sTicks + " movedX=" + (posX - sSprayEndX).ToString("F3", Inv) + " posX=" + posX.ToString("F1", Inv) + " vel=" + vel.ToString("F3", Inv) + " phase=" + phase + " completed=" + completed);
+				}
+				sSprayPrevStanding = standing;
+			}
+			catch (Exception ex) { Log("pole-spray observe failed: " + ex.Message); }
+		}
+
 		private static void PoleObserve(object board)
 		{
 			if (string.IsNullOrEmpty(sPoleMode)) return;
+			if (sPoleSprayTest) PoleSprayObserve(board);
 			for (int i = 0; i < sPoleTracked.Count; i++)
 			{
 				string sig = PoleRecord(board, sPoleTracked[i]); string prev; sPoleSignatures.TryGetValue(sPoleTracked[i], out prev);
