@@ -370,7 +370,9 @@ namespace Lawn
 			if (p.mCharmAttackCooldown > 0) p.mCharmAttackCooldown--;
 			SeedType type = p.mSeedType;
 			if (type == SeedType.SEED_IMITATER) type = p.mImitaterType;
-			if (p.mShootingCounter > 0) p.UpdateModFormShootingPresentation();
+			// 普通植物若正在射击，其 mShootingCounter 只能由原版 UpdateShooting 推进并在 ==1 时发射。
+			// 这里不能调用仅播放动画的 UpdateModFormShootingPresentation：它会额外扣一次计数，
+			// 使偶数初始计数的投手(卷心菜32/玉米30/西瓜36/冰西瓜36)从2直接跳到0，永远跳过 Fire。
 			bool straight = type == SeedType.SEED_PEASHOOTER || type == SeedType.SEED_SNOWPEA || type == SeedType.SEED_REPEATER || type == SeedType.SEED_SPLITPEA
 				|| type == SeedType.SEED_GATLINGPEA || type == SeedType.SEED_PUFFSHROOM || type == SeedType.SEED_SCAREDYSHROOM || type == SeedType.SEED_SEASHROOM || type == SeedType.SEED_CACTUS;
 			bool lobber = type == SeedType.SEED_CABBAGEPULT || type == SeedType.SEED_KERNELPULT || type == SeedType.SEED_MELONPULT || type == SeedType.SEED_WINTERMELON;

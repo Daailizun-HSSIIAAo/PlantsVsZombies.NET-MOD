@@ -39,6 +39,11 @@ namespace ZombieStressMod
 		private static bool sFocusTested;
 		private static bool sReloadAppearance;
 		private static string sWeatherStyle = string.Empty;
+		private static string sLobberMode = string.Empty;
+		private static readonly List<object> sLobberPlants = new List<object>();
+		private static object sLobberTarget;
+		private static string sLobberLastSignature = string.Empty;
+		private static int sLobberMaxProjectiles;
 		private static int sWeatherTtlTicks;
 		private static int sWeatherTtlRemaining;
 		private static object sWeatherBoard;
@@ -126,6 +131,7 @@ namespace ZombieStressMod
 				else if (a == "--reload-appearance") sReloadAppearance = true;
 				else if (a.StartsWith("--weather-style=", StringComparison.Ordinal)) sWeatherStyle = a.Substring("--weather-style=".Length);
 				else if (a.StartsWith("--weather-ttl=", StringComparison.Ordinal)) int.TryParse(a.Substring("--weather-ttl=".Length), out sWeatherTtlTicks);
+				else if (a.StartsWith("--lobber-smoke=", StringComparison.Ordinal)) { sEnabled = true; sTargetCount = 0; sLobberMode = a.Substring("--lobber-smoke=".Length); }
 			}
 			if (!sEnabled) return;
 			sClock = Stopwatch.StartNew();
@@ -266,6 +272,7 @@ namespace ZombieStressMod
 					int killed = ModDebugApi.KillAllZombies(board);
 					Log("playing board detected; rows=" + ActiveRows(board) + " zombiesBeforeKill=" + before + " killed=" + killed);
 					if (sFocusTest && !sFocusTested) { sFocusTested = true; RunFocusRegression(board, app); }
+					if (!string.IsNullOrEmpty(sLobberMode)) SpawnLobberScenario(board);
 					TransitionTo(0, now);
 				}
 			}
@@ -276,6 +283,72 @@ namespace ZombieStressMod
 				Finish("exception");
 			}
 		}
+
+		private static void SpawnLobberScenario(object board)
+		{
+			sLobberPlants.Clear(); sLobberTarget = null; sLobberLastSignature = string.Empty; sLobberMaxProjectiles = 0;
+			try
+			{
+				BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+				Type seedType = typeof(ModDebugApi).Assembly.GetType("Lawn.SeedType", true);
+				object none = Enum.Parse(seedType, "SEED_NONE");
+				MethodInfo add = sBoardType.GetMethod("AddPlant", flags, null, new[] { typeof(int), typeof(int), seedType, seedType, typeof(int) }, null);
+				string[] names = sLobberMode == "all" ? new[] { "SEED_CABBAGEPULT", "SEED_KERNELPULT", "SEED_MELONPULT", "SEED_WINTERMELON" }
+					: (sLobberMode == "pea" ? new[] { "SEED_PEASHOOTER" } : (sLobberMode == "winter" ? new[] { "SEED_WINTERMELON" } : new[] { "SEED_" + sLobberMode.ToUpperInvariant() + "PULT" }));
+				for (int i = 0; i < names.Length; i++)
+				{
+					object seed = Enum.Parse(seedType, names[i]);
+					object p = add.Invoke(board, new object[] { i, 2, seed, none, -1 });
+					if (p != null) sLobberPlants.Add(p);
+				}
+				Type zt = typeof(ModDebugApi).Assembly.GetType("Lawn.ZombieType", true);
+				object normal = Enum.Parse(zt, "ZOMBIE_NORMAL");
+				sLobberTarget = ModContentRegistry.SpawnVanillaZombieAt(board, 2, 520, Convert.ToInt32(normal, Inv), ModZombieElitePolicy.MustNotBeElite);
+				Log("lobber-smoke plants=" + sLobberPlants.Count + " mode=" + sLobberMode + " target=" + (sLobberTarget != null ? "ok" : "null"));
+			}
+			catch (Exception ex) { Log("lobber-smoke spawn failed: " + ex); }
+		}
+
+		private static void LobberObserve(object board)
+		{
+			if (string.IsNullOrEmpty(sLobberMode) || sFinished || board == null) return;
+			try
+			{
+				BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+				IList projs = (IList)sBoardType.GetField("mProjectiles", flags).GetValue(board);
+				int total = projs != null ? projs.Count : 0;
+				if (total > sLobberMaxProjectiles) sLobberMaxProjectiles = total;
+				StringBuilder sb = new StringBuilder();
+				for (int i = 0; i < sLobberPlants.Count; i++)
+				{
+					object p = sLobberPlants[i];
+					sb.Append("P").Append(i).Append(":seed=").Append(p.GetType().GetField("mSeedType", flags).GetValue(p));
+					sb.Append(",sc=").Append(p.GetType().GetField("mShootingCounter", flags).GetValue(p));
+					sb.Append(",lc=").Append(p.GetType().GetField("mLaunchCounter", flags).GetValue(p));
+					sb.Append(",state=").Append(p.GetType().GetField("mState", flags).GetValue(p));
+					sb.Append(",sub=").Append(p.GetType().GetField("mSubclass", flags).GetValue(p));
+					sb.Append(" | ");
+				}
+				sb.Append("projectiles=").Append(total).Append(" max=").Append(sLobberMaxProjectiles);
+				if (sLobberTarget != null)
+				{
+					sb.Append(" targetX=").Append(Convert.ToSingle(sLobberTarget.GetType().GetField("mPosX", flags).GetValue(sLobberTarget)).ToString("F1", Inv));
+					sb.Append(" targetHP=").Append(sLobberTarget.GetType().GetField("mBodyHealth", flags).GetValue(sLobberTarget));
+					sb.Append(" targetDead=").Append(sLobberTarget.GetType().GetField("mDead", flags).GetValue(sLobberTarget));
+				}
+				string sig = sb.ToString();
+				// 记录发射/目标血量变化的关键点，避免每tick刷屏；每30tick记录一次完整状态便于观察。
+				bool changed = sig != sLobberLastSignature;
+				if (changed) sLobberLastSignature = sig;
+				if (sTicks % 25 == 0 || sig.Contains("projectiles=0 max=0") == false && sLastLobberProjectileLog != total)
+				{
+					sLastLobberProjectileLog = total;
+					Log("lobber T" + sTicks + " " + sig);
+				}
+			}
+			catch (Exception ex) { Log("lobber observe failed: " + ex.Message); }
+		}
+		private static int sLastLobberProjectileLog;
 
 		private static void RunFocusRegression(object board, object app)
 		{
@@ -664,6 +737,7 @@ namespace ZombieStressMod
 			// 一次 UpdateGameObjects 对应一次原版逻辑 tick；即使一帧 catch-up 多次也会分别调用 Prefix/Postfix。
 			if (phase >= 0 && phase <= 3) sTicks++;
 			PoleObserve(args != null ? args.Instance : null);
+			LobberObserve(args != null ? args.Instance : null);
 		}
 
 		private static void OnWatchdog(object state)
@@ -765,4 +839,5 @@ namespace ZombieStressMod
 		private static void Prefix() { ZombieStressProbe.OnDrawPrefix(); }
 		private static void Postfix() { ZombieStressProbe.OnDrawPostfix(); }
 	}
+
 }
