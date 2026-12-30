@@ -39,6 +39,10 @@ namespace ZombieStressMod
 		private static bool sFocusTested;
 		private static bool sReloadAppearance;
 		private static string sWeatherStyle = string.Empty;
+		private static int sWeatherTtlTicks;
+		private static int sWeatherTtlRemaining;
+		private static object sWeatherBoard;
+		private static int sLastWeatherAudio = -1;
 		private static string sPoleShotPath = string.Empty;
 		private static bool sPoleShotDone;
 		private static readonly List<object> sPoleTracked = new List<object>();
@@ -121,6 +125,7 @@ namespace ZombieStressMod
 				else if (a == "--focus-regression") sFocusTest = true;
 				else if (a == "--reload-appearance") sReloadAppearance = true;
 				else if (a.StartsWith("--weather-style=", StringComparison.Ordinal)) sWeatherStyle = a.Substring("--weather-style=".Length);
+				else if (a.StartsWith("--weather-ttl=", StringComparison.Ordinal)) int.TryParse(a.Substring("--weather-ttl=".Length), out sWeatherTtlTicks);
 			}
 			if (!sEnabled) return;
 			sClock = Stopwatch.StartNew();
@@ -405,12 +410,23 @@ namespace ZombieStressMod
 				auraType.GetField("Board", flags).SetValue(aura, board);
 				auraType.GetField("Caster", flags).SetValue(aura, caster);
 				auraType.GetField("EntityId", flags).SetValue(aura, -777);
-				auraType.GetField("AcidExpireTick", flags).SetValue(aura, sWeatherStyle == "blood" ? 0 : int.MaxValue);
-				auraType.GetField("BloodExpireTick", flags).SetValue(aura, sWeatherStyle == "acid" ? 0 : int.MaxValue);
-				auraType.GetField("BloodAcidExpireTick", flags).SetValue(aura, sWeatherStyle == "bloodacid" ? int.MaxValue : 0);
+				int now = 0;
+				try
+				{
+					Type spellSystem = null;
+					foreach (Assembly loaded in AppDomain.CurrentDomain.GetAssemblies()) { spellSystem = loaded.GetType("MagicEdition.Spells.SpellSystem", false); if (spellSystem != null) break; }
+					if (spellSystem != null) now = Convert.ToInt32(spellSystem.GetMethod("GetCurrentTick", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).Invoke(null, new[] { board }), Inv);
+				}
+				catch { }
+				int expire = sWeatherTtlTicks > 0 ? now + sWeatherTtlTicks : int.MaxValue;
+				sWeatherTtlRemaining = sWeatherTtlTicks;
+				sWeatherBoard = board; sLastWeatherAudio = -1;
+				auraType.GetField("AcidExpireTick", flags).SetValue(aura, sWeatherStyle == "blood" ? 0 : expire);
+				auraType.GetField("BloodExpireTick", flags).SetValue(aura, sWeatherStyle == "acid" ? 0 : expire);
+				auraType.GetField("BloodAcidExpireTick", flags).SetValue(aura, sWeatherStyle == "bloodacid" ? expire : 0);
 				auraType.GetField("JueFaExpireTick", flags).SetValue(aura, 0);
 				list.Add(aura);
-				Log("weather-style injected=" + sWeatherStyle + " suffix=" + sWeatherStyle.Contains("blood") + " auraCount=" + list.Count);
+				Log("weather-style injected=" + sWeatherStyle + " ttl=" + sWeatherTtlTicks + " now=" + now + " auraCount=" + list.Count);
 			}
 			catch (Exception ex) { Log("weather-style inject failed: " + ex); }
 		}
@@ -606,9 +622,28 @@ namespace ZombieStressMod
 			catch (Exception ex) { Log("pole screenshot failed: " + ex); }
 		}
 
+		private static void WeatherAudioObserve()
+		{
+			if (string.IsNullOrEmpty(sWeatherStyle) || sWeatherBoard == null || sFinished) return;
+			try
+			{
+				BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+				object app = sBoardType.GetField("mApp", flags).GetValue(sWeatherBoard);
+				object sound = app != null ? app.GetType().GetField("mSoundSystem", flags).GetValue(app) : null;
+				if (sound == null) return;
+				Type foleyType = typeof(ModDebugApi).Assembly.GetType("Sexy.TodLib.FoleyType", true);
+				object rain = Enum.Parse(foleyType, "FOLEY_RAIN", false);
+				MethodInfo isPlaying = sound.GetType().GetMethod("IsFoleyPlaying", flags, null, new[] { foleyType }, null);
+				int playing = isPlaying != null && (bool)isPlaying.Invoke(sound, new[] { rain }) ? 1 : 0;
+				if (playing != sLastWeatherAudio) { sLastWeatherAudio = playing; Log("weather-audio FOLEY_RAIN.playing=" + playing + " tick=" + sTicks + " phase=" + sPhase); }
+			}
+			catch (Exception ex) { Log("weather-audio observe failed: " + ex.Message); sLastWeatherAudio = -2; }
+		}
+
 		private static void OnUpdatePostfix(ModUpdateGameObjectsArgs args)
 		{
 			if (!sEnabled || sFinished) return;
+			WeatherAudioObserve();
 			int phase = sPhase;
 			if (phase == 1 || phase == 3)
 			{
