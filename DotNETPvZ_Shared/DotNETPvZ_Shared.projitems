@@ -69,6 +69,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Combat\ModPlantDamageApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Core\ModContext.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModSceneQuery.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModSeedBankApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Combat\ModZombieDamageApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Combat\ModGridItemCombatApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Combat\ModArmorRegistry.cs" />
@@ -108,6 +109,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)ResourcePacks\ResourcePackSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy\UI\IModFontRenderer.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModPlantStatusSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModSeedBankQuerySelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModPlantCharmSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModSceneApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModPlantCharmApi.cs" />

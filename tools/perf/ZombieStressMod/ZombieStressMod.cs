@@ -370,6 +370,11 @@ namespace ZombieStressMod
 					if (active && ptype >= 0) { packet = p; break; }
 				}
 				if (packet == null) { Log("focus-test no active packet"); return; }
+				int packetIndex = Convert.ToInt32(packet.GetType().GetField("mIndex", flags).GetValue(packet));
+				ModSeedBankInfo bankQuery = ModSeedBankApi.GetBank(board);
+				int nonEmptySlots = 0, readySlots = 0, coolingSlots = 0;
+				foreach (ModCardSlotInfo s in bankQuery.Slots) { if (s.IsEmpty) continue; nonEmptySlots++; if (s.IsReady) readySlots++; if (s.IsCoolingDown) coolingSlots++; }
+				Log("card-query bank valid=" + bankQuery.IsValid + " slots=" + bankQuery.SlotCount + " capacity=" + bankQuery.Capacity + " page=" + bankQuery.PageIndex + "/" + bankQuery.PageCount + " pageRange=" + bankQuery.PageStartIndex + "-" + bankQuery.PageEndIndex + " nonEmpty=" + nonEmptySlots + " ready=" + readySlots + " cooling=" + coolingSlots + " visible=" + bankQuery.VisibleSlots.Length);
 				bool activeBefore = (bool)packet.GetType().GetField("mActive", flags).GetValue(packet);
 				int packetTypeBefore = Convert.ToInt32(packet.GetType().GetField("mPacketType", flags).GetValue(packet));
 				int cursorBefore = Convert.ToInt32(cursor.GetType().GetField("mCursorType", flags).GetValue(cursor));
@@ -379,8 +384,13 @@ namespace ZombieStressMod
 				int cursorAfter = Convert.ToInt32(cursor.GetType().GetField("mCursorType", flags).GetValue(cursor));
 				bool selected = activeAfter == false && cursorAfter != 0;
 				Log("focus-test select probe activeBefore=" + activeBefore + " packetType=" + packetTypeBefore + " cursorBefore=" + cursorBefore + " activeAfter=" + activeAfter + " cursorAfter=" + cursorAfter + " boardPaused=" + btPaused(board));
+				ModCardSlotInfo held = ModSeedBankApi.GetSelectedSlot(board);
+				ModCardSlotInfo heldBySlot = ModSeedBankApi.GetSlot(board, packetIndex);
+				Log("card-query afterSelect selectedIndex=" + ModSeedBankApi.GetSelectedSlotIndex(board) + " heldIndex=" + held.Index + " heldSeed=" + held.SeedType + " heldActive=" + held.IsActive + " heldSelected=" + held.IsSelected + " heldCooling=" + held.IsCoolingDown + " heldReady=" + held.IsReady + " slotSelected=" + heldBySlot.IsSelected + " slotCooling=" + heldBySlot.IsCoolingDown + " slotRemaining=" + heldBySlot.CooldownTicksRemaining);
 				app.GetType().GetMethod("LostFocus", BindingFlags.Instance | BindingFlags.Public).Invoke(app, null);
 				bool restored = (bool)packet.GetType().GetField("mActive", flags).GetValue(packet) && Convert.ToInt32(cursor.GetType().GetField("mCursorType", flags).GetValue(cursor)) == 0;
+				ModCardSlotInfo restoredQuery = ModSeedBankApi.GetSlot(board, packetIndex);
+				Log("card-query afterLostFocus selectedIndex=" + ModSeedBankApi.GetSelectedSlotIndex(board) + " restoredIndex=" + restoredQuery.Index + " active=" + restoredQuery.IsActive + " selected=" + restoredQuery.IsSelected + " cooling=" + restoredQuery.IsCoolingDown + " ready=" + restoredQuery.IsReady);
 				app.GetType().GetMethod("GotFocus", BindingFlags.Instance | BindingFlags.Public).Invoke(app, null);
 				object mgr = app.GetType().GetField("mWidgetManager", flags).GetValue(app);
 				int downButtons = Convert.ToInt32(mgr.GetType().GetField("mDownButtons", flags).GetValue(mgr));

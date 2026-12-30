@@ -544,6 +544,10 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 - LAWN 内部所有 `mPlantHealth` 扣减（僵尸啃食两处、植物子弹命中、僵尸阵营自定义子弹、孢子/普通子弹、钢刺地雷自伤等）已全部改为走该函数，不再有绕过统一管线的直接扣血。
 - AddAll API 还提供 `AddAllContentApi.DamagePlant`、`OnPlantTakingDamage`、`RemovePlantTakingDamageHandler` 快捷入口。
 
+### 卡槽只读查询 API
+- 新增 `Lawn.Modding.ModSeedBankApi`：通过 `GetBank(board)` 获取 `ModSeedBankInfo`（槽数/容量、分页、当前页范围、传送带/槽机模式、当前选中槽），通过 `GetSlots` / `GetVisibleSlots` / `GetSlot` / `TryGetSlot` 取得 `ModCardSlotInfo` 数组或单槽视图；支持 `FindSlotIndex`、`FindSlots`、`FindSlotIndexByContentId`。
+- `ModCardSlotInfo` 提供 `IsEmpty`、原始/有效 `SeedType`（模仿者解析目标）、`ContentId`/`DisplayName`、入场形态 `EntryFormIndex`/`EffectiveEntryFormIndex`/`DisplayFormNumber`、`IsActive`/`IsRefreshing`/`IsCoolingDown`/`CooldownTicksRemaining`/`IsReady`/`CanPickUp`、`IsSelected`、`IsVisible`/`IsOnCurrentPage`、`TimesUsed`、位置尺寸等只读信息。全部方法无副作用、支持传 null 取当前棋盘，无卡槽栏安全返回空/无效；被鼠标持有的卡不会被误判为冷却。详见 [CARD_SLOT_API.md](../docs/CARD_SLOT_API.md)。
+
 ### 新植物射击系统向原版看齐
 - `ModPlantContext.FireProjectileFromMouth(int projectileType)`：按植物视觉基线自动计算与原版 `Plant.Fire` 一致的嘴部/发射口绝对偏移（动态读取豌豆头动画 `GetPeaHeadOffset`，也覆盖卷心菜/西瓜/香蒲/玉米/仙人掌等）并播放原版射击动画；不再让 MOD 手写像素偏移。
 - `Plant.GetModProjectileLaunchOffset`、`Plant.PlayModShootingAnimation` 与 `ModPlantContext.PlayShootAnimation` 提供底层通用能力；自定义植物 `TickPlant` 返回后仍先执行原版 `UpdateShooting` 递减并恢复 idle，保证射击动画完整播放。
