@@ -56,6 +56,9 @@ namespace DotNETPvZ
             bool hotReload = RunHotReloadSelfTest(sb);
                 bool modSaveSelfTest = Lawn.Modding.ModSaveSelfTest.Run(sb);
                 bool modRuntimeSaveSelfTest = Lawn.Modding.ModRuntimeSaveSelfTest.Run(sb);
+            bool modSimulationSelfTest = Lawn.Modding.ModSimulationSelfTest.Run(sb);
+            bool modZombieApiSelfTest = Lawn.Modding.ModZombieApiSelfTest.Run(sb);
+            bool modBoardMenuSelfTest = Lawn.Modding.ModBoardMenuSelfTest.Run(sb);
             bool modServiceSelfTest = Lawn.Modding.ModServiceSelfTest.Run(sb);
             bool modPlantFormSelfTest = Lawn.Modding.ModPlantFormSelfTest.Run(sb);
             bool modUiContentSelfTest = Lawn.Modding.ModUiContentSelfTest.Run(sb);
@@ -84,7 +87,7 @@ namespace DotNETPvZ
             bool modWorldExtensionSelfTest = Lawn.Modding.ModWorldExtensionSelfTest.Run(sb);
             bool modUISelfTest = Lawn.Modding.ModUISelfTest.Run(sb);
             bool passed = result.Success && selfTest && eventIsolation && hooksSelfTest &&
-                dynamicHooksSelfTest && hostEventSelfTest && hotReload && modSaveSelfTest && modRuntimeSaveSelfTest &&
+                dynamicHooksSelfTest && hostEventSelfTest && hotReload && modSaveSelfTest && modRuntimeSaveSelfTest && modSimulationSelfTest && modZombieApiSelfTest && modBoardMenuSelfTest &&
                 modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modAwardSelfTest &&
                 modNamespaceSelfTest && modPlantStatusSelfTest && modPlantCharmSelfTest && modArmorSelfTest && modMapSelfTest &&
                 modSeedPacketStyleSelfTest && modSeedBankQuerySelfTest && modCustomContentSelfTest && modArtAudioSelfTest && modReanimSelfTest &&

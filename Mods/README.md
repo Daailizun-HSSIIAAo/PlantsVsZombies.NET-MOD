@@ -33,7 +33,8 @@ Mods\
     ├── ZombieDamageLog\       僵尸伤害日志（补丁示例）
     ├── PrepatchProbe\         Android 构建期预补丁探针
     ├── HotHooksDemo\          运行时 ModHooks 委托示例
-    └── AutoHooksDemo\         自动全量 Hook 桥示例
+    ├── AutoHooksDemo\         自动全量 Hook 桥示例
+    └── GraphServiceDemo\      非 Magic 内容包消费共享 BehaviorGraph 服务并注册 Board 菜单入口示例
 ```
 
 运行时 MOD 目录在**游戏执行目录**下：`<LAWN.exe 所在目录>\Mods\<modId>\`。

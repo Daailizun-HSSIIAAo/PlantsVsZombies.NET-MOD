@@ -1,0 +1,11 @@
+{
+  "id": "graph_service_demo",
+  "name": "行为图共享服务示例",
+  "version": "1.0.0",
+  "assembly": "GraphServiceDemoMod.dll",
+  "order": 45,
+  "author": "PlantsVsZombies.NET-MOD官方",
+  "dependencies": [],
+  "optionalDependencies": ["magic_edition"],
+  "description": "不引用 MagicLib 的非 Magic 内容包示例：通过宿主 IModBehaviorGraphService 校验并执行 EffectGraph JSON，并在 Board 功能菜单注册入口；未安装 magic_edition 时正常加载并隐藏入口。"
+}

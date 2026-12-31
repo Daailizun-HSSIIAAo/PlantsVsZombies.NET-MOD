@@ -58,6 +58,7 @@ namespace Lawn
 
         protected override void Reset()
         {
+            Lawn.Modding.ModZombieApi.NotifyZombieReset(this);
             Lawn.Modding.ModArmorApi.ReleaseOrphanedReferencesOnReset(this);
             Lawn.Modding.ModStatusRegistry.ClearForReuse(this);
             Lawn.Modding.ModContentRegistry.ClearEntityRuntimeForReuse(this);
@@ -3625,6 +3626,12 @@ namespace Lawn
                 return;
             }
             float modMoveMultiplier = Lawn.Modding.ModStatusRegistry.GetZombieMovementSpeedMultiplier(this);
+            if (this.mZombiePhase == ZombiePhase.PHASE_POLEVAULTER_IN_VAULT)
+            {
+                // 撑杆翻越的 mVelX 已在起跳时按目标距离与动画时长算好，不能再叠加状态移动倍率；
+                // 否则纵火/风行等加速会在二跳（带额外 +160 位移）把实际翻越距离放大数格。
+                modMoveMultiplier = 1f;
+            }
             Reanimation reanimation = this.mApp.ReanimationTryToGet(this.mBodyReanimID);
             if (reanimation != null)
             {

@@ -28,7 +28,7 @@ param(
     [string]$MagicRoot,
     [string]$Feed,
     [switch]$StageOnly,
-    # Android 发行身份：Mod = MOD 版（.mod / 2.0.1）；Magic = 魔法版（独立 .magic 包名与标题）。
+    # Android 发行身份：Mod = MOD 版（.mod / 2.0.2）；Magic = 魔法版（独立 .magic 包名与标题）。
     [ValidateSet('Mod','Magic')]
     [string]$Flavor = 'Mod'
 )

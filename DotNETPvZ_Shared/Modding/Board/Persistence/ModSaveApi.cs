@@ -14,6 +14,13 @@ namespace Lawn.Modding
 	{
 		private const string BoardCarrier = "board";
 		private const string EntityCarrier = "entity";
+		// 模拟服务（ModState/ModRng/ModScheduler）内部使用的保留键前缀；禁止 MOD 写入并从枚举中隐藏。
+		private const string ReservedSimKeyPrefix = "$sim$";
+
+		private static bool IsReservedSimKey(string theKey)
+		{
+			return !string.IsNullOrEmpty(theKey) && theKey.StartsWith(ReservedSimKeyPrefix, StringComparison.Ordinal);
+		}
 
 		private static string CurrentOwner(Assembly theCaller)
 		{
@@ -42,6 +49,11 @@ namespace Lawn.Modding
 				LogIgnored("SetBoardData", "owner/key 非法: " + reason);
 				return;
 			}
+			if (IsReservedSimKey(theKey))
+			{
+				LogIgnored("SetBoardData", "key 使用宿主保留前缀 " + ReservedSimKeyPrefix + "（请换用普通 key）");
+				return;
+			}
 			if (theValue == null) { RemoveBoardDataCore(theBoard, theOwner, theKey); return; }
 			if (theBoard.mModData == null) theBoard.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 			if (!ModSavePersistence.TrySetValue(theBoard.mModData, theOwner, theKey, theValue, "board", out reason))
@@ -66,6 +78,7 @@ namespace Lawn.Modding
 				LogIgnored("RemoveBoardData", "载体或 owner/key 非法: " + (reason ?? "invalid board"));
 				return false;
 			}
+			if (IsReservedSimKey(theKey)) return false;
 			Dictionary<string, string> ownerMap;
 			if (theBoard.mModData == null || !theBoard.mModData.TryGetValue(theOwner, out ownerMap) || ownerMap == null) return false;
 			bool removed = ownerMap.Remove(theKey);
@@ -193,7 +206,9 @@ namespace Lawn.Modding
 			if (board == null || board.mModData == null || string.IsNullOrEmpty(theOwner)) return new string[0];
 			Dictionary<string, string> map;
 			if (!board.mModData.TryGetValue(theOwner, out map) || map == null) return new string[0];
-			List<string> result = new List<string>(map.Keys);
+			List<string> result = new List<string>();
+			foreach (string key in map.Keys)
+				if (!IsReservedSimKey(key)) result.Add(key);
 			return result.ToArray();
 		}
 

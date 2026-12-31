@@ -77,6 +77,41 @@ namespace Lawn.Modding
 		public int ZombieWeight { get { return this.ArchetypeId > 0 ? ModContentRegistry.GetZombieWeight(this.ArchetypeId) : 0; } }
 		public bool IsChilled { get { return this.mZombie != null && this.mZombie.mChilledCounter > 0; } }
 		public float VelocityX { get { return this.mZombie != null ? this.mZombie.mVelX : 0f; } }
+		/// <summary>宿主 ZombiePhase 枚举的整数值；只读，避免 MOD 为读阶段而反射私有字段。</summary>
+		public int Phase { get { return this.mZombie != null ? (int)this.mZombie.mZombiePhase : -1; } }
+		/// <summary>宿主阶段名（如 PHASE_POLEVAULTER_IN_VAULT）。只读，用于无需引用内部枚举的语义判断。</summary>
+		public string PhaseName { get { return this.mZombie != null ? this.mZombie.mZombiePhase.ToString() : string.Empty; } }
+		public bool IsInPhase(string thePhaseName) { return !string.IsNullOrEmpty(thePhaseName) && string.Equals(this.PhaseName, thePhaseName.Trim(), StringComparison.OrdinalIgnoreCase); }
+		public bool IsEating { get { return this.mZombie != null && this.mZombie.mIsEating; } }
+		public bool IsDeadOrDying { get { return this.mZombie == null || this.mZombie.IsDeadOrDying(); } }
+		/// <summary>撑杆额外翻越的已装填次数（宿主 mModExtraPoleVaultsRemaining）。</summary>
+		public int ExtraPoleVaultsRemaining { get { return this.mZombie != null ? this.mZombie.mModExtraPoleVaultsRemaining : 0; } }
+		/// <summary>撑杆已完成翻越次数（宿主 mModPoleVaultCompletedCount）。</summary>
+		public int VaultCompletedCount { get { return this.mZombie != null ? this.mZombie.mModPoleVaultCompletedCount : 0; } }
+		/// <summary>下一次翻越额外奖励距离（设计像素；ModArmExtraPoleVault 设为 160）。</summary>
+		public float NextPoleVaultBonusDistance { get { return this.mZombie != null ? this.mZombie.mModNextPoleVaultBonusDistance : 0f; } }
+		/// <summary>最近一次被撑杆翻越的植物；没有或已死亡时返回无效视图。</summary>
+		public ModPlantView LastVaultedPlant
+		{
+			get
+			{
+				Plant p = this.mZombie != null ? this.mZombie.mModLastPoleVaultedPlant as Plant : null;
+				return p != null && !p.mDead ? new ModPlantView { mPlant = p } : default(ModPlantView);
+			}
+		}
+		/// <summary>当前是否处于 MOD 行走锁定（宿主 mModStandStill）。由 ModZombieApi.SetMovementLocked 管理，避免直接写私有字段。</summary>
+		public bool IsMovementLocked { get { return this.mZombie != null && this.mZombie.mModStandStill; } }
+		public float BiteRateMultiplier { get { return this.mZombie != null ? this.mZombie.mModBiteRateMultiplier : 1f; } }
+		/// <summary>是否持有原生 helm（路障/铁桶等，宿主 mHasHelm）。写操作请用 ModZombieApi.SetHelm / ClearHelm。</summary>
+		public bool HasHelm { get { return this.mZombie != null && this.mZombie.mHasHelm; } }
+		/// <summary>原生 helm 类型（宿主 HelmType）；无 helm 时为 HELMTYPE_NONE。</summary>
+		public HelmType HelmType { get { return this.mZombie != null ? this.mZombie.mHelmType : HelmType.HELMTYPE_NONE; } }
+		/// <summary>原生 helm 当前耐久（宿主 mHelmHealth）。</summary>
+		public int HelmHealth { get { return this.mZombie != null ? this.mZombie.mHelmHealth : 0; } }
+		/// <summary>原生 helm 耐久上限（宿主 mHelmMaxHealth）。</summary>
+		public int HelmMaxHealth { get { return this.mZombie != null ? this.mZombie.mHelmMaxHealth : 0; } }
+		/// <summary>是否处于 ModZombieApi.TryStartSilentRowSwitch 启动且尚未结束的静默行切换会话中。</summary>
+		public bool IsSilentRowSwitchActive { get { return ModZombieApi.IsSilentRowSwitchActive(this); } }
 		public int Damage(int theAmount) { return ModZombieDamageApi.Damage(this.mZombie, theAmount); }
 		public int Damage(int theAmount, ModZombieDamageKind theKind, object theSource = null, uint theFlags = 0U) { return ModZombieDamageApi.Damage(this.mZombie, theAmount, theKind, theSource, theFlags); }
 		/// <summary>直接恢复僵尸本体生命（不超过上限；不复活已死亡僵尸，不触发伤害管线）。</summary>
@@ -138,6 +173,33 @@ namespace Lawn.Modding
 	public static class ModSceneApi
 	{
 		private static Board Resolve(object theBoard) { return (theBoard ?? ModSceneQuery.CurrentBoard()) as Board; }
+
+		/// <summary>把事件参数/内容回调中的原始僵尸对象转换为类型化视图（不查棋盘、O(1)）；死亡或非僵尸返回 false。</summary>
+		public static bool TryGetZombieView(object theZombie, out ModZombieView theView)
+		{
+			Zombie z = theZombie as Zombie;
+			if (z == null || z.mDead) { theView = default(ModZombieView); return false; }
+			theView = new ModZombieView { mZombie = z };
+			return true;
+		}
+
+		/// <summary>把事件参数/内容回调中的原始植物对象转换为类型化视图；死亡或非植物返回 false。</summary>
+		public static bool TryGetPlantView(object thePlant, out ModPlantView theView)
+		{
+			Plant p = thePlant as Plant;
+			if (p == null || p.mDead) { theView = default(ModPlantView); return false; }
+			theView = new ModPlantView { mPlant = p };
+			return true;
+		}
+
+		/// <summary>把事件参数/内容回调中的原始子弹对象转换为类型化视图；已死亡或非子弹返回 false。</summary>
+		public static bool TryGetProjectileView(object theProjectile, out ModProjectileView theView)
+		{
+			Projectile p = theProjectile as Projectile;
+			if (p == null || p.mDead) { theView = default(ModProjectileView); return false; }
+			theView = new ModProjectileView { mProjectile = p };
+			return true;
+		}
 
 		// 为每个调用方返回独立的快照。通常全部对象都存活时，返回数组本身就是唯一的一次分配，
 		// 不会额外创建临时列表或第二个数组。

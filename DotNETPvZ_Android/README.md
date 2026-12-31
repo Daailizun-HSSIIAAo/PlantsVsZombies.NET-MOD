@@ -33,7 +33,7 @@ dotnet build DotNETPvZ_Android\DotNETPvZ_Android.csproj -c Release
 DotNETPvZ_Android\bin\Release\net10.0-android\net.mnjs.pvzcsharp.mod-Signed.apk
 ```
 
-- 应用名称：`植物大战僵尸MOD版`；应用标识：`net.mnjs.pvzcsharp.mod`；版本 2.0.1（versionCode 20001）；minSdk 21 / targetSdk 36。
+- 应用名称：`植物大战僵尸MOD版`；应用标识：`net.mnjs.pvzcsharp.mod`；版本 2.0.2（versionCode 20002）；minSdk 21 / targetSdk 36。
 - 魔法版发行使用独立身份：应用名称 `植物大战僵尸魔法版`、包名 `net.mnjs.pvzcsharp.magic`。通过 `tools\build_android_patched.ps1 -Flavor Magic` 构建，产出 `net.mnjs.pvzcsharp.magic-Signed.apk`，可与 MOD 版共存且使用各自的存档与外部目录。
 - MOD 版使用独立包名，可与原版 `net.mnjs.pvzcsharp` 共存；其外部 MOD 目录为 `/sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/`。
 - 包含 arm64-v8a 与 x86_64 两套原生库；托管程序集以 `libassemblies.<abi>.blob.so`

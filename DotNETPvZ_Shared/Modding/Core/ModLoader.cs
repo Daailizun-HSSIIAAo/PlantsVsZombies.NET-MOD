@@ -903,6 +903,7 @@ namespace Lawn.Modding
 		internal static void CleanupOwnerRuntime(string theOwnerId, Assembly theAssembly, Action<string> theLog, bool preserveData = false)
 		{
 			if (string.IsNullOrEmpty(theOwnerId)) return;
+			RunCleanupStep(theLog, theOwnerId, "棋盘功能菜单", delegate { ModBoardMenuApi.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "旧版 UI 控件", delegate { ModUIApi.ClearWidgetsByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "旧版对话框", delegate { ModDialogApi.CloseAllByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "原生对话框", delegate { ModNativeDialogApi.CloseAllByOwner(theOwnerId); });
@@ -955,6 +956,8 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "图鉴", delegate { ModAlmanacRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "奖励注册/提交", delegate { ModAwardRegistry.ClearByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "解锁规则", delegate { ModAwardUnlockApi.ClearByOwner(theOwnerId); });
+			// 模拟服务：清理注册表与运行时；preserveData=true（热重载）时先刷新快照以便重新注册后恢复。
+			RunCleanupStep(theLog, theOwnerId, "模拟服务", delegate { ModSimulationRuntime.CleanupOwner(theOwnerId, preserveData); });
 			if (!preserveData) RunCleanupStep(theLog, theOwnerId, "存档内存", delegate { ModSavePersistence.PurgeOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "服务", delegate { ModServiceRegistry.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "清理回调", delegate { ModCleanupRegistry.RunOwnerCleanup(theOwnerId, theLog); });

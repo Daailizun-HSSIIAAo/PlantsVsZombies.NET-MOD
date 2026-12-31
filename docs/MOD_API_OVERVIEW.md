@@ -13,6 +13,7 @@
 | `ModHotReloader` | 已加载 MOD 的热重载与失败恢复 |
 | `ModConfigRegistry` | MOD 在配置面板中声明配置项（开关、选择、数值等） |
 | `ModServiceRegistry` | 面向跨 MOD 协作的服务契约注册、发现与优先级选择 |
+| `ModBehaviorGraphApi` | 共享行为图服务门面（`IModBehaviorGraphService`）：校验并执行行为图 JSON；当前提供方为 magic_edition，示例消费者见 `Mods/Samples/GraphServiceDemo`。详见 [MOD_BEHAVIOR_GRAPH_API.md](MOD_BEHAVIOR_GRAPH_API.md) |
 | `ModOwnedRuntimeSettings` | 按 Owner 隔离的运行时设置快照，随卸载清理 |
 | `ModHooks` | 原版关键方法的前置/后置 Hook 及参数改写入口 |
 | `ModDynamicHooks` | 动态通用 Hook 桥接与调用参数访问 |
@@ -27,6 +28,7 @@
 |---|---|
 | `ModSceneQuery` | 当前棋盘、阳光、波次、游戏模式等轻量只读状态 |
 | `ModSceneApi` | 植物/僵尸/子弹的只读视图与受控动作（伤害、治疗、状态、移除等） |
+| `ModZombieApi` | 僵尸语义操作：Owner 叠加行走锁定、啃咬倍率、停止进食、刷新动画、撑杆额外翻越充能、原生 helm 外观/数值、静默多 tick 行切换会话、立即安全换行、轨道位置与主体/行走动画；`ModSceneApi.TryGetZombieView` 可把事件参数 `object` 转为类型化视图。详见 [MOD_ZOMBIE_API.md](MOD_ZOMBIE_API.md) |
 | `ModNativeWorldApi` | 原版世界门面：设计像素与格位换算、墓碑/坑洞等障碍、原版金币/格位物品/小推车识别与移除 |
 | `ModDebugApi` | 作弊标志、阳光、清怪、解锁等调试状态访问 |
 | `ModMapRegistry` | 自定义地图注册、地形/行列/背景元数据及原版关卡地图替换 |
@@ -69,6 +71,14 @@
 | `ModSaveApi` | 棋盘与实体的 MOD 自定义持久化键值数据 |
 | `ModSaveEvents` | 棋盘存档/读档流程事件及数据迁入观察 |
 
+### 模拟服务（Board/Simulation）
+
+| API | 功能 |
+|---|---|
+| `ModRng` | 棋盘级确定性随机流：按 board + owner + streamId 稳定派生，支持 `NextInt / NextFloat / NextBool / Chance / Shuffle` 与状态存取；跨棋盘/流/owner 隔离，随存档恢复并支持热重载续接 |
+| `ModScheduler` | 棋盘逻辑 tick 调度：`After / Every / Cancel / RemoveByOwner`；匿名任务不跨存档，具名任务以 taskId + 剩余 ticks 持久化，读档/热重载后重新注册同名任务即可延续；异常隔离、Owner 自动清理 |
+| `ModState` | 结构化棋盘状态注册/存取：`Register<T> / Get / Set / TryGet / Remove / Reset`；每棋盘独立实例、Owner 隔离、自动随存读档保存恢复，支持版本迁移、异常回退与热重载重新注册恢复。详见 [MOD_SIMULATION_API.md](MOD_SIMULATION_API.md) |
+
 ### 棋盘表现（Board/Visuals）
 
 | API | 功能 |
@@ -106,6 +116,7 @@
 | `ModNativeDialogApi` | 调用原版风格原生对话框与按钮 |
 | `ModTextInputApi` / `ModClipboard` | MOD 文本框输入、IME/软键盘支持与剪贴板访问 |
 | `ModMenuRegistry` | MOD 功能面板条目与子页面注册（由 modMenu 面板消费） |
+| `ModBoardMenuApi` | Board 内功能菜单：入口位于释放法术按钮位置，支持 Action/Toggle/Choice/Slider/Submenu/Custom 按钮、3 行滚动列表与右侧二级配置面板；release_spell 由 magic_edition 注册。详见 [MOD_BOARD_MENU_API.md](MOD_BOARD_MENU_API.md) |
 | `ModOptionsMenuApi` | 在原版主菜单/暂停选项面板按需注册附加按钮 |
 | `ModAwardRegistry` / `ModAwardUnlockApi` | 获胜奖励页、奖励分类、一次性提交与解锁条件扩展 |
 | `ModDrawApi` | UI 覆盖层绘制门面：图形、图片、文字、裁剪、颜色与局部变换 |

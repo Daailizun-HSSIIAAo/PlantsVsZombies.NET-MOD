@@ -170,6 +170,8 @@ namespace Lawn
 				}
 				b.WriteLong(0x309);
 				SavePendingWaves();
+				// 模拟服务存档钩子：在写 MOD 段之前把 ModState/ModRng/ModScheduler 快照写入 mModData 保留键。
+				Lawn.Modding.ModSimulationRuntime.OnBoardSaving(this);
 				if (!Lawn.Modding.ModSavePersistence.WriteSection(b, this))
 				{
 					Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, false);
@@ -495,6 +497,7 @@ namespace Lawn
 		
 		public void DisposeBoard()
 		{
+			Lawn.Modding.ModSimulationRuntime.ResetBoard(this);
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN)
 			{
 				this.mApp.mZenGarden.LeaveGarden();
@@ -1135,6 +1138,7 @@ namespace Lawn
 			Lawn.Modding.ModGridApi.ClearBoardStorage(this);
 			if (this.mModData == null) this.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 			else this.mModData.Clear();
+			Lawn.Modding.ModSimulationRuntime.ResetBoard(this);
 			this.mMainCounter = 0;
 			this.mEnableGraveStones = false;
 			this.mSodPosition = 0;
@@ -4255,6 +4259,9 @@ namespace Lawn
 					Lawn.Modding.ModLevelEventApi.RaiseZombie(this, zombie, Lawn.Modding.ModLevelEventKind.ZombieUpdated);
 				}
 			}
+			// MOD 静默行切换会话：每只僵尸本 tick 更新结束后统一推进一次（与原 MOD 的 ZombieUpdated 回调时点一致），
+			// 压制原版 yucky 阈值，到点后恢复行走动画并换行。
+			Lawn.Modding.ModZombieApi.AdvanceSilentRowSwitches(this);
 			count = this.mProjectiles.Count;
 			for (int k = 0; k < count; k++)
 			{
@@ -4286,6 +4293,8 @@ namespace Lawn
 			{
 				Lawn.Modding.ModHooks.RunUpdateGameObjectsPostfix(hookArgs);
 			}
+			// 模拟服务调度器：每个逻辑 tick 末尾推进一次（在全部 MOD 更新 Hook 之后）。
+			Lawn.Modding.ModSimulationRuntime.TickBoard(this);
 		}
 
 		
@@ -11058,6 +11067,9 @@ namespace Lawn
 			this.doAddGraveStones = false;
 			if (this.mModData == null) this.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 			else this.mModData.Clear();
+			// 读档开始：先丢弃当前关卡残留的模拟服务运行时（RNG 流/调度任务/状态内存槽），
+			// 待 ApplyLoaded 之后由 ModSimulationRuntime.OnBoardLoaded 从存档重建。
+			Lawn.Modding.ModSimulationRuntime.ResetBoard(this);
 			// v4 读档：清掉当前关卡残留的 MOD 运行时状态；随后由 ModSavePersistence.ApplyLoaded 按存档重建。
 			if (this.mModGridItems == null) this.mModGridItems = new List<Lawn.Modding.ModGridItem>(); else this.mModGridItems.Clear();
 			if (this.mModCoins == null) this.mModCoins = new List<Lawn.Modding.ModCoin>(); else this.mModCoins.Clear();
@@ -11321,6 +11333,8 @@ namespace Lawn
 			Lawn.Modding.ModWaveApi.RestoreCustomPlanFromBoard(this);
 			Lawn.Modding.ModWaveApi.RestoreSpawnOverrideFlags(this);
 			Lawn.Modding.ModSavePersistence.EnsureEntityNextIdAbove(this);
+			// 模拟服务读档钩子：在 MOD 数据/实体字段还原之后、BoardLoaded 事件之前恢复 RNG/调度任务/结构化状态。
+			Lawn.Modding.ModSimulationRuntime.OnBoardLoaded(this);
 			Lawn.Modding.ModSaveEvents.RaiseBoardLoaded(this, b);
 			Lawn.Modding.ModLevelEventApi.RaiseLevelLoaded(this);
 			this.doAddGraveStones = true;

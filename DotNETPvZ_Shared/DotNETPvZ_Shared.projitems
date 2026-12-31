@@ -39,6 +39,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModUISelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\UI\ModUIMenuPages.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\UI\ModUIAdvancedWidgets.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\UI\ModBoardMenuRuntime.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\UI\ModUIBuilder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\UI\ModUIRichTextAndMotion.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\UI\ModUIDataList.cs" />
@@ -54,6 +55,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Core\ModOwnedEvent.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Core\ModConfigRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Entities\ModBehaviours.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Entities\ModZombieApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Content\ModCustomContentApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModCustomContentSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModDebugApi.cs" />
@@ -112,6 +114,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModSeedBankQuerySelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModPlantCharmSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModSceneApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModBoardMenuApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModBehaviorGraphApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModPlantCharmApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Visuals\ModVisualBoundsApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Visuals\ModWorldRenderOrderApi.cs" />
@@ -125,6 +129,13 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Persistence\ModSaveApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModSaveSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModRuntimeSaveSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Simulation\ModSimulationRuntime.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Simulation\ModRng.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Simulation\ModScheduler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Simulation\ModState.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModSimulationSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModZombieApiSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModBoardMenuSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Core\ModServiceRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModServiceSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Entities\ModPlantFormSwitch.cs" />

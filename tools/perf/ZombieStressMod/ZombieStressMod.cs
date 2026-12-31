@@ -55,7 +55,7 @@ namespace ZombieStressMod
 		private static int sPlantFlashLogged = -1;
 		private static string sSprayFxMode = string.Empty;
 		private static int sSprayFxCount;
-		private static bool sPoleSprayTest, sSprayArmed, sSprayPrevStanding;
+		private static bool sPoleSprayTest, sPoleArsonTest, sSprayArmed, sSprayPrevStanding;
 		private static string sBloodMistMode = string.Empty;
 		private static object sBloodCaster, sBloodHealTarget, sBloodFullTarget, sBloodOtherRow;
 		private static int sBloodLastCastTick = -1000000, sBloodCasts;
@@ -76,6 +76,9 @@ namespace ZombieStressMod
 		private static int sWaitLogs;
 		private static bool sFinished;
 		private static int sTicks;
+		private static bool sBoardMenuProbe, sBoardMenuProbeDone;
+		private static int sBoardMenuProbeClicks;
+		private static ModBoardMenuEntry sBoardMenuProbeEntry;
 		private static int sPhase = -1;
 		private static long sTickStart;
 		private static long sTickAllocStart;
@@ -153,8 +156,10 @@ namespace ZombieStressMod
 				else if (a.StartsWith("--plant-flash=", StringComparison.Ordinal)) sPlantFlashMode = a.Substring("--plant-flash=".Length);
 				else if (a.StartsWith("--spray-fx=", StringComparison.Ordinal)) sSprayFxMode = a.Substring("--spray-fx=".Length);
 				else if (a.StartsWith("--pole-spray=", StringComparison.Ordinal)) sPoleSprayTest = string.Equals(a.Substring("--pole-spray=".Length), "on", StringComparison.OrdinalIgnoreCase);
+				else if (a.StartsWith("--pole-arson=", StringComparison.Ordinal)) sPoleArsonTest = string.Equals(a.Substring("--pole-arson=".Length), "on", StringComparison.OrdinalIgnoreCase);
 				else if (a.StartsWith("--bloodmist-smoke=", StringComparison.Ordinal)) { sEnabled = true; sTargetCount = 0; sBloodMistMode = a.Substring("--bloodmist-smoke=".Length); }
 				else if (a.StartsWith("--lobber-smoke=", StringComparison.Ordinal)) { sEnabled = true; sTargetCount = 0; sLobberMode = a.Substring("--lobber-smoke=".Length); }
+				else if (a.StartsWith("--board-menu-probe=", StringComparison.Ordinal)) { sBoardMenuProbe = string.Equals(a.Substring("--board-menu-probe=".Length), "on", StringComparison.OrdinalIgnoreCase); if (sBoardMenuProbe) { sEnabled = true; sTargetCount = 0; } }
 			}
 			if (!sEnabled) return;
 			sClock = Stopwatch.StartNew();
@@ -189,6 +194,8 @@ namespace ZombieStressMod
 				sPrefix = ModHooks.AddPrefix<ModUpdateGameObjectsArgs>(ModHookNames.UpdateGameObjects, OnUpdatePrefix);
 				sPostfix = ModHooks.AddPostfix<ModUpdateGameObjectsArgs>(ModHookNames.UpdateGameObjects, OnUpdatePostfix);
 				ModEvents.UpdateFrame += OnUpdateFrame;
+				if (sBoardMenuProbe)
+					sBoardMenuProbeEntry = ModBoardMenuApi.RegisterAction("zombie_stress.menu_probe", "压测探针菜单", delegate { sBoardMenuProbeClicks++; Log("board-menu probe entry clicked"); }, "P", -2000);
 			}
 			sWatchdog = new Timer(OnWatchdog, null, 1000, 1000);
 		}
@@ -198,6 +205,7 @@ namespace ZombieStressMod
 			if (!sEnabled) return;
 			try { sPrefix?.Dispose(); sPostfix?.Dispose(); } catch { }
 			try { ModEvents.UpdateFrame -= OnUpdateFrame; } catch { }
+			try { ModBoardMenuApi.Close(); ModBoardMenuApi.Unregister("zombie_stress.menu_probe", Owner); } catch { }
 			sWatchdog?.Dispose();
 		}
 
@@ -298,6 +306,11 @@ namespace ZombieStressMod
 					if (!string.IsNullOrEmpty(sLobberMode)) SpawnLobberScenario(board);
 					TransitionTo(0, now);
 				}
+				if (sBoardMenuProbe && !sBoardMenuProbeDone && sTicks >= 140)
+				{
+					sBoardMenuProbeDone = true;
+					RunBoardMenuProbe(board);
+				}
 			}
 			catch (Exception ex)
 			{
@@ -305,6 +318,70 @@ namespace ZombieStressMod
 				Log("frame exception " + sError);
 				Finish("exception");
 			}
+		}
+
+		private static void RunBoardMenuProbe(object board)
+		{
+			try
+			{
+				ModBoardMenuEntry[] entries = ModBoardMenuApi.GetEntries();
+				StringBuilder ids = new StringBuilder();
+				for (int i = 0; i < entries.Length; i++)
+				{
+					if (i > 0) ids.Append(',');
+					ids.Append(entries[i].Id).Append('#').Append(entries[i].Order);
+				}
+				ModUIRect trigger = ModBoardMenuApi.GetTriggerRect(board);
+				bool triggerVisible = ModBoardMenuApi.IsTriggerVisible;
+				bool levelScene = ModUIApi.IsLevelScene();
+				bool canInteract = false;
+				try
+				{
+					MethodInfo ci = board.GetType().GetMethod("CanInteractWithBoardButtons", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+					if (ci != null) { object r = ci.Invoke(board, null); canInteract = r is bool && (bool)r; }
+				}
+				catch { }
+				Log("board-menu probe entries=" + ids + " trigger=" + trigger.X + "," + trigger.Y + "," + trigger.Width + "," + trigger.Height + " current=" + (board != null) + " triggerVisible=" + triggerVisible + " levelScene=" + levelScene + " canInteract=" + canInteract);
+				ModUIApi.HandlePointerMove(trigger.X + trigger.Width / 2f, trigger.Y + trigger.Height / 2f);
+				ModUIApi.HandlePointerDown(trigger.X + trigger.Width / 2f, trigger.Y + trigger.Height / 2f);
+				ModUIApi.HandlePointerUp(trigger.X + trigger.Width / 2f, trigger.Y + trigger.Height / 2f);
+				bool openedByTrigger = ModBoardMenuApi.IsOpen;
+				ModUIRect list = ModBoardMenuApi.GetListRect();
+				Log("board-menu probe triggerClick opened=" + openedByTrigger + " list=" + list.X + "," + list.Y + "," + list.Width + "," + list.Height);
+				bool opened = openedByTrigger;
+				if (!opened)
+				{
+					opened = ModBoardMenuApi.Open(board);
+					list = ModBoardMenuApi.GetListRect();
+					Log("board-menu probe programmaticOpen opened=" + opened + " list=" + list.X + "," + list.Y + "," + list.Width + "," + list.Height);
+				}
+				if (opened && list.Width > 0)
+				{
+					ModUIApi.HandlePointerMove(list.X + 80, list.Y + 4 + 17);
+					ModUIApi.HandlePointerDown(list.X + 80, list.Y + 4 + 17);
+					ModUIApi.HandlePointerUp(list.X + 80, list.Y + 4 + 17);
+					Log("board-menu probe itemClick clicks=" + sBoardMenuProbeClicks + " stillOpen=" + ModBoardMenuApi.IsOpen);
+				}
+				// 再打开一次，点击第二个可见条目；示例 MOD graph_service_demo 应通过共享行为图服务加 50 阳光。
+				if (opened && ModBoardMenuApi.Open(board))
+				{
+					list = ModBoardMenuApi.GetListRect();
+					int rows = Math.Max(0, (list.Height - 8) / 34);
+					if (rows >= 2)
+					{
+						int idx = rows >= 3 ? 2 : 1;
+						int sunBefore = ModSceneQuery.Sun(board);
+						ModUIApi.HandlePointerMove(list.X + 80, list.Y + 4 + idx * 34 + 17);
+						ModUIApi.HandlePointerDown(list.X + 80, list.Y + 4 + idx * 34 + 17);
+						ModUIApi.HandlePointerUp(list.X + 80, list.Y + 4 + idx * 34 + 17);
+						int sunAfter = ModSceneQuery.Sun(board);
+						Log("board-menu probe consumer row=" + idx + " rows=" + rows + " sunBefore=" + sunBefore + " sunAfter=" + sunAfter + " stillOpen=" + ModBoardMenuApi.IsOpen);
+					}
+					else Log("board-menu probe consumer skipped rows=" + rows);
+				}
+				if (ModBoardMenuApi.IsOpen) ModBoardMenuApi.Close();
+			}
+			catch (Exception ex) { Log("board-menu probe exception: " + ex.Message); }
 		}
 
 		private static void SpawnLobberScenario(object board)
@@ -737,9 +814,10 @@ namespace ZombieStressMod
 				if (st == null) return;
 				if (!sSprayArmed)
 				{
-					st.GetType().GetField("HasSpray", BindingFlags.Instance | BindingFlags.Public).SetValue(st, true);
+					if (sPoleSprayTest) st.GetType().GetField("HasSpray", BindingFlags.Instance | BindingFlags.Public).SetValue(st, true);
+					if (sPoleArsonTest) st.GetType().GetField("HasArson", BindingFlags.Instance | BindingFlags.Public).SetValue(st, true);
 					sSprayArmed = true; sSprayLastNext = 0;
-					Log("pole-spray-test armed tick=" + sTicks + " record=" + PoleRecord(board, z));
+					Log("pole-spray-test armed tick=" + sTicks + " spray=" + sPoleSprayTest + " arson=" + sPoleArsonTest + " record=" + PoleRecord(board, z));
 				}
 				BindingFlags zf = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 				bool standing = (bool)st.GetType().GetField("SprayStanding", BindingFlags.Instance | BindingFlags.Public).GetValue(st);
@@ -823,7 +901,7 @@ namespace ZombieStressMod
 		private static void PoleObserve(object board)
 		{
 			if (string.IsNullOrEmpty(sPoleMode)) return;
-			if (sPoleSprayTest) PoleSprayObserve(board);
+			if (sPoleSprayTest || sPoleArsonTest) PoleSprayObserve(board);
 			for (int i = 0; i < sPoleTracked.Count; i++)
 			{
 				string sig = PoleRecord(board, sPoleTracked[i]); string prev; sPoleSignatures.TryGetValue(sPoleTracked[i], out prev);

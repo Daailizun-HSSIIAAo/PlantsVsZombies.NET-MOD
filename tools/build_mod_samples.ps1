@@ -26,6 +26,7 @@ $mods = @(
     @{ Id = 'auto_hooks_demo';   Proj = 'Mods\Samples\AutoHooksDemo\AutoHooksDemo.csproj';   Dll = 'AutoHooksDemo.dll' },
     @{ Id = 'add_all_demo';      Proj = 'Mods\Samples\AddAllDemo\AddAllDemoMod.csproj';      Dll = 'AddAllDemoMod.dll' },
     @{ Id = 'optional_api_demo'; Proj = 'Mods\Samples\OptionalApiDemo\OptionalApiDemoMod.csproj'; Dll = 'OptionalApiDemoMod.dll' },
+    @{ Id = 'graph_service_demo'; Proj = 'Mods\Samples\GraphServiceDemo\GraphServiceDemo.csproj'; Dll = 'GraphServiceDemoMod.dll' },
     @{ Id = 'elite_forms';       Proj = 'Mods\Samples\EliteFormsDemo\EliteFormsMod.csproj';     Dll = 'EliteFormsMod.dll' },
     @{ Id = 'elite_waves';       Proj = 'Mods\Official\Tools\elite_waves\EliteWavesMod.csproj'; Dll = 'EliteWavesMod.dll' },
     @{ Id = 'head_tuner';        Proj = 'Mods\Official\Tools\headTuner\HeadTunerMod.csproj';  Dll = 'HeadTunerMod.dll' },
