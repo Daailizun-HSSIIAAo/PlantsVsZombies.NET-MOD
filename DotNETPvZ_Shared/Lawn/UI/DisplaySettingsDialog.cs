@@ -4,9 +4,9 @@ using Sexy;
 namespace Lawn
 {
 	/// <summary>
-	/// 原生显示设置对话框：分辨率、全屏、无边框与缩放策略切换。
-	/// 每次修改立即通过 DisplayManager 应用并持久化到 display_settings.json，
-	/// 逻辑画布始终为 800x480。
+	/// 原生显示设置对话框：分辨率、全屏、无边框、缩放策略与宽屏适配开关。
+	/// 每次修改立即通过 DisplayManager 应用并持久化到 display_settings.json；
+	/// 宽屏关闭时逻辑画布恒为 800x480（逐像素保持原版），开启后宽度随窗口宽高比扩展。
 	/// </summary>
 	internal sealed class DisplaySettingsDialog : LawnDialog
 	{
@@ -17,6 +17,7 @@ namespace Lawn
 		private const int FullScreenId = 104;
 		private const int BorderlessId = 105;
 		private const int ResetId = 106;
+		private const int WideScreenId = 107;
 
 		private readonly LawnStoneButton mPrevResolutionButton;
 		private readonly LawnStoneButton mResolutionInfoButton;
@@ -25,6 +26,7 @@ namespace Lawn
 		private readonly LawnStoneButton mFullScreenButton;
 		private readonly LawnStoneButton mBorderlessButton;
 		private readonly LawnStoneButton mResetButton;
+		private readonly LawnStoneButton mWideScreenButton;
 
 		private DisplayResolution[] mResolutions = new DisplayResolution[0];
 		private bool mSubscribed;
@@ -43,6 +45,7 @@ namespace Lawn
 			this.mFullScreenButton = GameButton.MakeButton(FullScreenId, this, "全屏");
 			this.mBorderlessButton = GameButton.MakeButton(BorderlessId, this, "无边框");
 			this.mResetButton = GameButton.MakeButton(ResetId, this, "恢复默认设置");
+			this.mWideScreenButton = GameButton.MakeButton(WideScreenId, this, "宽屏适配");
 			this.mResolutions = LoadResolutions();
 			DisplayManager.Changed += this.OnDisplaySettingsChanged;
 			this.mSubscribed = true;
@@ -91,6 +94,7 @@ namespace Lawn
 			if (this.mFullScreenButton != null) this.mFullScreenButton.Dispose();
 			if (this.mBorderlessButton != null) this.mBorderlessButton.Dispose();
 			if (this.mResetButton != null) this.mResetButton.Dispose();
+			if (this.mWideScreenButton != null) this.mWideScreenButton.Dispose();
 			base.Dispose();
 		}
 
@@ -104,6 +108,7 @@ namespace Lawn
 			this.AddWidget(this.mFullScreenButton);
 			this.AddWidget(this.mBorderlessButton);
 			this.AddWidget(this.mResetButton);
+			this.AddWidget(this.mWideScreenButton);
 		}
 
 		public override void RemovedFromManager(WidgetManager theWidgetManager)
@@ -115,6 +120,7 @@ namespace Lawn
 			this.RemoveWidget(this.mFullScreenButton);
 			this.RemoveWidget(this.mBorderlessButton);
 			this.RemoveWidget(this.mResetButton);
+			this.RemoveWidget(this.mWideScreenButton);
 			base.RemovedFromManager(theWidgetManager);
 		}
 
@@ -141,8 +147,9 @@ namespace Lawn
 			this.mFullScreenButton.Resize(margin, y2, halfW, rowH);
 			this.mBorderlessButton.Resize(margin + contentWidth - halfW, y2, halfW, rowH);
 			int y3 = y2 + rowH + rowGap;
-			int resetW = Math.Min(contentWidth, (int)Constants.InvertAndScale(220f));
-			this.mResetButton.Resize(margin + (contentWidth - resetW) / 2, y3, resetW, rowH);
+			// 第 4 行：左半“宽屏适配”开关，右半“恢复默认设置”，不新增行高以免挤压底部按钮区。
+			this.mWideScreenButton.Resize(margin, y3, halfW, rowH);
+			this.mResetButton.Resize(margin + contentWidth - halfW, y3, halfW, rowH);
 		}
 
 		private void OnDisplaySettingsChanged(DisplaySettings theSettings)
@@ -171,6 +178,8 @@ namespace Lawn
 			this.mNextResolutionButton.SetDisabled(!canCycleResolution);
 			this.mScaleModeButton.SetLabel("缩放策略: " + DisplaySettings.GetScaleModeDisplayName(settings.ScaleMode));
 			this.mScaleModeButton.SetDisabled(false);
+			this.mWideScreenButton.SetLabel("宽屏适配: " + (settings.WideScreen ? "开" : "关"));
+			this.mWideScreenButton.SetDisabled(false);
 			if (supportsWindowed)
 			{
 				this.mFullScreenButton.SetLabel("全屏: " + (settings.FullScreen ? "开" : "关"));
@@ -311,6 +320,13 @@ namespace Lawn
 					}
 					settings.Borderless = !settings.Borderless;
 					this.CommitSettings(settings);
+					return;
+				}
+				case WideScreenId:
+				{
+					DisplaySettings wideSettings = DisplayManager.Current;
+					wideSettings.WideScreen = !wideSettings.WideScreen;
+					this.CommitSettings(wideSettings);
 					return;
 				}
 				case ResetId:

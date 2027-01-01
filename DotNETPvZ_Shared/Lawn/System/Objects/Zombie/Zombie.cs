@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Lawn.Modding;
 using Microsoft.Xna.Framework;
@@ -198,13 +198,22 @@ namespace Lawn
         }
 
 
+        /// <summary>当前棋盘世界右边界（设计像素；9 列=900，随 ActiveGridCols 扩展；无棋盘时回退原版常量）。</summary>
+        private float WorldRightPixelForSpawn()
+        {
+            if (this.mBoard != null) return (float)this.mBoard.WorldRightPixel;
+            return (float)Constants.WIDE_BOARD_WIDTH;
+        }
+
         public void ZombieInitialize(int theRow, ZombieType theType, bool theVariant, Zombie theParentZombie, int theFromWave)
         {
             Debug.ASSERT(theType >= ZombieType.ZOMBIE_NORMAL && theType < ZombieType.NUM_ZOMBIE_TYPES);
             this.mRow = theRow;
             this.mFromWave = theFromWave;
-            this.mPosX = 800f - Constants.InvertAndScale(20f) + RandomNumbers.NextNumber(Constants.Zombie_StartRandom_Offset);
-            this.mPosX += Constants.Zombie_StartOffset;
+            // 出怪横向基线随棋盘实际列数右移：9 列 = lawnRight(860)+25..64 = 885..924（与原版逐值一致）；
+            // 10–12 列时僵尸只出现在最右列右侧（例如 12 列 = lawnRight(1100)+25..64）。
+            this.mPosX = (this.mBoard != null ? this.mBoard.ZombieSpawnBasePixel : (800f - Constants.InvertAndScale(20f) + Constants.Zombie_StartOffset))
+                + RandomNumbers.NextNumber(Constants.Zombie_StartRandom_Offset);
             this.mPosY = this.GetPosYBasedOnRow(theRow);
             this.mWidth = 120;
             this.mHeight = 120;
@@ -404,7 +413,7 @@ namespace Lawn
                     this.mZombiePhase = ZombiePhase.PHASE_POLEVAULTER_PRE_VAULT;
                     this.mHasObject = true;
                     this.mVariant = false;
-                    this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 70 + RandomNumbers.NextNumber(10));
+                    this.mPosX = this.WorldRightPixelForSpawn() + 70 + RandomNumbers.NextNumber(10);
                     if (this.IsOnBoard())
                     {
                         this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_run, ReanimLoopType.REANIM_LOOP, 0, 0f);
@@ -439,7 +448,7 @@ namespace Lawn
                     this.mAnimTicksPerFrame = 8;
                     this.mWidth = 180;
                     this.mHeight = 180;
-                    this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 45 + RandomNumbers.NextNumber(10));
+                    this.mPosX = this.WorldRightPixelForSpawn() + 45 + RandomNumbers.NextNumber(10);
                     this.mZombieRect = new TRect(-17, -38, 125, 154);
                     this.mZombieAttackRect = new TRect(-30, -38, 89, 154);
                     this.mVariant = false;
@@ -482,7 +491,7 @@ namespace Lawn
                     this.mBodyHealth = 1350;
                     this.mAnimFrames = 2;
                     this.mAnimTicksPerFrame = 8;
-                    this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + RandomNumbers.NextNumber(10) + 20);
+                    this.mPosX = this.WorldRightPixelForSpawn() + RandomNumbers.NextNumber(10) + 20;
                     theLayerOffset = 8;
                     this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_drive, ReanimLoopType.REANIM_LOOP, 0, 12f);
                     this.mZombieRect = new TRect(0, -13, 153, 140);
@@ -491,7 +500,7 @@ namespace Lawn
                     break;
                 case ZombieType.ZOMBIE_CATAPULT:
                     this.mBodyHealth = 850;
-                    this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 25 + RandomNumbers.NextNumber(10));
+                    this.mPosX = this.WorldRightPixelForSpawn() + 25 + RandomNumbers.NextNumber(10);
                     this.mSummonCounter = 20;
                     if (this.IsOnBoard())
                     {
@@ -563,7 +572,7 @@ namespace Lawn
                     }
                     else
                     {
-                        this.mPosX = (float)(Constants.WIDE_BOARD_WIDTH + 80);
+                        this.mPosX = this.WorldRightPixelForSpawn() + 80;
                         this.mAltitude = -10f;
                         this.mHelmType = HelmType.HELMTYPE_BOBSLED;
                         this.mHelmHealth = 300;
@@ -595,7 +604,7 @@ namespace Lawn
                     ReanimatorTrackInstance trackInstanceByName = reanimation5.GetTrackInstanceByName(GlobalMembersReanimIds.ReanimTrackId_zombie_flaghand);
                     GlobalMembersAttachment.AttachReanim(ref trackInstanceByName.mAttachmentID, reanimation6, 0f, 0f);
                     reanimation5.mFrameBasePose = 0;
-                    this.mPosX = (float)Constants.WIDE_BOARD_WIDTH;
+                    this.mPosX = this.WorldRightPixelForSpawn();
                     break;
                 case ZombieType.ZOMBIE_POGO:
                     this.mVariant = false;
@@ -1267,6 +1276,7 @@ namespace Lawn
             this.mJustGotShotCounter = b.ReadLong();
             this.mLastPortalX = b.ReadLong();
             this.mMindControlled = b.ReadBoolean();
+            if (this.mMindControlled && this.mBoard != null) this.mBoard.mEverHadMindControlledZombie = true;
             this.mOnHighGround = b.ReadBoolean();
             this.mOrginalAnimRate = b.ReadFloat();
             this.mParticleOffsetX = b.ReadLong();
@@ -2160,7 +2170,8 @@ namespace Lawn
             {
                 return TodCommon.TestBit(theDamageRangeFlags, 4);
             }
-            if (this.mZombieType != ZombieType.ZOMBIE_BOBSLED && this.mZombieType != ZombieType.ZOMBIE_BOSS && this.GetZombieRect().mX > Constants.WIDE_BOARD_WIDTH)
+            float hitWorldRight = this.mBoard != null ? (float)this.mBoard.WorldRightPixel : (float)Constants.WIDE_BOARD_WIDTH;
+            if (this.mZombieType != ZombieType.ZOMBIE_BOBSLED && this.mZombieType != ZombieType.ZOMBIE_BOSS && this.GetZombieRect().mX > hitWorldRight)
             {
                 return false;
             }
@@ -2827,7 +2838,8 @@ namespace Lawn
             int theGridX = this.mBoard.PixelToGridX(this.mX + 75, this.mY);
             int theGridX2 = this.mBoard.PixelToGridX(this.mX + 45, this.mY);
             bool flag = false;
-            if (this.mBoard.IsPoolSquare(theGridX, this.mRow) && this.mBoard.IsPoolSquare(theGridX2, this.mRow) && this.mPosX < 800f)
+            float poolRightLimit = (float)(this.mBoard.LawnRightPixel - 60);
+            if (this.mBoard.IsPoolSquare(theGridX, this.mRow) && this.mBoard.IsPoolSquare(theGridX2, this.mRow) && this.mPosX < poolRightLimit)
             {
                 flag = true;
             }
@@ -9502,7 +9514,12 @@ namespace Lawn
                 theZombieType = GameConstants.gBossZombieList[RandomNumbers.NextNumber(num)];
             }
             Zombie zombie = this.mBoard.AddZombieInRow(theZombieType, this.mTargetRow, 0);
-            if (zombie != null) zombie.mPosX = 600f + this.mPosX;
+            if (zombie != null)
+            {
+                // 宽地图（10–12 列）世界右界更远：吐出位置相对原版世界右界同步外移，9 列保持 600f 不变。
+                float extraWorld = this.mBoard != null ? Math.Max(0f, (float)this.mBoard.WorldRightPixel - (float)Constants.WIDE_BOARD_WIDTH) : 0f;
+                zombie.mPosX = 600f + extraWorld + this.mPosX;
+            }
         }
 
 
@@ -11488,6 +11505,8 @@ namespace Lawn
         public int mModProjectileType;
         /// <summary>瞬态：该僵尸是否由 SpawnZombieWave 按关卡开始时生成的 mZombiesInWave 计划出场（召唤/墓碑/空投/动态追加等为 false；不存档，读档后的既有僵尸不参与重新转化）。</summary>
         public bool mModFromInitialWavePlan;
+        /// <summary>瞬态：该僵尸由波次计划的自定义原型槽位（含预定精英）直接出怪时对应的槽位索引（0 起始）；原版计划槽位/动态生成/读档后既有僵尸为 -1。用于出怪时按槽位读取宿主预规划附件。</summary>
+        public int mModWaveSlotIndex = -1;
         public Lawn.Modding.ModZombieElitePolicy mModElitePolicy;
         /// <summary>精英/自定义原型持久着色（由 ModContentRegistry.ApplyZombieArchetype 设置；Zombie.Draw 每帧与基础颜色相乘，不再被原版每帧重写的 mColorOverride 覆盖）。</summary>
         public bool mModHasTint;

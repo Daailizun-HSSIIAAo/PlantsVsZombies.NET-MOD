@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Sexy;
@@ -285,7 +285,7 @@ namespace Lawn
             if (theHeight > 0)
             {
                 theY -= (int)Constants.InvertAndScale(30f);
-                TRect theRect = new TRect(-this.mApp.mBoard.mX, theY, Constants.BOARD_WIDTH, theHeight);
+                TRect theRect = new TRect(-this.mApp.mBoard.mX, theY, ViewportState.VirtualWidth, theHeight);
                 g.SetColor(new SexyColor(0, 0, 0, 128));
                 g.SetColorizeImages(true);
                 g.FillRect(theRect);

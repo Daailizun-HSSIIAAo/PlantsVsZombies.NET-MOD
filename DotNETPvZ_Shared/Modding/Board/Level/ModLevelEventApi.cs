@@ -575,6 +575,9 @@ namespace Lawn.Modding
 		private static void InitializeBridges()
 		{
 			Func<ModLevelFlowContext, ModBoardEventArgs> boardArgs = delegate(ModLevelFlowContext c) { return new ModBoardEventArgs { Board = c.Board, Level = c.Level }; };
+			// WaveStarted / WaveCleared 的 ModBoardEventArgs.Level 约定为当前波次（0 起始），与 elite_waves 等消费者一致；
+			// 这两个事件的关卡号仍在 ModLevelFlowContext.Level / LevelKey 中。
+			Func<ModLevelFlowContext, ModBoardEventArgs> waveArgs = delegate(ModLevelFlowContext c) { return new ModBoardEventArgs { Board = c.Board, Level = c.Wave }; };
 			Func<ModLevelFlowContext, ModPlantEventArgs> plantArgs = delegate(ModLevelFlowContext c)
 			{
 				return new ModPlantEventArgs { Board = c.Board, Level = c.Level, Plant = c.Target, SeedType = c.IntA, Row = c.IntB, Col = (int)c.Flags };
@@ -602,8 +605,8 @@ namespace Lawn.Modding
 			};
 			sSubLevelStarted = Bridge(ModLevelEventKind.LevelStarted, () => sLevelStarted, boardArgs, null);
 			sSubLevelLoaded = Bridge(ModLevelEventKind.LevelLoaded, () => sLevelLoaded, boardArgs, null);
-			sSubWaveStarted = Bridge(ModLevelEventKind.WaveStarted, () => sWaveStarted, boardArgs, null);
-			sSubWaveCleared = Bridge(ModLevelEventKind.WaveCleared, () => sWaveCleared, boardArgs, null);
+			sSubWaveStarted = Bridge(ModLevelEventKind.WaveStarted, () => sWaveStarted, waveArgs, null);
+			sSubWaveCleared = Bridge(ModLevelEventKind.WaveCleared, () => sWaveCleared, waveArgs, null);
 			sSubLevelWon = Bridge(ModLevelEventKind.LevelWon, () => sLevelWon, boardArgs, null);
 			sSubLevelLost = Bridge(ModLevelEventKind.LevelLost, () => sLevelLost, boardArgs, null);
 			sSubSunChanged = Bridge(ModLevelEventKind.SunChanged, () => sSunChanged, delegate(ModLevelFlowContext c) { return new ModSunEventArgs { OldSun = c.IntB, NewSun = c.IntA }; }, null);

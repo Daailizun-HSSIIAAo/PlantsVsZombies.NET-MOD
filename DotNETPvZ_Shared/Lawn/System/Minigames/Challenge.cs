@@ -4831,7 +4831,9 @@ namespace Lawn
 			}
 			int num2 = TodCommon.TodAnimateCurve(0, 100, this.mBoard.mEffectCounter % 100, 0, -100, TodCurves.CURVE_LINEAR);
 			int num3 = TodCommon.TodAnimateCurve(0, 20, this.mBoard.mEffectCounter % 20, -100, 0, TodCurves.CURVE_LINEAR);
-			for (int i = 0; i < 5; i++)
+			// 宽屏下按虚拟视口宽度追加雨幕列；800 时列数保持 5（逐像素不变）。
+			int rainCols = 5 + Math.Max(0, (ViewportState.VirtualWidth - 800 + 99) / 100);
+			for (int i = 0; i < rainCols; i++)
 			{
 				for (int j = 0; j < 4; j++)
 				{
@@ -4842,7 +4844,7 @@ namespace Lawn
 			}
 			int num4 = TodCommon.TodAnimateCurve(0, 161, this.mBoard.mEffectCounter % 161, 0, -100, TodCurves.CURVE_LINEAR);
 			int num5 = TodCommon.TodAnimateCurve(0, 33, this.mBoard.mEffectCounter % 33, -100, 0, TodCurves.CURVE_LINEAR);
-			for (int k = 0; k < 5; k++)
+			for (int k = 0; k < rainCols; k++)
 			{
 				for (int l = 0; l < 4; l++)
 				{

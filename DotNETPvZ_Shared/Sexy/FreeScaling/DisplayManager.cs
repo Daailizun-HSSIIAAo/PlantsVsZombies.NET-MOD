@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -356,6 +356,26 @@ namespace Sexy
 			return Apply(next, thePersist);
 		}
 
+		/// <summary>切换宽屏适配开关（默认关闭）；开启后按窗口宽高比扩展虚拟视口宽度。</summary>
+		public static bool SetWideScreen(bool theWideScreen, bool thePersist)
+		{
+			DisplaySettings next = Current;
+			next.WideScreen = theWideScreen;
+			return Apply(next, thePersist);
+		}
+
+		/// <summary>当前运行时虚拟视口宽度（宽屏关闭时为 800；开启后随窗口宽高比与 MOD 视口请求变化）。</summary>
+		public static int RuntimeVirtualWidth
+		{
+			get { return ViewportState.VirtualWidth; }
+		}
+
+		/// <summary>当前运行时虚拟视口高度（恒为 480）。</summary>
+		public static int RuntimeVirtualHeight
+		{
+			get { return ViewportState.VirtualHeight; }
+		}
+
 		public static bool ToggleFullScreen(bool thePersist)
 		{
 			if (!SupportsWindowedMode)
@@ -458,18 +478,49 @@ namespace Sexy
 			UpdateScreenScales();
 		}
 
-		/// <summary>按当前分辨率与缩放策略刷新 ScreenScales（无图形设备时按配置尺寸计算）。</summary>
+		/// <summary>
+		/// 按当前分辨率与缩放策略刷新 ScreenScales（无图形设备时按配置尺寸计算）。
+		/// 宽屏开启时虚拟宽度随窗口宽高比变化（5:3..21:9，窄于 5:3 保持 800 + Fit 黑边）；
+		/// 虚拟尺寸变化时同步到 App（OnViewportMetricsChanged 重建控件尺寸）。
+		/// </summary>
 		public static void UpdateScreenScales()
 		{
 			SexyAppBase app = GlobalStaticVars.gSexyAppBase;
+			int width = 0;
+			int height = 0;
+			GetSurfaceSize(out width, out height);
+			// 即使无 App（无头自检）也更新视口状态，便于 MOD 视口 API 与测试查询。
+			DisplaySettings settings = sCurrent ?? CreateDefaultSettings();
+			int virtualWidth = ViewportState.ApplySurface(width, height, settings.WideScreen);
 			if (app == null || app.mScreenScales == null)
 			{
 				return;
 			}
-			int width = 0;
-			int height = 0;
-			GetSurfaceSize(out width, out height);
-			app.mScreenScales.Init(width, height, VirtualWidth, VirtualHeight, sCurrent.ScaleMode);
+			DisplayScaleMode mode = settings.ScaleMode;
+			if (ViewportState.WideActive)
+			{
+				// 宽屏开启后虚拟宽高比已匹配窗口：默认 Stretch 退化为等比 Fit（避免取整造成的轻微非等比拉伸）；
+				// 窗口宽高比被钳制（窄于 minAspect 或宽于 maxAspect）时由 Fit 补黑边并保持实体像素不缩小。
+				if (mode == DisplayScaleMode.Stretch || ViewportState.IsAspectClamped(width, height))
+				{
+					mode = DisplayScaleMode.Fit;
+				}
+			}
+			app.mScreenScales.Init(width, height, virtualWidth, ViewportState.VirtualHeight, mode);
+			if (app.mWidth != virtualWidth || app.mHeight != ViewportState.VirtualHeight)
+			{
+				app.OnViewportMetricsChanged(virtualWidth, ViewportState.VirtualHeight);
+			}
+		}
+
+		/// <summary>MOD 视口 API 修改 ViewportState 后刷新缩放与虚拟尺寸。</summary>
+		public static void RefreshViewport()
+		{
+			if (!sInitialized)
+			{
+				// 尚未初始化时仍按默认配置刷新状态（仅重算 ViewportState，不写配置）。
+			}
+			UpdateScreenScales();
 		}
 
 		private static void GetSurfaceSize(out int theWidth, out int theHeight)

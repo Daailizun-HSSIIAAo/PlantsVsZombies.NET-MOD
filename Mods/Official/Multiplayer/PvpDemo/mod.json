@@ -1,0 +1,10 @@
+{
+  "id": "mp_pvp_demo",
+  "name": "联机示例：植物 PvP（植物对植物）",
+  "version": "1.0.0",
+  "assembly": "MpPvpDemo.dll",
+  "order": 40,
+  "author": "PlantsVsZombies.NET-MOD官方",
+  "dependencies": [],
+  "description": "联机框架官方示例 MOD（植物对植物 PvP）：完全以 MOD 形式注册模式 mp_pvp_demo:pvp_plants（两个植物玩家 + 观战槽位，各自独立阳光与基地耐久），不修改宿主规则代码。主菜单「MOD 菜单」中提供「创建房间（TCP 27015）」与「加入房间（127.0.0.1:27015）」，双开两进程即可完成 握手/大厅/自动准备/开局/命令/固定 tick 同步/结算/回放 全链路演示；游戏内控制台日志会打印状态、命令确认与否决、哈希与最终结果。"
+}

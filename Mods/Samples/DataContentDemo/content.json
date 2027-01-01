@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "namespace": "data_content_demo",
+  "locale": "zh-CN",
+  "art": [
+    { "id": "demo_art", "name": "示例冰晶图标", "path": "demo_art.png", "frameWidth": 1, "frameHeight": 1, "frameCount": 1 }
+  ],
+  "projectiles": [
+    { "id": "demo_ice_bolt", "name": "示例冰晶弹", "visual": 0, "visualArtId": "demo_art", "damage": 22, "chill": true, "tint": [140, 220, 255] }
+  ],
+  "plants": [
+    {
+      "id": "demo_frost_pea", "name": "示例寒霜豌豆", "visual": 0, "cost": 125, "maxHealth": 300, "refreshTime": 750,
+      "shoots": { "projectile": "demo_ice_bolt", "every": 120, "shots": 1, "behavior": "periodic_fire" }
+    },
+    {
+      "id": "demo_sun_bloom", "name": "示例阳光花", "visual": 0, "cost": 50, "maxHealth": 300, "refreshTime": 750,
+      "sun": { "amount": 50, "every": 1500 }
+    }
+  ],
+  "zombies": [
+    { "id": "demo_frost_zombie", "name": "示例冰霜僵尸", "base": 0, "elitePoints": 1, "healthScale": 1.1, "speedScale": 1.0, "description": "纯数据定义的示例僵尸" }
+  ],
+  "presentation": {
+    "views": { "demo_frost_pea": { "scale": 1.1, "tint": [200, 240, 255] } }
+  },
+  "resources": [
+    { "id": "readme", "path": "assets/data_content_demo/readme.txt", "type": "text" }
+  ],
+  "text": {
+    "zh-CN": { "data_content_demo.greeting": "你好，这是纯数据 MOD 示例" }
+  }
+}

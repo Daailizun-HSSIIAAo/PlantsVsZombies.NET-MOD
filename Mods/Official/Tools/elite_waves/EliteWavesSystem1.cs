@@ -9,6 +9,8 @@ namespace EliteWaves
 		public readonly Dictionary<int, Queue<EliteWavesPoolEntry>> Pending = new Dictionary<int, Queue<EliteWavesPoolEntry>>();
 		public int PoolPointsBudget;
 		public int Spent;
+		/// <summary>槽位预规划扩展（ModWavePlanExtensions 规划器）申报的额外消耗总和（已从 PoolPointsBudget 扣除；Spent 仍只统计精英自身点数）。</summary>
+		public int PlannerExtraSpent;
 		public int Remaining;
 		public bool Overdraw;
 		public bool Unlimited;

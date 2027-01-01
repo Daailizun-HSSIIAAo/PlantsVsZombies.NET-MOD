@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Sexy;
@@ -3236,7 +3236,8 @@ namespace Lawn
                         || Lawn.Modding.ModArmorApi.IsStealable(zombie2, Lawn.Modding.ModArmorSlot.Hand);
                     TRect zombieRect = zombie2.GetZombieRect();
                     int num3 = zombie2.mRow - this.mRow;
-                    if (!zombie2.mMindControlled && zombie2.mHasHead && zombie2.mZombieHeight == ZombieHeight.HEIGHT_ZOMBIE_NORMAL && zombie2.mZombiePhase != ZombiePhase.PHASE_RISING_FROM_GRAVE && !zombie2.IsDeadOrDying() && zombieRect.mX <= Constants.WIDE_BOARD_WIDTH && num3 <= 2 && num3 >= -2)
+                    float plantWorldRight = this.mBoard != null ? (float)this.mBoard.WorldRightPixel : (float)Constants.WIDE_BOARD_WIDTH;
+                    if (!zombie2.mMindControlled && zombie2.mHasHead && zombie2.mZombieHeight == ZombieHeight.HEIGHT_ZOMBIE_NORMAL && zombie2.mZombiePhase != ZombiePhase.PHASE_RISING_FROM_GRAVE && !zombie2.IsDeadOrDying() && zombieRect.mX <= plantWorldRight && num3 <= 2 && num3 >= -2)
                     {
                         if (zombie2.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING || zombie2.mZombiePhase == ZombiePhase.PHASE_DIGGER_STUNNED || zombie2.mZombiePhase == ZombiePhase.PHASE_DIGGER_WALKING || zombie2.mZombieType == ZombieType.ZOMBIE_POGO)
                         {

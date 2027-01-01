@@ -21,16 +21,18 @@
 
 适合想让精英出现得更有节奏、点数分布更均衡的玩法。
 
-- 每一波以该波原版僵尸点数预算为基准，乘上可选的倍率（默认 **1/5**，向下取整）作为本波精英点数预算；若注册了 `ModLevelSpawnApi.SetPointsFormula` / `SetWavePointsFormula` 的精英点数公式，则先对该预算做一次相对变换（可引用 `x`、`wave`、`t` 等，日志中显示 `budgetBeforeFormula`）。若 `ModLevelSpawnApi.SetWavePoints` 为该波显式指定了精英点数，则最后直接使用该值作为本波预算（日志 `ratio=explicit`），覆盖公式结果并跳过比例/倍率与跨波小数余量。
+- 每一波以该波原版僵尸点数预算为基准，乘上可选的倍率（默认 **1/3**，向下取整）作为本波精英点数预算；若注册了 `ModLevelSpawnApi.SetPointsFormula` / `SetWavePointsFormula` 的精英点数公式，则先对该预算做一次相对变换（可引用 `x`、`wave`、`t` 等，日志中显示 `budgetBeforeFormula`）。若 `ModLevelSpawnApi.SetWavePoints` 为该波显式指定了精英点数，则最后直接使用该值作为本波预算（日志 `ratio=explicit`），覆盖公式结果并跳过比例/倍率与跨波小数余量。
 - 从本关允许且 `ZombieWeight > 0` 的精英池中抽选，只转化**本波计划里确实会出现的基础原型**，且转化数量不会超过该原型本波计划出怪数。
 - **按父基础原型身份匹配（不仅看动画底模 ZombieType）**：无 `ParentArchetypeId` 的精英只从对应原版 `ZombieType` 槽位转化；声明了 `ParentArchetypeId` 的子精英（例如挂在 `new.snow_pea` 下的植物僵尸精英，即使身体底模是普通僵尸 `base=0`）只从其父链根自定义原型自身的槽位/实例转化，绝不占用或转化普通原版僵尸槽位；反过来原版精英也不会把自定义基础原型僵尸转成普通原版精英。选卡预告回调只传原版类型，因此只匹配无自定义父原型的精英。
 - 系统 1 抽选为**按注册固定权重 `ZombieWeight` 加权随机**（在基础原型本波仍有可用名额的候选中加权；普通模式只在剩余精英预算可负担的候选中加权）。系统 1 不按精英点数做反比，仍按 `ElitePoints` 扣预算；`ZombieWeight <= 0` 的精英解析池时剔除、绝不参与。
-- 精英与普通僵尸在波次开始时按计划选出，僵尸出生时立即以精英形态出现。
+- **关卡开始时一次性预编排整关**：`LevelStarted` 时按所有波次的点数/预算/倍率/公式/允许池一次抽取候选精英名单并写入对应出怪槽位（宿主 `mModWaveArchetypes`）；随后对每个保留的预定精英槽位，按槽位顺序调用宿主中立的槽位规划扩展 `ModWavePlanExtensions.RunSlotPlanners`，由各 MOD 自行决定是否申报额外消耗/写入附件。`WaveStarted` 不再临时随机选怪；出怪时由 `Board.SpawnZombieWave` 直接生成预定精英原型（`IsPreselectedEliteWaveZombie`），其他 MOD 可按宿主槽位附件自行应用预先确定的效果。`ModWaveApi.GetWaveZombiePlan / GetWaveArchetypePlan`、选卡预告与关卡存档都会包含这些预定精英；读档从槽位计划与宿主槽位附件恢复，不重新抽取。
+- **按槽位匹配，不再按行贪心**：每个预选精英占用一个基础原型匹配的出怪槽位；实际出怪与被替换的槽位一一对应，不依赖该僵尸出生在哪一行（行仍由原版随机决定）。因此精英数量/类型在关卡入口即确定，不会因行分布而少转化。
+- **槽位规划扩展与精英共同竞争同一笔预算**：候选精英匹配槽位后，按实际出怪槽位顺序逐只处理。每只精英先预留自身 `ElitePoints`，剩余共享预算交给宿主 `ModWavePlanExtensions` 按注册优先级依次调用各 MOD 规划器；规划器可申报额外消耗（`TryClaimBudget`）并写入本槽位附件。若前面规划器的额外消耗已使剩余预算不足以支付后面候选精英的自身点数，则该候选被取消（槽位恢复原基础原型），不会透支；因此**规划扩展的额外消耗可能挤掉后续预定精英**。相邻规划器的可用总容量为 `自身点数 + 当前剩余共享预算`（由 `ModWaveSlotPlanContext.CurrentPointsCapacity` 提供）。无限制模式仍允许超支，此时不再因预算取消候选。该规则取代此前“先整体预留全部精英、扩展只能用剩余预算”的精英优先模型。
+- **法术预抽通过宿主中立扩展完成（不耦合具体 MOD）**：`elite_waves` 只认识宿主 `ModWavePlanExtensions` 契约，不引用/不反射 MagicLib 或任何具体规划器。MagicLib 若加载，会向宿主注册槽位规划器：系统1 对每个预定精英槽位按自身规则预抽法术，把结果作为自己 Owner 的槽位附件写入宿主（随棋盘存档持久化），并申报 `max(0, 累计费用 - 精英点数)` 额外消耗。宿主按 wave+slot 提供出怪槽位身份与附件读取；MagicLib 出怪时读取自己的附件直接绑定，不重抽/不重复扣费。绑定阶段仍会执行既有法术合成规则（例如同时抽到尸界唤生+小鬼闹市会合成为僵尸闹市），属于预抽集合的确定性结果。未被预定的普通槽位不在关卡入口预抽，仍按原运行期逻辑处理；系统2仍逐只出怪随机。旧版预编排存档（无规划附件）读档后仍回退为运行期抽取。
 - **不改变本波僵尸总数与出怪节奏**。
-- 每个行独立累计精英点数；每次把转化机会优先给当前精英点数最低的行（并列都可以），让五行分布尽量均匀。
-- 预算无法继续支付任何可出场精英时，剩余点数直接弃置，不会结转到下一波。
+- 预算无法继续支付任何可出场精英时，剩余点数直接弃置，不会结转到下一波。正常模式下本波「预定精英自身点数之和 + 槽位规划扩展额外消耗」不超过预算；扩展竞争导致的候选取消以实际槽位计划为准。
 - **无限制出精英怪**（默认关）：开启后，当随机抽中的精英点数超过剩余预算时，仍会直接入选并结束本波精英选择（允许超支）。
-- **未预先确定的动态僵尸改用系统 2**：系统 1 只对 `Board.SpawnZombieWave()` 按关卡开始生成的 `mZombiesInWave` 计划直接出场的僵尸做预算编排；关卡进行中不经过该初始波次计划循环、由其他来源动态出现的僵尸（如墓碑升起、泳池/天空额外空投、精英/第三方召唤物、额外追加生成等 `AddZombieInRow`）不消耗系统 1 的待转化队列与五行点数，而是按系统 2 的随机规则处理（每只 1/N 概率、只抽基础原型一致的允许精英）。计划波次内的蹦极投放、雪橇替代等仍属于系统 1 预定出怪，按预算表执行。
+- **未预先确定的动态僵尸改用系统 2**：系统 1 只对关卡开始时已写入波次槽位计划的预定出怪生效；关卡进行中不经过该初始波次计划、由其他来源动态出现的僵尸（如墓碑升起、泳池/天空额外空投、精英/第三方召唤物、额外追加生成等 `AddZombieInRow`）不占用系统 1 预编排槽位与预算，而是按系统 2 的随机规则处理（每只 1/N 概率、只抽基础原型一致的允许精英）。计划波次内的蹦极投放、雪橇替代等仍属于系统 1 预定出怪，按预算表执行。
 
 ### 系统 2：随机出怪
 
@@ -51,9 +53,9 @@
 
 | 策略值 | 含义 | `elite_waves` 行为 |
 |---|---|---|
-| `MayBeElite = 0` | 可能为精英 | 系统 1 按波次预算/待转化队列转换，系统 2 按 1/N 概率随机转换，与旧版一致 |
+| `MayBeElite = 0` | 可能为精英 | 系统 1 直接按关卡开始时预编排的槽位生成预定精英（普通槽位保持普通，不再运行时转化）；系统 2 按 1/N 概率随机转换 |
 | `MustBeElite = 1` | 必为精英 | 忽略 1/N 概率，直接由系统 2 池确定性强制抽选同基础原型/同根的可用精英（仍检查行可生成性与基础原型匹配），日志 `[强制精英] ... chance=forced`；若没有可用精英则保持普通并写告警 |
-| `MustNotBeElite = 2` | 必为非精英 | 跳过全部精英转化；系统 1 下若该预定槽位已排队精英，会丢弃对应队列项且不转换、不扣预算；仍执行 `PostSpawnHooks`（`ConvertedToElite=false`），日志 `[系统1 跳过精英/强制非精英]` |
+| `MustNotBeElite = 2` | 必为非精英 | 跳过精英转化并保持普通；仍执行 `PostSpawnHooks`（`ConvertedToElite=false`）。系统 1 的预定精英槽位已由槽位计划直接生成精英原型，普通槽位不会被运行时转化 |
 
 - 策略在 `ModSpawnApi.OnSpawning` 的 `ModZombieSpawningEventArgs.ElitePolicy` 中可见且可改写，最终值传入 `Board.AddZombieInRow` 并记录在 `Zombie` 上，`ZombieAdded` 事件参数 `ModZombieEventArgs.ElitePolicy` 可读取该值；僵尸回收 `Reset` 时恢复默认。
 - 我是僵尸模式等 `elite_waves` 整体禁用场景在策略处理前直接返回。
@@ -238,7 +240,7 @@ EliteWavesApi.RegisterDefaultAllowed("my_mod.elite_rookie");
 | 配置 | 可选值 | 默认 | 说明 |
 |---|---|---|---|
 | 精英出怪系统 | 系统1：按波次编排 / 系统2：随机出怪 | 系统1 | 有关卡波次时使用的系统（每关开始时解析；我是僵尸始终禁用） |
-| 系统1 精英预算倍率 | `1/10`、`1/8`、`1/5`、`1/4`、`1/3`、`1/2`、`1/1`、`2/1` | `1/5` | 精英预算 = `floor(该波原版僵尸点数 × 倍率)` |
+| 系统1 精英预算倍率 | `1/10`、`1/8`、`1/5`、`1/4`、`1/3`、`1/2`、`1/1`、`2/1` | `1/3` | 精英预算 = `floor(该波原版僵尸点数 × 倍率)` |
 | 系统2 精英化概率 | `1/10`、`1/8`、`1/5`、`1/4`、`1/3`、`1/2` | `1/5` | 每只僵尸成为精英的概率 |
 | 无限制出精英怪 | 开 / 关 | 关 | 仅系统1：超预算抽中的精英仍然入选并结束本波选怪 |
 
@@ -251,14 +253,14 @@ EliteWavesApi.RegisterDefaultAllowed("my_mod.elite_rookie");
 日志位于 `Mods/elite_waves/elite_waves_log.txt`（PC 为游戏执行目录下；Android 为应用 MOD 根目录下），同时输出到控制台/logcat：
 
 - MOD 加载与 `config.json` 解析结果、允许池解析明细；
-- 系统 1 每波：原版点数、倍率、精英预算、计划怪物统计、抽中列表、已花费/剩余/是否超支；
-- 系统 1 每次转化：波次、原出怪类型、行号、目标精英与点数、五行当前点数；
-- 系统 1 弃置：下一波开始/关卡结束/MOD 卸载时尚未转化的剩余队列；
+- 系统 1 关卡开始：`[预编排]` 每波原版点数、倍率、精英预算、计划槽位数、候选抽中列表、精英自身点数、槽位规划扩展额外消耗、剩余/结转小数；逐只记录 `槽位#N 精英 规划扩展额外消耗=X 预算剩余=Y`，以及因规划扩展额外消耗导致预算不足被取消的候选；整关写入槽位计划与宿主规划附件后记录完成摘要；
+- 系统 1 每波：`[系统1 选怪/预编排]` 与 `[系统1 波次详情/预编排]`（直接读取关卡开始时的预定结果，不再重新随机；日志含 `plannedElite`、`plannerExtra`、`remaining`）；
+- 系统 1 出怪：`[系统1 预定精英出怪]`（槽位直接生成的预定精英、行号、自身点数已计入预留、剩余可用预算；规划扩展的具体效果由各自 MOD 按宿主附件应用，不写入 elite_waves 日志）；
 - 系统 2 每次命中：原类型、行号、目标精英、基础原型与概率；
 - 三态策略日志：`[强制精英] ... chance=forced`、`[系统1 跳过精英/强制非精英]` 与无法强制精英时的告警；
 - 无效配置与转化失败告警。
 
-MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量上限、无限制超支、0 点精英、五行配平与偏斜弃置、系统2概率与权重、强制精英无视 1/N 且保留基底/行限制、配置匹配/非法回退、有效系统解析、代码规则/全局兜底/按 Owner 清理等（26 passed），结果写入同一日志。
+MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量上限、无限制超支、0 点精英、五行配平与偏斜弃置、系统2概率与权重、强制精英无视 1/N 且保留基底/行限制、配置匹配/非法回退、有效系统解析、代码规则/全局兜底/按 Owner 清理等（30 passed），结果写入同一日志。
 
 ---
 
@@ -297,7 +299,7 @@ MOD 加载时会运行纯算法自检（不依赖棋盘），包括预算/数量
 ### 1.1 关卡预览 / UI 展示僵尸的转化与隔离
 
 - `CutScene` 街头预告僵尸（`mFromWave = -2`）与 UI 展示僵尸（`mFromWave = -3`）均属于 `ModWaveApi.IsNonGameplayZombie`（详见 `LEVEL_SPAWN_API.md` 第 7 节）。
-- **预览转化是故意的（提供精英外观预览）**：`CutScene` 除了调用 `EliteWavesApi.PreviewEliteResolver` 预解析精英原型外，`OnZombieAdded` 对非实战预览/UI 僵尸也保留系统2 `ApplySystem2ToZombie` 随机转化分支；转化不消耗系统1待转化队列、行点数或精英预算。
+- **预览转化**：系统1 预编排的精英已在波次槽位计划中，`CutScene` 会直接按预定精英原型生成预告，`PreviewEliteResolver` 不再替换这些已预定精英；未被预定的普通/自定义原型仍可由 `PreviewEliteResolver` 按系统2规则提供随机精英外观预览。`OnZombieAdded` 对非实战预览/UI 僵尸保留系统2 `ApplySystem2ToZombie` 分支（已预定的精英预览直接跳过），不消耗系统1预算。
 - **不触发玩法后处理**：非实战僵尸不执行 `RunPostSpawnHooks`（`RunPostSpawnHooks` 入口与 `EliteWavesPostSpawnHooks` 调用前均有 `ShouldRunPostSpawnHooks` 拦截），避免给预览怪挂上自动施法等战斗逻辑。预览结束时原版 `RemoveCutsceneZombies` 会对它们统一 `DieNoLoot`，订阅 `ZombieDied` 等事件的 MOD 应使用 `ModWaveApi.IsNonGameplayZombie`（或 `e.IsNonGameplayZombie`）过滤。
 
 ### 2. `elite_waves` 出怪后处理钩子（`EliteWaves.EliteWavesPostSpawnHooks`）
@@ -312,8 +314,8 @@ IDisposable handle = EliteWavesPostSpawnHooks.Register(ctxObj => {
 // handle.Dispose() 即注销
 ```
 
-`EliteWavesPostSpawnContext` 属性：`Board`、`Zombie`、`Row`、`Wave`、`SystemKind`（`1`=系统1波次怪，`2`=系统2出怪及系统1下的非预定动态怪）、`ConvertedToElite`、`BaseZombieType`、`InitialArchetypeId`、`FinalArchetypeId`、`RemainingBudget`。
+`EliteWavesPostSpawnContext` 属性：`Board`、`Zombie`、`Row`、`Wave`、`SystemKind`（`1`=系统1波次怪，`2`=系统2出怪及系统1下的非预定动态怪）、`ConvertedToElite`、`BaseZombieType`、`InitialArchetypeId`、`FinalArchetypeId`、`RemainingBudget`、`RemainingZombieBudget`、`ZombiePointsSpent`。预规划附件不放入本上下文；需要读取的 MOD 使用宿主 `ModWaveApi.GetPlannedSlotIndex(zombie)` + `ModWavePlanExtensions.TryGetAttachment(board, wave, slot, ownerId)`。
 
-- **预算真扣与持久化**：系统 1 维护独立的「本波剩余精英预算池」（`sWaveEliteBudgetRemaining`），初值为该波总精英预算 `PoolPointsBudget`（避免 `PlanWave` 预留精英后剩余零头恒近 0）。实际转化精英按 `ElitePoints` 从中扣除，钩子返回的正整数费用也从中真扣，后续同波出怪看到的 `RemainingBudget` 随之减少；该值随棋盘存档保存/恢复。预算扣费**不会**混入 `sRowPoints`（不影响五行精英均衡配平）。
+- **联合预编排、预算与持久化**：系统 1 在关卡开始时逐槽位调用宿主规划器，把「精英自身点数 + 各规划器申报的额外消耗」全部计入本波计划并预留；`sWaveEliteBudgetRemaining` 初值为扣除全部预规划成本后的剩余预算（旧档无附件时重建为 `PoolPointsBudget - Spent`）。预定精英出怪时只记录行点数，不再为规划期间已申报的成本重复扣费；规划器附件由宿主按 `wave:slot` 持久化，读档自动恢复，出怪时按槽位读取。其他监听者仍可从 `RemainingBudget` 中申报扣费；若某槽位被特殊逻辑替换/未生成，其附件与已申报成本保留在计划中但不退款。总额满足 预定精英自身点数之和 + 规划扩展额外消耗 <= 本波精英总预算（无限制模式允许超支）。预算扣费**不会**混入 `sRowPoints`。
 - **系统 2 特例**：`SystemKind == 2` 时 `elite_waves` 忽略钩子返回扣费（供外部模组按「不考虑精英点数、直接临时抽取」处理）。
 - 多个回调按注册 token 升序依次调用，单个回调异常隔离记 `elite_waves_log.txt` 警告，不影响出怪主流程。

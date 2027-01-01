@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Sexy;
 using Sexy.TodLib;
@@ -259,7 +259,8 @@ namespace Lawn
 				this.mApp.mSoundSystem.StopFoley(FoleyType.FOLEY_LAWNMOWER);
 				this.Die();
 			}
-			if (this.mPosX > (float)Constants.WIDE_BOARD_WIDTH)
+			float worldRight = this.mBoard != null ? (float)this.mBoard.WorldRightPixel : (float)Constants.WIDE_BOARD_WIDTH;
+			if (this.mPosX > worldRight)
 			{
 				this.Die();
 			}

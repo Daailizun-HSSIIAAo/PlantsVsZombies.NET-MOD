@@ -1,0 +1,11 @@
+{
+  "id": "stage_debug",
+  "name": "关卡波次与法术调试",
+  "version": "1.0.0",
+  "assembly": "StageDebugMod.dll",
+  "order": 50,
+  "author": "PlantsVsZombies.NET-MOD官方",
+  "dependencies": [],
+  "optionalDependencies": ["elite_waves", "magic_edition"],
+  "description": "调试用：进入关卡时把整关的波次僵尸点数、精英点数预算、精英允许池与法术抽取规则、出怪列表，以及每波实际出怪、精英转化和僵尸法术绑定写入日志（stage_debug_log.txt）并输出到控制台；未安装 magic_edition 或 elite_waves 时自动降级为可用的部分。开发自测可加启动参数 --stage-debug-smoke=on 强制触发下一波以检查实际出怪输出。"
+}

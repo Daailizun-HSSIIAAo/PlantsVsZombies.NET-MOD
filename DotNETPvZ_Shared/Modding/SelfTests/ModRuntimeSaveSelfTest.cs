@@ -329,7 +329,7 @@ namespace Lawn.Modding
 					Sexy.Buffer buf = new Sexy.Buffer(); buf.WriteLong(0x309); ModSavePersistence.WriteSection(buf, src);
 					byte[] raw = new byte[buf.mData.Length]; Array.Copy(buf.mData.GetBuffer(), raw, raw.Length);
 					int version = BitConverter.ToInt32(raw, 8);
-					check(version == ModSavePersistence.SectionVersion && version == 6 && raw.Length < ModSavePersistence.MaxSectionTotalBytes, "R02 writes section version 6 within 1MB budget");
+					check(version == ModSavePersistence.SectionVersion && version == 7 && raw.Length < ModSavePersistence.MaxSectionTotalBytes, "R02 writes section version 7 (with content fingerprint) within 1MB budget");
 					buf.SeekFront(); int head = buf.ReadLong(); ModSaveLoadedData loaded = ModSavePersistence.ReadSection(buf);
 					check(head == 0x309 && loaded.HadSection && loaded.StatusItems.Count == 2 && loaded.ModGridItems.Count == 1 && loaded.ModCoins.Count == 1 && loaded.GridAttributes.Count == 1 && loaded.AppliedMapId == mapDef.Id, "R03 v4 blocks parsed: 2 statuses / 1 item / 1 coin / 1 attr / map id");
 					if (!(loaded.BoardItems.Count == 1 && loaded.EntityItems.Count == 3)) ModSavePersistence.Log("v4 R04 diag boardItems=" + loaded.BoardItems.Count + " entityItems=" + loaded.EntityItems.Count);
@@ -381,7 +381,7 @@ namespace Lawn.Modding
 				ModCoinApi.ClearCoinsByOwner(Owner);
 				if (patched) { Constants.GRIDSIZEX = oldGX; Constants.MAX_GRIDSIZEY = oldGY; Constants.LAWN_XMIN = oldLX; Constants.LAWN_YMIN = oldLY; Constants.HIGH_GROUND_HEIGHT = oldHG; }
 			}
-				theReport.AppendLine("MOD 运行时存档 v6 自检: " + (failed == 0 ? "通过" : "失败") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " — " + string.Join(", ", fails) : "（版本6写入 / ModStatus 实例持久 / 自定义GridItem战斗元数据与僵尸交互掩码 / Coin / 实体KV / 格位属性 / 地图恢复 / 旧版兼容 / 卸载清理）"));
+				theReport.AppendLine("MOD 运行时存档 v7 自检: " + (failed == 0 ? "通过" : "失败") + " (" + passed + " passed, " + failed + " failed)" + (failed > 0 ? " — " + string.Join(", ", fails) : "（版本7写入与内容指纹 / ModStatus 实例持久 / 自定义GridItem战斗元数据与僵尸交互掩码 / Coin / 实体KV / 格位属性 / 地图恢复 / 旧版兼容 / 卸载清理）"));
 			return failed == 0;
 		}
 	}

@@ -94,6 +94,8 @@ namespace Lawn.Modding
 		public readonly List<SavedModCoinState> ModCoins = new List<SavedModCoinState>();
 		public readonly List<ModGridAttributeSavedState> GridAttributes = new List<ModGridAttributeSavedState>();
 		public string AppliedMapId = string.Empty;
+		/// <summary>v7：存档写入时的内容指纹（协议/游戏版本/基础内容版本/玩法 MOD 顺序、版本、摘要）；旧档为 null。</summary>
+		public ModContentFingerprint SavedFingerprint;
 	}
 
 	/// <summary>持久化实体引用：GameObject 用其持久化 id；LawnMower/GridItem 非 GameObject，以列表序号生成负数合成键（同一存档内稳定）。</summary>
@@ -108,16 +110,17 @@ namespace Lawn.Modding
 	internal static class ModSavePersistence
 	{
 		internal const int SectionMagic = 0x3153444D; // 'MDS1' 的小端序整数值
-		/// <summary>v4 = v3 防具尾 + 状态实例 + 自定义格位物品 + 自定义金币 + 格位属性 + 生效地图 Id。</summary>
-	internal const int SectionVersion = 6;
+		/// <summary>v7 = v6 + 内容指纹（协议/游戏版本/基础内容版本/玩法 MOD 顺序+版本+摘要）。</summary>
+	internal const int SectionVersion = 7;
 		internal const int LegacySectionVersion = 1;
 		internal const int ContentSectionVersion = 2;
 		internal const int ArmorSectionVersion = 3;
+		internal const int FingerprintSectionVersion = 7;
 		internal const int MaxValueBytes = 64 * 1024;
 		internal const int MaxOwnerCarrierBytes = 256 * 1024;
 		internal const int MaxSectionTotalBytes = 1024 * 1024;
 		internal const int MaxSectionPayloadBytes = MaxSectionTotalBytes - 12; // 去掉 12 字节段头
-		private const int SectionOverheadBytes = 10 * sizeof(int); // 九个计数加地图 Id 的长度字段
+		private const int SectionOverheadBytes = 12 * sizeof(int); // 十个计数 + 地图 Id + 指纹两字符串的长度字段
 		private const int MaxParsedRecords = 200000;
 		private const string LogFileName = "mod_save.log";
 		private static readonly UTF8Encoding sUtf8 = new UTF8Encoding(false);
@@ -460,8 +463,13 @@ namespace Lawn.Modding
 				}
 				List<ModGridAttributeSavedState> gridAttrStates = ModGridApi.ExportBoardAttributes(theBoard);
 				string appliedMapId = ModMapRegistry.ExportAppliedMapId(theBoard);
-				if (boardItems.Count == 0 && entityItems.Count == 0 && sysItems.Count == 0 && contentItems.Count == 0 && armorItems.Count == 0
-					&& statusItems.Count == 0 && modGridItemStates.Count == 0 && modCoinStates.Count == 0 && gridAttrStates.Count == 0 && string.IsNullOrEmpty(appliedMapId)) return true;
+				// v7 内容指纹：无论是否存在其它 MOD 运行时数据都写入，确保“无 MOD 存档 → 新增玩法 MOD”也能被判定不兼容。
+				ModContentFingerprint fingerprint = ModSaveContentFingerprint.ComputeCurrent();
+				string fingerprintJson = ModSaveContentFingerprint.Serialize(fingerprint);
+				string fingerprintHash = fingerprint != null ? (fingerprint.Hash ?? string.Empty) : string.Empty;
+				int fingerprintBytes = 4 + Utf8Bytes(fingerprintJson) + 4 + Utf8Bytes(fingerprintHash);
+				if (payloadBytes + fingerprintBytes > MaxSectionPayloadBytes) { Log("内容指纹超出 MOD 段容量，取消保存"); return false; }
+				payloadBytes += fingerprintBytes;
 				byte[] payload;
 				while (true)
 				{
@@ -524,6 +532,9 @@ namespace Lawn.Modding
 							for (int r = 0; r < s.Rows.Count; r++) { w.Write(s.Rows[r].Row); w.Write(s.Rows[r].Value); }
 						}
 						WriteString(w, appliedMapId ?? string.Empty);
+						// v7：内容指纹（JSON + 哈希），不参与预算裁剪。
+						WriteString(w, fingerprintJson ?? string.Empty);
+						WriteString(w, fingerprintHash ?? string.Empty);
 						w.Flush();
 						payload = ms.ToArray();
 					}
@@ -658,7 +669,7 @@ namespace Lawn.Modding
 					Log("MOD 数据段长度非法，整段丢弃: length=" + length + " remaining=" + payloadRemaining);
 					return result;
 				}
-				if (version != SectionVersion && version != ArmorSectionVersion && version != ContentSectionVersion && version != LegacySectionVersion)
+				if (version < LegacySectionVersion || version > SectionVersion)
 				{
 					Log("MOD 数据段版本不识别，按长度跳过: version=" + version + " length=" + length);
 					theBuffer.mData.Seek(length, SeekOrigin.Current);
@@ -801,6 +812,18 @@ namespace Lawn.Modding
 							result.GridAttributes.Add(item);
 						}
 						result.AppliedMapId = ReadString(r, ms);
+					}
+					if (version >= FingerprintSectionVersion)
+					{
+						if (ms.Length - ms.Position < 8) throw new InvalidDataException("v7 MOD 段缺少内容指纹块");
+						string fingerprintJson = ReadString(r, ms);
+						string fingerprintHash = ReadString(r, ms);
+						ModContentFingerprint fingerprint = ModSaveContentFingerprint.Deserialize(fingerprintJson);
+						if (fingerprint != null)
+						{
+							if (!string.IsNullOrEmpty(fingerprintHash)) fingerprint.Hash = fingerprintHash;
+							result.SavedFingerprint = fingerprint;
+						}
 					}
 					if (ms.Position != ms.Length) throw new InvalidDataException("MOD 数据段存在未消费或越界尾字节: position=" + ms.Position + " length=" + ms.Length);
 				}

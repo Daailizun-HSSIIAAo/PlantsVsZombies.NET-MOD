@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Sexy;
 
 namespace Lawn.Modding
@@ -9,8 +9,31 @@ namespace Lawn.Modding
 	/// </summary>
 	public static class ModDisplayApi
 	{
+		/// <summary>基准逻辑画布宽度（宽屏关闭时的虚拟宽度；运行时宽度见 RuntimeVirtualWidth）。</summary>
 		public const int VirtualWidth = DisplayManager.VirtualWidth;
 		public const int VirtualHeight = DisplayManager.VirtualHeight;
+
+		/// <summary>当前运行时虚拟视口宽度：宽屏关闭时为 800，开启后随窗口宽高比与视口请求变化（如 853/960/1120）。</summary>
+		public static int RuntimeVirtualWidth
+		{
+			get { return DisplayManager.RuntimeVirtualWidth; }
+		}
+
+		public static int RuntimeVirtualHeight
+		{
+			get { return DisplayManager.RuntimeVirtualHeight; }
+		}
+
+		/// <summary>宽屏开关（对应 display_settings.json 的 wideScreen，默认关闭）。</summary>
+		public static bool WideScreenEnabled
+		{
+			get { return DisplayManager.Current.WideScreen; }
+		}
+
+		public static bool SetWideScreen(bool theWideScreen, bool thePersist)
+		{
+			return DisplayManager.SetWideScreen(theWideScreen, thePersist);
+		}
 
 		public static bool SupportsWindowedMode
 		{

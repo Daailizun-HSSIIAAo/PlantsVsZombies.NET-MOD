@@ -19,6 +19,25 @@ namespace DotNETPvZ
 #endif
                 string baseDir = AppDomain.CurrentDomain.BaseDirectory;
 
+                // 模组打包/校验/初始化命令行（不启动游戏窗口）：--mod-pack / --mod-validate / --mod-init
+                int? modCliExit;
+                try
+                {
+                    modCliExit = Lawn.Modding.ModPackageCli.TryRun(args, Console.Out);
+                }
+                catch (Exception modCliErr)
+                {
+                    try { Console.Error.WriteLine("MOD 命令行执行失败: " + modCliErr); } catch { }
+                    WriteErrLog(modCliErr);
+                    Environment.ExitCode = 2;
+                    return;
+                }
+                if (modCliExit.HasValue)
+                {
+                    Environment.ExitCode = modCliExit.Value;
+                    return;
+                }
+
                 // MOD 系统自检模式：只加载并应用补丁、输出报告，不启动游戏窗口
                 if (Array.Exists(args, a => a == "--mod-verify"))
                 {
@@ -37,6 +56,20 @@ namespace DotNETPvZ
                             throw;
                         }
                     }
+                    return;
+                }
+
+                // 联机双进程 TCP 探针（不启动游戏窗口）：--mp-probe host|join --port=... --out=...
+                if (Array.Exists(args, a => a == "--mp-probe"))
+                {
+                    RunMultiplayerProbe(args);
+                    return;
+                }
+
+                // 联机无头专用主机 / 无头客户端（不启动游戏窗口、不初始化图形/音频）：--mp-headless-host / --mp-headless-client
+                if (Array.Exists(args, a => a == "--mp-headless-host" || a == "--mp-headless-client"))
+                {
+                    RunMultiplayerHeadless(args);
                     return;
                 }
 

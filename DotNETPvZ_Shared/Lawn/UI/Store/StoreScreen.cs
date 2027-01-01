@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -245,11 +245,11 @@ namespace Lawn
             int theY = TodCommon.TodAnimateCurve(50, 110, this.mStoreTime, Constants.StoreScreen_StoreSign_Y_Min, Constants.StoreScreen_StoreSign_Y_Max, TodCurves.CURVE_EASE_IN_OUT);
             if (this.mApp.IsNight())
             {
-                g.DrawImage(Resources.IMAGE_STORE_BACKGROUNDNIGHT, 0, 0);
+                ViewportDraw.DrawFullWidthImage(g, Resources.IMAGE_STORE_BACKGROUNDNIGHT, 0, 0);
             }
             else
             {
-                g.DrawImage(Resources.IMAGE_STORE_BACKGROUND, 0, 0);
+                ViewportDraw.DrawFullWidthImage(g, Resources.IMAGE_STORE_BACKGROUND, 0, 0);
             }
             g.DrawImage(Resources.IMAGE_STORE_CAR, Constants.StoreScreen_Car_X + this.mShakeX, Constants.StoreScreen_Car_Y + this.mShakeY);
             if (this.mHatchTimer == 0 && this.mHatchOpen)

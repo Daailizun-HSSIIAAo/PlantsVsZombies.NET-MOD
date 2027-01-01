@@ -802,10 +802,39 @@ namespace Lawn
 		
 		private Zombie FindCollisionMindControlledTarget()
 		{
+			// 仅当全部僵尸经正式 AddToZombieList 登记时才信任“从未出现被魅惑僵尸”提示；
+			// 夹具/自检直接 mZombies.Add 时继续走原全表扫描。
+			if (!this.mBoard.mEverHadMindControlledZombie && this.mBoard.mZombieRowIndexedCount == this.mBoard.mZombies.Count)
+			{
+				return null;
+			}
 			TRect projectileRect = this.GetProjectileRect();
+			bool ignoreRow = this.IgnoresZombieRowForCollision();
+			List<Zombie> rowCandidates;
+			if (!ignoreRow && this.mRow >= 0 && this.mRow <= 7 &&
+				this.mBoard.TryGetTrustedZombieRow(this.mRow, out rowCandidates) && rowCandidates != null &&
+				rowCandidates.Count * 2 < this.mBoard.mZombies.Count)
+			{
+				// 原实现的条件是 (zombie != null || mX > num)，实际返回主表顺序最后一个重叠者。
+				// 行列表按绘制顺序排列，故用插入序号取最大者还原主表顺序。
+				Zombie best = null;
+				int bestSequence = int.MinValue;
+				for (int i = 0; i < rowCandidates.Count; i++)
+				{
+					Zombie candidate = rowCandidates[i];
+					if (candidate == null || candidate.mDead || !candidate.mMindControlled || candidate.mRow != this.mRow) continue;
+					if (GameConstants.GetRectOverlap(projectileRect, candidate.GetZombieRect()) < 0) continue;
+					int sequence = candidate.mZombieSpawnSequence;
+					if (best == null || sequence > bestSequence)
+					{
+						best = candidate;
+						bestSequence = sequence;
+					}
+				}
+				return best;
+			}
 			Zombie zombie = null;
 			int num = 0;
-			bool ignoreRow = this.IgnoresZombieRowForCollision();
 			for (int i = 0; i < this.mBoard.mZombies.Count; i++)
 			{
 				Zombie zombie2 = this.mBoard.mZombies[i];
@@ -831,7 +860,8 @@ namespace Lawn
 				this.Die();
 				return;
 			}
-			if (this.mPosX > (float)(Constants.WIDE_BOARD_WIDTH + 40) || this.mPosX + (float)this.mWidth < 0f)
+			float worldRightLimit = (this.mBoard != null ? this.mBoard.WorldRightPixel : Constants.WIDE_BOARD_WIDTH) + 40;
+			if (this.mPosX > worldRightLimit || this.mPosX + (float)this.mWidth < 0f)
 			{
 				this.Die();
 				return;
@@ -1290,12 +1320,56 @@ namespace Lawn
 			ProjectileDefinition projectileDef = this.GetProjectileDef();
 			int num = 0;
 			int count = this.mBoard.mZombies.Count;
-			for (int i = 0; i < count; i++)
+			bool ignoreRow = this.IgnoresZombieRowForCollision();
+			bool fireball = this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL;
+			bool usedRowBuckets = false;
+			if (!ignoreRow && this.mRow >= 0 && this.mRow <= 5)
 			{
-				Zombie zombie = this.mBoard.mZombies[i];
-				if (!zombie.mDead && theZombie != zombie && this.IsZombieHitBySplash(zombie))
+				int minRow = fireball ? this.mRow : Math.Max(0, this.mRow - 1);
+				int maxRow = fireball ? this.mRow : Math.Min(7, this.mRow + 1);
+				bool rowsTrusted = true;
+				bool sawBoss = false;
+				for (int row = minRow; row <= maxRow && rowsTrusted && !sawBoss; row++)
 				{
-					num++;
+					List<Zombie> rowList;
+					if (!this.mBoard.TryGetTrustedZombieRow(row, out rowList) || rowList == null)
+					{
+						rowsTrusted = false;
+						break;
+					}
+					for (int k = 0; k < rowList.Count; k++)
+					{
+						if (rowList[k].mZombieType == ZombieType.ZOMBIE_BOSS) { sawBoss = true; break; }
+					}
+				}
+				if (rowsTrusted && !sawBoss)
+				{
+					// 第一遍只有读取，没有伤害回调；按行桶缩小“计数”候选集合不改变后续结算顺序。
+					for (int row = minRow; row <= maxRow; row++)
+					{
+						List<Zombie> rowList;
+						this.mBoard.TryGetTrustedZombieRow(row, out rowList);
+						for (int k = 0; k < rowList.Count; k++)
+						{
+							Zombie zombie = rowList[k];
+							if (!zombie.mDead && theZombie != zombie && this.IsZombieHitBySplash(zombie)) num++;
+						}
+					}
+					usedRowBuckets = true;
+				}
+			}
+			if (!usedRowBuckets)
+			{
+				for (int i = 0; i < count; i++)
+				{
+					Zombie zombie = this.mBoard.mZombies[i];
+					if (zombie.mDead || theZombie == zombie) continue;
+					if (!ignoreRow && zombie.mZombieType != ZombieType.ZOMBIE_BOSS)
+					{
+						int offset = zombie.mRow - this.mRow;
+						if (fireball ? offset != 0 : (offset > 1 || offset < -1)) continue;
+					}
+					if (this.IsZombieHitBySplash(zombie)) num++;
 				}
 			}
 			int mDamage = projectileDef.mDamage;
@@ -1314,7 +1388,17 @@ namespace Lawn
 			for (int j = 0; j < count; j++)
 			{
 				Zombie zombie = this.mBoard.mZombies[j];
-				if (!zombie.mDead && this.IsZombieHitBySplash(zombie))
+				if (zombie.mDead) continue;
+				// 第二遍可能有伤害回调，按“当前”行/弹种先做便宜过滤，再交原判定读取实时字段；
+				// 仍按原主表 0..count-1 顺序遍历，允许回调改变后续目标的存活/位置/行。
+				bool currentIgnoreRow = this.IgnoresZombieRowForCollision();
+				bool currentFireball = this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL;
+				if (!currentIgnoreRow && zombie.mZombieType != ZombieType.ZOMBIE_BOSS)
+				{
+					int offset = zombie.mRow - this.mRow;
+					if (currentFireball ? offset != 0 : (offset > 1 || offset < -1)) continue;
+				}
+				if (this.IsZombieHitBySplash(zombie))
 				{
 					uint damageFlags = this.GetDamageFlags(zombie);
 					if (theZombie == zombie)
@@ -1693,10 +1777,11 @@ namespace Lawn
 			{
 				return false;
 			}
-			int count = this.mBoard.mPlants.Count;
+			List<Plant> candidates = this.mBoard.GetTorchwoodCandidates();
+			int count = candidates.Count;
 			for (int i = 0; i < count; i++)
 			{
-				Plant plant = this.mBoard.mPlants[i];
+				Plant plant = candidates[i];
 				if (!plant.mDead && plant.mSeedType == SeedType.SEED_TORCHWOOD && plant.mRow == this.mRow && !plant.NotOnGround() && this.mHitTorchwoodGridX != plant.mPlantCol)
 				{
 					TRect plantAttackRect = plant.GetPlantAttackRect(PlantWeapon.WEAPON_PRIMARY);

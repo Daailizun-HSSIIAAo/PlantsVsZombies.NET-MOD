@@ -1575,8 +1575,23 @@ namespace Lawn
 		{
 			base.LoadingComplete();
 			this.Loaded();
+			// 读档/联机快照：金币的绘制位置由 mPosX/mPosY 决定，而 mX/mY 在部分时刻可能尚未同步
+			// （例如刚生成的阳光）。旧逻辑用 mX/mY 重建动画附件，会把金币画到错误位置；
+			// 这里按存档中的真实坐标重建，并抵消 CoinInitialize 对银币/金币/钻石的内部偏移。
+			int initX = (int)Math.Round((double)this.mPosX);
+			int initY = (int)Math.Round((double)this.mPosY);
+			if (this.mType == CoinType.COIN_SILVER || this.mType == CoinType.COIN_GOLD)
+			{
+				initX += 10;
+				initY += 8;
+			}
+			else if (this.mType == CoinType.COIN_DIAMOND)
+			{
+				initX += 15;
+				initY += 15;
+			}
 			Coin coin = new Coin();
-			coin.CoinInitialize(this.mX, this.mY, this.mType, this.mCoinMotion);
+			coin.CoinInitialize(initX, initY, this.mType, this.mCoinMotion);
 			this.mAttachmentID = coin.mAttachmentID;
 		}
 

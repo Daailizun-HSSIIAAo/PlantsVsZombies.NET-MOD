@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sexy;
 
 namespace Lawn
@@ -17,11 +17,11 @@ namespace Lawn
 				this.mContentInsets.mTop = this.mContentInsets.mTop + 15;
 			}
 			base.CalcSize(30, 20);
-			this.Resize((Constants.BOARD_WIDTH - this.mWidth) / 2, (Constants.BOARD_HEIGHT - this.mHeight) / 2, this.mWidth, this.mHeight);
+			this.Resize((ViewportState.VirtualWidth - this.mWidth) / 2, (ViewportState.VirtualHeight - this.mHeight) / 2, this.mWidth, this.mHeight);
 			this.mLawnYesButton.Resize(this.mLawnYesButton.mX - 10, this.mLawnYesButton.mY, this.mLawnYesButton.mWidth + 30, this.mLawnYesButton.mHeight);
 			this.mClip = false;
 			this.mMenuButton = GameButton.MakeButton(1000, this, "[MAIN_MENU_BUTTON]");
-			this.mMenuButton.Resize(Constants.UIMenuButtonPosition.X - this.mX + Constants.Board_Offset_AspectRatio_Correction, Constants.UIMenuButtonPosition.Y - this.mY, Constants.UIMenuButtonWidth, AtlasResources.IMAGE_BUTTON_LEFT.mHeight);
+			this.mMenuButton.Resize(Constants.UIMenuButtonPosition.X - this.mX + Constants.Board_Offset_AspectRatio_Correction + ViewportState.UiOffsetX, Constants.UIMenuButtonPosition.Y - this.mY, Constants.UIMenuButtonWidth, AtlasResources.IMAGE_BUTTON_LEFT.mHeight);
 			GlobalStaticVars.gLawnApp.mBoard.mShowShovel = false;
 			GlobalStaticVars.gLawnApp.mBoard.mMenuButton.mBtnNoDraw = true;
 		}

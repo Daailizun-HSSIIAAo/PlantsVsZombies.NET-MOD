@@ -9,10 +9,14 @@ namespace Lawn.Modding
 	{
 		internal const int MaxImageDimension = 2048;
 
+		/// <summary>仅自检/无头测试使用的 Mods 根覆盖（生产路径保持 null）。</summary>
+		internal static string ModsRootOverride;
+
 		internal static string ModsRoot
 		{
 			get
 			{
+				if (!string.IsNullOrEmpty(ModsRootOverride)) return ModsRootOverride;
 				if (!string.IsNullOrEmpty(ModLoader.ModsDirectory)) return ModLoader.ModsDirectory;
 				return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods");
 			}

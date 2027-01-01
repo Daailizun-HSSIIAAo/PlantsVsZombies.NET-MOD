@@ -71,6 +71,16 @@ namespace Lawn.Modding
 		/// <summary>共享契约程序集（true 时加载到默认上下文，仅向声明依赖它的 MOD 提供同一 Assembly 实例）。</summary>
 		public bool Shared;
 		internal List<string> ExportedLibraries;
+		/// <summary>清单结构版本（mod.json "schemaVersion"，缺省 1）。</summary>
+		public int SchemaVersion = 1;
+		/// <summary>MOD 需要的宿主 MOD API 版本 "major.minor"（mod.json "apiVersion"，可选；缺省视为兼容）。</summary>
+		public string ApiVersion;
+		/// <summary>打包工具声明的包内容哈希 "sha256:&lt;hex&gt;"（mod.json "contentHash"，可选；声明后加载器会校验）。</summary>
+		public string ContentHash;
+		/// <summary>声明式内容的默认语言/区域（mod.json "locale"，可选，例如 "zh-CN"）。</summary>
+		public string Locale;
+		/// <summary>声明式内容索引路径（mod.json "content"，可选；缺省为 content.json）。</summary>
+		public string ContentFile;
 	}
 
 	/// <summary>一条联动（interaction）MOD 关系：目标 mod id + 可选说明。</summary>
@@ -411,9 +421,23 @@ namespace Lawn.Modding
 		/// </summary>
 		/// <param name="baseDirectory">游戏执行目录（AppDomain.CurrentDomain.BaseDirectory）。</param>
 		/// <param name="log">可选的实时日志输出（控制台等）；传 null 则只写 mods_log.txt。</param>
+		/// <summary>最近一次 LoadMods 的失败条目（"id: 原因"），供 MOD 管理器显示加载错误。</summary>
+		public static IReadOnlyList<string> LastLoadErrors { get; private set; } = new List<string>();
+
 		public static ModLoadResult LoadMods(string baseDirectory, TextWriter log)
 		{
+			return LoadMods(baseDirectory, log, false);
+		}
+
+		/// <summary>
+		/// 扫描并加载所有 MOD；thePreserveLoadedSharedMods=true 用于热重启：
+		/// 已加载且仍启用的 shared 契约 MOD 保留原实例（默认 ALC 无法热替换），只加载其余 MOD。
+		/// </summary>
+		internal static ModLoadResult LoadMods(string baseDirectory, TextWriter log, bool thePreserveLoadedSharedMods)
+		{
 			ModLoadResult result = new ModLoadResult();
+			int keptSharedCount = 0;
+			LastLoadErrors = new List<string>();
 			List<string> logLines = new List<string>();
 			// 统一持久诊断与加载日志到同一次 LoadMods 指定的游戏目录，自定义 baseDirectory 时不再分裂到进程默认目录。
 			try { if (!string.IsNullOrEmpty(baseDirectory)) ModDiagnostics.LogDirectoryOverride = baseDirectory; } catch { }
@@ -517,6 +541,17 @@ namespace Lawn.Modding
 						continue;
 					}
 
+					if (thePreserveLoadedSharedMods && mod.Shared)
+					{
+						LoadedModState keptShared = GetLoadedState(mod.Id);
+						if (keptShared != null && keptShared.Info != null && keptShared.Info.Shared)
+						{
+							keptSharedCount++;
+							logLine("[ModLoader] 热重启保留已加载共享契约 MOD: " + mod.Id + " v" + mod.Version);
+							continue;
+						}
+					}
+
 					string modDir = Path.Combine(modsDirectory, mod.Id);
 					// 清单目录名可能与 id 不同：按 id 找不到时回退到来源目录
 					if (!Directory.Exists(modDir))
@@ -572,6 +607,10 @@ namespace Lawn.Modding
 						result.FailedCount,
 						patchCount
 					}));
+				if (keptSharedCount > 0)
+				{
+					logLine("[ModLoader] 热重启保留共享契约 " + keptSharedCount + " 个（当前生效共 " + sLoadedMods.Count + " 个）");
+				}
 			}
 			catch (Exception ex4)
 			{
@@ -581,6 +620,7 @@ namespace Lawn.Modding
 			}
 			finally
 			{
+				try { LastLoadErrors = new List<string>(result.Errors); } catch { }
 				WriteLog(baseDirectory, logLines);
 				ModDiagnostics.EndLoad();
 				// 事件总线通知：所有路径（含早退/顶层异常）都会经过 finally
@@ -620,8 +660,25 @@ namespace Lawn.Modding
 				if (theMod == null) throw new ArgumentNullException("theMod");
 				if (string.IsNullOrWhiteSpace(theMod.Id) || theMod.Id == "." || theMod.Id == ".." || theMod.Id.IndexOf('/') >= 0 || theMod.Id.IndexOf('\\') >= 0 || theMod.Id.IndexOf('\0') >= 0 || theMod.Id.IndexOf(':') >= 0)
 					throw new InvalidDataException("MOD id 含非法路径字符或穿越段: " + theMod.Id);
+				// 清单声明 contentHash 时校验目录内容未被篡改（与打包工具同一算法，mod.json 仅按规范化清单参与）。
+				if (!string.IsNullOrEmpty(theMod.ContentHash))
+				{
+					JObject rawManifest;
+					try { rawManifest = JObject.Parse(File.ReadAllText(Path.Combine(theModDir, "mod.json"))); }
+					catch (Exception manifestEx)
+					{
+						throw new InvalidDataException("contentHash 校验无法读取 mod.json: " + manifestEx.Message);
+					}
+					List<string> hashErrors;
+					string actualHash = ModContentHasher.ComputeDirectoryHash(theModDir, rawManifest, out hashErrors);
+					if (hashErrors != null && hashErrors.Count > 0)
+						throw new InvalidDataException("contentHash 校验失败（文件扫描错误）: " + string.Join("; ", hashErrors.ToArray()));
+					if (!string.Equals(actualHash, theMod.ContentHash.Trim(), StringComparison.OrdinalIgnoreCase))
+						throw new InvalidDataException("contentHash 不匹配：清单声明 " + theMod.ContentHash + "，目录实际为 " + actualHash + "（包内容被修改或篡改）");
+				}
 				string assemblyPath = null;
-				if (!string.IsNullOrEmpty(theMod.Assembly))
+				bool assemblyDeclared = !string.IsNullOrEmpty(theMod.Assembly);
+				if (assemblyDeclared)
 				{
 					string rootFull = Path.GetFullPath(theModDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 					if (Path.IsPathRooted(theMod.Assembly) || theMod.Assembly.IndexOf('\0') >= 0) throw new InvalidDataException("MOD assembly 必须是所属目录内的相对路径");
@@ -634,6 +691,13 @@ namespace Lawn.Modding
 					assemblyPath = Directory.GetFiles(theModDir, "*.dll")
 						.FirstOrDefault(f => !Path.GetFileName(f).Equals("Lib.Harmony.dll", StringComparison.OrdinalIgnoreCase)
 							&& !Path.GetFileName(f).StartsWith("0_", StringComparison.Ordinal));
+				}
+				if ((assemblyPath == null || !File.Exists(assemblyPath)) && !assemblyDeclared && IsCodeLessMod(theMod, theModDir))
+				{
+					if (theMod.Shared) throw new InvalidDataException("shared MOD 必须提供入口程序集(.dll): " + theMod.Id);
+					if (theLog != null) theLog("[ModLoader] 加载无代码 MOD（数据/资源）: " + theMod.Id + " v" + theMod.Version + "（不创建程序集上下文）");
+					staged = new StagedMod { Info = theMod, Directory = theModDir, AssemblyPath = null, Assembly = null, Context = null };
+					return true;
 				}
 				if (assemblyPath == null || !File.Exists(assemblyPath))
 					throw new FileNotFoundException("MOD 目录内未找到入口程序集(.dll): " + theModDir);
@@ -689,6 +753,29 @@ namespace Lawn.Modding
 			}
 		}
 
+		/// <summary>判断目录是否为“无代码 MOD”（纯数据/纯资源）：无入口程序集（显式 assembly 或目录内非 Harmony 的 dll），且声明 content 或存在 content.json / assets 目录。</summary>
+		internal static bool IsCodeLessMod(ModInfo theMod, string theModDir)
+		{
+			if (theMod == null || string.IsNullOrEmpty(theModDir)) return false;
+			if (!string.IsNullOrEmpty(theMod.Assembly)) return false;
+			try
+			{
+				if (Directory.Exists(theModDir))
+				{
+					foreach (string f in Directory.GetFiles(theModDir, "*.dll"))
+					{
+						string name = Path.GetFileName(f);
+						if (name.Equals("Lib.Harmony.dll", StringComparison.OrdinalIgnoreCase) || name.StartsWith("0_", StringComparison.Ordinal)) continue;
+						return false;
+					}
+				}
+			}
+			catch { }
+			if (!string.IsNullOrEmpty(theMod.ContentFile)) return true;
+			if (File.Exists(Path.Combine(theModDir, ModManifestSchema.DefaultContentFile))) return true;
+			return Directory.Exists(Path.Combine(theModDir, "assets"));
+		}
+
 		internal static void DisposeStagedMod(StagedMod staged, Action<string> theLog)
 		{
 			if (staged == null || staged.Consumed) return;
@@ -709,7 +796,7 @@ namespace Lawn.Modding
 			int failedBeforeAll = theResult.FailedCount, errorsBeforeAll = theResult.Errors.Count;
 			try
 			{
-				if (theMod.Shared)
+				if (assembly != null && theMod.Shared)
 				{
 					lock (sSharedLock)
 					{
@@ -717,7 +804,13 @@ namespace Lawn.Modding
 						sSharedProviderAssemblies[theMod.Id] = new List<Assembly> { assembly };
 					}
 				}
-				List<string> patchers;
+				List<string> patchers = new List<string>();
+				if (assembly == null)
+				{
+					theLog("[ModLoader]   MOD " + theMod.Id + " 为无代码 MOD（数据/资源），跳过程序集与补丁加载");
+				}
+				else
+				{
 #if ANDROID
 				EnsureAndroidResolveHook();
 				sAndroidModAssemblies[assembly.GetName().Name] = assembly;
@@ -753,13 +846,23 @@ namespace Lawn.Modding
 				theLog("[ModLoader]   MOD " + theMod.Id + " 应用补丁 " + patchers.Count + " 个");
 				TryRecordRuntimePatches(theMod, harmony, theResult, theLog);
 #endif
+				}
 				int errorsBeforeEntry = theResult.Errors.Count, failedBeforeEntry = theResult.FailedCount;
 				CurrentLoadingModId = theMod.Id;
-				using (ModContext.Push(theMod.Id, theMod.Name, assembly))
+				try
 				{
-					try { InvokeEntryIfPresent(assembly, theMod, theResult, theLog); }
-					finally { CurrentLoadingModId = null; }
+					using (ModContext.Push(theMod.Id, theMod.Name, assembly))
+					{
+						if (assembly != null) InvokeEntryIfPresent(assembly, theMod, theResult, theLog);
+						// 声明式内容（content.json）：代码 MOD 与无代码数据/资源 MOD 共用同一宿主数据层，入口先注册 C# 内容，再叠加 JSON。
+						if (!ModDataContentLoader.ApplyForMod(theMod, staged.Directory, theLog))
+						{
+							theResult.FailedCount++;
+							theResult.Errors.Add(theMod.Id + ": content.json 校验/应用失败（已回滚，详见 mods_log.txt）");
+						}
+					}
 				}
+				finally { CurrentLoadingModId = null; }
 				if (theResult.Errors.Count > errorsBeforeEntry || theResult.FailedCount > failedBeforeEntry)
 				{
 					throw new InvalidOperationException("入口 OnModLoaded 执行失败，已回滚: " + (theResult.Errors.Count > 0 ? theResult.Errors[theResult.Errors.Count - 1] : "unknown"));
@@ -948,6 +1051,7 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "动态 Hook", delegate { ModDynamicHooks.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModDynamicHooks.RemoveHandlersFromAssembly(theAssembly); });
 			RunCleanupStep(theLog, theOwnerId, "存档事件", delegate { ModSaveEvents.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModSaveEvents.RemoveHandlersFromAssembly(theAssembly); });
 			RunCleanupStep(theLog, theOwnerId, "档案事件", delegate { ModProfileEvents.RemoveHandlersByOwner(theOwnerId); if (theAssembly != null) ModProfileEvents.RemoveHandlersFromAssembly(theAssembly); });
+			RunCleanupStep(theLog, theOwnerId, "声明式内容", delegate { ModDataContentLoader.UnloadForMod(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "内容定义", delegate { ModContentRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "配置", delegate { ModConfigRegistry.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "关卡", delegate { ModLevelRegistry.UnregisterByOwner(theOwnerId); });
@@ -959,6 +1063,7 @@ namespace Lawn.Modding
 			// 模拟服务：清理注册表与运行时；preserveData=true（热重载）时先刷新快照以便重新注册后恢复。
 			RunCleanupStep(theLog, theOwnerId, "模拟服务", delegate { ModSimulationRuntime.CleanupOwner(theOwnerId, preserveData); });
 			if (!preserveData) RunCleanupStep(theLog, theOwnerId, "存档内存", delegate { ModSavePersistence.PurgeOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "联机模式/传输/同步模型/会话", delegate { MultiplayerRegistry.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "服务", delegate { ModServiceRegistry.RemoveByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "清理回调", delegate { ModCleanupRegistry.RunOwnerCleanup(theOwnerId, theLog); });
 		}
@@ -1084,8 +1189,17 @@ namespace Lawn.Modding
 		/// <summary>热重载新版提交失败后恢复旧版：保留旧 ALC/程序集，重新应用旧补丁并重跑入口重建清理掉的注册。</summary>
 		internal static bool ReactivateState(LoadedModState theOldState, Action<string> theLog)
 		{
-			if (theOldState == null || theOldState.Info == null || theOldState.Assembly == null) return false;
+			if (theOldState == null || theOldState.Info == null) return false;
 			string ownerId = theOldState.Info.Id;
+			if (theOldState.Assembly == null)
+			{
+				// 无代码 MOD（数据/资源）：重新应用 content.json 并恢复状态登记。
+				bool dataRestored = ModDataContentLoader.ApplyForMod(theOldState.Info, theOldState.Directory, theLog);
+				if (dataRestored) lock (sStateLock) { sLoadedStates[ownerId] = theOldState; }
+				try { Lawn.ResourcePacks.ResourcePackManager.RefreshModResourcePacks(); } catch { }
+				if (theLog != null) theLog(dataRestored ? "[ModHotReload] 已回滚并恢复旧版无代码 MOD " + ownerId + " v" + theOldState.Info.Version : "[ModHotReload][错误] 回滚旧版无代码 MOD " + ownerId + " 失败");
+				return dataRestored;
+			}
 			try
 			{
 #if ANDROID
@@ -1385,7 +1499,13 @@ namespace Lawn.Modding
 
 		private static ModInfo ParseManifest(string thePath, string theFallbackId)
 		{
-			JObject root = JObject.Parse(File.ReadAllText(thePath));
+			string manifestText = File.ReadAllText(thePath);
+			if (manifestText.Length > ModManifestSchema.MaxManifestBytes)
+				throw new InvalidDataException("mod.json 超过大小上限 " + ModManifestSchema.MaxManifestBytes + " 字节");
+			JObject root = JObject.Parse(manifestText);
+			string manifestDepthError;
+			if (!ModManifestSchema.CheckJsonDepth(root, ModManifestSchema.MaxJsonDepth, out manifestDepthError))
+				throw new InvalidDataException("mod.json " + manifestDepthError);
 			ModInfo info = new ModInfo();
 			info.Id = (string)root["id"];
 			if (string.IsNullOrEmpty(info.Id))
@@ -1397,6 +1517,46 @@ namespace Lawn.Modding
 			info.Author = (string)root["author"];
 			info.Description = (string)root["description"];
 			info.Assembly = (string)root["assembly"];
+			if (string.IsNullOrEmpty(info.Assembly)) info.Assembly = (string)root["entry"];
+			// ---- 清单扩展字段（A-01）：缺省保持原有行为 ----
+			JToken schemaVersionToken = root["schemaVersion"];
+			if (schemaVersionToken != null && schemaVersionToken.Type != JTokenType.Null)
+			{
+				int schemaVersion = schemaVersionToken.Value<int>();
+				if (schemaVersion < 1 || schemaVersion > ModManifestSchema.CurrentSchemaVersion)
+					throw new InvalidDataException("不支持的清单 schemaVersion: " + schemaVersion + "（宿主支持 1.." + ModManifestSchema.CurrentSchemaVersion + "）");
+				info.SchemaVersion = schemaVersion;
+			}
+			string apiVersion = (string)root["apiVersion"];
+			if (!string.IsNullOrEmpty(apiVersion))
+			{
+				string apiError, apiWarning;
+				if (!ModApiVersionPolicy.Check(apiVersion, out apiError, out apiWarning))
+					throw new InvalidDataException(apiError);
+				info.ApiVersion = apiVersion.Trim();
+			}
+			string contentHash = (string)root["contentHash"];
+			if (!string.IsNullOrEmpty(contentHash))
+			{
+				if (!ModContentHasher.IsHashFormat(contentHash))
+					throw new InvalidDataException("contentHash 格式非法（需要 sha256:<64位十六进制>）: " + contentHash);
+				info.ContentHash = contentHash.Trim();
+			}
+			string locale = (string)root["locale"];
+			if (!string.IsNullOrEmpty(locale))
+			{
+				if (!ModPackageValidator.IsValidLocale(locale))
+					throw new InvalidDataException("locale 格式非法（例如 zh-CN）: " + locale);
+				info.Locale = locale.Trim();
+			}
+			string contentFile = (string)root["content"];
+			if (!string.IsNullOrEmpty(contentFile))
+			{
+				string normalizedContent = contentFile.Replace('\\', '/').Trim();
+				if (!ModPackageValidator.IsSafeRelativePath(normalizedContent))
+					throw new InvalidDataException("content 必须是 MOD 目录内的安全相对路径: " + contentFile);
+				info.ContentFile = normalizedContent;
+			}
 			info.Directory = Path.GetDirectoryName(thePath);
 			JToken order = root["order"];
 			info.Order = (order != null) ? order.Value<int>() : 0;

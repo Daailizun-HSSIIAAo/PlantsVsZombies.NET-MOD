@@ -140,6 +140,12 @@ namespace Lawn
 		public override void Draw(Graphics g)
 		{
 			g.SetLinearBlend(true);
+			if (ViewportState.VirtualWidth > Constants.BOARD_WIDTH)
+			{
+				// 宽屏下图鉴保持 800x480 版式贴左，右侧以纸色底补齐，避免露出未初始化的黑区。
+				g.SetColor(Constants.Almanac_Paper_Colour);
+				g.FillRect(this.mWidth, 0, ViewportState.VirtualWidth - this.mWidth, Constants.BOARD_HEIGHT);
+			}
 			if (this.mOpenPage == AlmanacPage.ALMANAC_PAGE_INDEX)
 			{
 				this.DrawIndex(g);

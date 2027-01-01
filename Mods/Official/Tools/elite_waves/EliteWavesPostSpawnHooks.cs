@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace EliteWaves
 {
-	/// <summary>elite_waves 出怪处理完成后的上下文（供魔法版等外部模组订阅做临时强化/法术抽取，不修改全局原型定义）。</summary>
+	/// <summary>elite_waves 出怪处理完成后的上下文（供外部模组订阅做通用后处理，不修改全局原型定义）。</summary>
 	public sealed class EliteWavesPostSpawnContext
 	{
 		public object Board { get; set; }
@@ -21,7 +21,7 @@ namespace EliteWaves
 		public int FinalArchetypeId { get; set; }
 		/// <summary>系统1当前波剩余点数预算（已扣除此前监听者的实际花费，当前监听者应在此额度内执行效果）。</summary>
 		public int RemainingBudget { get; set; }
-		/// <summary>系统1独立的普通僵尸点数预算（与精英点数预算分开；钩子对非精英僵尸抽法术等消耗写入 ZombiePointsSpent，不占用 RemainingBudget）。</summary>
+		/// <summary>系统1独立的普通僵尸点数预算（与精英点数预算分开；钩子对非精英僵尸的附加消耗写入 ZombiePointsSpent，不占用 RemainingBudget）。</summary>
 		public int RemainingZombieBudget { get; set; }
 		/// <summary>当前监听者希望从僵尸点数预算中扣除的点数；由 InvokeAll 汇总并受 RemainingZombieBudget 限幅。</summary>
 		public int ZombiePointsSpent { get; set; }

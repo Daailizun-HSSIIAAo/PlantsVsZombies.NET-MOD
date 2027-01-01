@@ -1,4 +1,4 @@
-// ============================================================================
+﻿// ============================================================================
 // 自定义地图 / 场景注册表
 // * 地图是一个隐藏的自定义关卡（默认 BlankTemplate 空白沙盒），OnReady 时替换棋盘的地形与背景；
 // * IsSandbox = false 时该隐藏关卡改为可玩关卡（有选卡、有波次调度），仍由 OnReady 覆盖地形/坡度/背景；
@@ -38,6 +38,34 @@ namespace Lawn.Modding
 		Boss = 5
 	}
 
+	/// <summary>自定义背景的绘制模式。</summary>
+	public enum ModBackdropDrawMode
+	{
+		/// <summary>沿用主题原生背景的展示矩形（默认：按原生 1121×480 展示尺寸拉伸，宽素材会被压扁）。</summary>
+		NativeRect = 0,
+		/// <summary>原始像素 1:1 绘制（不缩放、不变形），按 BackdropOffsetX/Y 锚点放入世界；适合 1880×720 等宽素材。</summary>
+		NativePixels = 1,
+		/// <summary>等比缩放铺满当前虚拟视口（cover 裁切），BackdropOffsetX/Y 调整取景中心。</summary>
+		Cover = 2
+	}
+
+	/// <summary>自定义背景最终绘制参数（由 ModMapRegistry 依据地图定义与当前视口计算）。</summary>
+	public struct ModBackdropPlacement
+	{
+		/// <summary>NativePixels：原始像素 1:1 绘制（使用 DrawX/DrawY/Source*，按源尺寸绘制）。</summary>
+		public bool UseNativePixels;
+		/// <summary>Cover：按 DrawX/DrawY/DrawWidth/DrawHeight 绘制 Source* 裁切区域。</summary>
+		public bool UseScaled;
+		public int DrawX;
+		public int DrawY;
+		public int DrawWidth;
+		public int DrawHeight;
+		public int SourceX;
+		public int SourceY;
+		public int SourceWidth;
+		public int SourceHeight;
+	}
+
 	/// <summary>
 	/// 自定义地图定义。注册后 Id 会变成全局唯一的 owner:local；Columns/Rows 与 Cells 会复制，
 	/// 注册后修改原数组不会影响已注册的地图。默认全部格子为 Grass。
@@ -75,6 +103,14 @@ namespace Lawn.Modding
 		public string BackgroundArtId = string.Empty;
 		/// <summary>自定义背景图集帧索引，默认 0。</summary>
 		public int BackgroundFrameIndex;
+		/// <summary>自定义背景绘制模式（默认 NativeRect 沿用原生展示矩形；宽素材建议 NativePixels 或 Cover）。</summary>
+		public ModBackdropDrawMode BackdropDrawMode = ModBackdropDrawMode.NativeRect;
+		/// <summary>宽背景水平偏移（逻辑像素）：NativePixels 相对原生背景左缘；Cover 调整取景中心。</summary>
+		public int BackdropOffsetX = 0;
+		/// <summary>宽背景垂直偏移（逻辑像素）。</summary>
+		public int BackdropOffsetY = 0;
+		/// <summary>可选世界宽度（设计像素，从 LAWN_XMIN 起算；0 = 自动 = Columns*80 + 40），决定世界右边界与出怪基线。</summary>
+		public int WorldWidth = 0;
 		/// <summary>
 		/// 可选地图坡度：每格垂直偏移（设计像素，正数向下），用于类似原版屋顶的斜坡/阶梯高台。
 		/// 为 null 时：若启用屋顶规则（存在 Roof 格或 Backdrop 为 Roof/Boss）自动沿用原版屋顶坡度，否则为平地。
@@ -123,6 +159,10 @@ namespace Lawn.Modding
 			public ModMapBackdrop Backdrop;
 			public string BackgroundArtId;
 			public int BackgroundFrameIndex;
+			public ModBackdropDrawMode BackdropDrawMode;
+			public int BackdropOffsetX;
+			public int BackdropOffsetY;
+			public int WorldWidth;
 			public ModMapGeometry Geometry;
 		}
 
@@ -211,6 +251,12 @@ namespace Lawn.Modding
 				throw new ArgumentException("BackgroundFrameIndex cannot be negative", "theDefinition");
 			if (theDefinition.RowHeight < 0 || theDefinition.RowHeight > 120)
 				throw new ArgumentException("RowHeight must be 0 (auto) or 30..120", "theDefinition");
+			if (!Enum.IsDefined(typeof(ModBackdropDrawMode), theDefinition.BackdropDrawMode))
+				throw new ArgumentException("Invalid BackdropDrawMode", "theDefinition");
+			if (theDefinition.BackdropOffsetX < -4000 || theDefinition.BackdropOffsetX > 4000 || theDefinition.BackdropOffsetY < -2000 || theDefinition.BackdropOffsetY > 2000)
+				throw new ArgumentException("BackdropOffsetX/Y out of range", "theDefinition");
+			if (theDefinition.WorldWidth < 0 || theDefinition.WorldWidth > 4000)
+				throw new ArgumentException("WorldWidth must be 0 (auto) or 1..4000", "theDefinition");
 			if (theDefinition.EntityScale < 0f || (theDefinition.EntityScale > 0f && (theDefinition.EntityScale < 0.4f || theDefinition.EntityScale > 1.5f)))
 				throw new ArgumentException("EntityScale must be 0 (auto) or 0.4..1.5", "theDefinition");
 			string artId = (theDefinition.BackgroundArtId ?? string.Empty).Trim();
@@ -277,6 +323,10 @@ namespace Lawn.Modding
 			entry.Backdrop = backdrop;
 			entry.BackgroundArtId = artId;
 			entry.BackgroundFrameIndex = theDefinition.BackgroundFrameIndex;
+			entry.BackdropDrawMode = theDefinition.BackdropDrawMode;
+			entry.BackdropOffsetX = theDefinition.BackdropOffsetX;
+			entry.BackdropOffsetY = theDefinition.BackdropOffsetY;
+			entry.WorldWidth = theDefinition.WorldWidth;
 			entry.Geometry = geometry;
 
 			ModLevelDefinition hidden = new ModLevelDefinition();
@@ -597,6 +647,90 @@ namespace Lawn.Modding
 				ModDiagnostics.Log("Map", "failed to resolve background art " + entry.BackgroundArtId + ": " + ex.Message);
 				return null;
 			}
+		}
+
+		private static Entry GetActiveEntry(Board theBoard)
+		{
+			if (theBoard == null) return null;
+			lock (sLock)
+			{
+				ActiveState state;
+				if (sActive.TryGetValue(theBoard, out state) && state != null) return state.Entry;
+			}
+			return null;
+		}
+
+		/// <summary>当前棋盘地图可选的世界宽度覆盖（设计像素，0 = 未设置按列数自动）。</summary>
+		internal static int GetWorldWidth(Board theBoard)
+		{
+			Entry entry = GetActiveEntry(theBoard);
+			return entry != null ? entry.WorldWidth : 0;
+		}
+
+		/// <summary>当前棋盘地图的背景绘制模式与锚点（未绑定地图时返回 NativeRect 默认值）。</summary>
+		internal static ModBackdropDrawMode GetBackdropDrawMode(Board theBoard)
+		{
+			Entry entry = GetActiveEntry(theBoard);
+			return entry != null ? entry.BackdropDrawMode : ModBackdropDrawMode.NativeRect;
+		}
+
+		/// <summary>
+		/// 计算自定义背景的最终绘制参数：
+		/// NativePixels = 原始像素 1:1 + 锚点；Cover = 等比铺满当前虚拟视口并裁切；NativeRect = 交给调用方按原生矩形拉伸。
+		/// </summary>
+		internal static ModBackdropPlacement ResolveBackdropPlacement(Board theBoard, Image theImage)
+		{
+			ModBackdropPlacement p = default(ModBackdropPlacement);
+			if (theImage == null) return p;
+			Entry entry = GetActiveEntry(theBoard);
+			ModBackdropDrawMode mode = entry != null ? entry.BackdropDrawMode : ModBackdropDrawMode.NativeRect;
+			int offX = entry != null ? entry.BackdropOffsetX : 0;
+			int offY = entry != null ? entry.BackdropOffsetY : 0;
+			if (mode == ModBackdropDrawMode.NativePixels)
+			{
+				p.UseNativePixels = true;
+				p.DrawX = (int)(-(float)Constants.BOARD_OFFSET * Constants.S) + offX;
+				p.DrawY = offY;
+				p.DrawWidth = theImage.mWidth;
+				p.DrawHeight = theImage.mHeight;
+				p.SourceX = 0;
+				p.SourceY = 0;
+				p.SourceWidth = theImage.mWidth;
+				p.SourceHeight = theImage.mHeight;
+			}
+			else if (mode == ModBackdropDrawMode.Cover)
+			{
+				int vw = theBoard != null ? theBoard.ViewportWidth : ViewportState.VirtualWidth;
+				int vh = ViewportState.VirtualHeight;
+				int imgW = Math.Max(1, theImage.mWidth);
+				int imgH = Math.Max(1, theImage.mHeight);
+				float scale = Math.Max((float)vw / (float)imgW, (float)vh / (float)imgH);
+				int cropW = Math.Max(1, Math.Min(imgW, (int)Math.Round((double)vw / (double)scale)));
+				int cropH = Math.Max(1, Math.Min(imgH, (int)Math.Round((double)vh / (double)scale)));
+				int srcX = (imgW - cropW) / 2 + offX;
+				int srcY = (imgH - cropH) / 2 + offY;
+				if (srcX < 0) srcX = 0;
+				if (srcY < 0) srcY = 0;
+				if (srcX > imgW - cropW) srcX = imgW - cropW;
+				if (srcY > imgH - cropH) srcY = imgH - cropH;
+				p.UseScaled = true;
+				p.DrawX = theBoard != null ? -theBoard.mX : -Constants.Board_Offset_AspectRatio_Correction;
+				p.DrawY = 0;
+				p.DrawWidth = vw;
+				p.DrawHeight = vh;
+				p.SourceX = srcX;
+				p.SourceY = srcY;
+				p.SourceWidth = cropW;
+				p.SourceHeight = cropH;
+			}
+			else
+			{
+				p.DrawX = (int)(-(float)Constants.BOARD_OFFSET * Constants.S);
+				p.DrawY = 0;
+				p.DrawWidth = 0;
+				p.DrawHeight = 0;
+			}
+			return p;
 		}
 
 		private static void ApplyCore(Board theBoard, Entry theEntry)

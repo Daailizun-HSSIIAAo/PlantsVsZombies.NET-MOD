@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Sexy;
 using Sexy.TodLib;
@@ -339,7 +339,7 @@ namespace Lawn
 				return;
 			}
 			this.PreflightNextImage(g);
-			g.DrawImage(Resources.IMAGE_TITLESCREEN, 0, 0);
+			ViewportDraw.DrawFullWidthImage(g, Resources.IMAGE_TITLESCREEN, 0, 0);
 			if (this.mNeedToInit)
 			{
 				return;

@@ -250,14 +250,15 @@ namespace Lawn.Modding
 				if (px == 0 && py == 0) { px = 110; py = 479; }
 				Image img = AtlasResources.IMAGE_COINBANK;
 				if (img != null && img.mWidth > 0 && img.mHeight > 0) { w = img.mWidth; h = img.mHeight; }
-				x = px + board.mX;
+				int hud = board.HudOffsetX;
+				x = px + board.mX + hud;
 				y = py - h - 1 + board.mY;
 				LawnApp app = board.mApp ?? GlobalStaticVars.gLawnApp;
 				if (app != null)
 				{
 					if (app.IsSlotMachineLevel()) x -= 50;
-					if (app.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN) x = 450;
-					else if (app.mCrazyDaveState != CrazyDaveState.CRAZY_DAVE_OFF) x = 150;
+					if (app.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN) x = 450 + hud;
+					else if (app.mCrazyDaveState != CrazyDaveState.CRAZY_DAVE_OFF) x = 150 + hud;
 				}
 			}
 			catch { }

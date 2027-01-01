@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -27,6 +27,8 @@ namespace Sexy
 		public bool FullScreen = false;
 		public bool Borderless = false;
 		public DisplayScaleMode ScaleMode = DefaultScaleMode;
+		/// <summary>宽屏适配开关（默认关闭）：开启后虚拟画布宽度随窗口宽高比扩展（5:3..21:9），窄于 5:3 保持黑边。</summary>
+		public bool WideScreen = false;
 
 		public const int MinWidth = 320;
 		public const int MaxWidth = 7680;
@@ -41,7 +43,8 @@ namespace Sexy
 				Height = this.Height,
 				FullScreen = this.FullScreen,
 				Borderless = this.Borderless,
-				ScaleMode = this.ScaleMode
+				ScaleMode = this.ScaleMode,
+				WideScreen = this.WideScreen
 			};
 		}
 
@@ -52,7 +55,8 @@ namespace Sexy
 				&& this.Height == theOther.Height
 				&& this.FullScreen == theOther.FullScreen
 				&& this.Borderless == theOther.Borderless
-				&& this.ScaleMode == theOther.ScaleMode;
+				&& this.ScaleMode == theOther.ScaleMode
+				&& this.WideScreen == theOther.WideScreen;
 		}
 
 		/// <summary>钳制非法数值，未知缩放策略回退 Fit。</summary>
@@ -78,6 +82,7 @@ namespace Sexy
 			obj["fullScreen"] = this.FullScreen;
 			obj["borderless"] = this.Borderless;
 			obj["scaleMode"] = this.ScaleMode.ToString();
+			obj["wideScreen"] = this.WideScreen;
 			return obj.ToString(Formatting.Indented);
 		}
 
@@ -98,6 +103,7 @@ namespace Sexy
 				settings.Height = ReadInt(obj, "height", settings.Height);
 				settings.FullScreen = ReadBool(obj, "fullScreen", settings.FullScreen);
 				settings.Borderless = ReadBool(obj, "borderless", settings.Borderless);
+				settings.WideScreen = ReadBool(obj, "wideScreen", settings.WideScreen);
 				string modeText = ReadString(obj, "scaleMode", settings.ScaleMode.ToString());
 				DisplayScaleMode mode;
 				if (TryParseScaleMode(modeText, out mode))

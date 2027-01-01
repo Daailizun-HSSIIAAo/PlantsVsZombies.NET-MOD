@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.IsolatedStorage;
@@ -101,8 +101,11 @@ namespace Sexy
 			{
 				if (Constants.Loaded)
 				{
-					theWidth = Constants.BackBufferSize.Y;
-					theHeight = Constants.BackBufferSize.X;
+					// 横向以当前虚拟视口为准：宽屏开启时虚拟宽度随窗口宽高比扩展（800..1120）。
+					// 原实现固定回退到 BackBufferSize（800×480），窗口方向回调（启动/缩放窗口时触发）
+					// 会把 App 宽度重置为 800，导致宽屏画面被裁到左 800 逻辑像素、对话框按 800 居中错位。
+					theWidth = ViewportState.VirtualWidth;
+					theHeight = ViewportState.VirtualHeight;
 					return;
 				}
 				theWidth = GlobalStaticVars.g.GraphicsDevice.PresentationParameters.BackBufferWidth;
@@ -234,6 +237,21 @@ namespace Sexy
 		
 		public virtual void InitHook()
 		{
+		}
+
+		/// <summary>
+		/// 虚拟视口尺寸变化回调（宽屏开启后窗口宽高比变化 / 显示设置切换）：
+		/// 同步 App 宽高与 WidgetManager；子类可覆盖以重建现有页面/棋盘布局。
+		/// </summary>
+		public virtual void OnViewportMetricsChanged(int theWidth, int theHeight)
+		{
+			if (theWidth <= 0 || theHeight <= 0) return;
+			this.mWidth = theWidth;
+			this.mHeight = theHeight;
+			if (this.mWidgetManager != null)
+			{
+				this.mWidgetManager.Resize(this.mWidth, this.mHeight);
+			}
 		}
 
 		

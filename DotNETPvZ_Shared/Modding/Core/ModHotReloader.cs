@@ -20,10 +20,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 
 namespace Lawn.Modding
 {
-	public static class ModHotReloader
+	public static partial class ModHotReloader
 	{
 		private sealed class PendingChange
 		{
@@ -178,6 +179,7 @@ namespace Lawn.Modding
 		{
 			try
 			{
+				if (DateTime.UtcNow.Ticks < Interlocked.Read(ref sSuppressWatcherUntilTicks)) return;
 				if (e == null) return;
 				string oldFull = e.OldFullPath;
 				string newFull = e.FullPath;
@@ -233,6 +235,7 @@ namespace Lawn.Modding
 		{
 			try
 			{
+				if (DateTime.UtcNow.Ticks < Interlocked.Read(ref sSuppressWatcherUntilTicks)) return;
 				if (e == null) return;
 				string fullPath = e.FullPath;
 				if (string.IsNullOrEmpty(fullPath)) return;

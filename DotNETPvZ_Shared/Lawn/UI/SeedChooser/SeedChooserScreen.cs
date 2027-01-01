@@ -57,7 +57,7 @@ namespace Lawn
 			this.EnableStartButton(false);
 			this.mMenuButton = new GameButton(104, this);
 			this.mMenuButton.SetLabel("[MENU_BUTTON]");
-			this.mMenuButton.Resize(Constants.UIMenuButtonPosition.X + Constants.Board_Offset_AspectRatio_Correction, Constants.UIMenuButtonPosition.Y, Constants.UIMenuButtonWidth, AtlasResources.IMAGE_BUTTON_LEFT.mHeight);
+			this.mMenuButton.Resize(Constants.UIMenuButtonPosition.X + Constants.Board_Offset_AspectRatio_Correction + ViewportState.UiOffsetX, Constants.UIMenuButtonPosition.Y, Constants.UIMenuButtonWidth, AtlasResources.IMAGE_BUTTON_LEFT.mHeight);
 			this.mMenuButton.mDrawStoneButton = true;
 			this.mRandomButton = new GameButton(101, this);
 			this.mRandomButton.SetLabel("(Debug Play)");
@@ -246,6 +246,7 @@ namespace Lawn
 			this.mAlmanacButton.Update();
 			this.mImitaterButton.Update();
 			this.mStoreButton.Update();
+			this.mMenuButton.mX = Constants.UIMenuButtonPosition.X + Constants.Board_Offset_AspectRatio_Correction + ViewportState.UiOffsetX;
 			this.mMenuButton.Update();
 			this.UpdateViewLawn();
 			if (this.mDoStartButton)
@@ -1049,10 +1050,12 @@ namespace Lawn
 			{
 				this.mViewLawnTime = 250;
 			}
-			int num = 800;
+			// 宽屏下窗口已能看到更宽的草坪：滑入/滑出镜头按虚拟视口宽度收窄平移量，且不向右越出（最小 0）。
+			int num = ViewportState.VirtualWidth;
+			int viewLawnPan = Math.Max(0, -Constants.BOARD_OFFSET + Constants.BACKGROUND_IMAGE_WIDTH - num);
 			if (this.mViewLawnTime <= 100)
 			{
-				int thePositionStart = -Constants.BOARD_OFFSET + Constants.BACKGROUND_IMAGE_WIDTH - num;
+				int thePositionStart = viewLawnPan;
 				int thePositionEnd = 0;
 				int num2 = TodCommon.TodAnimateCurve(0, 100, this.mViewLawnTime, thePositionStart, thePositionEnd, TodCurves.CURVE_EASE_IN_OUT);
 				this.mBoard.Move((int)((float)(-(float)num2) * Constants.S), 0);
@@ -1072,7 +1075,7 @@ namespace Lawn
 			{
 				this.mBoard.ClearAdvice(AdviceType.ADVICE_CLICK_TO_CONTINUE);
 				int thePositionStart3 = 0;
-				int thePositionEnd2 = -Constants.BOARD_OFFSET + Constants.BACKGROUND_IMAGE_WIDTH - num;
+				int thePositionEnd2 = viewLawnPan;
 				int num4 = TodCommon.TodAnimateCurve(250, 350, this.mViewLawnTime, thePositionStart3, thePositionEnd2, TodCurves.CURVE_EASE_IN_OUT);
 				this.mBoard.Move((int)((float)(-(float)num4) * Constants.S), 0);
 				int seed_CHOOSER_OFFSETSCREEN_OFFSET2 = Constants.SEED_CHOOSER_OFFSETSCREEN_OFFSET;

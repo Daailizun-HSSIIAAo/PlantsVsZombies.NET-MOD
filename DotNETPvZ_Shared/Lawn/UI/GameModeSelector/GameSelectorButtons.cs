@@ -64,5 +64,8 @@ namespace Lawn
 
 		/// <summary>主菜单原生入口：资源包管理（仅主菜单，不在游戏内暂停菜单出现）。</summary>
 		GameSelector_ResourcePacks,
+
+		/// <summary>主菜单原生入口：MOD 管理（安装/更新/卸载/启停/排序/档案）。</summary>
+		GameSelector_ModManager,
 	}
 }

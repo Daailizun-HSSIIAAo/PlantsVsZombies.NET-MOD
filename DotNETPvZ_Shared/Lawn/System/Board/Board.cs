@@ -11,8 +11,12 @@ namespace Lawn
 		
 		public bool SaveToFile(Sexy.Buffer b)
 		{
-			LeaderBoardComm.RecordResult(LeaderboardGameMode.Adventure, (int)this.mApp.mPlayerInfo.mZombiesKilled);
-			Lawn.Modding.ModSaveEvents.RaiseBoardSaving(this, b);
+			bool coopSnapshot = Lawn.Modding.ModBoardCoopRuntime.SuppressSaveHooks;
+			if (!coopSnapshot)
+			{
+				LeaderBoardComm.RecordResult(LeaderboardGameMode.Adventure, (int)this.mApp.mPlayerInfo.mZombiesKilled);
+				Lawn.Modding.ModSaveEvents.RaiseBoardSaving(this, b);
+			}
 			try
 			{
 				b.WriteLong(this.mLevel);
@@ -169,22 +173,25 @@ namespace Lawn
 					}
 				}
 				b.WriteLong(0x309);
-				SavePendingWaves();
-				// 模拟服务存档钩子：在写 MOD 段之前把 ModState/ModRng/ModScheduler 快照写入 mModData 保留键。
-				Lawn.Modding.ModSimulationRuntime.OnBoardSaving(this);
-				if (!Lawn.Modding.ModSavePersistence.WriteSection(b, this))
+				if (!coopSnapshot)
 				{
-					Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, false);
-					return false;
+					SavePendingWaves();
+					// 模拟服务存档钩子：在写 MOD 段之前把 ModState/ModRng/ModScheduler 快照写入 mModData 保留键。
+					Lawn.Modding.ModSimulationRuntime.OnBoardSaving(this);
+					if (!Lawn.Modding.ModSavePersistence.WriteSection(b, this))
+					{
+						Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, false);
+						return false;
+					}
 				}
 			}
 			catch (Exception exception1)
 			{
 				string message = exception1.Message;
-				Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, false);
+				if (!coopSnapshot) Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, false);
 				return false;
 			}
-			Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, true);
+			if (!coopSnapshot) Lawn.Modding.ModSaveEvents.RaiseBoardSaved(this, b, true);
 			return true;
 		}
 
@@ -229,6 +236,50 @@ namespace Lawn
 				if (Lawn.Modding.ModMapRegistry.TryGetGeometry(this, out geo) && geo.Rows > 0) return Math.Min(Constants.MOD_MAX_GRIDSIZEY, geo.Rows);
 				return Math.Max(1, Math.Min(Constants.MAX_GRIDSIZEY > 0 ? Constants.MAX_GRIDSIZEY : 6, Constants.MOD_MAX_GRIDSIZEY));
 			}
+		}
+
+		/// <summary>当前棋盘草坪右缘（设计像素单位，未乘 S）：LAWN_XMIN + ActiveGridCols * 80（9 列=860，12 列=1100）。</summary>
+		public int LawnRightPixel
+		{
+			get { return Constants.LAWN_XMIN + this.ActiveGridCols * 80; }
+		}
+
+		/// <summary>
+		/// 世界右边界（设计像素单位）：对应原版 9 列的 WIDE_BOARD_WIDTH=900，并随 ActiveGridCols 扩展
+		/// （9 列=900，12 列=1140）。用于出怪基线、子弹剔除、植物/僵尸索敌等世界边界判断。
+		/// </summary>
+		public int WorldRightPixel
+		{
+			get
+			{
+				int mapWorldWidth = Lawn.Modding.ModMapRegistry.GetWorldWidth(this);
+				if (mapWorldWidth > 0) return Constants.LAWN_XMIN + mapWorldWidth;
+				int baseExtra = Constants.WIDE_BOARD_WIDTH - (Constants.LAWN_XMIN + Constants.GRIDSIZEX * 80);
+				return this.LawnRightPixel + baseExtra;
+			}
+		}
+
+		/// <summary>普通出怪横向基线（设计像素）：9 列=885..924（lawnRight+25..64），随列数右移。</summary>
+		public float ZombieSpawnBasePixel
+		{
+			get
+			{
+				float offset = 800f - Constants.InvertAndScale(20f) + Constants.Zombie_StartOffset
+					- (Constants.LAWN_XMIN + Constants.GRIDSIZEX * 80f);
+				return this.LawnRightPixel + offset;
+			}
+		}
+
+		/// <summary>当前虚拟视口逻辑宽度（宽屏开启后随窗口宽高比变化；默认 800）。</summary>
+		public int ViewportWidth
+		{
+			get { return ViewportState.VirtualWidth; }
+		}
+
+		/// <summary>HUD 右缘贴边偏移（宽屏关闭 / 800×480 时恒为 0，保证原布局逐像素不变）。</summary>
+		public int HudOffsetX
+		{
+			get { return ViewportState.UiOffsetX; }
 		}
 
 		
@@ -438,6 +489,24 @@ namespace Lawn
 				this.mStoreButton.Resize(this.mStoreButton.mX, this.mStoreButton.mY, this.mStoreButton.mWidth + 200, this.mStoreButton.mHeight);
 				this.mStoreButton.SetLabel("[GET_FULL_VERSION_BUTTON]");
 			}
+			this.ApplyHudLayout();
+		}
+
+		/// <summary>
+		/// 宽屏 HUD 布局：Right 边贴边元素（菜单/商店/进度条/等级文字/铲子/钱袋）统一偏移 HudOffsetX；
+		/// 800×480 基准下偏移为 0，逐像素保持原布局。
+		/// </summary>
+		public void ApplyHudLayout()
+		{
+			int hud = this.HudOffsetX;
+			if (this.mMenuButton != null)
+			{
+				this.mMenuButton.mX = Constants.UIMenuButtonPosition.X + hud;
+			}
+			if (this.mStoreButton != null && this.mApp != null && this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN)
+			{
+				this.mStoreButton.mX = Constants.ZenGardenStoreButtonX + hud;
+			}
 		}
 
 		
@@ -469,6 +538,7 @@ namespace Lawn
 				this.mPlants[j].PrepareForReuse();
 			}
 			this.mPlants.Clear();
+			this.InvalidateTorchwoodCandidates();
 			for (int k = 0; k < this.mProjectiles.Count; k++)
 			{
 				this.mProjectiles[k].PrepareForReuse();
@@ -1964,7 +2034,7 @@ namespace Lawn
 						int customArchetypeId = this.mModWaveArchetypes != null && j < this.mModWaveArchetypes.GetLength(1) ? this.mModWaveArchetypes[this.mCurrentWave, j] : 0;
 						if (customArchetypeId > 0)
 						{
-							this.AddZombieFromWaveArchetype(customArchetypeId, this.mCurrentWave);
+							this.AddZombieFromWaveArchetype(customArchetypeId, this.mCurrentWave, j);
 							continue;
 						}
 						if (zombieType2 == ZombieType.ZOMBIE_BOBSLED && !this.CanAddBobSled())
@@ -2335,6 +2405,7 @@ namespace Lawn
 		public override void MouseDown(int x, int y, int theClickCount)
 		{
 			base.MouseDown(x, y, theClickCount);
+			if (Lawn.Modding.ModBoardCoopRuntime.TryHandleClientMouseDown(this, x, y, theClickCount)) return;
 			this.mLastToolX = x;
 			this.mLastToolY = y;
 			this.mMenuButton.Update();
@@ -2462,6 +2533,7 @@ namespace Lawn
 		public override void MouseUp(int x, int y, int theClickCount)
 		{
 			base.MouseUp(x, y, theClickCount);
+			if (Lawn.Modding.ModBoardCoopRuntime.IsMirror(this)) return;
 			if (this.mIgnoreMouseUp)
 			{
 				//this.mLastToolX = (this.mLastToolY = -1);
@@ -2619,6 +2691,7 @@ namespace Lawn
 						if (value_type == '-')
 						{
 							this.mPlants.Clear();
+							this.InvalidateTorchwoodCandidates();
 							this.mApp.mPlayerInfo.mNumPottedPlants = 0;
 							return;
 						}
@@ -3474,6 +3547,12 @@ namespace Lawn
 			this.MarkDirty();
 			if (this.mAdvancedPause && !this.mPaused)
 			{
+				if (Lawn.Modding.ModBoardCoopRuntime.IsMirror(this))
+				{
+					// 联机镜像端：始终冻结原生模拟，只由房主快照驱动真实 Board 状态。
+					this.UpdateAdvancedPauseUi();
+					return;
+				}
 				// 关卡结算/离开游玩阶段时自动退出高级暂停，避免状态残留到下一局。
 				if (this.mApp == null || this.mApp.mGameScene != GameScenes.SCENE_PLAYING || this.ModSettled)
 				{
@@ -3504,6 +3583,7 @@ namespace Lawn
 				return;
 			}
 			bool mDisabled = !this.CanInteractWithBoardButtons() || this.mIgnoreMouseUp;
+			this.ApplyHudLayout();
 			if (!this.mMenuButton.mBtnNoDraw)
 			{
 				this.mMenuButton.mDisabled = mDisabled;
@@ -3676,14 +3756,18 @@ namespace Lawn
 			GameMode mGameMode = this.mApp.mGameMode;
 			if (this.mLevel == 1 && this.mApp.IsFirstTimeAdventureMode())
 			{
+				int bgLeft = (int)(-(float)Constants.BOARD_OFFSET * Constants.S);
 				g.DrawImage(Resources.IMAGE_BACKGROUND1UNSODDED, -((float)Constants.BOARD_OFFSET * Constants.S), 0f);
+				this.DrawBackdropRightExtension(g, Resources.IMAGE_BACKGROUND1UNSODDED, bgLeft, bgLeft + Resources.IMAGE_BACKGROUND1UNSODDED.mWidth);
 				int theWidth = TodCommon.TodAnimateCurve(0, 950, this.mSodPosition, 0, AtlasResources.IMAGE_SOD1ROW.GetWidth(), TodCurves.CURVE_LINEAR);
 				TRect theSrcRect = new TRect(0, 0, theWidth, AtlasResources.IMAGE_SOD1ROW.GetHeight());
 				g.DrawImage(AtlasResources.IMAGE_SOD1ROW, (int)((float)(-(float)Constants.BOARD_OFFSET + 239) * Constants.S), (int)(265f * Constants.S), theSrcRect);
 			}
 			else if (((this.mLevel == 2 || this.mLevel == 3) && this.mApp.IsFirstTimeAdventureMode()) || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_RESODDED)
 			{
+				int bgLeft = (int)((float)(-(float)Constants.BOARD_OFFSET) * Constants.S);
 				g.DrawImage(Resources.IMAGE_BACKGROUND1UNSODDED, (float)(-(float)Constants.BOARD_OFFSET) * Constants.S, 0f);
+				this.DrawBackdropRightExtension(g, Resources.IMAGE_BACKGROUND1UNSODDED, bgLeft, bgLeft + Resources.IMAGE_BACKGROUND1UNSODDED.mWidth);
 				g.DrawImage(AtlasResources.IMAGE_SOD1ROW, (float)(-(float)Constants.BOARD_OFFSET + 239) * Constants.S, 265f * Constants.S);
 				int theWidth2 = TodCommon.TodAnimateCurve(0, 950, this.mSodPosition, 0, AtlasResources.IMAGE_SOD3ROW.GetWidth(), TodCurves.CURVE_LINEAR);
 				TRect theSrcRect2 = new TRect(0, 0, theWidth2, AtlasResources.IMAGE_SOD3ROW.GetHeight());
@@ -3691,7 +3775,9 @@ namespace Lawn
 			}
 			else if (this.mLevel == 4 && this.mApp.IsFirstTimeAdventureMode())
 			{
+				int bgLeft = (int)((float)(-(float)Constants.BOARD_OFFSET) * Constants.S);
 				g.DrawImage(Resources.IMAGE_BACKGROUND1UNSODDED, (float)(-(float)Constants.BOARD_OFFSET) * Constants.S, 0f);
+				this.DrawBackdropRightExtension(g, Resources.IMAGE_BACKGROUND1UNSODDED, bgLeft, bgLeft + Resources.IMAGE_BACKGROUND1UNSODDED.mWidth);
 				g.DrawImage(AtlasResources.IMAGE_SOD3ROW, (float)(-(float)Constants.BOARD_OFFSET + 235) * Constants.S, 149f * Constants.S);
 				int num = TodCommon.TodAnimateCurve(0, 950, this.mSodPosition, 0, 773, TodCurves.CURVE_LINEAR);
 				TRect theSrcRect3 = new TRect((int)(232f * Constants.S), 0, (int)((float)num * Constants.S), Resources.IMAGE_BACKGROUND1.GetHeight());
@@ -3702,15 +3788,40 @@ namespace Lawn
 				if (image == Resources.IMAGE_BACKGROUND_MUSHROOMGARDEN || image == Resources.IMAGE_BACKGROUND_GREENHOUSE || image == Resources.IMAGE_AQUARIUM1)
 				{
 					g.DrawImage(image, -Constants.ZenGarden_Backdrop_X, 0);
+					this.DrawBackdropRightExtension(g, image, -Constants.ZenGarden_Backdrop_X, -Constants.ZenGarden_Backdrop_X + image.mWidth);
 				}
 				else
 				{
-					g.DrawImage(image, (int)((float)(-(float)Constants.BOARD_OFFSET) * Constants.S), 0);
+					int bgLeft = (int)((float)(-(float)Constants.BOARD_OFFSET) * Constants.S);
+					g.DrawImage(image, bgLeft, 0);
+					this.DrawBackdropRightExtension(g, image, bgLeft, bgLeft + image.mWidth);
 				}
 			}
 			else if (customBackdrop != null)
 			{
-				g.DrawImage(customBackdrop, (int)((float)(-(float)Constants.BOARD_OFFSET) * Constants.S), 0, customBackdropWidth, customBackdropHeight);
+				// 自定义背景：默认沿用主题原生背景的展示矩形；声明了宽背景模式时按原始像素 + 锚点绘制（见 ModMapRegistry）。
+				int bgLeft = (int)((float)(-(float)Constants.BOARD_OFFSET) * Constants.S);
+				Lawn.Modding.ModBackdropPlacement placement = Lawn.Modding.ModMapRegistry.ResolveBackdropPlacement(this, customBackdrop);
+				if (placement.UseScaled)
+				{
+					// Cover 模式：等比铺满虚拟视口并裁切（宽素材不变形）。
+					TRect srcRect = new TRect(placement.SourceX, placement.SourceY, placement.SourceWidth, placement.SourceHeight);
+					TRect destRect = new TRect(placement.DrawX, placement.DrawY, placement.DrawWidth, placement.DrawHeight);
+					g.DrawImage(customBackdrop, destRect, srcRect);
+				}
+				else if (placement.UseNativePixels)
+				{
+					TRect srcRect = new TRect(placement.SourceX, placement.SourceY, placement.SourceWidth, placement.SourceHeight);
+					g.DrawImage(customBackdrop, placement.DrawX, placement.DrawY, srcRect);
+					int drawnRight = placement.DrawX + placement.SourceWidth;
+					// 宽素材未覆盖到视口右缘时，用素材最右列像素延展补边（不压扁、不重复内容）。
+					this.DrawBackdropRightExtension(g, customBackdrop, placement.DrawX, drawnRight);
+				}
+				else
+				{
+					g.DrawImage(customBackdrop, bgLeft, 0, customBackdropWidth, customBackdropHeight);
+					this.DrawBackdropRightExtension(g, customBackdrop, bgLeft, bgLeft + customBackdropWidth);
+				}
 			}
 			if (this.mApp.mGameScene == GameScenes.SCENE_ZOMBIES_WON)
 			{
@@ -3730,6 +3841,32 @@ namespace Lawn
 			if (this.mApp.mGameScene == GameScenes.SCENE_LEVEL_INTRO && this.StageHasGraveStones())
 			{
 				g.DrawImage(AtlasResources.IMAGE_NIGHT_GRAVE_GRAPHIC, Constants.InvertAndScale(640f), 40f * Constants.S);
+			}
+		}
+
+		/// <summary>
+		/// 宽屏背景右缘补边：当背景原生绘制矩形未覆盖到当前虚拟视口右缘时，用背景最右列像素向右侧延展，
+		/// 保证 16:9/18:9/21:9 下无空白条带、不重复拉伸整图。800×480 与背景足够宽时不产生任何绘制。
+		/// 背景左缘同样可延展（镜头右移导致左缘露出时用最左列像素补齐）。
+		/// </summary>
+		public void DrawBackdropRightExtension(Graphics g, Image theImage, int theBgLeftLocal, int theBgRightLocal)
+		{
+			if (theImage == null) return;
+			int viewLeftLocal = -this.mX;
+			int viewRightLocal = this.ViewportWidth - this.mX;
+			if (viewRightLocal > theBgRightLocal)
+			{
+				int stripWidth = viewRightLocal - theBgRightLocal;
+				TRect srcRect = new TRect(Math.Max(0, theImage.mWidth - 1), 0, 1, theImage.mHeight);
+				TRect destRect = new TRect(theBgRightLocal, 0, stripWidth, theImage.mHeight);
+				g.DrawImage(theImage, destRect, srcRect);
+			}
+			if (viewLeftLocal < theBgLeftLocal)
+			{
+				int stripWidth2 = theBgLeftLocal - viewLeftLocal;
+				TRect srcRect2 = new TRect(0, 0, 1, theImage.mHeight);
+				TRect destRect2 = new TRect(viewLeftLocal, 0, stripWidth2, theImage.mHeight);
+				g.DrawImage(theImage, destRect2, srcRect2);
 			}
 		}
 
@@ -3859,6 +3996,7 @@ namespace Lawn
 		private void UpdateAdvancedPauseUi()
 		{
 			bool mDisabled = !this.CanInteractWithBoardButtons() || this.mIgnoreMouseUp;
+			this.ApplyHudLayout();
 			if (!this.mMenuButton.mBtnNoDraw)
 			{
 				this.mMenuButton.mDisabled = mDisabled;
@@ -3926,6 +4064,7 @@ namespace Lawn
 					Lawn.Modding.ModLevelEventApi.RaisePlant(this, this.mPlants[i], Lawn.Modding.ModLevelEventKind.PlantRemoved);
 					this.mPlants[i].PrepareForReuse();
 					this.mPlants.RemoveAt(i);
+					this.InvalidateTorchwoodCandidates();
 				}
 			}
 			for (int j = this.mZombies.Count - 1; j >= 0; j--)
@@ -3951,6 +4090,8 @@ namespace Lawn
 					this.mZombies.RemoveAt(j);
 				}
 			}
+			this.mZombieIndex = null;
+			this.mZombieIndexCount = -1;
 			for (int l = this.mProjectiles.Count - 1; l >= 0; l--)
 			{
 				if (this.mProjectiles[l].mDead)
@@ -4929,7 +5070,7 @@ namespace Lawn
 			{
 				return;
 			}
-			int num = Constants.UIProgressMeterPosition.X - Constants.Board_Offset_AspectRatio_Correction;
+			int num = Constants.UIProgressMeterPosition.X - Constants.Board_Offset_AspectRatio_Correction + this.HudOffsetX;
 			int y = Constants.UIProgressMeterPosition.Y;
 			g.DrawImageCel(AtlasResources.IMAGE_FLAGMETER, num, y, 0);
 			int celWidth = AtlasResources.IMAGE_FLAGMETER.GetCelWidth();
@@ -5428,7 +5569,8 @@ namespace Lawn
 			this.mApp.PlaySample(Resources.SOUND_LOSEMUSIC);
 			ReanimatorXnaHelpers.ReanimatorEnsureDefinitionLoaded(ReanimationType.REANIM_ZOMBIES_WON, true);
 			int num = Constants.BOARD_EXTRA_ROOM / 2;
-			Reanimation reanimation = this.mApp.AddReanimation((float)(-(float)Constants.BOARD_OFFSET + num + Constants.Board_Offset_AspectRatio_Correction), 0f, 900000, ReanimationType.REANIM_ZOMBIES_WON);
+			int wideCenter = (this.ViewportWidth - Constants.BOARD_WIDTH) / 2;
+			Reanimation reanimation = this.mApp.AddReanimation((float)(-(float)Constants.BOARD_OFFSET + num + Constants.Board_Offset_AspectRatio_Correction + wideCenter), 0f, 900000, ReanimationType.REANIM_ZOMBIES_WON);
 			reanimation.mLoopType = ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD;
 			ReanimatorTrackInstance trackInstanceByName = reanimation.GetTrackInstanceByName(Reanimation.ReanimTrackId_fullscreen);
 			trackInstanceByName.mTrackColor = SexyColor.Black;
@@ -5501,7 +5643,7 @@ namespace Lawn
 			{
 				this.mLevelStr = this.mChallenge.mName;
 			}
-			int num2 = Constants.UILevelPosition.X - Constants.Board_Offset_AspectRatio_Correction;
+			int num2 = Constants.UILevelPosition.X - Constants.Board_Offset_AspectRatio_Correction + this.HudOffsetX;
 			int num3 = Constants.UILevelPosition.Y;
 			if (this.mChallenge.mChallengeState == ChallengeState.STATECHALLENGE_ZEN_FADING)
 			{
@@ -5821,7 +5963,8 @@ namespace Lawn
 			{
 				return;
 			}
-			int num = Constants.UICoinBankPosition.X;
+			int hud = this.HudOffsetX;
+			int num = Constants.UICoinBankPosition.X + hud;
 			int num2 = Constants.UICoinBankPosition.Y - AtlasResources.IMAGE_COINBANK.mHeight - 1;
 			if (this.mApp.IsSlotMachineLevel())
 			{
@@ -5829,11 +5972,11 @@ namespace Lawn
 			}
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN)
 			{
-				num = 450 - this.mX;
+				num = 450 - this.mX + hud;
 			}
 			else if (this.mApp.mCrazyDaveState != CrazyDaveState.CRAZY_DAVE_OFF)
 			{
-				num = 150 - this.mX;
+				num = 150 - this.mX + hud;
 			}
 			g.SetColorizeImages(true);
 			int theAlpha = TodCommon.ClampInt(255 * this.mCoinBankFadeCount / 15, 0, 255);
@@ -6048,13 +6191,15 @@ namespace Lawn
 				g.SetColor(new SexyColor(255, 255, 255, theAlpha, false));
 			}
 			g.SetColorizeImages(true);
-			g.FillRect(-Constants.Board_Offset_AspectRatio_Correction, 0, this.mWidth, this.mHeight);
+			// 覆盖当前虚拟视口全部区域（宽屏时铺满到虚拟右缘；800×480 与原 FillRect(-80,0,800,480) 等价）。
+			g.FillRect(-this.mX, 0, this.ViewportWidth, this.mHeight);
 		}
 
 		
 		public void DrawIce(Graphics g, int y)
 		{
-			int theY = (int)((float)(this.GridToPixelY(8, y) + 20) * Constants.S);
+			int lastCol = Math.Max(0, this.ActiveGridCols - 1);
+			int theY = (int)((float)(this.GridToPixelY(lastCol, y) + 20) * Constants.S);
 			int height = AtlasResources.IMAGE_ICE.GetHeight();
 			int num = TodCommon.ClampInt((int)((float)(255 * this.mIceTimer[y]) / 10f), 0, 255);
 			if (num < 255)
@@ -6066,7 +6211,8 @@ namespace Lawn
 			int num3 = 8;
 			int num4 = num2 + num3;
 			int width = AtlasResources.IMAGE_ICE.GetWidth();
-			int board_WIDTH = Constants.BOARD_WIDTH;
+			// 9 列保持原版 800 逻辑宽度；10–12 列随草坪右缘延长（设计像素 × S）。
+			int board_WIDTH = Math.Max(Constants.BOARD_WIDTH, (int)(this.LawnRightPixel * Constants.S));
 			int num5;
 			for (int i = num4; i < board_WIDTH; i += num5)
 			{
@@ -6144,9 +6290,9 @@ namespace Lawn
 				int[] board_Cel_Y_Values_Pool = Constants.Board_Cel_Y_Values_Pool;
 				Board.mCelPoints[0].mX = this.GridToPixelX(theCol, theRow);
 				Board.mCelPoints[0].mY = board_Cel_Y_Values_Pool[theRow];
-				if (theCol == Constants.GRIDSIZEX - 1)
+				if (theCol == this.ActiveGridCols - 1)
 				{
-					Board.mCelPoints[1].mX = 878;
+					Board.mCelPoints[1].mX = this.LawnRightPixel + 18;
 				}
 				else
 				{
@@ -6176,9 +6322,9 @@ namespace Lawn
 				int[] board_Cel_Y_Values_ZenGarden = Constants.Board_Cel_Y_Values_ZenGarden;
 				Board.mCelPoints[0].mX = this.GridToPixelX(theCol, theRow);
 				Board.mCelPoints[0].mY = board_Cel_Y_Values_ZenGarden[theRow];
-				if (theCol == Constants.GRIDSIZEX - 1)
+				if (theCol == this.ActiveGridCols - 1)
 				{
-					Board.mCelPoints[1].mX = 878;
+					Board.mCelPoints[1].mX = this.LawnRightPixel + 18;
 				}
 				else
 				{
@@ -6195,9 +6341,9 @@ namespace Lawn
 				int[] board_Cel_Y_Values_Normal = Constants.Board_Cel_Y_Values_Normal;
 				Board.mCelPoints[0].mX = this.GridToPixelX(theCol, theRow);
 				Board.mCelPoints[0].mY = board_Cel_Y_Values_Normal[theRow];
-				if (theCol == Constants.GRIDSIZEX - 1)
+				if (theCol == this.ActiveGridCols - 1)
 				{
-					Board.mCelPoints[1].mX = 878;
+					Board.mCelPoints[1].mX = this.LawnRightPixel + 18;
 				}
 				else
 				{
@@ -6231,7 +6377,7 @@ namespace Lawn
 		
 		public Zombie ZombieGetID(Zombie theZombie)
 		{
-			if (this.mZombies.IndexOf(theZombie) != -1)
+			if (this.FindZombieIndex(theZombie) != -1)
 			{
 				return theZombie;
 			}
@@ -6241,13 +6387,13 @@ namespace Lawn
 		
 		public Zombie ZombieGet(Zombie theZombieID)
 		{
-			return this.mZombies[this.mZombies.IndexOf(theZombieID)];
+			return this.mZombies[this.FindZombieIndex(theZombieID)];
 		}
 
 		
 		public Zombie ZombieTryToGet(Zombie theZombieID)
 		{
-			int num = this.mZombies.IndexOf(theZombieID);
+			int num = this.FindZombieIndex(theZombieID);
 			if (num != -1)
 			{
 				return this.mZombies[num];
@@ -6535,7 +6681,18 @@ namespace Lawn
 		
 		public void AddToZombieList(Zombie aZombie)
 		{
+			int previousCount = this.mZombies.Count;
 			this.mZombies.Add(aZombie);
+			if (this.mZombieIndex != null && this.mZombieIndexCount == previousCount)
+			{
+				if (!this.mZombieIndex.ContainsKey(aZombie)) this.mZombieIndex[aZombie] = previousCount;
+				this.mZombieIndexCount = previousCount + 1;
+			}
+			else
+			{
+				this.mZombieIndex = null;
+				this.mZombieIndexCount = -1;
+			}
 			aZombie.mZombieSpawnSequence = ++this.mNextZombieSpawnSequence;
 			this.mZombieRowIndexedCount++;
 			if (aZombie.mMindControlled) this.mEverHadMindControlledZombie = true;
@@ -6555,7 +6712,18 @@ namespace Lawn
 		
 		public void AddToZombieList(Zombie aZombie, int row)
 		{
+			int previousCount = this.mZombies.Count;
 			this.mZombies.Add(aZombie);
+			if (this.mZombieIndex != null && this.mZombieIndexCount == previousCount)
+			{
+				if (!this.mZombieIndex.ContainsKey(aZombie)) this.mZombieIndex[aZombie] = previousCount;
+				this.mZombieIndexCount = previousCount + 1;
+			}
+			else
+			{
+				this.mZombieIndex = null;
+				this.mZombieIndexCount = -1;
+			}
 			aZombie.mZombieSpawnSequence = ++this.mNextZombieSpawnSequence;
 			this.mZombieRowIndexedCount++;
 			if (aZombie.mMindControlled) this.mEverHadMindControlledZombie = true;
@@ -6597,6 +6765,7 @@ namespace Lawn
 			Zombie newZombie = Zombie.GetNewZombie();
 			newZombie.ZombieInitialize(theRow, theZombieType, theVariant, null, theFromWave);
 			newZombie.mModFromInitialWavePlan = this.mModSpawningPredeterminedWave;
+			newZombie.mModWaveSlotIndex = -1;
 			newZombie.mModElitePolicy = theElitePolicy;
 			this.AddToZombieList(newZombie);
 			if (theForcedModArchetypeId > 0)
@@ -6620,15 +6789,15 @@ namespace Lawn
 		}
 
 		/// <summary>按波次计划槽位生成指定 MOD 基础/精英原型：在广播 ZombieAdded 之前就套用原型，避免精英系统对已选定的精英再次转化。</summary>
-		internal Zombie AddZombieFromWaveArchetype(int theArchetypeId, int theFromWave)
+		internal Zombie AddZombieFromWaveArchetype(int theArchetypeId, int theFromWave, int theSlotIndex = -1)
 		{
 			int baseType = Lawn.Modding.ModContentRegistry.GetZombieSpawnBaseType(theArchetypeId);
 			int row = this.PickRowForNewZombie((ZombieType)baseType, theArchetypeId);
 			if (row < 0) return null;
-			return this.AddZombieInRowFromArchetype(theArchetypeId, row, theFromWave);
+			return this.AddZombieInRowFromArchetype(theArchetypeId, row, theFromWave, theSlotIndex);
 		}
 
-		internal Zombie AddZombieInRowFromArchetype(int theArchetypeId, int theRow, int theFromWave)
+		internal Zombie AddZombieInRowFromArchetype(int theArchetypeId, int theRow, int theFromWave, int theSlotIndex = -1)
 		{
 			if (this.mZombies.Count >= this.mZombies.Capacity - 1) return null;
 			Lawn.Modding.ModZombieArchetypeDefinition def = Lawn.Modding.ModContentRegistry.GetZombieArchetype(theArchetypeId);
@@ -6638,6 +6807,7 @@ namespace Lawn
 			Zombie newZombie = Zombie.GetNewZombie();
 			newZombie.ZombieInitialize(theRow, (ZombieType)baseType, theVariant, null, theFromWave);
 			newZombie.mModFromInitialWavePlan = this.mModSpawningPredeterminedWave;
+			newZombie.mModWaveSlotIndex = theSlotIndex;
 			newZombie.mModElitePolicy = Lawn.Modding.ModZombieElitePolicy.MayBeElite;
 			this.AddToZombieList(newZombie);
 			Lawn.Modding.ModContentRegistry.ApplyZombieArchetype(newZombie, theArchetypeId);
@@ -7238,7 +7408,8 @@ namespace Lawn
 			if (this.mTimeStopCounter > 0)
 			{
 				g.SetColor(new SexyColor(200, 200, 200, 210));
-				g.FillRect(0, 0, Constants.BOARD_WIDTH, Constants.BOARD_HEIGHT);
+				// 填满当前虚拟视口（含宽屏扩展区），避免右侧未覆盖条带。
+				g.FillRect(-this.mX, 0, this.ViewportWidth, Constants.BOARD_HEIGHT);
 			}
 			if (this.mApp.IsSlotMachineLevel())
 			{
@@ -7255,7 +7426,7 @@ namespace Lawn
 			if ((this.mApp.mGameMode == GameMode.GAMEMODE_UPSELL || this.mApp.mGameMode == GameMode.GAMEMODE_INTRO) && this.mCutScene.mUpsellHideBoard)
 			{
 				g.SetColor(new SexyColor(0, 0, 0));
-				g.FillRect(-Constants.Board_Offset_AspectRatio_Correction, 0, Constants.BOARD_WIDTH, Constants.BOARD_HEIGHT);
+				g.FillRect(-this.mX, 0, this.ViewportWidth, Constants.BOARD_HEIGHT);
 			}
 			if (this.mApp.mGameMode == GameMode.GAMEMODE_UPSELL)
 			{
@@ -8047,12 +8218,12 @@ namespace Lawn
 				if (this.mChallenge.mChallengeState == ChallengeState.STATECHALLENGE_ZEN_FADING)
 				{
 					this.mMenuButton.mY = TodCommon.TodAnimateCurve(50, 0, this.mChallenge.mChallengeStateCounter, 2, -50, TodCurves.CURVE_EASE_IN_OUT);
-					this.mStoreButton.mX = TodCommon.TodAnimateCurve(50, 0, this.mChallenge.mChallengeStateCounter, Constants.ZenGardenStoreButtonX, 800, TodCurves.CURVE_EASE_IN_OUT);
+					this.mStoreButton.mX = TodCommon.TodAnimateCurve(50, 0, this.mChallenge.mChallengeStateCounter, Constants.ZenGardenStoreButtonX + this.HudOffsetX, 800 + this.HudOffsetX, TodCurves.CURVE_EASE_IN_OUT);
 				}
 				else
 				{
 					this.mMenuButton.mY = 2;
-					this.mStoreButton.mX = Constants.ZenGardenStoreButtonX;
+					this.mStoreButton.mX = Constants.ZenGardenStoreButtonX + this.HudOffsetX;
 				}
 			}
 			if (this.mTutorialState == TutorialState.TUTORIAL_ZEN_GARDEN_COMPLETED)
@@ -9681,7 +9852,7 @@ namespace Lawn
 		
 		public TRect GetShovelButtonRect()
 		{
-			TRect result = new TRect(Constants.UIShovelButtonPosition.X - Constants.Board_Offset_AspectRatio_Correction, Constants.UIShovelButtonPosition.Y, AtlasResources.IMAGE_SHOVELBANK.mWidth, AtlasResources.IMAGE_SHOVELBANK.mHeight);
+			TRect result = new TRect(Constants.UIShovelButtonPosition.X - Constants.Board_Offset_AspectRatio_Correction + this.HudOffsetX, Constants.UIShovelButtonPosition.Y, AtlasResources.IMAGE_SHOVELBANK.mWidth, AtlasResources.IMAGE_SHOVELBANK.mHeight);
 			if (this.mApp.IsSquirrelLevel())
 			{
 				result.mX = 600;
@@ -9741,6 +9912,7 @@ namespace Lawn
 			newPlant.mModEntryFormIndex = theEntryFormIndex;
 			newPlant.PlantInitialize(theGridX, theGridY, theSeedType, theImitaterType);
 			this.mPlants.Add(newPlant);
+			this.InvalidateTorchwoodCandidates();
 			return newPlant;
 		}
 
@@ -11063,13 +11235,14 @@ namespace Lawn
 		
 		public bool LoadFromFile(Sexy.Buffer b)
 		{
-			Lawn.Modding.ModSaveEvents.RaiseBoardLoading(this, b);
+			bool coopSnapshot = Lawn.Modding.ModBoardCoopRuntime.SuppressLoadHooks;
+			if (!coopSnapshot) Lawn.Modding.ModSaveEvents.RaiseBoardLoading(this, b);
 			this.doAddGraveStones = false;
 			if (this.mModData == null) this.mModData = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 			else this.mModData.Clear();
 			// 读档开始：先丢弃当前关卡残留的模拟服务运行时（RNG 流/调度任务/状态内存槽），
 			// 待 ApplyLoaded 之后由 ModSimulationRuntime.OnBoardLoaded 从存档重建。
-			Lawn.Modding.ModSimulationRuntime.ResetBoard(this);
+			if (!coopSnapshot) Lawn.Modding.ModSimulationRuntime.ResetBoard(this);
 			// v4 读档：清掉当前关卡残留的 MOD 运行时状态；随后由 ModSavePersistence.ApplyLoaded 按存档重建。
 			if (this.mModGridItems == null) this.mModGridItems = new List<Lawn.Modding.ModGridItem>(); else this.mModGridItems.Clear();
 			if (this.mModCoins == null) this.mModCoins = new List<Lawn.Modding.ModCoin>(); else this.mModCoins.Clear();
@@ -11202,6 +11375,7 @@ namespace Lawn
 			this.PickBackground();
 			int num11 = b.ReadLong();
 			this.mPlants.Clear();
+			this.InvalidateTorchwoodCandidates();
 			for (int m = 0; m < num11; m++)
 			{
 				Plant newPlant = Plant.GetNewPlant();
@@ -11300,9 +11474,14 @@ namespace Lawn
 			}
 			if (!HasSaveCheckNumber(b)) throw new Exception("Check number mismatch while loading.");
 			// 读取追加的 MOD 数据段（旧档/损坏段安全降级为空，不抛出）。
-			Lawn.Modding.ModSaveLoadedData modSaveLoaded = Lawn.Modding.ModSavePersistence.ReadSection(b);
+			Lawn.Modding.ModSaveLoadedData modSaveLoaded = coopSnapshot ? null : Lawn.Modding.ModSavePersistence.ReadSection(b);
+			// A-12 存档内容指纹：读档内容与当前玩法 MOD 集合不一致时中止读档（由上层弹出明确提示），不静默继续。
+			if (!coopSnapshot && !Lawn.Modding.ModSaveContentFingerprint.ValidateLoaded(modSaveLoaded.SavedFingerprint, Lawn.Modding.ModSavePersistence.Log))
+			{
+				throw new System.IO.InvalidDataException("存档内容指纹与当前 MOD 不一致，无法继续游戏。");
+			}
 			// 按存档内命名空间稳定 Id 表，把旧数字标号重映射为本次启动 MOD 系统实际分配的新数字标号。
-			Lawn.Modding.ModSavePersistence.RemapLoadedContent(this, modSaveLoaded);
+			if (!coopSnapshot) Lawn.Modding.ModSavePersistence.RemapLoadedContent(this, modSaveLoaded);
 			foreach (Zombie zombie2 in this.mZombies)
 			{
 				zombie2.LoadingComplete();
@@ -11327,16 +11506,19 @@ namespace Lawn
 			{
 				item2.LoadingComplete();
 			}
-			// 在 LoadingComplete 之后还原 MOD 数据/系统内置 mMod* 字段，修复 nextId，并广播读档完成信号。
-			Lawn.Modding.ModSavePersistence.ApplyLoaded(this, modSaveLoaded);
-			RestorePendingWaves();
-			Lawn.Modding.ModWaveApi.RestoreCustomPlanFromBoard(this);
-			Lawn.Modding.ModWaveApi.RestoreSpawnOverrideFlags(this);
-			Lawn.Modding.ModSavePersistence.EnsureEntityNextIdAbove(this);
-			// 模拟服务读档钩子：在 MOD 数据/实体字段还原之后、BoardLoaded 事件之前恢复 RNG/调度任务/结构化状态。
-			Lawn.Modding.ModSimulationRuntime.OnBoardLoaded(this);
-			Lawn.Modding.ModSaveEvents.RaiseBoardLoaded(this, b);
-			Lawn.Modding.ModLevelEventApi.RaiseLevelLoaded(this);
+			if (!coopSnapshot)
+			{
+				// 在 LoadingComplete 之后还原 MOD 数据/系统内置 mMod* 字段，修复 nextId，并广播读档完成信号。
+				Lawn.Modding.ModSavePersistence.ApplyLoaded(this, modSaveLoaded);
+				RestorePendingWaves();
+				Lawn.Modding.ModWaveApi.RestoreCustomPlanFromBoard(this);
+				Lawn.Modding.ModWaveApi.RestoreSpawnOverrideFlags(this);
+				Lawn.Modding.ModSavePersistence.EnsureEntityNextIdAbove(this);
+				// 模拟服务读档钩子：在 MOD 数据/实体字段还原之后、BoardLoaded 事件之前恢复 RNG/调度任务/结构化状态。
+				Lawn.Modding.ModSimulationRuntime.OnBoardLoaded(this);
+				Lawn.Modding.ModSaveEvents.RaiseBoardLoaded(this, b);
+				Lawn.Modding.ModLevelEventApi.RaiseLevelLoaded(this);
+			}
 			this.doAddGraveStones = true;
 			this.mApp.mSoundManager.StopAllSounds();
 			return true;
@@ -11473,6 +11655,64 @@ namespace Lawn
 		private int mNextZombieSpawnSequence;
 		/// <summary>单调提示：本棋盘曾出现被魅惑僵尸。false 时普通僵尸绝无魅惑同类可攻击，可免扫描；true 仅失去快路径，不影响正确性。</summary>
 		internal bool mEverHadMindControlledZombie;
+		/// <summary>僵尸对象身份 → 主列表下标（懒构建；外部直接改列表时由计数/引用校验回退）。</summary>
+		private Dictionary<Zombie, int> mZombieIndex;
+		private int mZombieIndexCount = -1;
+		/// <summary>本棋盘火炬树桩候选（仅用于 PeaAboutToHitTorchwood；含已死亡项，由调用方继续判 mDead）。</summary>
+		private List<Plant> mTorchwoodCandidates;
+		private int mTorchwoodCachePlantCount = -1;
+
+		/// <summary>返回火炬树桩候选；植物数量变化（含夹具直接 mPlants.Add/Remove 或读档）时惰性重建。调用方不得修改返回列表。</summary>
+		internal List<Plant> GetTorchwoodCandidates()
+		{
+			int count = this.mPlants != null ? this.mPlants.Count : 0;
+			if (this.mTorchwoodCandidates == null || this.mTorchwoodCachePlantCount != count)
+			{
+				List<Plant> candidates = new List<Plant>();
+				for (int i = 0; i < count; i++)
+				{
+					Plant plant = this.mPlants[i];
+					if (plant != null && plant.mSeedType == SeedType.SEED_TORCHWOOD) candidates.Add(plant);
+				}
+				this.mTorchwoodCandidates = candidates;
+				this.mTorchwoodCachePlantCount = count;
+			}
+			return this.mTorchwoodCandidates;
+		}
+
+		private void InvalidateTorchwoodCandidates()
+		{
+			this.mTorchwoodCandidates = null;
+			this.mTorchwoodCachePlantCount = -1;
+		}
+
+		private void RebuildZombieIndex()
+		{
+			int count = this.mZombies != null ? this.mZombies.Count : 0;
+			Dictionary<Zombie, int> index = new Dictionary<Zombie, int>(count);
+			for (int i = 0; i < count; i++)
+			{
+				Zombie zombie = this.mZombies[i];
+				if (zombie != null && !index.ContainsKey(zombie)) index[zombie] = i;
+			}
+			this.mZombieIndex = index;
+			this.mZombieIndexCount = count;
+		}
+
+		/// <summary>返回主列表下标；未命中返回 -1。仅缓存命中且计数一致走 O(1)，任何外部直接改写仍回退 IndexOf 并重建。</summary>
+		private int FindZombieIndex(Zombie theZombie)
+		{
+			if (theZombie == null || this.mZombies == null) return -1;
+			if (this.mZombieIndex == null || this.mZombieIndexCount != this.mZombies.Count) this.RebuildZombieIndex();
+			int index;
+			if (this.mZombieIndex.TryGetValue(theZombie, out index) && index >= 0 && index < this.mZombies.Count && ReferenceEquals(this.mZombies[index], theZombie))
+			{
+				return index;
+			}
+			index = this.mZombies.IndexOf(theZombie);
+			if (index >= 0) this.RebuildZombieIndex();
+			return index;
+		}
 
 		/// <summary>仅当逐行列表与主表完全同步时才可用于精确等价加速；测试夹具/外部直接增删列表会返回 false 并走原全表路径。</summary>
 		internal bool TryGetTrustedZombieRow(int row, out List<Zombie> list)

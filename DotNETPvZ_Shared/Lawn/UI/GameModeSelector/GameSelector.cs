@@ -8,7 +8,6 @@ namespace Lawn
 
     internal class GameSelector : Widget, ButtonListener, StoreListener, AlmanacListener, MiniGamesWidgetListener, QuickPlayWidgetListener
     {
-
         public GameSelector(LawnApp theApp)
         {
             this.mApp = theApp;
@@ -69,6 +68,12 @@ namespace Lawn
             // 资源包管理是宿主原生主菜单功能（不依赖 modMenu，也不出现在游戏内暂停菜单）；随主菜单一起滑出，子页面中不可见。
             this.mResourcePacksButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_ResourcePacks, this, "资源包管理");
             mResourcePacksButton.Resize(Constants.MAIN_MENU_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(128f), (int)Constants.InvertAndScale(120f), (int)Constants.InvertAndScale(33f));
+            // MOD 管理器是宿主原生主菜单功能（安装/更新/卸载/启停/排序/档案）；加载错误在主菜单按钮上提示但不阻断启动。
+            int loadErrorCount = 0;
+            try { loadErrorCount = Lawn.Modding.ModLoader.LastLoadErrors != null ? Lawn.Modding.ModLoader.LastLoadErrors.Count : 0; } catch { }
+            this.mModManagerButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_ModManager, this,
+                loadErrorCount > 0 ? "MOD 管理 [错误" + loadErrorCount + "]" : "MOD 管理");
+            mModManagerButton.Resize(Constants.MAIN_MENU_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(164f), (int)Constants.InvertAndScale(120f), (int)Constants.InvertAndScale(33f));
             float limboBtnOffset = 190;
             this.mChallengePageSurvivalButton = GameButton.MakeButton((int)GameSelectorButtons.GameSelector_ChallengePageSurvival, this, "[GAMESELECTOR_SURVIVAL]");
             mChallengePageSurvivalButton.Resize(Constants.QUICKPLAY_ORIGIN_X + (int)Constants.InvertAndScale(20f), (int)Constants.InvertAndScale(limboBtnOffset), (int)Constants.InvertAndScale(100f), (int)Constants.InvertAndScale(30f));
@@ -113,6 +118,7 @@ namespace Lawn
 
             this.AddWidget(this.mUserButton);
             this.AddWidget(this.mResourcePacksButton);
+            this.AddWidget(this.mModManagerButton);
             if (mApp.mPlayerInfo != null && mApp.mPlayerInfo.mHasUsedCheatKeys)
             {
                 this.AddWidget(this.mChallengePageSurvivalButton);
@@ -373,6 +379,11 @@ namespace Lawn
         {
             g.SetLinearBlend(true);
             g.DrawImage(Resources.IMAGE_SELECTORSCREEN_MAIN_BACKGROUND, Constants.MAIN_MENU_ORIGIN_X, 0);
+            int localViewLeft = -this.mX;
+            int localViewRight = ViewportState.VirtualWidth - this.mX;
+            // 主菜单页与快速游戏页横向并列：只向右补边（主菜单静止时右侧空白用本页最右列像素延展），
+            // 不做向左补边，避免右侧邻页反填当前页。
+            ViewportDraw.ExtendEdges(g, Resources.IMAGE_SELECTORSCREEN_MAIN_BACKGROUND, Constants.MAIN_MENU_ORIGIN_X, Constants.MAIN_MENU_ORIGIN_X + Resources.IMAGE_SELECTORSCREEN_MAIN_BACKGROUND.mWidth, 0, localViewLeft, localViewRight, false);
             g.SetColor(SexyColor.White);
             g.SetFont(Resources.FONT_PICO129);
         }
@@ -380,8 +391,18 @@ namespace Lawn
 
         public void DrawQuickplayArea(Graphics g)
         {
+            // 主菜单页静止（-mX == MAIN_MENU_ORIGIN_X）或更靠左时，右侧邻页（快速游戏页）位于视口之外：
+            // 原版 800 宽视口看不到它，但宽屏视口更宽会把它的左侧露出来并覆盖主菜单右侧延展区，故不绘制。
+            if (-this.mX <= Constants.MAIN_MENU_ORIGIN_X)
+            {
+                return;
+            }
             g.DrawImage(Resources.IMAGE_SELECTORSCREEN_QUICKPLAY_BACKGROUND, Constants.QUICKPLAY_ORIGIN_X, 0);
-            g.DrawImage(AtlasResources.IMAGE_TROPHY, Constants.QUICKPLAY_ORIGIN_X + Constants.BOARD_WIDTH - 155, Constants.BOARD_HEIGHT - 50);
+            int localViewLeft = -this.mX;
+            int localViewRight = ViewportState.VirtualWidth - this.mX;
+            ViewportDraw.ExtendEdges(g, Resources.IMAGE_SELECTORSCREEN_QUICKPLAY_BACKGROUND, Constants.QUICKPLAY_ORIGIN_X, Constants.QUICKPLAY_ORIGIN_X + Resources.IMAGE_SELECTORSCREEN_QUICKPLAY_BACKGROUND.mWidth, 0, localViewLeft, localViewRight, false);
+            int hudOffset = ViewportState.UiOffsetX;
+            g.DrawImage(AtlasResources.IMAGE_TROPHY, Constants.QUICKPLAY_ORIGIN_X + Constants.BOARD_WIDTH - 155 + hudOffset, Constants.BOARD_HEIGHT - 50);
             int num = this.mApp.GetNumTrophies(ChallengePage.CHALLENGE_PAGE_CHALLENGE) + this.mApp.GetNumTrophies(ChallengePage.CHALLENGE_PAGE_PUZZLE);
             int num2 = 37;
             if (this.cachedTrophyStringCount != num)
@@ -391,7 +412,7 @@ namespace Lawn
             }
             g.SetFont(Resources.FONT_DWARVENTODCRAFT18);
             g.SetColor(new Color(224, 187, 98));
-            g.DrawString(this.cachedTrophyString, Constants.QUICKPLAY_ORIGIN_X + Constants.BOARD_WIDTH - 90, Constants.BOARD_HEIGHT - 50);
+            g.DrawString(this.cachedTrophyString, Constants.QUICKPLAY_ORIGIN_X + Constants.BOARD_WIDTH - 90 + hudOffset, Constants.BOARD_HEIGHT - 50);
         }
 
 
@@ -444,6 +465,26 @@ namespace Lawn
         }
 
 
+        /// <summary>
+        /// 快速游戏页的子控件（小游戏列表、分页按钮、生存/解谜入口）原版靠“位于 x≥1440 的屏幕外”隐藏；
+        /// 宽屏视口更宽时主菜单右侧会露出这些控件，因此仅在真正处于快速游戏页/滑动切换途中显示它们。
+        /// </summary>
+        private void SyncQuickplayChrome()
+        {
+            bool visible = this.mY == 0 && -this.mX > Constants.MAIN_MENU_ORIGIN_X;
+            if (this.mQuickplayChromeVisible == visible) return;
+            this.mQuickplayChromeVisible = visible;
+            if (this.mQuickplayScrollWidget != null) this.mQuickplayScrollWidget.mVisible = visible;
+            if (this.mMiniGamesScrollWidget != null) this.mMiniGamesScrollWidget.mVisible = visible;
+            if (this.mMiniGamesButton != null) this.mMiniGamesButton.mVisible = visible;
+            if (this.mVaseBreakerButton != null) this.mVaseBreakerButton.mVisible = visible;
+            if (this.mIZombieButton != null) this.mIZombieButton.mVisible = visible;
+            if (this.mMoreWaysBackButton != null) this.mMoreWaysBackButton.mVisible = visible;
+            if (this.mChallengePageSurvivalButton != null) this.mChallengePageSurvivalButton.mVisible = visible;
+            if (this.mChallengePageLimboButton != null) this.mChallengePageLimboButton.mVisible = visible;
+        }
+
+
         public override void Update()
         {
             base.Update();
@@ -460,6 +501,7 @@ namespace Lawn
                 return;
             }
             this.MarkDirty();
+            this.SyncQuickplayChrome();
             if (this.mSlideCounter > 0)
             {
                 int theNewX = TodCommon.TodAnimateCurve(75, 0, this.mSlideCounter, this.mStartX, this.mDestX, TodCurves.CURVE_EASE_IN_OUT);
@@ -648,6 +690,9 @@ namespace Lawn
                     return;
                 case GameSelectorButtons.GameSelector_ResourcePacks:
                     Lawn.ResourcePacks.ResourcePackManagerUI.Open();
+                    return;
+                case GameSelectorButtons.GameSelector_ModManager:
+                    Lawn.Modding.ModManagerUI.Open();
                     return;
                 case GameSelectorButtons.GameSelector_Help:
                     this.mApp.KillGameSelector();
@@ -1119,6 +1164,9 @@ namespace Lawn
 
         private GameSelector.GameSelectorScreenState state;
 
+        /// <summary>快速游戏页子控件当前是否显示（宽屏主菜单下隐藏，见 SyncQuickplayChrome）。</summary>
+        private bool mQuickplayChromeVisible = true;
+
 
         public LawnApp mApp;
 
@@ -1171,6 +1219,9 @@ namespace Lawn
         public DialogButton mUserButton;
 
         public LawnStoneButton mResourcePacksButton;
+
+
+        public LawnStoneButton mModManagerButton;
 
 
         public DialogButton mChallengePageSurvivalButton;

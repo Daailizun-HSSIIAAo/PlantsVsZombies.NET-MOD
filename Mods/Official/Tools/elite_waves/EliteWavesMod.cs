@@ -37,8 +37,8 @@ namespace EliteWaves
 		private static object sBoard;
 		private static EliteWavesEffective sEffective = EliteWavesEffective.Disabled;
 		private static EliteWavesWavePlan sCurrentPlan;
-		private static int sWaveEliteBudgetRemaining; // 本波剩余精英预算池（实际精英转化与抽法术共同从中真扣；区别于 PlanWave 预留后的剩余零头）
-		private static int sWaveZombieBudgetRemaining; // 本波普通僵尸点数侧预算：供非精英法术等额外消耗申报扣除，与精英预算完全隔离
+		private static int sWaveEliteBudgetRemaining; // 本波剩余精英预算池（实际精英转化与槽位规划扩展额外消耗共同从中真扣；区别于 PlanWave 预留后的剩余零头）
+		private static int sWaveZombieBudgetRemaining; // 本波普通僵尸点数侧预算：供非精英槽位规划扩展等额外消耗申报扣除，与精英预算完全隔离
 		private static int[] sRowPoints = Array.Empty<int>();
 		private static string sModDirectory;
 		private static int sCurrentWave = -1;
@@ -47,6 +47,23 @@ namespace EliteWaves
 		private static int sPoolRetryCooldown;
 		/// <summary>系统1精英点数预算的小数余量（跨波次累积，避免 0.x 点被 int 截断成 0 而永远不出精英）。</summary>
 		private static double sEliteBudgetCarry;
+		/// <summary>系统1 预编排元数据：关卡开始时一次性确定整关每波精英并写入槽位计划，WaveStarted 不再随机选怪。</summary>
+		private sealed class EliteWavesPreplannedMeta
+		{
+			public EliteWavesWavePlan Plan;
+			public int OriginalPoints;
+			public int BudgetBeforeFormula;
+			public bool ExplicitElite;
+			public string RatioLabel = string.Empty;
+			public double RawElitePoints;
+			public double CarryAfter;
+			public float ZombieMult = 1f;
+			public float EliteMult = 1f;
+			public int PlanCount;
+		}
+		private static EliteWavesPreplannedMeta[] sPreplanned;
+		private static bool sPreplannedMode;
+		private static string sPreplannedLevelKey;
 
 		public static void OnModLoaded(ModInfo theInfo)
 		{
@@ -69,7 +86,7 @@ namespace EliteWaves
 			sEliteBudgetCarry = 0.0;
 
 			ModConfigRegistry.RegisterChoice(SystemId, "精英出怪系统", new string[] { "系统1：按波次编排", "系统2：随机出怪" }, 0, OnChoiceChanged);
-			ModConfigRegistry.RegisterChoice(BudgetRatioId, "系统1 精英预算倍率", sRatioLabels, 2, OnChoiceChanged);
+			ModConfigRegistry.RegisterChoice(BudgetRatioId, "系统1 精英预算倍率", sRatioLabels, 4, OnChoiceChanged);
 			ModConfigRegistry.RegisterChoice(EliteChanceId, "系统2 精英化概率", sChanceLabels, 2, OnChoiceChanged);
 			ModConfigRegistry.RegisterToggle(UnlimitedId, "无限制出精英怪", false, OnToggleChanged);
 
@@ -88,6 +105,7 @@ namespace EliteWaves
 		public static void OnModUnloading(ModInfo theInfo)
 		{
 			EliteWavesLog.Info("=== elite_waves 卸载 ===");
+			ModWavePlanExtensions.ClearSlotPlanAttachments(sBoard);
 			CleanupPending("MOD卸载");
 			ModLevelEventApi.LevelStarted -= OnLevelStarted;
 			ModLevelEventApi.WaveStarted -= OnWaveStarted;
@@ -104,6 +122,9 @@ namespace EliteWaves
 			sLastSummary = "尚未进入关卡";
 			sLoaded = false;
 			sEliteBudgetCarry = 0.0;
+			sPreplanned = null;
+			sPreplannedMode = false;
+			sPreplannedLevelKey = null;
 		}
 
 		// ================= 配置读取（回调后下一次使用立即取最新值） =================
@@ -115,8 +136,8 @@ namespace EliteWaves
 
 		private static int GetBudgetRatioIndex()
 		{
-			int v = ModConfigRegistry.GetChoice(BudgetRatioId, 2);
-			return v < 0 || v >= sRatioNum.Length ? 2 : v;
+			int v = ModConfigRegistry.GetChoice(BudgetRatioId, 4);
+			return v < 0 || v >= sRatioNum.Length ? 4 : v;
 		}
 
 		private static int GetEliteChanceDenominator()
@@ -133,7 +154,7 @@ namespace EliteWaves
 
 		private static void OnChoiceChanged(int value)
 		{
-			EliteWavesLog.Info("配置变更: " + SystemId + "=" + ModConfigRegistry.GetChoice(SystemId, 0) + ", " + BudgetRatioId + "=" + ModConfigRegistry.GetChoice(BudgetRatioId, 2) + ", " + EliteChanceId + "=" + ModConfigRegistry.GetChoice(EliteChanceId, 2));
+			EliteWavesLog.Info("配置变更: " + SystemId + "=" + ModConfigRegistry.GetChoice(SystemId, 0) + ", " + BudgetRatioId + "=" + ModConfigRegistry.GetChoice(BudgetRatioId, 4) + ", " + EliteChanceId + "=" + ModConfigRegistry.GetChoice(EliteChanceId, 2));
 		}
 
 		private static void OnToggleChanged(bool value)
@@ -230,13 +251,206 @@ namespace EliteWaves
 			theIds.Add(theId);
 		}
 
+		/// <summary>
+		/// 系统1 关卡开始时预编排整关精英：按各波预算一次性随机选出精英并分配到具体出怪槽位，
+		/// 写入 Board.mModWaveArchetypes 并随关卡存档持久化。之后 WaveStarted 不再随机选怪，
+		/// 出怪直接由 Board.SpawnZombieWave 按预定原型生成（与自定义基础原型的波次计划一致）。
+		/// </summary>
+		private static void PreplanAllWaves(int theWaves)
+		{
+			if (sBoard == null || theWaves <= 0)
+			{
+				sPreplanned = null;
+				sPreplannedMode = false;
+				return;
+			}
+			ModWavePlanExtensions.ClearSlotPlanAttachments(sBoard);
+			EliteWavesPreplannedMeta[] metas = new EliteWavesPreplannedMeta[theWaves];
+			int gm = ModSceneQuery.GameMode(sBoard);
+			int level = ModSceneQuery.Level(sBoard);
+			float zMult = 1f, eliteMult = 1f, effectiveMult = 1f;
+			string multOwner = null;
+			ModLevelRegistry.TryGetEffectivePointMultipliersForContext(gm, level, ModLevelRegistry.CurrentLevelId, out zMult, out eliteMult, out effectiveMult, out multOwner);
+			if (float.IsNaN(eliteMult) || float.IsInfinity(eliteMult) || eliteMult < 0f) eliteMult = 1f;
+			int ratioIdx = GetBudgetRatioIndex();
+			bool unlimited = GetUnlimited();
+			double carry = 0.0;
+			bool allWritten = true;
+			int totalSelected = 0, totalPlannedPoints = 0, totalPlanExtra = 0;
+			for (int w = 0; w < theWaves; w++)
+			{
+				sCurrentWave = w;
+				RefreshPoolDynamicPoints();
+				int originalPoints = ModWaveApi.GetWaveZombiePoints(sBoard, w);
+				int explicitElite = ModWaveApi.GetWaveElitePoints(sBoard, w);
+				double rawElitePoints;
+				int budget;
+				bool explicitUse = explicitElite >= 0;
+				if (explicitUse)
+				{
+					rawElitePoints = explicitElite;
+					budget = explicitElite;
+					carry = 0.0;
+				}
+				else
+				{
+					rawElitePoints = (double)originalPoints * sRatioNum[ratioIdx] / sRatioDen[ratioIdx] * eliteMult + carry;
+					budget = (int)Math.Floor(rawElitePoints + 1e-9);
+					carry = rawElitePoints - budget;
+					if (carry < 0.0) carry = 0.0;
+				}
+				int budgetBeforeFormula = budget;
+				if (!explicitUse) budget = ModLevelSpawnApi.ApplyWavePointsFormula(sBoard, w, budget, true);
+				int[] zPlan = ModWaveApi.GetWaveZombiePlan(sBoard, w);
+				int[] aPlan = ModWaveApi.GetWaveArchetypePlan(sBoard, w);
+				int[] rowArchetypes = new int[zPlan.Length];
+				List<int> keys = new List<int>();
+				List<int> indices = new List<int>();
+				for (int i = 0; i < zPlan.Length; i++)
+				{
+					int archId = i < aPlan.Length ? aPlan[i] : 0;
+					rowArchetypes[i] = archId;
+					if (archId > 0)
+					{
+						ModZombieArchetypeDefinition cd = ModContentRegistry.GetZombieArchetype(archId);
+						if (cd != null && (cd.ElitePoints > 0 || ModContentRegistry.GetZombieParentArchetypeId(archId) >= 0)) continue;
+						keys.Add(-EliteWavesConfig.GetRootCustomArchetypeId(archId));
+					}
+					else keys.Add(zPlan[i]);
+					indices.Add(i);
+				}
+				EliteWavesWavePlan result = EliteWavesSystem1.PlanWave(sPool, keys.ToArray(), budget, unlimited, NextUnit);
+				int[] slotOrigArch = (int[])rowArchetypes.Clone();
+				EliteWavesPoolEntry[] slotElites = new EliteWavesPoolEntry[zPlan.Length];
+				bool[] used = new bool[keys.Count];
+				for (int s = 0; s < result.Selected.Count; s++)
+				{
+					EliteWavesPoolEntry entry = result.Selected[s];
+					int slotKey = EliteWavesSystem1.EntrySlotKey(entry);
+					int pick = -1;
+					for (int k = 0; k < keys.Count; k++)
+						if (!used[k] && keys[k] == slotKey) { pick = k; break; }
+					if (pick < 0)
+					{
+						EliteWavesLog.Warn("[预编排] wave=" + w + " 精英 " + entry.Id + " 找不到匹配的出怪槽位，已跳过");
+						continue;
+					}
+					used[pick] = true;
+					slotElites[indices[pick]] = entry;
+					rowArchetypes[indices[pick]] = entry.ArchetypeId;
+				}
+				// 槽位计划即最终名单：清空待转化队列，出怪时由宿主直接生成预定精英原型，不再按行贪心转化。
+				result.Pending.Clear();
+
+				// 与各 MOD 注册的槽位预规划扩展（宿主 ModWavePlanExtensions）共同竞争同一笔本波预算：
+				// 仍先按原权重选出候选精英并匹配槽位，再按实际出怪槽位顺序逐只处理。每只精英先预留自身
+				// ElitePoints，剩余预算交给宿主的槽位规划扩展依次申报额外消耗；若前面扩展的额外消耗导致
+				// 后面候选精英已付不起自身点数，则取消该候选（槽位恢复原基础原型），保证正常模式下
+				// 本波 精英自身点数 + 规划扩展额外消耗 <= 预算。elite_waves 不依赖任何具体扩展 MOD。
+				List<EliteWavesPoolEntry> keptElites = new List<EliteWavesPoolEntry>();
+				int remainingBudget = Math.Max(0, budget);
+				int planExtraTotal = 0;
+				int cancelledByPlanner = 0;
+				for (int i = 0; i < zPlan.Length; i++)
+				{
+					EliteWavesPoolEntry entry = slotElites[i];
+					if (entry == null) continue;
+					int eliteCost = Math.Max(0, entry.ElitePoints);
+					if (!unlimited && eliteCost > remainingBudget)
+					{
+						rowArchetypes[i] = slotOrigArch[i];
+						cancelledByPlanner++;
+						EliteWavesLog.Info("[预编排] wave=" + w + " 槽位#" + i + " " + entry.Id + "(" + eliteCost + "点) 因前面规划扩展额外消耗后预算不足，取消预定精英");
+						continue;
+					}
+					// 自身点数已从本槽位预留，剩余共享预算交给规划扩展；扩展可用总容量为 自身点数 + 当前剩余预算。
+					ModWaveSlotPlanContext plannerContext = new ModWaveSlotPlanContext(sBoard, w, i, entry.ArchetypeId, entry.BaseZombieType,
+						eliteCost, Math.Max(0, remainingBudget - eliteCost));
+					int plannerExtra = ModWavePlanExtensions.RunSlotPlanners(plannerContext);
+					remainingBudget -= eliteCost + plannerExtra;
+					if (remainingBudget < 0 && unlimited) result.Overdraw = true;
+					planExtraTotal += plannerExtra;
+					keptElites.Add(entry);
+					EliteWavesLog.Info("[预编排] wave=" + w + " 槽位#" + i + " " + entry.Id + "(" + eliteCost + "点) 规划扩展额外消耗=" + plannerExtra
+						+ " 预算剩余=" + Math.Max(0, remainingBudget));
+				}
+				result.Selected.Clear();
+				result.Selected.AddRange(keptElites);
+				result.Spent = 0;
+				for (int s = 0; s < result.Selected.Count; s++) result.Spent += Math.Max(0, result.Selected[s].ElitePoints);
+				result.PlannerExtraSpent = planExtraTotal;
+				result.Remaining = Math.Max(0, remainingBudget);
+				if (!unlimited && remainingBudget < 0) result.Overdraw = true;
+				bool wrote = ModWaveApi.SetWaveArchetypePlan(sBoard, w, rowArchetypes, false);
+				if (!wrote)
+				{
+					allWritten = false;
+					EliteWavesLog.Warn("[预编排] wave=" + w + " 写入槽位计划失败，将回退到 WaveStarted 临时选怪");
+				}
+				EliteWavesPreplannedMeta meta = new EliteWavesPreplannedMeta();
+				meta.Plan = result;
+				meta.OriginalPoints = originalPoints;
+				meta.BudgetBeforeFormula = budgetBeforeFormula;
+				meta.ExplicitElite = explicitUse;
+				meta.RatioLabel = explicitUse ? "explicit" : sRatioLabels[ratioIdx];
+				meta.RawElitePoints = rawElitePoints;
+				meta.CarryAfter = carry;
+				meta.ZombieMult = zMult;
+				meta.EliteMult = eliteMult;
+				meta.PlanCount = keys.Count;
+				metas[w] = meta;
+				totalSelected += result.Selected.Count;
+				totalPlannedPoints += result.Spent;
+				totalPlanExtra += planExtraTotal;
+				EliteWavesLog.Info("[预编排] wave=" + w + " zombiePoints=" + originalPoints + " eliteMult=" + eliteMult.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+					+ " raw=" + rawElitePoints.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " ratio=" + meta.RatioLabel
+					+ " budget=" + budget + (budget != budgetBeforeFormula ? " beforeFormula=" + budgetBeforeFormula : string.Empty)
+					+ " selected=" + result.Selected.Count + " spent=" + result.Spent + " plannerExtra=" + planExtraTotal
+					+ " remaining=" + result.Remaining + " carry=" + carry.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+					+ (cancelledByPlanner > 0 ? " cancelledByPlanner=" + cancelledByPlanner : string.Empty));
+			}
+			sCurrentWave = -1;
+			sEliteBudgetCarry = carry;
+			if (allWritten)
+			{
+				ModWaveApi.SaveWaveArchetypePlan(sBoard);
+				sPreplanned = metas;
+				sPreplannedMode = true;
+				sPreplannedLevelKey = ModLevelSpawnApi.GetLevelKeyForBoard(sBoard);
+				EliteWavesLog.Info("[预编排] 完成: waves=" + theWaves + " selectedTotal=" + totalSelected + " plannedPoints=" + totalPlannedPoints
+					+ " plannerExtraTotal=" + totalPlanExtra + " (整关精英槽位已写入计划，槽位规划扩展附件随棋盘存档持久化，WaveStarted 不再随机选怪)");
+			}
+			else
+			{
+				ModWavePlanExtensions.ClearSlotPlanAttachments(sBoard);
+				sPreplanned = null;
+				sPreplannedMode = false;
+				sPreplannedLevelKey = null;
+				sEliteBudgetCarry = 0.0;
+			}
+		}
+
 		// ================= 事件 =================
 		private static void OnLevelStarted(object sender, ModBoardEventArgs e)
 		{
 			if (e == null || e.Board == null) return;
+			// 某些运行路径（如测试 MOD 手动 StartPlaying）会在同一关卡重复触发 StartLevel；
+			// 已有同棋盘/同关卡的预编排计划时直接复用，避免把已预定精英的槽位当作普通槽位再次编排。
+			string currentLevelKey = null;
+			try { currentLevelKey = ModLevelSpawnApi.GetLevelKeyForBoard(e.Board); } catch { }
+			if (sPreplannedMode && sPreplanned != null && ReferenceEquals(sBoard, e.Board)
+				&& string.Equals(sPreplannedLevelKey, currentLevelKey, StringComparison.OrdinalIgnoreCase))
+			{
+				EliteWavesLog.Info("LevelStarted: 同一棋盘/关卡的重复事件，保留已有预编排计划 key=" + currentLevelKey);
+				return;
+			}
 			CleanupPending("新关卡开始清理旧状态");
 			sBoard = e.Board;
 			ModSaveApi.ClearOwnerBoardData(sBoard);
+			ModWavePlanExtensions.ClearSlotPlanAttachments(sBoard);
+			sPreplanned = null;
+			sPreplannedMode = false;
+			sPreplannedLevelKey = null;
 			sCurrentWave = -1;
 			sWaveEliteBudgetRemaining = 0;
 			sWaveZombieBudgetRemaining = 0;
@@ -255,6 +469,7 @@ namespace EliteWaves
 			}
 			ResolvePoolForBoard(gm, "LevelStarted");
 			EliteWavesLog.Info("LevelStarted: mode=" + (GameMode)gm + " level=" + ModSceneQuery.Level(sBoard) + " waves=" + waves + " effective=" + sEffective + " pool=" + sPool.Count);
+			if (sEffective == EliteWavesEffective.System1) PreplanAllWaves(waves);
 		}
 
 		private static void OnWaveStarted(object sender, ModBoardEventArgs e)
@@ -268,6 +483,37 @@ namespace EliteWaves
 			if (sPool.Count == 0)
 			{
 				ResolvePoolForBoard(ModSceneQuery.GameMode(sBoard), "WaveStarted 重试解析");
+			}
+			if (sPreplannedMode && sPreplanned != null && wave >= 0 && wave < sPreplanned.Length && sPreplanned[wave] != null)
+			{
+				EliteWavesPreplannedMeta meta = sPreplanned[wave];
+				sCurrentPlan = meta.Plan;
+				// 关卡开始时精英自身点数与各槽位规划扩展申报的额外消耗都已计入计划；
+				// sCurrentPlan.Remaining 即本波剩余可用预算（旧版无规划扩展的预编排存档重建后同样为 budget - Spent）。
+				sWaveEliteBudgetRemaining = Math.Max(0, sCurrentPlan.Remaining);
+				sCurrentPlan.Remaining = sWaveEliteBudgetRemaining;
+				sWaveZombieBudgetRemaining = Math.Max(0, meta.OriginalPoints);
+				sEliteBudgetCarry = meta.CarryAfter;
+				StringBuilder selText = new StringBuilder();
+				for (int s = 0; s < sCurrentPlan.Selected.Count; s++)
+				{
+					if (s > 0) selText.Append(", ");
+					EliteWavesPoolEntry entry = sCurrentPlan.Selected[s];
+					selText.Append(entry.Id).Append("(").Append(entry.ElitePoints).Append("点,base=").Append(entry.BaseZombieType).Append(")");
+				}
+				sLastSummary = "wave=" + wave + " zombiePointsAfterMult=" + meta.OriginalPoints + " zombieMult=" + meta.ZombieMult
+					+ " eliteMult=" + meta.EliteMult.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+					+ " rawElitePoints=" + meta.RawElitePoints.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+					+ " ratio=" + meta.RatioLabel + " budget=" + sCurrentPlan.PoolPointsBudget
+					+ (sCurrentPlan.PoolPointsBudget != meta.BudgetBeforeFormula ? " budgetBeforeFormula=" + meta.BudgetBeforeFormula : string.Empty)
+					+ " carry=" + meta.CarryAfter.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+					+ " planCount=" + meta.PlanCount + " selected=" + sCurrentPlan.Selected.Count
+					+ " plannedElite=" + sCurrentPlan.Spent + " plannerExtra=" + sCurrentPlan.PlannerExtraSpent
+					+ " remaining=" + sWaveEliteBudgetRemaining + " overdraw=" + sCurrentPlan.Overdraw;
+				EliteWavesLog.Info("[系统1 选怪/预编排] " + sLastSummary);
+				EliteWavesLog.Info("[系统1 波次详情/预编排] wave=" + wave + " selected=[" + selText + "] 已在关卡开始时写入出怪槽位（规划扩展额外消耗已计入预算），出怪时直接生成预定精英");
+				SaveStateToBoard();
+				return;
 			}
 			// 1) ModWaveApi 返回的该波僵尸点数已经过点数公式与绝对覆盖；2) 先按系统1预算比例算出基础精英点数（保留小数）；
 			// 3) 再乘本关“精英点数倍率”；4) 应用精英点数公式；若 SetWavePoints 为该波显式指定了精英点数，则最后直接覆盖。
@@ -333,6 +579,13 @@ namespace EliteWaves
 			if (ModWaveApi.IsNonGameplayZombie(e.Zombie))
 			{
 				if (elitePolicy == ModZombieElitePolicy.MustNotBeElite) return;
+				// 已预编排的精英在选卡预告里直接按预定原型展示，不再做系统2随机替换/二次转化。
+				int previewArchId = ModContentRegistry.GetArchetypeIdOfZombie(e.Zombie);
+				if (ModWaveApi.IsPreselectedEliteWaveZombie(e.Zombie) || previewArchId > 0)
+				{
+					ModZombieArchetypeDefinition previewDef = previewArchId > 0 ? ModContentRegistry.GetZombieArchetype(previewArchId) : null;
+					if (previewDef != null && (previewDef.ElitePoints > 0 || ModContentRegistry.GetZombieParentArchetypeId(previewArchId) >= 0)) return;
+				}
 				ApplySystem2ToZombie(e, "[系统2 命中/预览转化]", "[系统2/预览转化]");
 				return;
 			}
@@ -341,7 +594,19 @@ namespace EliteWaves
 			if (ModWaveApi.IsPreselectedEliteWaveZombie(e.Zombie))
 			{
 				int kind = sEffective == EliteWavesEffective.System1 ? 1 : 2;
+				if (kind == 1 && sPreplannedMode)
+				{
+					int plannedCost = Math.Max(0, ModContentRegistry.GetElitePoints(initialArchetypeId, sBoard, sCurrentWave));
+					// 精英自身点数与各槽位规划扩展申报的额外消耗已在关卡入口计入预算；此处只记录行点数。
+					sRowPoints[e.Row] += plannedCost;
+					if (sCurrentPlan != null) sCurrentPlan.Remaining = sWaveEliteBudgetRemaining;
+					string plannedMsg = "[系统1 预定精英出怪] wave=" + sCurrentWave + " " + ((ZombieType)e.ZombieType) + " row=" + e.Row + " -> " + initialArchetypeId
+						+ "(自身" + plannedCost + "点已计入预留) 剩余可用预算=" + sWaveEliteBudgetRemaining;
+					sLastSummary = plannedMsg;
+					EliteWavesLog.Info(plannedMsg);
+				}
 				RunPostSpawnHooks(e, kind, initialArchetypeId, initialArchetypeId, initialArchetypeId > 0);
+				if (kind == 1 && sPreplannedMode) SaveStateToBoard();
 				return;
 			}
 			if (elitePolicy == ModZombieElitePolicy.MustNotBeElite)
@@ -384,6 +649,13 @@ namespace EliteWaves
 				bool ok = ApplySystem2ToZombie(e, "[系统2 命中/系统1动态怪]", "[系统2/系统1动态怪]");
 				int finalId = ok ? ModContentRegistry.GetArchetypeIdOfZombie(e.Zombie) : 0;
 				RunPostSpawnHooks(e, 2, initialArchetypeId, finalId, ok);
+				return;
+			}
+			// 预编排模式：本波精英已按槽位预定，普通槽位保持普通，不再在 WaveStarted/ZombieAdded 临时选怪或行配平转化。
+			if (sEffective == EliteWavesEffective.System1 && sPreplannedMode)
+			{
+				RunPostSpawnHooks(e, 1, initialArchetypeId, 0, false);
+				SaveStateToBoard();
 				return;
 			}
 			// 系统1：ZombieAdded 内同帧转化，按实际出怪的槽位身份（原版类型或自定义根原型）匹配队首并贪心填入最低行
@@ -563,6 +835,9 @@ namespace EliteWaves
 		private static void OnLevelLoaded(object sender, ModBoardEventArgs e)
 		{
 			if (e == null || e.Board == null) return;
+			// 先读取刚由 ApplyLoaded 还原的存档状态：CleanupPending 会清掉旧棋盘状态，先清理会误删本次读档状态。
+			string saved = null;
+			try { saved = ModSaveApi.GetBoardData(e.Board, "elite_waves", StateKey); } catch { }
 			CleanupPending("读档前清理旧棋盘状态");
 			sBoard = e.Board;
 			sCurrentWave = -1;
@@ -570,9 +845,13 @@ namespace EliteWaves
 			sCurrentPlan = null;
 			sPoolRetryCooldown = 0;
 			sEliteBudgetCarry = 0.0;
+			sPreplanned = null;
+			sPreplannedMode = false;
+			sPreplannedLevelKey = null;
 			int gm = ModSceneQuery.GameMode(sBoard);
 			int waves = ModWaveApi.GetNumWaves(sBoard);
 			sEffective = ResolveEffectiveSystem(gm, waves, GetConfiguredSystemIndex());
+			if (sEffective != EliteWavesEffective.System1) ModWavePlanExtensions.ClearSlotPlanAttachments(sBoard);
 			if (sEffective == EliteWavesEffective.Disabled)
 			{
 				sPool.Clear();
@@ -580,7 +859,58 @@ namespace EliteWaves
 				return;
 			}
 			ResolvePoolForBoard(gm, "LevelLoaded");
-			string saved = ModSaveApi.GetBoardData(sBoard, StateKey);
+			bool savedPreplanned = false;
+			if (!string.IsNullOrEmpty(saved))
+			{
+				try
+				{
+					JObject root = JObject.Parse(saved);
+					savedPreplanned = root["preplanned"] != null && (bool)root["preplanned"];
+				}
+				catch { }
+			}
+			if (sEffective == EliteWavesEffective.System1)
+			{
+				// 旧版 v1 存档：没有预编排队列，继续走旧的 WaveStarted 临时选怪 + 行配平转化。
+				if (!string.IsNullOrEmpty(saved) && !savedPreplanned)
+				{
+					ModWavePlanExtensions.ClearSlotPlanAttachments(sBoard);
+					sPreplannedMode = false;
+					if (!RestoreStateFromJson(saved)) ModSaveApi.RemoveBoardData(sBoard, StateKey);
+					else SaveStateToBoard();
+					EliteWavesLog.Info("LevelLoaded: 恢复旧版系统1状态（无预编排，保持兼容）");
+					return;
+				}
+				bool boardHasElite = BoardPlanHasElite();
+				if (!string.IsNullOrEmpty(saved) || boardHasElite)
+				{
+					BuildPreplannedFromBoard(waves);
+					sPreplannedMode = sPreplanned != null;
+					sPreplannedLevelKey = ModLevelSpawnApi.GetLevelKeyForBoard(sBoard);
+					if (!string.IsNullOrEmpty(saved))
+					{
+						if (RestoreStateFromJson(saved))
+						{
+							if (sPreplannedMode && sCurrentWave >= 0 && sCurrentWave < sPreplanned.Length && sPreplanned[sCurrentWave] != null)
+							{
+								sCurrentPlan = sPreplanned[sCurrentWave].Plan;
+								sCurrentPlan.Remaining = sWaveEliteBudgetRemaining;
+							}
+							SaveStateToBoard();
+						}
+						else ModSaveApi.RemoveBoardData(sBoard, StateKey);
+					}
+					string owners = string.Empty;
+					try { owners = string.Join(",", ModSaveApi.GetBoardOwners(sBoard)); } catch { }
+					EliteWavesLog.Info("LevelLoaded: 已恢复系统1预编排计划 waves=" + waves + " boardHasElite=" + boardHasElite + " savedPreplanned=" + savedPreplanned
+						+ " savedLen=" + (saved != null ? saved.Length : 0) + " owners=[" + owners + "] currentWave=" + sCurrentWave);
+					return;
+				}
+				// 读档时既无存档状态也无预编排槽位（例如旧档在首波前保存）：按当前关卡立即生成整关预编排。
+				PreplanAllWaves(waves);
+				EliteWavesLog.Info("LevelLoaded: 无旧状态，按当前关卡生成系统1预编排 waves=" + waves + " preplanned=" + sPreplannedMode);
+				return;
+			}
 			if (string.IsNullOrEmpty(saved))
 			{
 				EliteWavesLog.Info("LevelLoaded: mode=" + (GameMode)gm + " waves=" + waves + " effective=" + sEffective + " 无已保存的系统1待转化状态");
@@ -590,6 +920,106 @@ namespace EliteWaves
 			{
 				ModSaveApi.RemoveBoardData(sBoard, StateKey);
 			}
+		}
+
+		private static bool IsEliteArchetype(ModZombieArchetypeDefinition theDef, int theArchetypeId)
+		{
+			return theDef != null && (theDef.ElitePoints > 0 || ModContentRegistry.GetZombieParentArchetypeId(theArchetypeId) >= 0);
+		}
+
+		private static bool BoardPlanHasElite()
+		{
+			if (sBoard == null) return false;
+			int waves = ModWaveApi.GetNumWaves(sBoard);
+			for (int w = 0; w < waves; w++)
+			{
+				int[] aPlan = ModWaveApi.GetWaveArchetypePlan(sBoard, w);
+				for (int i = 0; i < aPlan.Length; i++)
+				{
+					int id = aPlan[i];
+					if (id > 0 && IsEliteArchetype(ModContentRegistry.GetZombieArchetype(id), id)) return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>读档/已有槽位计划时重建整关元数据（不消耗随机数、不改写棋盘计划）：仅从槽位中的预定精英与确定性预算公式恢复。</summary>
+		private static void BuildPreplannedFromBoard(int theWaves)
+		{
+			if (sBoard == null || theWaves <= 0) { sPreplanned = null; sPreplannedMode = false; return; }
+			EliteWavesPreplannedMeta[] metas = new EliteWavesPreplannedMeta[theWaves];
+			int gm = ModSceneQuery.GameMode(sBoard);
+			int level = ModSceneQuery.Level(sBoard);
+			float zMult = 1f, eliteMult = 1f, effectiveMult = 1f;
+			string multOwner = null;
+			ModLevelRegistry.TryGetEffectivePointMultipliersForContext(gm, level, ModLevelRegistry.CurrentLevelId, out zMult, out eliteMult, out effectiveMult, out multOwner);
+			if (float.IsNaN(eliteMult) || float.IsInfinity(eliteMult) || eliteMult < 0f) eliteMult = 1f;
+			int ratioIdx = GetBudgetRatioIndex();
+			bool unlimited = GetUnlimited();
+			double carry = 0.0;
+			for (int w = 0; w < theWaves; w++)
+			{
+				int originalPoints = ModWaveApi.GetWaveZombiePoints(sBoard, w);
+				int explicitElite = ModWaveApi.GetWaveElitePoints(sBoard, w);
+				double rawElitePoints;
+				int budget;
+				bool explicitUse = explicitElite >= 0;
+				if (explicitUse)
+				{
+					rawElitePoints = explicitElite;
+					budget = explicitElite;
+					carry = 0.0;
+				}
+				else
+				{
+					rawElitePoints = (double)originalPoints * sRatioNum[ratioIdx] / sRatioDen[ratioIdx] * eliteMult + carry;
+					budget = (int)Math.Floor(rawElitePoints + 1e-9);
+					carry = rawElitePoints - budget;
+					if (carry < 0.0) carry = 0.0;
+				}
+				int budgetBeforeFormula = budget;
+				if (!explicitUse) budget = ModLevelSpawnApi.ApplyWavePointsFormula(sBoard, w, budget, true);
+				EliteWavesWavePlan plan = new EliteWavesWavePlan();
+				plan.PoolPointsBudget = Math.Max(0, budget);
+				plan.Unlimited = unlimited;
+				plan.Remaining = plan.PoolPointsBudget;
+				int[] zPlan = ModWaveApi.GetWaveZombiePlan(sBoard, w);
+				int[] aPlan = ModWaveApi.GetWaveArchetypePlan(sBoard, w);
+				for (int i = 0; i < zPlan.Length; i++)
+				{
+					int archId = i < aPlan.Length ? aPlan[i] : 0;
+					if (archId <= 0) continue;
+					ModZombieArchetypeDefinition def = ModContentRegistry.GetZombieArchetype(archId);
+					if (!IsEliteArchetype(def, archId)) continue;
+					EliteWavesPoolEntry entry = new EliteWavesPoolEntry();
+					entry.Id = string.IsNullOrEmpty(def.NamespacedId) ? def.Id : def.NamespacedId;
+					entry.ArchetypeId = archId;
+					entry.BaseZombieType = ModContentRegistry.GetZombieEffectiveBaseType(archId);
+					entry.BaseArchetypeId = EliteWavesConfig.GetEliteBaseArchetypeId(archId);
+					entry.BaseElitePoints = def.ElitePoints;
+					entry.ElitePoints = Math.Max(0, ModContentRegistry.GetElitePoints(archId, sBoard, w));
+					entry.Weight = def.ZombieWeight;
+					plan.Selected.Add(entry);
+					plan.Spent += entry.ElitePoints;
+				}
+				plan.PlannerExtraSpent = ModWavePlanExtensions.GetWaveClaimedBudget(sBoard, w);
+				plan.Remaining = Math.Max(0, plan.PoolPointsBudget - plan.Spent - plan.PlannerExtraSpent);
+				if (plan.PoolPointsBudget < plan.Spent + plan.PlannerExtraSpent) plan.Overdraw = true;
+				EliteWavesPreplannedMeta meta = new EliteWavesPreplannedMeta();
+				meta.Plan = plan;
+				meta.OriginalPoints = originalPoints;
+				meta.BudgetBeforeFormula = budgetBeforeFormula;
+				meta.ExplicitElite = explicitUse;
+				meta.RatioLabel = explicitUse ? "explicit" : sRatioLabels[ratioIdx];
+				meta.RawElitePoints = rawElitePoints;
+				meta.CarryAfter = carry;
+				meta.ZombieMult = zMult;
+				meta.EliteMult = eliteMult;
+				meta.PlanCount = zPlan.Length;
+				metas[w] = meta;
+			}
+			sPreplanned = metas;
+			sEliteBudgetCarry = carry;
 		}
 
 		/// <summary>把系统1当前波待转化队列 + 五行精英点数 + 最近摘要实时写入关卡级 MOD 数据（随后自动随存档持久化）。</summary>
@@ -604,7 +1034,8 @@ namespace EliteWaves
 			try
 			{
 				JObject root = new JObject();
-				root["v"] = 1;
+				root["v"] = 3;
+				root["preplanned"] = sPreplannedMode;
 				root["wave"] = sCurrentWave;
 				JArray rows = new JArray();
 				for (int i = 0; i < sRowPoints.Length; i++) rows.Add(sRowPoints[i]);
@@ -633,6 +1064,7 @@ namespace EliteWaves
 				root["unlimited"] = sCurrentPlan.Unlimited;
 				root["remaining"] = sCurrentPlan.Remaining;
 				root["spent"] = sCurrentPlan.Spent;
+				root["plannerExtra"] = sCurrentPlan.PlannerExtraSpent;
 				root["eliteBudgetCarry"] = sEliteBudgetCarry;
 				root["summary"] = sLastSummary ?? string.Empty;
 				string json = root.ToString(Newtonsoft.Json.Formatting.None);
@@ -650,7 +1082,7 @@ namespace EliteWaves
 			{
 				JObject root = JObject.Parse(theJson);
 				int version = (int)(root["v"] ?? 1);
-				if (version != 1)
+				if (version != 1 && version != 2 && version != 3)
 				{
 					EliteWavesLog.Warn("LevelLoaded 状态版本不识别，忽略: v=" + version);
 					return false;
@@ -704,11 +1136,17 @@ namespace EliteWaves
 				}
 				plan.PoolPointsBudget = root["poolBudget"] != null ? (int)root["poolBudget"] : 0;
 				plan.Spent = root["spent"] != null ? (int)root["spent"] : 0;
+				plan.PlannerExtraSpent = root["plannerExtra"] != null ? Math.Max(0, (int)root["plannerExtra"]) : 0;
 				plan.Remaining = root["remaining"] != null ? (int)root["remaining"] : Math.Max(0, plan.PoolPointsBudget - plan.Spent);
 				sWaveEliteBudgetRemaining = Math.Clamp((int)(root["waveEliteRemaining"] ?? plan.PoolPointsBudget), 0, Math.Max(0, plan.PoolPointsBudget));
 				sWaveZombieBudgetRemaining = root["waveZombieRemaining"] != null ? Math.Max(0, (int)root["waveZombieRemaining"]) : 0;
 				sCurrentPlan = plan;
 				sCurrentWave = (int)(root["wave"] ?? -1);
+				if (sPreplannedMode && sPreplanned != null && sCurrentWave >= 0 && sCurrentWave < sPreplanned.Length && sPreplanned[sCurrentWave] != null)
+				{
+					sPreplanned[sCurrentWave].Plan.PlannerExtraSpent = plan.PlannerExtraSpent;
+					sPreplanned[sCurrentWave].Plan.Spent = plan.Spent;
+				}
 				sRowPoints = restoredRows;
 				sEliteBudgetCarry = root["eliteBudgetCarry"] != null ? (double)root["eliteBudgetCarry"] : 0.0;
 				if (double.IsNaN(sEliteBudgetCarry) || double.IsInfinity(sEliteBudgetCarry) || sEliteBudgetCarry < 0.0 || sEliteBudgetCarry >= 1.0) sEliteBudgetCarry = 0.0;
@@ -735,12 +1173,16 @@ namespace EliteWaves
 		{
 			if (sBoard == null || e == null || !object.ReferenceEquals(e.Board, sBoard)) return;
 			EliteWavesLog.Info("[关卡结束] wave=" + sCurrentWave + " rowElitePoints=[" + string.Join(",", sRowPoints) + "] effective=" + sEffective);
+			ModWavePlanExtensions.ClearSlotPlanAttachments(sBoard);
 			CleanupPending("关卡结束");
 			sBoard = null;
 			sEffective = EliteWavesEffective.Disabled;
 			sPool.Clear();
 			sCurrentWave = -1;
 			sEliteBudgetCarry = 0.0;
+			sPreplanned = null;
+			sPreplannedMode = false;
+			sPreplannedLevelKey = null;
 		}
 
 		private static void CleanupPending(string theReason)

@@ -14,7 +14,8 @@ Mods\
 │   ├── cheatDebug\            作弊调试（需作弊模式）
 │   ├── elite_waves\           精英出怪编排（系统1 预算配平 / 系统2 概率）
 │   ├── extraLevels\           自定义关卡、原版入口扩展与自定义入口
-│   └── headTuner\             动画部件可视化调节器（可拖动面板）
+│   ├── headTuner\             动画部件可视化调节器（可拖动面板）
+│   └── stageDebug\            关卡波次/精英点数/法术绑定调试输出（进入关卡与每波实际出怪）
 └── Samples\                   示例与自检 MOD 源码（开发用，默认不部署）
     ├── AddAllDemo\            内容示例：植物/子弹/僵尸/多形态（依赖 add_all）
     ├── AddAllP0SelfTest\      API 契约自检（p0_selftest）
@@ -24,6 +25,7 @@ Mods\
     ├── ContentPackDemo\       JSON 内容包示例（v1）
     ├── CustomMapDemo\         自定义地图/场景示例
     ├── CustomWorldDemo\       自定义世界扩展示例
+    ├── DataContentDemo\       无 DLL 纯数据内容示例（data_content_demo：content.json + art/assets）
     ├── EliteFormsDemo\        精英与多形态示例（依赖 add_all）
     ├── PlantStatusDemo\       植物状态效果示例
     ├── PlantZombiePlus\       植物僵尸精英与自定义头部动画示例
@@ -38,7 +40,8 @@ Mods\
 ```
 
 运行时 MOD 目录在**游戏执行目录**下：`<LAWN.exe 所在目录>\Mods\<modId>\`。
-用 `tools\build_mod_samples.ps1` 构建官方 MOD 与示例（modmenu 最先构建，保证注册 API 先于其它 MOD 可用）并部署到该位置；默认仅部署 6 个官方运行 MOD，加 `-IncludeSamples` 才构建部署示例。
+用 `tools\build_mod_samples.ps1` 构建官方 MOD 与示例（modmenu 最先构建，保证注册 API 先于其它 MOD 可用）并部署到该位置；默认仅部署 6 个官方运行 MOD，加 `-IncludeSamples` 才构建部署示例；无 DLL 示例 `DataContentDemo` 始终随脚本部署到两端 `Mods\data_content_demo\`。
+模组生态系统见 [docs/MOD_ECOSYSTEM_GUIDE.md](../docs/MOD_ECOSYSTEM_GUIDE.md)（打包/校验 CLI、纯数据 `content.json`、覆盖合并、管理器与玩家档案、存档内容指纹）。
 
 Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net.mnjs.pvzcsharp.mod/files/Mods/<modId>/`（MOD 版包名 `net.mnjs.pvzcsharp.mod`）
 （不可用时回落应用内部目录）。用 `tools\deploy_mods_android.ps1` 构建产物一键推送到设备并重启应用。
@@ -60,8 +63,27 @@ Android 端 MOD 根目录为应用外部文件目录：`/sdcard/Android/data/net
 | `optionalDependencies` | 否 | 可选依赖列表（格式同 `dependencies`）：存在且启用时尽量先加载，并允许本 MOD 解析其 `shared` API 程序集；缺失/禁用/加载失败不影响本 MOD 加载 |
 | `shared` | 否 | 是否为可供其他 MOD 直接引用的共享 API 程序集（加载到默认 ALC，唯一实例），默认 false |
 | `interactions` | 否 | 联动 MOD 列表：字符串数组 `["mod_id"]` 或对象数组 `[{"mod":"mod_id","desc":"说明"}]`（`desc`/`description` 均可）。也接受别名键 `linkedMods`。显示在详情页「联动」行 |
+| `schemaVersion` | 否 | 清单模式版本，当前支持 `1`（缺省按 1；更高值报错） |
+| `apiVersion` | 否 | 所需 MOD API 版本 `主.次`，宿主当前 `1.0`；主版本必须相同、次版本不得高于宿主（同主版本较低次版本仅警告） |
+| `contentHash` | 否 | 包内容哈希 `sha256:<64 hex>`，由 `--mod-pack` 写入；加载器/校验器会校验，篡改报 `contentHash 不匹配` |
+| `locale` | 否 | 默认语言/区域（如 `zh-CN`、`en-US`）；最后一个声明 locale 的启用 MOD 决定默认语言 |
+| `entry` | 否 | 可选入口 DLL 的相对路径（包内安全相对路径，`.dll`） |
+| `content` | 否 | 声明式内容文件相对路径（缺省若目录内有 `content.json` 自动识别） |
 
 > `interactions` / `linkedMods` 仅用于详情页「联动」展示；`optionalDependencies` 与可选 API 的调用方式详见 [OPTIONAL_DEPENDENCIES.md](../docs/OPTIONAL_DEPENDENCIES.md)。
+
+## 模组生态（纯数据 MOD / 管理器 / 打包 CLI）
+
+- **无 DLL 纯数据/纯资源 MOD**：`mod.json` 不写 `assembly`，只提供 `content.json`（或仅 `assets/`）。加载器不创建 ALC、不要求 DLL；`content.json` 由宿主数据层解析并转成 `ModContentRegistry` 等既有注册器。纯资源 MOD 可复用 `ResourcePacks`（系统级资源包）体系，二者边界见指南。
+- **示例**：`Mods\Samples\DataContentDemo`（id `data_content_demo`）含 1 张美术图、2 植物（冰霜豌豆/阳光花）、1 子弹、1 僵尸、种子包样式、文本与资源，全程无 C#。
+- **打包/校验/模板 CLI**（在游戏执行目录运行）：
+  - `LAWN.exe --mod-init data|resource|code <目录> [id] [显示名]`
+  - `LAWN.exe --mod-validate <目录|ZIP> [--no-deps]`（dry-run：路径安全、重复路径、大小/数量、JSON 深度、PNG、依赖版本、清单/内容字段）
+  - `LAWN.exe --mod-pack <源目录> <输出.zip>`（校验并计算 `contentHash`，打包后自校验）
+- **游戏内 MOD 管理器**：主菜单原生「MOD 管理」按钮（加载失败时显示 `MOD 管理 [错误 N]`，不阻断启动）。支持把 ZIP 放入 `Mods\Import\` 导入、同 ID 更新、卸载、启用/禁用、上移/下移、应用（应用前确认并尽量保存当前关卡，应用后由 `ModHotReloader.HotRestart` **热重启生效**：卸载非 shared MOD 并按新启停/顺序重载；shared 契约变更需完整重启）、多玩家档案（`Mods\.manager\mod_profiles.json`）、失败保留 `pending.json` 可重试、按 `ID+哈希` 共享归档 `Mods\.manager\archives\<id>\<hash>.zip`。等价命令行：`--mod-manager list|import <zip> [--update]|uninstall|enable|disable|move-up|move-down|apply|profile-list|profile-create|profile-use|profile-delete`。
+- **覆盖与合并**：`content.json` 条目 `id` 为 `其它命名空间:本地ID` 即修改已有定义（数据或 C# 注册定义）；对象逐字段合并、`null` 删除字段、列表/标量整体替换、后加载者胜；完整校验失败整 MOD 回滚。已注册 C# 定义仅允许白名单字段覆盖，卸载时恢复原值。
+- **存档内容指纹（存档段 v7）**：记录协议/游戏版本、基础内容版本与玩法相关 MOD（代码或含玩法定义的数据 MOD；纯资源/表现 MOD 排除）的顺序/id/版本/哈希；读档不一致返回失败并给出差异，不得静默继续；旧档（无指纹）兼容。
+- **自检**：`--mod-verify` 的「模组生态自检」覆盖清单/`apiVersion`/`contentHash`、打包校验与篡改、纯数据合并/null 删除/C# 覆盖/回滚/文本语言、存档指纹 v7、管理器导入/更新/启停/排序/档案/归档恢复/失败重试与 CLI 模板。详细文档见 [docs/MOD_ECOSYSTEM_GUIDE.md](../docs/MOD_ECOSYSTEM_GUIDE.md)。
 
 ## 编写 MOD（Mixin 式注入）
 
@@ -614,7 +636,7 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 
 ## 精英出怪编排（elite_waves）
 
-独立官方玩法 MOD `Mods/Official/Tools/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 按每波原版僵尸点数预算与最低行贪心配平选怪（可弃置余额、可无限制超支），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，内容 MOD 也可在代码中调用 `EliteWavesApi.RegisterAllowed / RegisterRule / RegisterDefaultAllowed` 直接为自己的精英声明出怪关卡（Owner 隔离、热重载自动清理）；**自定义关卡还可在 `ModLevelDefinition.AllowedEliteIds` 或 `ModLevelRegistry.RegisterAllowedElites(levelId, ...)` 声明本关自己的精英白名单（替换精英自身规则/config/default，空列表=本关禁精英，`ClearAllowedElites` 恢复普通规则；`AddAll.Levels` 同步提供门面）**；任意 MOD 还可用 `ModLevelSpawnApi.SetZombieTypes / SetEliteTypes` 按关卡键覆盖普通出怪类型与精英允许池（最高优先级、Priority 与同优先级后注册胜出、可跨 MOD 修改自定义关卡、Owner 卸载自动清理），详见 [LEVEL_SPAWN_API.md](../docs/LEVEL_SPAWN_API.md)；MOD 菜单可切换系统、预算倍率（默认 1/5）、随机概率（默认 1/5）与无限制开关；默认配置与完整说明见 [ELITE_WAVES.md](../docs/ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。
+独立官方玩法 MOD `Mods/Official/Tools/elite_waves`（id `elite_waves`）只消费其他 MOD 已注册的僵尸原型，提供两种精英出怪系统：系统1 在关卡开始时一次性预编排整关每波精英：精英写入出怪槽位，并调用宿主中立槽位规划扩展 `ModWavePlanExtensions`（如 Magic 预抽法术可在此申报额外消耗与槽位附件；扩展额外消耗与精英共同竞争同一预算，可能挤掉后续候选精英；均按每波原版僵尸点数预算/倍率/公式，可弃置余额、可无限制超支；不再 WaveStarted 临时选怪或按行贪心转化，实际出怪与预定槽位一致），系统2 按 1/N 概率对全部出怪来源判定并按 1/精英点数权重抽选基础原型一致的精英；我是僵尸完全排除。允许池由 `Mods/elite_waves/config.json` 按冒险关号 / GameMode / 自定义关卡 id 配置，内容 MOD 也可在代码中调用 `EliteWavesApi.RegisterAllowed / RegisterRule / RegisterDefaultAllowed` 直接为自己的精英声明出怪关卡（Owner 隔离、热重载自动清理）；**自定义关卡还可在 `ModLevelDefinition.AllowedEliteIds` 或 `ModLevelRegistry.RegisterAllowedElites(levelId, ...)` 声明本关自己的精英白名单（替换精英自身规则/config/default，空列表=本关禁精英，`ClearAllowedElites` 恢复普通规则；`AddAll.Levels` 同步提供门面）**；任意 MOD 还可用 `ModLevelSpawnApi.SetZombieTypes / SetEliteTypes` 按关卡键覆盖普通出怪类型与精英允许池（最高优先级、Priority 与同优先级后注册胜出、可跨 MOD 修改自定义关卡、Owner 卸载自动清理），详见 [LEVEL_SPAWN_API.md](../docs/LEVEL_SPAWN_API.md)；MOD 菜单可切换系统、预算倍率（默认 1/3）、随机概率（默认 1/5）与无限制开关；默认配置与完整说明见 [ELITE_WAVES.md](../docs/ELITE_WAVES.md)。新增只读引擎 API：`ModWaveApi.GetNumWaves / GetWaveZombiePoints / GetWaveZombiePlan` 与 `ModSceneQuery.GameMode`；预算在 `Board.PickZombieWaves` 规划时持久化，旧存档按同一公式懒重算。
 
 ## MOD 自定义数据存档（ModSaveApi）
 
@@ -630,3 +652,16 @@ ModDynamicHooks.AddPostfix(ProductionKey, ctx => { /* 每 tick 观察；ctx.Inst
 - 精英出怪系统1仅处理 `SpawnZombieWave` 按关卡初始 `mZombiesInWave` 计划直接出场的僵尸；关卡中动态出现的未预定僵尸（召唤、墓碑、空投、额外生成等）自动改用系统2随机规则，不消耗系统1待转化队列与行点数；新增 `ModWaveApi.IsPredeterminedWaveSpawn` 查询标记。
 - 非实战展示僵尸识别已入 MOD API：`ModWaveApi.IsNonGameplayZombie`（`mFromWave=-2` 关卡预览 / `-3` UI 展示，不含 `-1` 调试刷怪），另有 `GetZombieFromWave` / `IsCutscenePreviewZombie` / `IsUiDisplayZombie` 与 `ModZombieEventArgs`/`ModZombieView`/`ModZombieContext.IsNonGameplayZombie` 便捷属性。`elite_waves` 有意保留预览怪的系统2精英转化以展示精英外观（不消耗系统1队列/预算），但不触发 `PostSpawnHooks`；玩法型监听（自动施法/亡语/能量/击杀统计）应先用该 API 过滤，避免预览清场 `DieNoLoot` 时误触发。详见 `docs/LEVEL_SPAWN_API.md` 第 7 节。
 - 生成僵尸三态精英策略：`ModZombieElitePolicy`（`MayBeElite=0`/`MustBeElite=1`/`MustNotBeElite=2`）已贯通 `Board.AddZombieInRow`、`ModSpawnApi.OnSpawning` 事件参数、`ModContentRegistry.SpawnZombie/SpawnZombieAt/SpawnVanillaZombieAt/SpawnVanillaZombie`、`ModLevelFlowContext.SpawnZombie` 与 `ModBehaviours` 上下文生成 API；`elite_waves` 对 `MustBeElite` 忽略 1/N 强制抽选匹配精英（无可用则告警保持普通），对 `MustNotBeElite` 跳过转化并丢弃系统1对应待转化队列项，`MayBeElite` 保持原行为。详见 `docs/LEVEL_SPAWN_API.md` 第 8 节与 `docs/ELITE_WAVES.md`。
+
+## 联机示例 MOD（PvP / ZvZ / 合作）
+
+官方联机示例位于 `Mods/Official/Multiplayer/`，只使用宿主公开的联机 SDK，不修改宿主规则代码：
+
+- **PvpDemo（`mp_pvp_demo`）**：模式 `mp_pvp_demo:pvp_plants`，植物对植物 PvP（红/蓝两队植物玩家 + 观战，独立阳光与基地耐久，命令 `deploy`/`strike`/`ping`）。主菜单 MOD 菜单提供「创建房间（TCP 27015）/ 加入房间（127.0.0.1:27015）/ 离开 / 开关棋盘 HUD」。
+- **ZvzDemo（`mp_zvz_demo`）**：模式 `mp_zvz_demo:zvz_zombies`，僵尸对僵尸 ZvZ（玩家默认即僵尸方，独立脑子与墓碑耐久，命令 `spawn`/`rush`/`ping`）。TCP 端口 27016；同样提供创建/加入/离开/开关 HUD。
+- **CoopDemo（`mp_coop_demo`）**：模式 `mp_coop_demo:coop_board`，**真实 Board 合作**：2–4 名玩家共同操作同一局真实 PvZ 关卡（p1–p4 + 观战）。房主运行原版 Board 并周期广播原生棋盘快照；客户端处于真实 Board 镜像（原生模拟冻结），接收快照显示同一棋盘，并把真实卡槽/草坪/金币点击转换为语义命令 `plant {bank,seed,row,col}` / `shovel {row,col}` / `collect {i,type,x,y}`，由房主校验后应用到真实 Board。TCP 端口 27017，`HostAuthoritative`。详见 `docs/MULTIPLAYER_API.md` 第 11 节“真实 Board 联机操作步骤”。
+- 真实 Board 合作的操作流程：所有玩家先进入同一关卡（如冒险 1-1，完成选卡并开始草坪）→ 房主「MOD 菜单 → 植物防御（Coop）→ 创建房间」→ 队友“加入房间” → 房主“开始对局”。客户端看到的不是 HUD 小游戏，而是原版真实关卡；房主原生点击照常生效，客户端语义操作由房主执行后同步回来。当前 MVP 不含断线重连/中途加入，暂不覆盖玉米加农炮等特殊工具。
+- **PvP / ZvZ** 仍保留棋盘内 **HUD**（`ModEvents.SubscribeUIDraw` + `ModDrawApi`，仅客户端表现、不进模拟哈希）：本机/远端玩家名字、队伍颜色、资源/基地、行动卡牌与费用、简化战场实体标记、Ready/暂停/观战/结果面板；HUD 右上角提供 **× 关闭按钮**，关闭后可从 MOD 菜单重新开启；开关只影响绘制，不影响模拟/结果。
+- PvP/ZvZ 双开两个游戏进程即可体验完整链路（握手→大厅→自动准备→开局→命令同步→结算→HUD 结果）；可用 `tools/mp_probe.ps1` 运行双进程 TCP 探针与 PvP/ZvZ Loopback 示例验证（产物 `artifacts/mp_probe_*.txt`、`artifacts/mp_examples.txt`）。真实 Board Coop 由 `artifacts/board_probe_coop.py` 双进程 GUI 自动化验证（证据 `artifacts/boardtest/`、`mp_coop_board.log`）。
+- **无头主机/客户端（MP-21）**：`--mp-headless-host`（默认占用观战槽作为专用主机，不占玩家槽）与 `--mp-headless-client`（自动 Ready、`--auto=cell:deploy|enemy:strike|enemy:rush|ping`）可在无窗口模式下由 1 个主机 + 2 个客户端完成对局；`tools/mp_headless.ps1` 一键启动并比对三端结果/哈希；`tools/package_headless_host.ps1` 生成可独立运行的 `artifacts/headless-host/` 目录与 zip。详见 [docs/MULTIPLAYER_API.md](../docs/MULTIPLAYER_API.md)。
+- 框架与 API 文档见 [docs/MULTIPLAYER_API.md](../docs/MULTIPLAYER_API.md)。

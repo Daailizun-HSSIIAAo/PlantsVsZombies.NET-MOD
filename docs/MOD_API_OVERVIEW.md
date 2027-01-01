@@ -10,7 +10,7 @@
 | `ModContext` / `ModOwner` | 当前 MOD 身份与归属上下文，供注册、回调和资源隔离识别来源 |
 | `ModEvents` | 宿主生命周期、逻辑帧、UI 绘制、键盘等全局事件总线 |
 | `ModProfileEvents` | 原版玩家档案加载、保存、切换等生命周期事件 |
-| `ModHotReloader` | 已加载 MOD 的热重载与失败恢复 |
+| `ModHotReloader` | 已加载 MOD 的热重载与失败恢复；`HotRestart` 一次性卸载全部非 shared MOD 并按磁盘当前配置重载（管理器应用后调用；shared 契约变更返回需完整重启，见 `CheckSharedHotRestartBlocker`） |
 | `ModConfigRegistry` | MOD 在配置面板中声明配置项（开关、选择、数值等） |
 | `ModServiceRegistry` | 面向跨 MOD 协作的服务契约注册、发现与优先级选择 |
 | `ModBehaviorGraphApi` | 共享行为图服务门面（`IModBehaviorGraphService`）：校验并执行行为图 JSON；当前提供方为 magic_edition，示例消费者见 `Mods/Samples/GraphServiceDemo`。详见 [MOD_BEHAVIOR_GRAPH_API.md](MOD_BEHAVIOR_GRAPH_API.md) |
@@ -19,6 +19,21 @@
 | `ModDynamicHooks` | 动态通用 Hook 桥接与调用参数访问 |
 | `ModKeyMap` | 平台按键名与原版 `KeyCode` 的映射 |
 | `ModLayoutConfig` | MOD 可声明的少量布局扩展参数（如额外卡槽数） |
+
+## 模组生态（打包、数据层、管理器、存档指纹）
+
+完整说明（清单字段、`content.json` 表结构、覆盖合并、CLI、管理器/档案、存档指纹与迁移）见 [MOD_ECOSYSTEM_GUIDE.md](MOD_ECOSYSTEM_GUIDE.md)。
+
+| API | 功能 |
+|---|---|
+| `ModApiVersionPolicy` / `ModManifestSchema` | `apiVersion` 主/次版本兼容规则与错误信息；清单模式 `schemaVersion`、已知字段、JSON 深度/文件数/体积/PNG 尺寸上限 |
+| `ModContentHasher` / `ModPackageValidator` / `ModPackager` | 内容哈希（排除 `contentHash`/`enabled`/`order`）、目录/ZIP dry-run 校验（路径安全、重复、大小、JSON 深度、PNG、依赖版本、清单字段、内容表）与打包 |
+| `ModPackageCli` | 命令行：`--mod-init <data\|resource\|code>`、`--mod-pack`、`--mod-validate`、`--mod-manager <list\|import\|uninstall\|enable\|disable\|move-up\|move-down\|apply\|profile-*>` |
+| `ModDataContentLoader` / `ModTextRegistry` | 宿主级 `content.json` 声明式内容表（植物/子弹/僵尸/种子/地图/关卡/表现/资源/文本）→ 既有注册器；跨命名空间覆盖合并（对象合并、`null` 删除、列表/标量替换、后加载者胜）、字段白名单/范围/引用校验与整 MOD 回滚；`Mods/<id>/assets` 声明资源、locale 与文本覆盖规则 |
+| `ModDataContentLoader.ValidateDocumentJson` | 内容文档 dry-run 校验（无注册副作用） |
+| `ModSaveContentFingerprint` | 存档内容指纹：协议/游戏版本/基础内容版本 + 玩法相关 MOD（代码或含玩法定义的数据 MOD；纯资源/表现 MOD 排除）的有序 `id/version/digest/kind`；读写校验、差异明细与旧档兼容 |
+| `ModManagerService` / `ModManagerUI` | 游戏内 MOD 管理器：`Mods/Import` 导入 ZIP、同 ID 更新、卸载、启停、上移/下移、应用（磁盘写盘后由 `ModHotReloader.HotRestart` 热重启生效；shared 契约变更提示完整重启）、多玩家档案（`Mods/.manager/mod_profiles.json`）、待应用队列 `pending.json`（失败保留可重试）、按 ID+哈希共享归档 `archives/`、无引用归档清理、加载失败 `[Error]` 详情 |
+| `ModEcosystemSelfTest` | `--mod-verify` 内置自检（非公开 API） |
 
 ## 棋盘操作（Board）
 
@@ -121,6 +136,20 @@
 | `ModAwardRegistry` / `ModAwardUnlockApi` | 获胜奖励页、奖励分类、一次性提交与解锁条件扩展 |
 | `ModDrawApi` | UI 覆盖层绘制门面：图形、图片、文字、裁剪、颜色与局部变换 |
 | `ModEffects` | 屏幕空间 MOD 粒子/轨迹特效定义与播放 |
-| `ModDisplayApi` | 分辨率、全屏、缩放策略查询/切换及显示设置变更事件 |
+| `ModDisplayApi` | 分辨率、全屏、缩放策略、宽屏适配开关（`WideScreenEnabled`/`SetWideScreen`）与运行时虚拟视口尺寸查询及显示设置变更事件 |
+| `ModViewportApi` | MOD 视口扩展：`ExpandViewport`、`SetUiArea`、`UiAreaEdge`、`GetVisibleWorldRect`、`SetWorldView`、`Reset`（按 Owner 隔离并随卸载清理）；详见 [MOD_VIEWPORT_API.md](MOD_VIEWPORT_API.md) |
 
 > 说明：`SelfTests/` 内为宿主内置自检代码，不属于对外 API；`ModSavePersistence`、`ModRendering`、`PrepatchBridge` 等为实现细节，也不列入公开门面。
+
+## 联机框架（Multiplayer，默认关闭）
+
+| API | 功能 |
+|---|---|
+| `ModMultiplayer` | 联机 SDK 门面：`RegisterMode/TryRegisterMode`、`RegisterTransport`、`RegisterSyncModel`、`StartHost/Connect`、`GetRegisteredModes/GetTransportIds/GetSyncModelIds`、`ComputeContentDigest`、`ReplayRecord`、`CaptureBoardModState/RestoreBoardModState`、`GetActiveSessions` |
+| `MultiplayerSession` | 会话状态机（Created/Lobby/Loading/Running/Paused/Frozen/Ended/Closed）、大厅/槽位/Ready/开始、命令提交与反馈、固定 tick、暂停恢复、快照重同步、断线重连、比赛记录；`SyncModel` 可选 `host_authoritative`（客户端仅应用每 tick 快照） |
+| `MultiplayerModeDefinition` / `MultiplayerSlotDefinition` / `MultiplayerModeCallbacks` / `MultiplayerModeContext` | 模式定义与回调：槽位/队伍/阵营、命令声明与校验、`OnSessionStart/OnTick/OnCommand`、`CaptureState/RestoreState/ComputeStateHash/OnMatchEnded`、`EndMatch`、`SendEvent` |
+| `MultiplayerMatchState`（`Players`/`Entities`/`Rng`） | 每玩家独立 KV、实体生成与伤害/敌我关系（阵营覆盖→队伍覆盖→默认）、确定性 `MultiplayerRng` |
+| `IMultiplayerTransport` / `IMultiplayerConnection` / `IMultiplayerSyncModel` | 自定义传输（Id `<owner>:<name>`）与同步模型接口；内置 `loopback`/`tcp`、`HostOrderedReplicated` 与 `HostAuthoritative` |
+| `MultiplayerProtocol` / `MultiplayerEnvelope` / `MultiplayerContentStamp` | 协议 `pvz-mp/1` 信封/帧/JSON 校验/内容握手指纹 |
+
+完整说明（协议消息与拒绝码、SDK 用法、两种同步模型/快照/重连、示例 HUD、真实 Board 联机、无头主机与打包、自检/双进程/无头探针、ADR 与限制）见 [MULTIPLAYER_API.md](MULTIPLAYER_API.md) 与 [ADR_联机框架决策记录.md](<D:/PlantsVsZombies.NET/localDocs/ADR_联机框架决策记录.md>)。官方示例：`Mods/Official/Multiplayer/PvpDemo`（`mp_pvp_demo:pvp_plants`，HUD 示例）、`ZvzDemo`（`mp_zvz_demo:zvz_zombies`，HUD 示例）、`CoopDemo`（`mp_coop_demo:coop_board`，真实 Board 房主权威快照联机，2–4 人，见 MULTIPLAYER_API 第 11 节）。

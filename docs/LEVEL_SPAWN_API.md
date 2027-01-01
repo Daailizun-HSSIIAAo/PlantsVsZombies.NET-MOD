@@ -399,8 +399,8 @@ ModWaveApi.RegisterWavePlan(new ModWavePlanDefinition {
 - **点数不重复**：`ZombiePoints` 只属于普通基础原型；精英形态（`ElitePoints > 0` 或有父级）的 `ZombiePoints = 0`，`ModContentRegistry.GetZombiePoints(eliteId)` 返回0，不继承基础点数。`ElitePoints` 是精英升级的独立消耗，只在精英系统单独的精英预算中扣除。
 - **基础花费**：自定义基础原型 = `ModContentRegistry.GetZombiePoints(id)`；`ModWaveApi.GetCustomZombieWaveCost(id)` 对基础原型返回该值（例：寒冰射手2、双发3、卷心菜3、玉米4、西瓜5、冰西瓜6），对精英形态返回0（不是随机候选）。
 - **默认权重与候选过滤**：每个注册原型新增 `ZombieWeight`（默认1000，AddAll `.ZombieWeight(n)`，查询 `ModContentRegistry.GetZombieWeight(id)` / `ModZombieView.ZombieWeight`）。`ModWaveZombieOption.Weight <= 0`（默认0）时使用原型注册的 `ZombieWeight`；显式正数可覆盖单条规则权重；有效权重<=0 的原型不进入随机原型池。候选项 `MinWave <= wave <= MaxWave(-1不限)` 且 `Cost <= 剩余预算`；按有效权重加权随机抽取，扣预算直到预算不足或槽位满50。原版候选权重仍取 `mPickWeight`，同样受 `mZombieAllowed`、`mFirstAllowedWave` 约束（若使用 `ModLevelSpawnApi.SetAllowedZombieTypes` 自定义覆盖表，则原版解锁波次限制不再生效）。
-- **出怪与独立精英升级**：`SpawnZombieWave` 遇到自定义计划槽位时调用 `AddZombieFromWaveArchetype`，在 `ZombieAdded` 广播前套用普通基础原型（含原生防具/动画/Behaviour）。`elite_waves` 使用独立精英点数预算与 `ElitePoints`（铁门1/铁桶2/铁门铁桶4）在出怪时把基础僵尸升级为精英；`GetWaveVanillaZombiePlan(board,wave)` 包含原版槽位与自定义基础原型槽位，仅跳过已经是精英形态的槽位，`elite_waves` 通过 `IsPreselectedEliteWaveZombie(zombie)` 防止预定精英被二次转化。`IsPreselectedCustomWaveZombie(zombie)` 可用于判断任意已规划自定义原型。
-- **查询与存档**：`GetWaveZombiePlan(board,wave)` 返回槽位宿主 `ZombieType`（自定义槽为占位基础类型）；`GetWaveArchetypePlan(board,wave)` 返回平行数组，0=原版槽位，正值=自定义普通基础原型数字 Id；`GetActiveWavePlanId(board)` 查询当前生效规则。自定义槽位计划以命名空间原型 Id 写入引擎 MOD 存档段，读档后自动恢复。
+- **出怪与独立精英升级**：`SpawnZombieWave` 遇到自定义计划槽位时调用 `AddZombieFromWaveArchetype`，在 `ZombieAdded` 广播前套用普通基础或精英原型（含原生防具/动画/Behaviour）。`elite_waves` 系统1 在关卡开始时一次性预编排整关精英并写入槽位计划（`SetWaveArchetypePlan`），出怪直接生成预定精英，不再运行时按行贪心转化；`GetWaveVanillaZombiePlan(board,wave)` 包含原版槽位与自定义基础原型槽位，仅跳过已经是精英形态的槽位，`IsPreselectedEliteWaveZombie(zombie)` 可判断预定精英。`IsPreselectedCustomWaveZombie(zombie)` 可用于判断任意已规划自定义原型。
+- **查询与存档**：`GetWaveZombiePlan(board,wave)` 返回槽位宿主 `ZombieType`（自定义/精英槽为占位基础类型）；`GetWaveArchetypePlan(board,wave)` 返回平行数组，0=原版槽位，正值=自定义普通基础原型或预定精英原型数字 Id；`GetActiveWavePlanId(board)` 查询当前生效规则。自定义/精英槽位计划以命名空间原型 Id 写入引擎 MOD 存档段，读档后自动恢复。`ModWaveApi.SetWaveArchetypePlan(board, wave, archetypes, persist=true)` 可写入整波槽位计划（0=原版槽位，>0=已激活原型 Id，非法输入不修改原计划）；`SaveWaveArchetypePlan(board)` 可批量写入后统一持久化。
 
 ### 僵尸来源与“非实战展示僵尸”判断（ModWaveApi）
 
@@ -427,7 +427,7 @@ ModWaveApi.RegisterWavePlan(new ModWavePlanDefinition {
 
 | 枚举值 | 含义 |
 |---|---|
-| `MayBeElite = 0` | 可能为精英：按当前 `elite_waves` 系统 1 预算队列或系统 2 概率决定 |
+| `MayBeElite = 0` | 可能为精英：系统1按关卡入口预编排的槽位计划（预定精英直接生成，普通槽位不变）或系统2概率决定 |
 | `MustBeElite = 1` | 必为精英：`elite_waves` 忽略概率，强制抽选同基础原型/同根且当前行可生成的精英；无可用精英时保持普通并告警 |
 | `MustNotBeElite = 2` | 必为非精英：跳过全部精英转化，系统 1 已排队精英项会被丢弃且不扣预算 |
 
@@ -470,3 +470,29 @@ object z = ModContentRegistry.SpawnVanillaZombieAt(board, row, pixelX, (int)Zomb
 
 - **透明度**：`ModZombieArchetypeDefinition.TintA`（`int`，0~255，默认 255）随 `TintR/G/B` 一起由 `ApplyZombieArchetype` 应用到僵尸 `Zombie.mModTintA`，`Zombie.DrawReanim` 在原型着色分支按 `mModTintA / 255` 乘 alpha；`mModTintA` 在 `Zombie.Reset` 重置为 255，随原型着色重套（读档/变形）保留，可实现半透明/几乎透明原型。
 - **原生防具**：`ModZombieArchetypeDefinition.OriginalHelmType` 支持 `HelmType.HELMTYPE_PAIL`（原版铁桶，默认 1100）与 `HelmType.HELMTYPE_TRAFFIC_CONE`（原版路障帽，默认 370）；`OriginalHelmHealth` 可按原型覆盖（如精英路障帽 740）。`ApplyZombieArchetype` 会按原型重置 `mHelmType/mHelmHealth/mHelmMaxHealth/mHasHelm`（即使基底原版路障已初始化 370 血量），`RestoreNativeArmorAfterLoad` 与 `MaintainNativeArmorVisuals` 维护 CONE1/2/3 耐久阶段贴图及 `anim_cone`（隐藏 `anim_hair`）轨道；详见 [MOD_ARMOR_API.md](MOD_ARMOR_API.md)。
+
+## 11. 波次槽位预编排扩展（ModWavePlanExtensions）
+
+供“出怪编排方”与“希望在出怪前预先决定槽位附加效果/费用的 MOD”解耦协作的宿主中立扩展点。`elite_waves` 系统 1 是首个调用方；MagicLib 法术预抽是首个规划器。**双方均只依赖宿主契约，不互相引用或反射内部类型。**
+
+```csharp
+using Lawn.Modding;
+
+// 规划器注册（Owner 自动取调用方 MOD；返回句柄，Dispose/RemoveByOwner 注销）
+IDisposable plan = ModWavePlanExtensions.RegisterSlotPlanner(ctx => {
+    // ctx.Board / Wave / SlotIndex / ArchetypeId / BaseZombieType / ElitePoints
+    // 共享预算初始为“编排方预留槽位自身点数后”的余额；后续规划器申报会实时缩减。
+    int capacity = ctx.CurrentPointsCapacity; // = ElitePoints + ctx.SharedBudget.Remaining
+    int extra = 0; // 例如预计算后超出精英自身点数的部分
+    if (extra > 0 && !ctx.TryClaimBudget(extra)) return;
+    ctx.SetPayload("{\"my\":\"plan\"}"); // 写入本 Owner 的槽位附件；持久化到棋盘存档
+});
+```
+
+- **执行顺序**：`ModWavePlanExtensions.RunSlotPlanners(ModWaveSlotPlanContext)` 由编排方在关卡入口按实际槽位顺序调用；规划器按 `Priority` 从大到小、同优先级注册先后执行，异常互相隔离并写 `ModWave` 诊断日志；异常规划器本次申报的预算与附件由宿主回滚。
+- **共享预算**：编排方先预留槽位自身 `ElitePoints`，余量放入 `SharedBudget`；规划器用 `TryClaimBudget(points)` 申报额外消耗。额度只减不增，`CurrentPointsCapacity` 随先前申报实时缩减；编排方以总申报额扣减本波预算，并据此决定后续候选是否还能保留（正常模式不透支）。
+- **槽位附件与持久化**：`SetPayload(string)` 写入当前规划器 Owner 名下的附件（字符串，建议 JSON，上限 32KB）；宿主存入 `pvz:core.mod_wave` 的 `slot_plan_attachments_v1`，随棋盘存档保存/读档恢复。`GetAttachmentOwners(board,wave,slot)` 可查询某槽位已写入附件的 Owner。
+- **预算元数据**：宿主同时记录每个槽位规划器申报的 `claimed` 额度；`GetSlotClaimedBudget(board,wave,slot)` / `GetWaveClaimedBudget(board,wave)` 可读取，出怪编排方读档重建「精英自身点数 + 规划扩展额外消耗」时无需依赖具体规划 MOD。
+- **出怪读取**：`Board.SpawnZombieWave` 对自定义原型计划槽位（含预定精英）生成的僵尸记录真实槽位索引，`ModWaveApi.GetPlannedSlotIndex(zombie)` 返回该索引（原版计划槽位/动态生成/读档后既有僵尸返回 -1）；规划器出怪时用 `ModWavePlanExtensions.TryGetAttachment(board, wave, slot, ownerId, out payload)` 读取自己的附件。`wave` 为 0 起始波次，`slot` 为波次计划中的槽位索引。
+- **清理**：编排方在新关卡/重新预编排/关卡结束时调用 `ModWavePlanExtensions.ClearSlotPlanAttachments(board)`；卸载可调用 `RemoveByOwner(ownerId)`。宿主读档不会重跑规划器，附件直接恢复。
+- **兼容**：没有规划器或没有附件时，编排方按无额外消耗处理，效果 MOD 走各自运行期回退路径；不要求 `elite_waves` 与 `magic_edition` 同时安装。

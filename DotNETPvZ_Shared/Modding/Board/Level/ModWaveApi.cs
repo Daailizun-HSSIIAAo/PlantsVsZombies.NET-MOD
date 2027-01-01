@@ -509,11 +509,54 @@ namespace Lawn.Modding
 			return result;
 		}
 
+		/// <summary>
+		/// 写入指定波次的完整原型槽位计划（数组下标=槽位，0=原版槽位，&gt;0=该槽位直接生成自定义基础/精英原型）。
+		/// 主要用于精英系统在关卡开始时预编排整关精英；会覆盖该波全部槽位并默认立即持久化到关卡存档。
+		/// 只接受已注册且 IsActive 的原型；非法波次/原型返回 false 且不修改原计划。
+		/// </summary>
+		public static bool SetWaveArchetypePlan(object theBoard, int theWaveIndex, int[] theArchetypes, bool thePersist = true)
+		{
+			Board board = theBoard as Board;
+			if (board == null || board.mModWaveArchetypes == null || board.mZombiesInWave == null) return false;
+			if (theWaveIndex < 0 || theWaveIndex >= board.mNumWaves || theWaveIndex >= board.mModWaveArchetypes.GetLength(0)) return false;
+			int capacity = Math.Min(GameConstants.MAX_ZOMBIES_IN_WAVE, Math.Min(board.mModWaveArchetypes.GetLength(1), board.mZombiesInWave.GetLength(1)));
+			int length = theArchetypes != null ? Math.Min(theArchetypes.Length, capacity) : 0;
+			for (int i = 0; i < length; i++)
+			{
+				int id = theArchetypes[i];
+				if (id < 0) return false;
+				if (id > 0)
+				{
+					ModZombieArchetypeDefinition def = ModContentRegistry.GetZombieArchetype(id);
+					if (def == null || !def.IsActive) return false;
+				}
+			}
+			for (int i = 0; i < capacity; i++) board.mModWaveArchetypes[theWaveIndex, i] = i < length ? theArchetypes[i] : 0;
+			if (thePersist) SaveCustomPlanToBoard(board);
+			return true;
+		}
+
+		/// <summary>把当前棋盘的完整原型槽位计划（mModWaveArchetypes）写入关卡 MOD 存档数据；多次 SetWaveArchetypePlan(..., false) 后调用一次即可。</summary>
+		public static bool SaveWaveArchetypePlan(object theBoard)
+		{
+			Board board = theBoard as Board;
+			if (board == null || board.mModWaveArchetypes == null) return false;
+			SaveCustomPlanToBoard(board);
+			return true;
+		}
+
 		/// <summary>该僵尸是否由波次开始时的初始 mZombiesInWave 计划直接出场；false 表示关卡进行中动态出现的僵尸（召唤、墓碑、空投、额外追加等）。</summary>
 		public static bool IsPredeterminedWaveSpawn(object theZombie)
 		{
 			Zombie z = theZombie as Zombie;
 			return z != null && z.mModFromInitialWavePlan;
+		}
+
+		/// <summary>该僵尸由波次计划的自定义原型槽位（含预定精英）直接出怪时的真实槽位索引（0 起始）；原版计划槽位/动态生成/读档后既有僵尸/非僵尸返回 -1。</summary>
+		public static int GetPlannedSlotIndex(object theZombie)
+		{
+			Zombie z = theZombie as Zombie;
+			return z != null ? z.mModWaveSlotIndex : -1;
 		}
 
 		/// <summary>该僵尸是否是在波次规划阶段已选定具体 MOD 原型（基础新僵尸或预定精英形态）并直接出场的计划僵尸。</summary>

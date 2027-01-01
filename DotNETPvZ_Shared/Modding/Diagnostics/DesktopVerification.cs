@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 using Sexy;
@@ -28,6 +28,7 @@ namespace DotNETPvZ
             bool modSeedPacketStyleSelfTest = Lawn.Modding.ModSeedPacketStyleSelfTest.Run(sb);
             bool modCustomContentSelfTest = Lawn.Modding.ModCustomContentSelfTest.Run(sb);
             bool displaySelfTest = Sexy.DisplaySelfTest.Run(sb);
+            bool wideScreenSelfTest = Lawn.Modding.WideScreenSelfTest.Run(sb);
             Lawn.Modding.ModLoadResult result = Lawn.Modding.ModLoader.LoadMods(baseDir, null);
             sb.AppendLine(string.Format("MOD 加载: 成功 {0} 个, 失败 {1} 个", result.LoadedCount, result.FailedCount));
             int patchCount = 0;
@@ -83,9 +84,12 @@ namespace DotNETPvZ
             bool modFontSelfTest = Lawn.Modding.ModFontSelfTest.Run(sb);
             bool modSoundLoopSelfTest = Lawn.Modding.ModSoundLoopSelfTest.Run(sb);
             bool resourcePackSelfTest = Lawn.ResourcePacks.ResourcePackSelfTest.Run(sb);
+            bool modEcosystemSelfTest = Lawn.Modding.ModEcosystemSelfTest.Run(sb);
             bool modNativeDialogSelfTest = Lawn.Modding.ModNativeDialogSelfTest.Run(sb);
             bool modWorldExtensionSelfTest = Lawn.Modding.ModWorldExtensionSelfTest.Run(sb);
             bool modUISelfTest = Lawn.Modding.ModUISelfTest.Run(sb);
+            bool modHotRestartSelfTest = Lawn.Modding.ModHotRestartSelfTest.Run(sb);
+            bool modMultiplayerSelfTest = Lawn.Modding.ModMultiplayerSelfTest.Run(sb);
             bool passed = result.Success && selfTest && eventIsolation && hooksSelfTest &&
                 dynamicHooksSelfTest && hostEventSelfTest && hotReload && modSaveSelfTest && modRuntimeSaveSelfTest && modSimulationSelfTest && modZombieApiSelfTest && modBoardMenuSelfTest &&
                 modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modAwardSelfTest &&
@@ -95,7 +99,7 @@ namespace DotNETPvZ
                 modLevelSpawnSelfTest && modPoolSpawnSelfTest && modGridSpawnSelfTest && modAlmanacVisibilitySelfTest &&
                 modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest &&
                 modLevelFlowSelfTest && modFontSelfTest && modSoundLoopSelfTest && resourcePackSelfTest &&
-                modNativeDialogSelfTest && modWorldExtensionSelfTest && modUISelfTest && displaySelfTest;
+                modNativeDialogSelfTest && modWorldExtensionSelfTest && modUISelfTest && modHotRestartSelfTest && modMultiplayerSelfTest && modEcosystemSelfTest && displaySelfTest && wideScreenSelfTest;
             sb.AppendLine(passed ? "结果: PASS" : "结果: FAIL");
             try
             {

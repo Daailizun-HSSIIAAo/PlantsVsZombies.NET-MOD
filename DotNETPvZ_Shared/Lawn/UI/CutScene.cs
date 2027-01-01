@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -291,6 +291,33 @@ namespace Lawn
 		/// 沙盒 / 空白模板自定义关卡跳过开场过场：不做镜头平移、不做割草机滑入等动画，
 		/// 直接把过场结束时本应布置好的状态（棋盘位置、种子栏、铲子、割草机、墓碑开关）摆好并进入战斗。
 		/// </summary>
+		private int ViewportWidth
+		{
+			get { return ViewportState.VirtualWidth; }
+		}
+
+		/// <summary>原生背景在棋盘局部坐标下的右缘（约 1026：-95 + 1121）。</summary>
+		private int BackdropRightLocal
+		{
+			get { return (int)(-(float)Constants.BOARD_OFFSET * Constants.S) + Constants.BACKGROUND_IMAGE_WIDTH + 1; }
+		}
+
+		/// <summary>镜头右移（展示街道）时棋盘允许到达的最左 X（逻辑像素）：保证背景右缘不超出视口右缘。</summary>
+		private int PanRightMinBoardX
+		{
+			get { return this.ViewportWidth - this.BackdropRightLocal; }
+		}
+
+		/// <summary>原版 800 基准的右移终点棋盘 X（-216）；宽屏时取与 PanRightMinBoardX 的较大值。</summary>
+		private int OriginalPanRightEndBoardX
+		{
+			get
+			{
+				int posEnd = -Constants.BOARD_OFFSET + Constants.BACKGROUND_IMAGE_WIDTH - Constants.WIDE_BOARD_WIDTH + Constants.Board_Cutscene_ExtraScroll;
+				return -(int)((float)posEnd * Constants.S);
+			}
+		}
+
 		public void SkipLevelIntro()
 		{
 			this.mPreloaded = true;
@@ -334,7 +361,9 @@ namespace Lawn
 				this.mCutsceneTime = CutScene.TimeSeedChoserSlideOnEnd + this.mCrazyDaveTime - 20;
 				if (!this.IsNonScrollingCutscene())
 				{
-					this.mBoard.Move(Constants.BOARD_OFFSET - Constants.BACKGROUND_IMAGE_WIDTH + Constants.WIDE_BOARD_WIDTH, 0);
+					// 宽屏下停留在原版位置会露出右侧空白，改为“原位置与背景右缘贴视口右缘”的较大值。
+					int cancelX = Constants.BOARD_OFFSET - Constants.BACKGROUND_IMAGE_WIDTH + Constants.WIDE_BOARD_WIDTH;
+					this.mBoard.Move(Math.Max(cancelX, this.PanRightMinBoardX), 0);
 				}
 				if (this.mBoard.mAdvice.mMessageStyle == MessageStyle.MESSAGE_STYLE_HOUSE_NAME)
 				{
@@ -530,6 +559,9 @@ namespace Lawn
 			{
 				num5 = (int)(Constants.IS * (float)Constants.Board_Offset_AspectRatio_Correction);
 			}
+			// 镜头右移终点：800 基准保持原版 -216；宽屏下不越过“背景右缘贴视口右缘”，避免平移过程/末端露空白。
+			int panEndBoardX = Math.Max(this.OriginalPanRightEndBoardX, this.PanRightMinBoardX);
+			int panEndDesign = (int)Math.Round(-(double)panEndBoardX / (double)Constants.S, MidpointRounding.AwayFromZero);
 			if (this.mCutsceneTime <= num)
 			{
 				this.mBoard.Move((int)((float)num5 * Constants.S), 0);
@@ -537,7 +569,7 @@ namespace Lawn
 			if (this.mCutsceneTime > num && this.mCutsceneTime <= num2)
 			{
 				int thePositionStart = -num5;
-				int thePositionEnd = -Constants.BOARD_OFFSET + Constants.BACKGROUND_IMAGE_WIDTH - Constants.WIDE_BOARD_WIDTH + Constants.Board_Cutscene_ExtraScroll;
+				int thePositionEnd = panEndDesign;
 				int leftDisplacement = this.CalcPosition(num, num2, thePositionStart, thePositionEnd);
 				this.mBoard.Move(-(int)((float)leftDisplacement * Constants.S), 0);
 			}
@@ -568,7 +600,8 @@ namespace Lawn
 			}
 			if (this.mCutsceneTime > num3)
 			{
-				int thePositionStart3 = Constants.BACKGROUND_IMAGE_WIDTH - Constants.WIDE_BOARD_WIDTH - Constants.BOARD_OFFSET + Constants.Board_Cutscene_ExtraScroll + (int)(Constants.IS * (float)Constants.Board_Offset_AspectRatio_Correction);
+				// 镜头左移起点与右移终点衔接（800 基准下为原版 371，向左移动回正到 80）。
+				int thePositionStart3 = (int)Math.Round((double)(Constants.Board_Offset_AspectRatio_Correction - panEndBoardX) / (double)Constants.S, MidpointRounding.AwayFromZero);
 				int thePositionEnd3 = 0;
 				int num11 = this.CalcPosition(num3, num4, thePositionStart3, thePositionEnd3);
 				this.mBoard.Move(-(int)((float)num11 * Constants.S) + Constants.Board_Offset_AspectRatio_Correction, 0);
@@ -772,7 +805,12 @@ namespace Lawn
 							customPlanCounts.TryGetValue(customPlanId, out existingCount);
 							if (existingCount == 0) customPlanOrder.Add(customPlanId);
 							customPlanCounts[customPlanId] = existingCount + 1;
-							num2 += Math.Max(1, Lawn.Modding.ModContentRegistry.GetZombiePoints(customPlanId));
+							bool plannedElite = plannedDef.ElitePoints > 0 || Lawn.Modding.ModContentRegistry.GetZombieParentArchetypeId(customPlanId) >= 0;
+							int plannedBaseType = Lawn.Modding.ModContentRegistry.GetZombieEffectiveBaseType(customPlanId);
+							// 已预编排的精英直接按精英原型展示，不再参与系统2随机预告替换；点数权重按其基础原型估算。
+							num2 += plannedElite
+								? Math.Max(1, Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints((ZombieType)Math.Max(0, Math.Min((int)ZombieType.NUM_ZOMBIE_TYPES - 1, plannedBaseType)), this.mBoard, this.mBoard != null ? this.mBoard.mCurrentWave : -1))
+								: Math.Max(1, Lawn.Modding.ModContentRegistry.GetZombiePoints(customPlanId));
 							num++;
 						}
 						continue;
@@ -862,7 +900,8 @@ namespace Lawn
 						int cx = 0, cy = 0;
 						this.FindPlaceForStreetZombies(visualType, array2, ref cx, ref cy);
 						array2[cx, cy] = true;
-						int previewEliteId = Lawn.Modding.EliteWavesApi.ResolvePreviewElite(this.mBoard, (int)visualType, cx, cy);
+						bool plannedIsElite = plannedDef.ElitePoints > 0 || Lawn.Modding.ModContentRegistry.GetZombieParentArchetypeId(plannedArchetypeId) >= 0;
+						int previewEliteId = plannedIsElite ? 0 : Lawn.Modding.EliteWavesApi.ResolvePreviewElite(this.mBoard, (int)visualType, cx, cy);
 						this.PlaceAZombieArchetype(previewEliteId > 0 ? previewEliteId : plannedArchetypeId, cx, cy);
 					}
 				}
@@ -1122,7 +1161,8 @@ namespace Lawn
 			{
 				ReanimatorXnaHelpers.ReanimatorEnsureDefinitionLoaded(ReanimationType.REANIM_ZOMBIES_WON, true);
 				int num2 = Constants.BOARD_EXTRA_ROOM / 2;
-				Reanimation reanimation = this.mApp.AddReanimation((float)(-(float)Constants.BOARD_OFFSET + num2 + Constants.Board_Offset_AspectRatio_Correction), 0f, 900000, ReanimationType.REANIM_ZOMBIES_WON);
+				int wideCenter = (this.ViewportWidth - Constants.BOARD_WIDTH) / 2;
+				Reanimation reanimation = this.mApp.AddReanimation((float)(-(float)Constants.BOARD_OFFSET + num2 + Constants.Board_Offset_AspectRatio_Correction + wideCenter), 0f, 900000, ReanimationType.REANIM_ZOMBIES_WON);
 				reanimation.mAnimRate = 12f;
 				reanimation.mLoopType = ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD;
 				ReanimatorTrackInstance trackInstanceByName = reanimation.GetTrackInstanceByName(Reanimation.ReanimTrackId_fullscreen);
@@ -2110,7 +2150,7 @@ namespace Lawn
 			{
 				g.SetColorizeImages(true);
 				g.SetColor(SexyColor.Black);
-				g.FillRect(-this.mBoard.mX, -this.mBoard.mY, Constants.BOARD_WIDTH, Constants.BOARD_HEIGHT);
+				g.FillRect(-this.mBoard.mX, -this.mBoard.mY, this.ViewportWidth, Constants.BOARD_HEIGHT);
 				g.SetColorizeImages(false);
 			}
 			int num = CutScene.TimeIntro_PanRightStart - 1000;
@@ -2126,30 +2166,31 @@ namespace Lawn
 					theAlpha = TodCommon.TodAnimateCurve(num - 600, num - 300, this.mCutsceneTime, 255, 0, TodCurves.CURVE_LINEAR);
 				}
 				SexyColor theColor = new SexyColor(255, 255, 255, theAlpha);
-				TodCommon.TodDrawString(g, "[INTRO_PRESENTS]", Constants.BOARD_WIDTH / 2 - this.mBoard.mX, (int)(310f * Constants.S) - this.mBoard.mY - 40, Resources.FONT_BRIANNETOD16, theColor, DrawStringJustification.DS_ALIGN_CENTER);
+				TodCommon.TodDrawString(g, "[INTRO_PRESENTS]", this.ViewportWidth / 2 - this.mBoard.mX, (int)(310f * Constants.S) - this.mBoard.mY - 40, Resources.FONT_BRIANNETOD16, theColor, DrawStringJustification.DS_ALIGN_CENTER);
 			}
 			if (this.mCutsceneTime > CutScene.TimeIntro_LogoStart && this.mCutsceneTime <= CutScene.TimeIntro_PanRightEnd)
 			{
 				float num2 = TodCommon.TodAnimateCurveFloat(CutScene.TimeIntro_LogoStart, CutScene.TimeIntro_LogoEnd, this.mCutsceneTime, 5f, 1f, TodCurves.CURVE_EASE_OUT);
-				TRect theRect = new TRect(Constants.BOARD_WIDTH / 2 - this.mBoard.mX - (int)((float)Constants.BOARD_WIDTH * 0.5f * num2), Constants.BOARD_HEIGHT / 2 - this.mBoard.mY - (int)(75f * num2), (int)((float)Constants.BOARD_WIDTH * num2), (int)((float)Constants.CutScene_LogoBackRect_Height * num2));
+				int introCenterX = this.ViewportWidth / 2 - this.mBoard.mX;
+				TRect theRect = new TRect(introCenterX - (int)((float)Constants.BOARD_WIDTH * 0.5f * num2), Constants.BOARD_HEIGHT / 2 - this.mBoard.mY - (int)(75f * num2), (int)((float)Constants.BOARD_WIDTH * num2), (int)((float)Constants.CutScene_LogoBackRect_Height * num2));
 				g.SetColor(new SexyColor(0, 0, 0, 128));
 				g.SetColorizeImages(true);
 				g.FillRect(theRect);
 				g.SetColorizeImages(false);
-				TodCommon.TodDrawImageScaledF(g, Resources.IMAGE_PVZ_LOGO, (float)(Constants.BOARD_WIDTH / 2 - this.mBoard.mX) - (float)Resources.IMAGE_PVZ_LOGO.mWidth * 0.5f * num2, (float)(Constants.BOARD_HEIGHT / 2 - this.mBoard.mY) - (float)Resources.IMAGE_PVZ_LOGO.mHeight * 0.5f * num2, num2, num2);
+				TodCommon.TodDrawImageScaledF(g, Resources.IMAGE_PVZ_LOGO, (float)introCenterX - (float)Resources.IMAGE_PVZ_LOGO.mWidth * 0.5f * num2, (float)(Constants.BOARD_HEIGHT / 2 - this.mBoard.mY) - (float)Resources.IMAGE_PVZ_LOGO.mHeight * 0.5f * num2, num2, num2);
 			}
 			if (this.mCutsceneTime > CutScene.TimeIntro_FadeOut && this.mCutsceneTime <= CutScene.TimeIntro_FadeOutEnd)
 			{
 				int theAlpha2 = TodCommon.TodAnimateCurve(CutScene.TimeIntro_FadeOut, CutScene.TimeIntro_FadeOutEnd, this.mCutsceneTime, 0, 255, TodCurves.CURVE_LINEAR);
 				g.SetColor(new SexyColor(0, 0, 0, theAlpha2));
 				g.SetColorizeImages(true);
-				g.FillRect(-this.mBoard.mX, -this.mBoard.mY, Constants.BOARD_WIDTH, Constants.BOARD_HEIGHT);
+				g.FillRect(-this.mBoard.mX, -this.mBoard.mY, this.ViewportWidth, Constants.BOARD_HEIGHT);
 			}
 			if (this.mCutsceneTime > CutScene.TimeIntro_FadeOutEnd)
 			{
 				g.SetColor(SexyColor.Black);
 				g.SetColorizeImages(true);
-				g.FillRect(-this.mBoard.mX, -this.mBoard.mY, Constants.BOARD_WIDTH, Constants.BOARD_HEIGHT);
+				g.FillRect(-this.mBoard.mX, -this.mBoard.mY, this.ViewportWidth, Constants.BOARD_HEIGHT);
 			}
 		}
 

@@ -28,6 +28,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\DotNETPvZ_Shared\Modding\Diagnostics\DesktopVerification.cs" Link="DesktopVerification.cs" />
+    <Compile Include="..\DotNETPvZ_Shared\Modding\Diagnostics\DesktopVerification.MultiplayerProbe.cs" Link="DesktopVerification.MultiplayerProbe.cs" />
+    <Compile Include="..\DotNETPvZ_Shared\Modding\Diagnostics\DesktopVerification.MultiplayerHeadless.cs" Link="DesktopVerification.MultiplayerHeadless.cs" />
   </ItemGroup>
   <Import Project="..\DotNETPvZ_Shared\DotNETPvZ_Shared.projitems" Label="Shared" />
   <Import Project="..\tools\ModHooksGen\DotNETPvZ.ModHooksGen.targets" />

@@ -43,6 +43,17 @@ namespace NativeStressBench
 		private static Func<object, object> sCheckIfPreyCaught;
 		private static Func<object, object, object> sCollectEnemyGridItems;
 		private static Func<object, object> sCollectZombies;
+		private static Func<object, object, object> sZombieTryToGet;
+		private static Func<object, object, object> sZombieGetID;
+		private static Func<object, object, object> sZombieGet;
+		private static Func<object, bool> sPeaAboutToHitTorchwood;
+		private static Func<object, object> sFindMindControlledTarget;
+		private static Action<object, object> sDoSplashDamage;
+		private static Func<object, int, object> sTotalZombiesHealthInWave;
+		private static Func<object, int, int, object, object> sGetTopPlantAt;
+		private static object sPlantPriorityAny;
+		private static Action<object> sProcessDeleteQueue;
+		private static Action<object, object> sAddToZombieList;
 
 		private static void Main(string[] args)
 		{
@@ -109,6 +120,17 @@ namespace NativeStressBench
 			sCheckIfPreyCaught = ExprActionAsObject(sZombie.GetMethod("CheckIfPreyCaught", AnyInstance), sZombie);
 			sCollectEnemyGridItems = ExprCollect(combatTarget.GetMethod("CollectEnemyGridItems", AnyStatic));
 			sCollectZombies = ExprStaticObject(combatTarget.GetMethod("CollectZombies", AnyStatic), sBoard);
+			sZombieTryToGet = ExprMethod2(sBoard.GetMethod("ZombieTryToGet", AnyInstance), sBoard, sZombie);
+			sZombieGetID = ExprMethod2(sBoard.GetMethod("ZombieGetID", AnyInstance), sBoard, sZombie);
+			sZombieGet = ExprMethod2(sBoard.GetMethod("ZombieGet", AnyInstance), sBoard, sZombie);
+			sPeaAboutToHitTorchwood = ExprBoolMethod1(sProjectile.GetMethod("PeaAboutToHitTorchwood", AnyInstance), sProjectile);
+			sFindMindControlledTarget = ExprFunc(sProjectile.GetMethod("FindCollisionMindControlledTarget", AnyInstance), sProjectile);
+			sDoSplashDamage = ExprAction2(sProjectile.GetMethod("DoSplashDamage", AnyInstance), sProjectile, sZombie);
+			sTotalZombiesHealthInWave = ExprIntMethod1(sBoard.GetMethod("TotalZombiesHealthInWave", AnyInstance), sBoard);
+			sGetTopPlantAt = ExprGetTopPlantAt(sBoard.GetMethod("GetTopPlantAt", AnyInstance));
+			sPlantPriorityAny = Enum.Parse(sLawn.GetType("Lawn.PlantPriority", true), "TOPPLANT_ANY");
+			sProcessDeleteQueue = ExprAction1(sBoard.GetMethod("ProcessDeleteQueue", AnyInstance), sBoard);
+			sAddToZombieList = ExprAction2(sBoard.GetMethod("AddToZombieList", new[] { sZombie }), sBoard, sZombie);
 			Console.WriteLine("[stress] LAWN=" + sLawn.Location + " TRect=" + sTRect.FullName);
 		}
 
@@ -147,6 +169,48 @@ namespace NativeStressBench
 			ParameterExpression team = Expression.Parameter(typeof(object), "team");
 			Expression call = Expression.Call(method, Expression.Convert(b, sBoard), Expression.Convert(team, sLawn.GetType("Lawn.CombatTeam", true)), Expression.Constant(true));
 			return Expression.Lambda<Func<object, object, object>>(Expression.Convert(call, typeof(object)), b, team).Compile();
+		}
+		private static Func<object, object, object> ExprMethod2(MethodInfo method, Type arg0, Type arg1)
+		{
+			ParameterExpression a = Expression.Parameter(typeof(object), "a");
+			ParameterExpression b = Expression.Parameter(typeof(object), "b");
+			Expression call = Expression.Call(Expression.Convert(a, arg0), method, Expression.Convert(b, arg1));
+			return Expression.Lambda<Func<object, object, object>>(Expression.Convert(call, typeof(object)), a, b).Compile();
+		}
+		private static Func<object, bool> ExprBoolMethod1(MethodInfo method, Type arg0)
+		{
+			ParameterExpression a = Expression.Parameter(typeof(object), "a");
+			Expression call = Expression.Call(Expression.Convert(a, arg0), method);
+			return Expression.Lambda<Func<object, bool>>(call, a).Compile();
+		}
+		private static Action<object, object> ExprAction2(MethodInfo method, Type arg0, Type arg1)
+		{
+			ParameterExpression a = Expression.Parameter(typeof(object), "a");
+			ParameterExpression b = Expression.Parameter(typeof(object), "b");
+			Expression call = Expression.Call(Expression.Convert(a, arg0), method, Expression.Convert(b, arg1));
+			return Expression.Lambda<Action<object, object>>(call, a, b).Compile();
+		}
+		private static Func<object, int, object> ExprIntMethod1(MethodInfo method, Type arg0)
+		{
+			ParameterExpression a = Expression.Parameter(typeof(object), "a");
+			ParameterExpression i = Expression.Parameter(typeof(int), "i");
+			Expression call = Expression.Call(Expression.Convert(a, arg0), method, i);
+			return Expression.Lambda<Func<object, int, object>>(Expression.Convert(call, typeof(object)), a, i).Compile();
+		}
+		private static Func<object, int, int, object, object> ExprGetTopPlantAt(MethodInfo method)
+		{
+			ParameterExpression b = Expression.Parameter(typeof(object), "b");
+			ParameterExpression x = Expression.Parameter(typeof(int), "x");
+			ParameterExpression y = Expression.Parameter(typeof(int), "y");
+			ParameterExpression pri = Expression.Parameter(typeof(object), "pri");
+			Expression call = Expression.Call(Expression.Convert(b, sBoard), method, x, y, Expression.Convert(pri, sLawn.GetType("Lawn.PlantPriority", true)));
+			return Expression.Lambda<Func<object, int, int, object, object>>(Expression.Convert(call, typeof(object)), b, x, y, pri).Compile();
+		}
+		private static Action<object> ExprAction1(MethodInfo method, Type arg0)
+		{
+			ParameterExpression a = Expression.Parameter(typeof(object), "a");
+			Expression call = Expression.Call(Expression.Convert(a, arg0), method);
+			return Expression.Lambda<Action<object>>(call, a).Compile();
 		}
 
 		private static void WriteMetadata(string path)
@@ -194,6 +258,252 @@ namespace NativeStressBench
 			ProjectileCollision(fixture);
 			PlantTargeting(fixture);
 			GridItemAndCharm(fixture);
+			PvzPerfCandidates(fixture);
+		}
+
+		// ================= pvz_perf 候选机制对照 =================
+		private static void PvzPerfCandidates(Fixture main)
+		{
+			IdentityLookup(main);
+			TorchwoodScan(main);
+			MindControlledTargeting();
+			SplashDamage();
+			HealthAndPlantScans(main);
+			TypicalScale();
+		}
+
+		private static void IdentityLookup(Fixture f)
+		{
+			object first = f.Zombies[0], last = f.Zombies[f.Zombies.Count - 1], missing = NewUninit(sZombie);
+			Require(ReferenceEquals(sZombieTryToGet(f.Board, first), first), "identity first lookup");
+			Require(ReferenceEquals(sZombieTryToGet(f.Board, last), last), "identity last lookup");
+			Require(sZombieTryToGet(f.Board, missing) == null, "identity missing lookup");
+			Measure("zombie_try_get_1000z_first", "lookup", 1024, 1, _ => { if (ReferenceEquals(sZombieTryToGet(f.Board, first), first)) sChecksum++; });
+			Measure("zombie_try_get_1000z_last", "lookup", 1024, 1, _ => { if (ReferenceEquals(sZombieTryToGet(f.Board, last), last)) sChecksum++; });
+			Measure("zombie_get_id_1000z_last", "lookup", 1024, 1, _ => { if (ReferenceEquals(sZombieGetID(f.Board, last), last)) sChecksum++; });
+			Measure("zombie_try_get_1000z_missing", "lookup", 512, 1, _ => { if (sZombieTryToGet(f.Board, missing) == null) sChecksum++; });
+
+			// 正确性：外部直接 Remove 后索引必须能发现并回退；ZombieGet 未命中仍抛原异常类型。
+			Fixture idfx = BuildFixture(9, 0, 3, plants: 0);
+			object removed = idfx.Zombies[4];
+			Require(ReferenceEquals(sZombieGetID(idfx.Board, removed), removed), "identity pre-remove");
+			((IList)Get(idfx.Board, "mZombies")).RemoveAt(4);
+			Require(sZombieTryToGet(idfx.Board, removed) == null, "identity after external remove");
+			Require(ReferenceEquals(sZombieTryToGet(idfx.Board, idfx.Zombies[8]), idfx.Zombies[8]), "identity after external remove sibling");
+			bool threw = false;
+			try { sZombieGet(idfx.Board, missing); } catch (ArgumentOutOfRangeException) { threw = true; }
+			Require(threw, "ZombieGet missing must keep ArgumentOutOfRangeException");
+			// 正式删除队列：死亡对象移除后索引失效重建，幸存者仍可查询。
+			Fixture dfx = BuildFixture(12, 0, 3, plants: 0);
+			Set(dfx.Zombies[3], "mDead", true); Set(dfx.Zombies[7], "mDead", true);
+			object survivor = dfx.Zombies[10];
+			Require(ReferenceEquals(sZombieTryToGet(dfx.Board, survivor), survivor), "identity before delete queue");
+			sProcessDeleteQueue(dfx.Board);
+			Require(((IList)Get(dfx.Board, "mZombies")).Count == 10, "delete queue removes dead zombies");
+			Require(sZombieTryToGet(dfx.Board, dfx.Zombies[3]) == null, "deleted zombie lookup null");
+			Require(sZombieTryToGet(dfx.Board, dfx.Zombies[7]) == null, "second deleted zombie lookup null");
+			Require(ReferenceEquals(sZombieTryToGet(dfx.Board, survivor), survivor), "survivor lookup after delete queue");
+			// 生成即查询：模拟每只僵尸 AddToZombieList 后立刻回查（MOD ZombieAdded / 伴舞关联等）。
+			Fixture spawnFx = BuildFixture(1000, 0, 6, plants: 0);
+			Action resetSpawn = () =>
+			{
+				((IList)Get(spawnFx.Board, "mZombies")).Clear();
+				for (int r = 1; r <= 8; r++) ((IList)Get(spawnFx.Board, "mZombiesRow" + r)).Clear();
+				Set(spawnFx.Board, "mZombieRowIndexedCount", 0);
+				Set(spawnFx.Board, "mNextZombieSpawnSequence", 0);
+				FieldInfo idx = FindField(sBoard, "mZombieIndex"); if (idx != null) idx.SetValue(spawnFx.Board, null);
+				FieldInfo idxCount = FindField(sBoard, "mZombieIndexCount"); if (idxCount != null) idxCount.SetValue(spawnFx.Board, -1);
+			};
+			Measure("spawn_add_and_lookup_1000z_pass", "pass(1000 spawn+query)", 1, 1, _ =>
+			{
+				resetSpawn();
+				for (int i = 0; i < spawnFx.Zombies.Count; i++)
+				{
+					object z = spawnFx.Zombies[i];
+					sAddToZombieList(spawnFx.Board, z);
+					if (ReferenceEquals(sZombieTryToGet(spawnFx.Board, z), z)) sChecksum++;
+				}
+			});
+			Console.WriteLine("[stress] correctness probe identity: lookup, direct-remove fallback, ZombieGet exception, delete queue");
+		}
+
+		private static void TorchwoodScan(Fixture f)
+		{
+			object none = NewProjectile(f, 0, 500);
+			Require(!sPeaAboutToHitTorchwood(none), "no torchwood fixture must not hit");
+			Measure("projectile_pea_about_torchwood_100plants_none", "call", 2048, 1, _ => { if (sPeaAboutToHitTorchwood(none)) sChecksum++; });
+			Measure("projectile_find_collision_1000z_100plants_no_torchwood", "projectile-scan", 4, 1, _ => { if (sFindCollisionTarget(none) != null) sChecksum++; });
+
+			Fixture tf = BuildFixture(1000, 0, 6, plants: 100);
+			Type st = sLawn.GetType("Lawn.SeedType", true);
+			object torch = Enum.Parse(st, "SEED_TORCHWOOD");
+			// 索引 99 是夹具中最后一株植物，位于第 0 行第 3 列（x=340）；其余火炬桩在其他行。
+			int[] torchIndexes = { 15, 31, 47, 63, 79, 95, 99 };
+			foreach (int i in torchIndexes) Set(tf.Plants[i], "mSeedType", torch);
+			object torchProj = NewProjectile(tf, 0, 360);
+			Require(sPeaAboutToHitTorchwood(torchProj), "torchwood fixture must hit row0 col3 torchwood");
+			Measure("projectile_pea_about_torchwood_100plants_7torch_last", "call", 2048, 1, _ => { if (sPeaAboutToHitTorchwood(torchProj)) sChecksum++; });
+
+			Set(torchProj, "mHitTorchwoodGridX", 3);
+			Require(!sPeaAboutToHitTorchwood(torchProj), "same torchwood cell must be skipped after hit");
+			Set(torchProj, "mHitTorchwoodGridX", -1);
+			Set(tf.Plants[99], "mRow", 1);
+			Require(!sPeaAboutToHitTorchwood(torchProj), "torchwood in another row must not match");
+			Set(tf.Plants[99], "mRow", 0);
+			Set(tf.Plants[99], "mDead", true);
+			Require(!sPeaAboutToHitTorchwood(torchProj), "dead torchwood must not match");
+			Set(tf.Plants[99], "mDead", false);
+			// 直接向 mPlants 追加一株本行火炬树桩（计数变化必须触发候选失效）。
+			object extra = NewUninit(sPlant);
+			Set(extra, "mBoard", tf.Board); Set(extra, "mApp", tf.App); Set(extra, "mDead", false); Set(extra, "mSeedType", torch);
+			Set(extra, "mRow", 0); Set(extra, "mPlantCol", 8); Set(extra, "mX", 760); Set(extra, "mY", 140); Set(extra, "mWidth", 80); Set(extra, "mHeight", 80);
+			Set(extra, "mPlantHealth", 300); Set(extra, "mPlantMaxHealth", 300); Set(extra, "mMindControlled", false);
+			Set(extra, "mModFormIndex", 0); Set(extra, "mModData", new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal)); Set(extra, "ModSaveId", 20000);
+			((IList)Get(tf.Board, "mPlants")).Add(extra); tf.Plants.Add(extra);
+			object extraProj = NewProjectile(tf, 0, 765);
+			Require(PeaHitsTorchwood(extraProj, extra), "newly appended torchwood must be found");
+			Console.WriteLine("[stress] correctness probe torchwood: none/true/cell-skip/row/dead/appended");
+		}
+
+		private static bool PeaHitsTorchwood(object projectile, object torchwood)
+		{
+			int col = Convert.ToInt32(Get(torchwood, "mPlantCol"));
+			Set(projectile, "mHitTorchwoodGridX", col - 1);
+			return sPeaAboutToHitTorchwood(projectile);
+		}
+
+		private static void MindControlledTargeting()
+		{
+			Fixture f = BuildFixture(1000, 0, 6, plants: 0);
+			object p = NewProjectile(f, 0, 500);
+			Type pt = sLawn.GetType("Lawn.ProjectileType", true);
+			Set(p, "mProjectileType", Enum.Parse(pt, "PROJECTILE_ZOMBIE_PEA"));
+			Require(sFindMindControlledTarget(p) == null, "no mind controlled zombie");
+			Measure("projectile_mind_target_flag_false_1000z", "call", 1024, 1, _ => { if (sFindMindControlledTarget(p) == null) sChecksum++; });
+			Set(f.Board, "mEverHadMindControlledZombie", true);
+			Measure("projectile_mind_target_flag_true_no_mc_1000z", "call", 512, 1, _ => { if (sFindMindControlledTarget(p) == null) sChecksum++; });
+
+			// 正确性：保留现实现“主表顺序最后一个重叠目标”的语义（不是最大 X；首版探针曾按最大 X 断言并发现该差异）。
+			Fixture cf = BuildFixture(12, 0, 3, plants: 0);
+			int[] row0 = { 0, 3, 6, 9 };
+			int[] xs = { 470, 490, 480, 490 };
+			for (int k = 0; k < row0.Length; k++)
+			{
+				object z = cf.Zombies[row0[k]];
+				Set(z, "mMindControlled", true); Set(z, "mX", xs[k]); Set(z, "mPosX", (float)xs[k]);
+				Set(z, "cachedZombieRect", NewRect(xs[k] - 20, 120, 60, 100));
+			}
+			Set(cf.Zombies[10], "mMindControlled", true); Set(cf.Zombies[10], "mX", 495); Set(cf.Zombies[10], "mPosX", 495f);
+			Set(cf.Zombies[10], "mY", 110); Set(cf.Zombies[10], "mPosY", 110f);
+			Set(cf.Zombies[10], "cachedZombieRect", NewRect(475, 120, 60, 100));
+			Set(cf.Board, "mEverHadMindControlledZombie", true);
+			object cp = NewProjectile(cf, 0, 500); Set(cp, "mProjectileType", Enum.Parse(pt, "PROJECTILE_ZOMBIE_PEA"));
+			object mindHit = sFindMindControlledTarget(cp);
+			Console.WriteLine("[stress] mind probe hit=" + (mindHit == null ? "null" : ("id=" + Get(mindHit, "ModSaveId") + " x=" + Get(mindHit, "mX") + " row=" + Get(mindHit, "mRow"))));
+			Require(ReferenceEquals(mindHit, cf.Zombies[9]), "mind target last overlap in main order");
+			Set(cf.Zombies[3], "mDead", true);
+			Require(ReferenceEquals(sFindMindControlledTarget(cp), cf.Zombies[9]), "mind target dead earlier overlap skipped");
+			Set(cf.Zombies[9], "mDead", true);
+			Require(ReferenceEquals(sFindMindControlledTarget(cp), cf.Zombies[6]), "mind target next last overlap selected");
+			Set(cp, "mIgnoreZombieRowCollision", true);
+			Require(ReferenceEquals(sFindMindControlledTarget(cp), cf.Zombies[10]), "mind target ignoreRow must scan all rows");
+			Set(cp, "mIgnoreZombieRowCollision", false);
+			Require(ReferenceEquals(sFindMindControlledTarget(cp), cf.Zombies[6]), "mind target row filter restored");
+			Console.WriteLine("[stress] correctness probe mind-control: last-main-order overlap, dead skip, ignoreRow fallback");
+		}
+
+		private static void SplashDamage()
+		{
+			Fixture f = BuildFixture(1000, 0, 6, plants: 0);
+			foreach (object z in f.Zombies) { Set(z, "mBodyHealth", 100000000); Set(z, "mBodyMaxHealth", 100000000); }
+			object melon = NewProjectile(f, 0, 500);
+			Type pt = sLawn.GetType("Lawn.ProjectileType", true);
+			Set(melon, "mProjectileType", Enum.Parse(pt, "PROJECTILE_MELON"));
+			object primary = f.Zombies[0];
+			long before = SumHealth(f);
+			sDoSplashDamage(melon, primary);
+			long after = SumHealth(f);
+			Require(after < before, "melon splash should deal damage");
+			Measure("projectile_splash_damage_1000z_melon", "splash", 2, 1, _ => { sDoSplashDamage(melon, primary); sChecksum++; });
+			Console.WriteLine("[stress] splash probe totalDamage=" + (before - after) + " finalDelta=" + (SumHealth(f) - after));
+
+			// 单次对照：普通瓜只打同行±1；ignoreRow 时跨行目标也可命中。
+			Fixture pf = BuildFixture(8, 0, 3, plants: 0);
+			foreach (object z in pf.Zombies) { Set(z, "mBodyHealth", 1000000); Set(z, "mBodyMaxHealth", 1000000); }
+			object near = pf.Zombies[0], far = pf.Zombies[2];
+			Set(near, "mX", 500); Set(near, "mPosX", 500f); Set(near, "cachedZombieRect", NewRect(480, 120, 60, 100));
+			Set(far, "mRow", 2); Set(far, "mX", 500); Set(far, "mPosX", 500f); Set(far, "mY", 110); Set(far, "mPosY", 110f);
+			Set(far, "cachedZombieRect", NewRect(480, 120, 60, 100));
+			object pm = NewProjectile(pf, 0, 500); Set(pm, "mProjectileType", Enum.Parse(pt, "PROJECTILE_MELON"));
+			sDoSplashDamage(pm, near);
+			Require(Convert.ToInt32(Get(near, "mBodyHealth")) < 1000000, "near zombie should be hit");
+			Require(Convert.ToInt32(Get(far, "mBodyHealth")) == 1000000, "row+2 zombie must not be hit by melon");
+			Set(pm, "mIgnoreZombieRowCollision", true);
+			sDoSplashDamage(pm, near);
+			Require(Convert.ToInt32(Get(far, "mBodyHealth")) < 1000000, "ignoreRow must include row+2 zombie");
+			Console.WriteLine("[stress] correctness probe splash: near hit, row+2 excluded, ignoreRow includes");
+		}
+
+		private static long SumHealth(Fixture f)
+		{
+			long sum = 0;
+			foreach (object z in f.Zombies) sum += Convert.ToInt32(Get(z, "mBodyHealth"));
+			return sum;
+		}
+
+		private static void HealthAndPlantScans(Fixture f)
+		{
+			object expected = sTotalZombiesHealthInWave(f.Board, 0);
+			Require(Convert.ToInt32(expected) == f.Zombies.Count * 1000, "health scan sum");
+			Measure("board_total_zombies_health_in_wave_1000z", "scan", 64, 1, _ => { if (Convert.ToInt32(sTotalZombiesHealthInWave(f.Board, 0)) > 0) sChecksum++; });
+			Measure("board_get_top_plant_at_100plants_50cells", "pass(50 cells)", 4, 1, _ =>
+			{
+				for (int i = 0; i < 50; i++) if (sGetTopPlantAt(f.Board, i % 8, i / 8 % 6, sPlantPriorityAny) != null) sChecksum++;
+			});
+		}
+
+		private static void TypicalScale()
+		{
+			Fixture f = BuildFixture(100, 0, 6, plants: 100);
+			SpreadFixture(f);
+			object last = f.Zombies[f.Zombies.Count - 1];
+			Require(ReferenceEquals(sZombieTryToGet(f.Board, last), last), "100z identity");
+			Measure("zombie_try_get_100z_last", "lookup", 2048, 1, _ => { if (ReferenceEquals(sZombieTryToGet(f.Board, last), last)) sChecksum++; });
+			object pea = NewProjectile(f, 0, 500);
+			Require(sFindCollisionTarget(pea) != null, "100z collision hit");
+			Measure("projectile_find_collision_target_100z_100plants", "projectile-scan", 8, 1, _ => { if (sFindCollisionTarget(pea) != null) sChecksum++; });
+
+			Fixture mc = BuildFixture(100, 0, 6, plants: 0);
+			object mp = NewProjectile(mc, 0, 500);
+			Type pt = sLawn.GetType("Lawn.ProjectileType", true);
+			Set(mp, "mProjectileType", Enum.Parse(pt, "PROJECTILE_ZOMBIE_PEA"));
+			Require(sFindMindControlledTarget(mp) == null, "100z mind target");
+			Measure("projectile_mind_target_flag_false_100z", "call", 2048, 1, _ => { if (sFindMindControlledTarget(mp) == null) sChecksum++; });
+			Set(mc.Board, "mEverHadMindControlledZombie", true);
+			Measure("projectile_mind_target_flag_true_no_mc_100z", "call", 1024, 1, _ => { if (sFindMindControlledTarget(mp) == null) sChecksum++; });
+
+			Fixture sf = BuildFixture(100, 0, 6, plants: 0);
+			SpreadFixture(sf);
+			foreach (object z in sf.Zombies) { Set(z, "mBodyHealth", 100000000); Set(z, "mBodyMaxHealth", 100000000); }
+			object melon = NewProjectile(sf, 0, 500);
+			Set(melon, "mProjectileType", Enum.Parse(pt, "PROJECTILE_MELON"));
+			object primary = sf.Zombies[0];
+			Measure("projectile_splash_damage_100z_melon", "splash", 16, 1, _ => { sDoSplashDamage(melon, primary); sChecksum++; });
+		}
+
+		private static void SpreadFixture(Fixture f)
+		{
+			// 100 只夹具按 6 行 × 17 列铺满 90..730，避免 BuildFixture 的 4px 列距只覆盖屏幕左侧。
+			for (int i = 0; i < f.Zombies.Count; i++)
+			{
+				object z = f.Zombies[i];
+				int row = i % 6;
+				int colSlot = i / 6;
+				int x = 90 + colSlot * 40;
+				int y = 110 + row * 60;
+				Set(z, "mX", x); Set(z, "mPosX", (float)x); Set(z, "mY", y); Set(z, "mPosY", (float)y);
+				Set(z, "cachedZombieRect", NewRect(x - 20, y + 10, 60, 100));
+			}
 		}
 
 		private static void ProjectileCollision(Fixture f)
@@ -373,6 +683,7 @@ namespace NativeStressBench
 			Set(b, "mX", 80); Set(b, "mY", 40); Set(b, "mWidth", 800); Set(b, "mHeight", 480);
 			Set(b, "mPlants", NewList(sPlant)); Set(b, "mZombies", NewList(sZombie)); Set(b, "mProjectiles", NewList(sProjectile));
 			Set(b, "mGridItems", NewList(sGridItem)); Set(b, "mModGridItems", NewList(sModGridItem));
+			Set(b, "mCoins", NewList(sLawn.GetType("Lawn.Coin", true))); Set(b, "mLawnMowers", NewList(sLawn.GetType("Lawn.LawnMower", true)));
 			Set(b, "mModGridCellAttributes", new Dictionary<int, int[,]>()); Set(b, "mModGridRowAttributes", new Dictionary<int, int[]>());
 			Set(b, "mModData", new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal));
 			for (int r = 1; r <= 8; r++) Set(b, "mZombiesRow" + r, NewList(sZombie));

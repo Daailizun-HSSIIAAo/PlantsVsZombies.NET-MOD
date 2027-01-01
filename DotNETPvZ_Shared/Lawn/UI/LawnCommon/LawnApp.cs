@@ -38,7 +38,25 @@ namespace Lawn
 
         public static void CenterDialog(Dialog theDialog, int theWidth, int theHeight)
         {
-            theDialog.Resize((Constants.BOARD_WIDTH - theWidth) / 2, (Constants.BOARD_HEIGHT - theHeight) / 2, theWidth, theHeight);
+            // 宽屏下按当前虚拟视口居中；宽屏关闭时 ViewportState 为 800×480，与原布局逐像素一致。
+            int viewportWidth = ViewportState.VirtualWidth;
+            int viewportHeight = ViewportState.VirtualHeight;
+            theDialog.Resize((viewportWidth - theWidth) / 2, (viewportHeight - theHeight) / 2, theWidth, theHeight);
+        }
+
+        /// <summary>
+        /// 虚拟视口尺寸变化（宽屏开启后窗口缩放/分辨率切换）：同步 App 尺寸并重建现存页面与棋盘布局。
+        /// </summary>
+        public override void OnViewportMetricsChanged(int theWidth, int theHeight)
+        {
+            base.OnViewportMetricsChanged(theWidth, theHeight);
+            if (this.mTitleScreen != null) this.mTitleScreen.Resize(0, 0, theWidth, theHeight);
+            if (this.mSeedChooserScreen != null) this.mSeedChooserScreen.Resize(0, 0, theWidth, theHeight);
+            if (this.mAwardScreen != null) this.mAwardScreen.Resize(0, 0, theWidth, theHeight);
+            if (this.mCreditScreen != null) this.mCreditScreen.Resize(0, 0, theWidth, theHeight);
+            if (this.mChallengeScreen != null) this.mChallengeScreen.Resize(0, 0, theWidth, theHeight);
+            if (this.mLeaderboardScreen != null) this.mLeaderboardScreen.Resize(0, 0, theWidth, theHeight);
+            if (this.mBoard != null) this.mBoard.Resize(this.mBoard.mX, this.mBoard.mY, theWidth, theHeight);
         }
 
 
@@ -73,8 +91,8 @@ namespace Lawn
             this.mEffectSystem = null;
             this.mReanimatorCache = null;
             this.mCloseRequest = false;
-            this.mWidth = Constants.BOARD_WIDTH;
-            this.mHeight = Constants.BOARD_HEIGHT;
+            this.mWidth = ViewportState.VirtualWidth;
+            this.mHeight = ViewportState.VirtualHeight;
             this.mAppCounter = 0;
             this.mAppRandSeed = DateTime.UtcNow.Millisecond;
             this.mTrialType = TrialType.TRIAL_NONE;
@@ -827,6 +845,7 @@ namespace Lawn
         {
             string savedGameName = LawnCommon.GetSavedGameName(this.mGameMode, (int)this.mPlayerInfo.mId);
             this.mMusic.StopAllMusic();
+            Lawn.Modding.ModSaveContentFingerprint.ClearLastFailureDetail();
             try
             {
                 if (!base.FileExists(savedGameName)) return SaveLoadResult.Missing;
@@ -970,8 +989,13 @@ namespace Lawn
             {
                 this.mFailedSaveMode = theGameMode;
                 this.ShowGameSelector();
-                this.LawnMessageBox(Dialogs.DIALOG_LOAD_GAME, "无法继续游戏",
-                    "原存档已保留。要备份后开始新游戏吗？取消可稍后重试。", "备份并新开", "取消", 2, null);
+                string fingerprintDetail = Lawn.Modding.ModSaveContentFingerprint.ConsumeLastFailureDetail();
+                string loadFailBody = string.IsNullOrEmpty(fingerprintDetail)
+                    ? "原存档已保留。要备份后开始新游戏吗？取消可稍后重试。"
+                    : "存档内容与当前 MOD 不一致（" + fingerprintDetail + "）。\n原存档已保留。要备份后开始新游戏吗？取消可稍后重试。";
+                // 存档 MOD 指纹详情（尤其加载顺序变化）可能很长：原生 LawnDialog 大号字且不滚动会撑出屏幕，
+                // 改用按视口限高、可拖动滚动的自绘提示框；按钮仍按 DIALOG_LOAD_GAME 由本类 ButtonDepress 处理。
+                Lawn.Modding.ModManagerUI.ShowLoadFailure("无法继续游戏", loadFailBody, "备份并新开", "取消");
                 return;
             }
             this.NewGame();

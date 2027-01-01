@@ -29,6 +29,7 @@ $mods = @(
     @{ Id = 'graph_service_demo'; Proj = 'Mods\Samples\GraphServiceDemo\GraphServiceDemo.csproj'; Dll = 'GraphServiceDemoMod.dll' },
     @{ Id = 'elite_forms';       Proj = 'Mods\Samples\EliteFormsDemo\EliteFormsMod.csproj';     Dll = 'EliteFormsMod.dll' },
     @{ Id = 'elite_waves';       Proj = 'Mods\Official\Tools\elite_waves\EliteWavesMod.csproj'; Dll = 'EliteWavesMod.dll' },
+    @{ Id = 'stage_debug';       Proj = 'Mods\Official\Tools\stageDebug\StageDebugMod.csproj';   Dll = 'StageDebugMod.dll' },
     @{ Id = 'head_tuner';        Proj = 'Mods\Official\Tools\headTuner\HeadTunerMod.csproj';  Dll = 'HeadTunerMod.dll' },
     @{ Id = 'cheat_debug';       Proj = 'Mods\Official\Tools\cheatDebug\CheatDebugMod.csproj'; Dll = 'CheatDebugMod.dll' },
     @{ Id = 'extra_levels';      Proj = 'Mods\Samples\ExtraLevels\ExtraLevelsMod.csproj';     Dll = 'ExtraLevelsMod.dll' },
@@ -42,7 +43,10 @@ $mods = @(
     @{ Id = 'custom_world_demo'; Proj = 'Mods\Samples\CustomWorldDemo\CustomWorldDemoMod.csproj'; Dll = 'CustomWorldDemoMod.dll' },
     @{ Id = 'custom_map_demo'; Proj = 'Mods\Samples\CustomMapDemo\CustomMapDemoMod.csproj'; Dll = 'CustomMapDemoMod.dll' },
     @{ Id = 'seed_packet_style_demo'; Proj = 'Mods\Samples\SeedPacketStyleDemo\SeedPacketStyleDemoMod.csproj'; Dll = 'SeedPacketStyleDemoMod.dll' },
-    @{ Id = 'spell_ui_demo'; Proj = 'Mods\Samples\SpellUIDemo\SpellUIDemoMod.csproj'; Dll = 'SpellUIDemoMod.dll' }
+    @{ Id = 'spell_ui_demo'; Proj = 'Mods\Samples\SpellUIDemo\SpellUIDemoMod.csproj'; Dll = 'SpellUIDemoMod.dll' },
+    @{ Id = 'mp_pvp_demo'; Proj = 'Mods\Official\Multiplayer\PvpDemo\MpPvpDemo.csproj'; Dll = 'MpPvpDemo.dll' },
+    @{ Id = 'mp_zvz_demo'; Proj = 'Mods\Official\Multiplayer\ZvzDemo\MpZvzDemo.csproj'; Dll = 'MpZvzDemo.dll' },
+    @{ Id = 'mp_coop_demo'; Proj = 'Mods\Official\Multiplayer\CoopDemo\MpCoopDemo.csproj'; Dll = 'MpCoopDemo.dll' }
 )
 
 
@@ -110,6 +114,23 @@ if ($StageRoot) {
             }
             [PvZBundleInstaller]::Install((Join-Path $pack $m.Id), $dest, $m.Dll)
             Write-Host "已部署 $dest"
+        }
+        # 无 DLL 示例（纯数据/纯资源）：不经过 PvZBundleInstaller，直接复制清单/content.json/art/assets。
+        foreach ($sampleRel in @('Mods\Samples\DataContentDemo')) {
+            $sample = Join-Path $root $sampleRel
+            if (!(Test-Path -LiteralPath (Join-Path $sample 'mod.json') -PathType Leaf)) { continue }
+            $sampleManifest = Get-Content -Raw -LiteralPath (Join-Path $sample 'mod.json') -Encoding UTF8 | ConvertFrom-Json
+            if ($sampleManifest.assembly) { throw "无 DLL 示例不应声明 assembly: $sampleRel" }
+            $dest = Join-Path $modsRoot $sampleManifest.id
+            [void][IO.Directory]::CreateDirectory($dest)
+            Get-ChildItem -LiteralPath $sample -Filter '*.json' -File | Copy-Item -Destination $dest -Force
+            foreach ($sub in @('art','assets')) {
+                $dir = Join-Path $sample $sub
+                if (Test-Path -LiteralPath $dir -PathType Container) {
+                    Copy-Item -LiteralPath $dir -Destination $dest -Recurse -Force
+                }
+            }
+            Write-Host "已部署（纯数据示例）$dest"
         }
     }
 }

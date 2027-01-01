@@ -1,0 +1,10 @@
+{
+  "id": "mp_zvz_demo",
+  "name": "联机示例：僵尸 ZvZ（僵尸对僵尸）",
+  "version": "1.0.0",
+  "assembly": "MpZvzDemo.dll",
+  "order": 41,
+  "author": "PlantsVsZombies.NET-MOD官方",
+  "dependencies": [],
+  "description": "联机框架官方示例 MOD（僵尸对僵尸 ZvZ）：完全以 MOD 形式注册模式 mp_zvz_demo:zvz_zombies（两位僵尸玩家 + 观战槽位，各自独立脑子资源与墓碑耐久，玩家默认控制僵尸方而非植物方），不修改宿主规则代码。主菜单「MOD 菜单」中提供「创建房间（TCP 27016）」与「加入房间（127.0.0.1:27016）」。"
+}

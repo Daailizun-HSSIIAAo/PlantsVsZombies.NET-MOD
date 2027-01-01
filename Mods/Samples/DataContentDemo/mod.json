@@ -1,0 +1,13 @@
+{
+  "id": "data_content_demo",
+  "name": "纯数据内容示例",
+  "version": "1.0.0",
+  "author": "PlantsVsZombies.NET",
+  "description": "无 DLL 的纯数据 MOD 示例：用 content.json 声明美术/子弹/植物/僵尸/表现视图/资源/文本，由宿主数据层直接加载并注册，无需任何 C# 代码。",
+  "schemaVersion": 1,
+  "apiVersion": "1.0",
+  "locale": "zh-CN",
+  "content": "content.json",
+  "order": 8,
+  "enabled": true
+}
