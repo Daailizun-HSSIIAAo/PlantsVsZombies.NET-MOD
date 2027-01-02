@@ -29,6 +29,8 @@ namespace Lawn.Modding
 		public MultiplayerPlayerStateStore Players { get { return this.mSession.MatchState.Players; } }
 		public MultiplayerEntityStore Entities { get { return this.mSession.MatchState.Entities; } }
 		public MultiplayerRng Rng { get { return this.mSession.MatchState.Rng; } }
+		/// <summary>正在执行的 OnCommand 对应的全局命令序号（仅在 OnCommand 回调期间有效，其它时刻为 0）。</summary>
+		public long CurrentCommandGlobalSeq { get { return this.mSession.CurrentCommandGlobalSeq; } }
 
 		public MultiplayerPlayerState GetPlayer(string thePlayerId) { return this.mSession.MatchState.Players.Get(thePlayerId); }
 		public MultiplayerPlayerState LocalState
@@ -50,5 +52,11 @@ namespace Lawn.Modding
 
 		/// <summary>发送表现层事件（不参与模拟/哈希）；仅房主调用有效，经会话广播给所有端。</summary>
 		public void SendEvent(string theTypeId, string thePayloadJson) { this.mSession.ContextSendEvent(theTypeId, thePayloadJson); }
+
+		/// <summary>房主：回报某条已接受命令的执行结果（如棋盘应用失败）；客户端会收到 CommandResult 事件。仅房主有效。</summary>
+		public bool ReportCommandResult(long theGlobalSeq, bool theAccepted, string theReason = null)
+		{
+			return this.mSession.ReportCommandResult(theGlobalSeq, theAccepted, theReason);
+		}
 	}
 }

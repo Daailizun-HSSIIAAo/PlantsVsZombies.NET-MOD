@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Lawn.Modding;
 using Microsoft.Xna.Framework;
@@ -848,6 +848,11 @@ namespace Lawn
             {
                 this.ReanimShowPrefix("anim_tongue", 0);
             }
+            // MOD 僵尸属性覆盖：在最大血量同步前应用，优先于 LittleTrouble 血量缩放等全部原版分支；未注册时 HasAny 短路。
+            if (Lawn.Modding.ModZombieStatsRegistry.HasAny)
+            {
+                Lawn.Modding.ModZombieStatsRegistry.ApplyInitStats(this);
+            }
             this.mBodyMaxHealth = this.mBodyHealth;
             this.mHelmMaxHealth = this.mHelmHealth;
             this.mShieldMaxHealth = this.mShieldHealth;
@@ -1121,11 +1126,20 @@ namespace Lawn
                     this.mBoard.AddCoin(thePlant.mX, thePlant.mY, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_FROM_PLANT);
                 }
             }
-			Lawn.Modding.ModPlantDamageApi.Apply(thePlant, GameConstants.TICKS_BETWEEN_EATS, Lawn.Modding.ModPlantDamageKind.ZombieBite, this, 0U);
+            // MOD 报纸暴怒伤害倍率：暴怒（PHASE_NEWSPAPER_MAD）啃咬伤害 = DamageMultiplier × 原版啃咬伤害；未注册倍率时保持原版。
+            int rageBiteDamage = GameConstants.TICKS_BETWEEN_EATS;
+            float rageDamageMult = 1f;
+            if (this.mZombiePhase == ZombiePhase.PHASE_NEWSPAPER_MAD
+                && Lawn.Modding.ModNewspaperRageRegistry.HasAny
+                && Lawn.Modding.ModNewspaperRageRegistry.TryGetDamageMultiplier((int)this.mZombieType, out rageDamageMult))
+            {
+				rageBiteDamage = Math.Max(1, (int)Math.Min(1000000.0, rageBiteDamage * (double)rageDamageMult));
+            }
+            Lawn.Modding.ModPlantDamageApi.Apply(thePlant, rageBiteDamage, Lawn.Modding.ModPlantDamageKind.ZombieBite, this, 0U);
             thePlant.mRecentlyEatenCountdown = 50;
             if (this.mApp.IsIZombieLevel() && this.mJustGotShotCounter < -500 && (thePlant.mSeedType == SeedType.SEED_WALLNUT || thePlant.mSeedType == SeedType.SEED_TALLNUT || thePlant.mSeedType == SeedType.SEED_PUMPKINSHELL))
             {
-				Lawn.Modding.ModPlantDamageApi.Apply(thePlant, GameConstants.TICKS_BETWEEN_EATS, Lawn.Modding.ModPlantDamageKind.ZombieBite, this, 0U);
+                Lawn.Modding.ModPlantDamageApi.Apply(thePlant, rageBiteDamage, Lawn.Modding.ModPlantDamageKind.ZombieBite, this, 0U);
             }
             if (thePlant.mPlantHealth <= 0)
             {
@@ -1514,6 +1528,7 @@ namespace Lawn
 
         public void DieNoLoot(bool giveAchievements)
         {
+            if (this.mDead) return; // 死亡结算不可重入：Tangle Kelp 等路径可能对同一目标重复调用 DieWithLoot
             Lawn.Modding.ModArmorApi.ReleaseOnZombieDeath(this);
             this.StopZombieSound();
             GlobalMembersAttachment.AttachmentDie(ref this.mAttachmentID);
@@ -1557,8 +1572,40 @@ namespace Lawn
                     }
                 }
             }
+            // MOD 僵尸掉落阳光：真实战斗死亡按配置概率在僵尸位置生成阳光币（DropAllSunSizes=true 时大中小各一个、共 150）；未注册时 HasAny 短路（不触达随机流）。
+            if (Lawn.Modding.ModZombieSunDropRegistry.HasAny && giveAchievements
+                && this.mFromWave != GameConstants.ZOMBIE_WAVE_UI && this.mFromWave != GameConstants.ZOMBIE_WAVE_CUTSCENE
+                && this.mBoard != null)
+            {
+                int chancePercent;
+                CoinType sunCoin;
+                bool dropAllSizes;
+                int minAdventureWorld;
+                if (Lawn.Modding.ModZombieSunDropRegistry.TryGetDropConfig(out chancePercent, out sunCoin, out dropAllSizes, out minAdventureWorld)
+                    && chancePercent > 0 && ModSunDropWorldGateOk(minAdventureWorld) && RandomNumbers.NextNumber(100) < chancePercent)
+                {
+                    if (dropAllSizes)
+                    {
+                        this.mBoard.AddCoin((int)this.mPosX, (int)this.mPosY, CoinType.COIN_SMALLSUN, CoinMotion.COIN_MOTION_COIN);
+                        this.mBoard.AddCoin((int)this.mPosX, (int)this.mPosY, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_COIN);
+                        this.mBoard.AddCoin((int)this.mPosX, (int)this.mPosY, CoinType.COIN_LARGESUN, CoinMotion.COIN_MOTION_COIN);
+                    }
+                    else
+                    {
+                        this.mBoard.AddCoin((int)this.mPosX, (int)this.mPosY, sunCoin, CoinMotion.COIN_MOTION_COIN);
+                    }
+                }
+            }
         }
 
+
+        /// <summary>MOD 僵尸掉落阳光"冒险 2-1 起"门槛：MinAdventureWorld > 0 时仅冒险模式且
+        /// 世界号（引擎口径 (mLevel-1)/10+1，世界 2 ≈ 2-1 黑夜起）>= 该值才掉落；<= 0 不门槛（全模式全关卡）。</summary>
+        private bool ModSunDropWorldGateOk(int minWorld)
+        {
+            if (minWorld <= 0) return true;
+            return this.mApp != null && this.mApp.IsAdventureMode() && (this.mBoard.mLevel - 1) / 10 + 1 >= minWorld;
+        }
 
         public void DieWithLoot()
         {
@@ -1891,6 +1938,11 @@ namespace Lawn
             {
                 return;
             }
+            // MOD 报纸僵尸无敌帧：破报后无敌窗口内免疫一切伤害（大嘴花吞食/小推车碾压走 DieWithLoot 不经 TakeDamage，天然穿透）。
+            if (this.mModNewspaperRageTicks > 0)
+            {
+                return;
+            }
             if (Lawn.Modding.ModZombieDamageApi.ApplyModifiers(this, ref theDamage, ref theDamageFlags))
             {
                 if (hookArgs != null) hookArgs.Damage = theDamage;
@@ -1901,11 +1953,27 @@ namespace Lawn
                 hookArgs.Damage = theDamage;
                 hookArgs.DamageFlags = theDamageFlags;
             }
+            // MOD 报纸僵尸脆弱本体：破报后脆弱窗口内（未受到伤害）单击伤害大于脆弱值时
+            // 经原版管线直接结算（本体已在脆弱值，秒杀）；非致命一击先将本体硬化为硬化值再正常结算
+            // 。
+            if (this.mModNewspaperFragile > 0)
+            {
+                int fragileBody = 0;
+                int recoveredBody = 0;
+                if (Lawn.Modding.ModNewspaperRageRegistry.HasAny
+                    && Lawn.Modding.ModNewspaperRageRegistry.TryGetFragileBody((int)this.mZombieType, out fragileBody, out recoveredBody))
+                {
+                    if (theDamage <= fragileBody && recoveredBody > this.mBodyHealth) this.mBodyHealth = recoveredBody;
+                    this.mModNewspaperFragile = 0;
+                }
+            }
             int num = theDamage;
             if (this.IsFlying())
             {
                 num = this.TakeFlyingDamage(theDamage, theDamageFlags);
             }
+            // MOD 三爷穿甲 quirk：记录本次伤害走正常护甲路由（护盾在场且未被 bit0 绕过）；触发判定在铁桶吸收前。
+            bool modPierceArmed = this.mShieldType != ShieldType.SHIELDTYPE_NONE && !TodCommon.TestBit(theDamageFlags, 0);
             if (num > 0 && this.mShieldType != ShieldType.SHIELDTYPE_NONE && !TodCommon.TestBit(theDamageFlags, 0))
             {
                 // Armor pools are sequential: every later pool receives only the
@@ -1919,6 +1987,20 @@ namespace Lawn
             if (num > 0)
             {
                 num = Lawn.Modding.ModArmorApi.ApplySplit(this, ref num, theDamageFlags, Lawn.Modding.ModArmorSlot.Hand);
+            }
+            // MOD 三爷穿甲 quirk：瞬间伤害大于阈值且本次走正常护甲路由（护盾在场且未被 bit0 绕过）且铁桶在场时，
+            // 铁桶连带打掉（血量清零后 DropHelm，不吸收伤害），溢出伤害经原版管线直入本体（跳过 TakeHelmDamage）。
+            // 占位注记：引擎本体 270，引擎一致一击秒杀阈值 = 阈值+本体 = 1370，待真机校准。
+            // 防具优先判定未全局实现，本 quirk 基于现行顺序吸收管线（飞→盾→Hand→盔→Head→本体），L592 实现后仍为例外。
+            // 铁门已破（仅余盔）不触发——"连带打掉"绑定铁门在场（占位待校准）；坚果保龄球例外归保龄球模式，不建模。
+            if (num > 0 && this.mHelmType != HelmType.HELMTYPE_NONE && modPierceArmed && Lawn.Modding.ModZombiePierceRegistry.HasAny)
+            {
+                int pierceThreshold = 0;
+                if (Lawn.Modding.ModZombiePierceRegistry.TryGetThreshold((int)this.mZombieType, out pierceThreshold) && theDamage > pierceThreshold)
+                {
+                    this.mHelmHealth = 0;
+                    this.DropHelm(theDamageFlags);
+                }
             }
             if (num > 0 && this.mHelmType != HelmType.HELMTYPE_NONE)
             {
@@ -2003,6 +2085,21 @@ namespace Lawn
             this.UpdateAnimSpeed();
         }
 
+        // MOD 三叶草增强：按自定义时长施加冰冻减速（原版 ApplyChill(bool) 固定 1000/2000 tick）。
+        public void ApplyChill(int theTicks)
+        {
+            if (!this.CanBeChilled())
+            {
+                return;
+            }
+            if (this.mChilledCounter == 0)
+            {
+                this.mApp.PlayFoley(FoleyType.FOLEY_FROZEN);
+            }
+            this.mChilledCounter = Math.Max(theTicks, this.mChilledCounter);
+            this.UpdateAnimSpeed();
+        }
+
 
         public void UpdateZombieBungee()
         {
@@ -2014,20 +2111,26 @@ namespace Lawn
             {
                 return;
             }
-            if (this.mZombiePhase == ZombiePhase.PHASE_BUNGEE_DIVING || this.mZombiePhase == ZombiePhase.PHASE_BUNGEE_DIVING_SCREAMING)
-            {
-                float num = (float)GameConstants.BUNGEE_ZOMBIE_HEIGHT - 404f;
-                float num2 = this.mAltitude;
-                this.mAltitude -= 24f;
+			if (this.mZombiePhase == ZombiePhase.PHASE_BUNGEE_DIVING || this.mZombiePhase == ZombiePhase.PHASE_BUNGEE_DIVING_SCREAMING)
+			{
+				float modBungeeStep = this.mChilledCounter > 0 ? 12f : 24f;
+				float num = (float)GameConstants.BUNGEE_ZOMBIE_HEIGHT - 404f;
+				float num2 = this.mAltitude;
+				this.mAltitude -= modBungeeStep;
                 if (this.mAltitude <= num && num2 > num && this.mRelatedZombieID == null)
                 {
                     this.mApp.PlayFoley(FoleyType.FOLEY_GRASSSTEP);
                 }
                 this.BungeeLanding();
             }
-            else if (this.mZombiePhase == ZombiePhase.PHASE_BUNGEE_AT_BOTTOM)
-            {
-                if (this.mPhaseCounter <= 0)
+			else if (this.mZombiePhase == ZombiePhase.PHASE_BUNGEE_AT_BOTTOM)
+			{
+				// MOD 三叶草增强：被减速的蹦极僵尸在底部等待也按半速计时（原版 UpdateZombieBungee 不读 mChilledCounter）。
+				if (this.mChilledCounter > 0 && this.mPhaseCounter > 0)
+				{
+					this.mPhaseCounter -= 1;
+				}
+				if (this.mPhaseCounter <= 0)
                 {
                     this.BungeeStealTarget();
                     this.mZombiePhase = ZombiePhase.PHASE_BUNGEE_GRABBING;
@@ -2049,9 +2152,9 @@ namespace Lawn
                     this.DieWithLoot();
                 }
             }
-            else if (this.mZombiePhase == ZombiePhase.PHASE_BUNGEE_RISING)
-            {
-                this.mAltitude += 24f;
+			else if (this.mZombiePhase == ZombiePhase.PHASE_BUNGEE_RISING)
+			{
+				this.mAltitude += this.mChilledCounter > 0 ? 12f : 24f;
                 if (this.mAltitude >= 600f)
                 {
                     this.DieNoLoot(false);
@@ -2229,6 +2332,18 @@ namespace Lawn
             else if (this.mZombiePhase == ZombiePhase.PHASE_NEWSPAPER_MAD || this.mZombiePhase == ZombiePhase.PHASE_DOLPHIN_WALKING || this.mZombiePhase == ZombiePhase.PHASE_DOLPHIN_WALKING_WITHOUT_DOLPHIN)
             {
                 this.mVelX = TodCommon.RandRangeFloat(0.89f, 0.91f);
+                // MOD 报纸暴怒速度倍率：暴怒后速度 = SpeedMultiplier × 破报前阅读步速（阅读期 PickRandomSpeed 捕获于 mModNewspaperReadingSpeed）。
+                // 未注册倍率 / 未捕获阅读步速时保持原版暴怒速度（安全降级）。
+                if (this.mZombiePhase == ZombiePhase.PHASE_NEWSPAPER_MAD
+                    && this.mModNewspaperReadingSpeed > 0f
+                    && Lawn.Modding.ModNewspaperRageRegistry.HasAny)
+                {
+                    float rageSpeedMult = 1f;
+                    if (Lawn.Modding.ModNewspaperRageRegistry.TryGetSpeedMultiplier((int)this.mZombieType, out rageSpeedMult))
+                    {
+                        this.mVelX = rageSpeedMult * this.mModNewspaperReadingSpeed;
+                    }
+                }
             }
             else
             {
@@ -2242,7 +2357,16 @@ namespace Lawn
                     this.mAnimTicksPerFrame = 15;
                 }
             }
-            // MOD 原型速度必须覆盖之后的所有原版步速重置：StartWalkAnim/通行恢复等会再次调用 PickRandomSpeed 写入原始速度，
+			// MOD 报纸阅读步速捕获：阅读/行走期（非暴怒相位）记录原始步速（不含原型 SpeedScale），
+			// 供暴怒速度倍率（SpeedMultiplier × 阅读步速）使用；随后原型 SpeedScale 只乘一次。
+			if (this.mZombieType == ZombieType.ZOMBIE_NEWSPAPER
+				&& this.mZombiePhase != ZombiePhase.PHASE_NEWSPAPER_MAD
+				&& this.mZombiePhase != ZombiePhase.PHASE_NEWSPAPER_MADDENING
+				&& this.mVelX > 0f)
+			{
+				this.mModNewspaperReadingSpeed = this.mVelX;
+			}
+			// MOD 原型速度必须覆盖之后的所有原版步速重置：StartWalkAnim/通行恢复等会再次调用 PickRandomSpeed 写入原始速度，
             // 若只在 ApplyZombieArchetype 时乘一次 SpeedScale，新召唤精英恢复行走后就会被洗回普通速度。
             // 本体默认（无原型绑定时）不进入；同一原型重复调用 Apply 的既有非幂等语义不受影响。
             if (this.mModZombieDefId > 0)
@@ -2251,7 +2375,7 @@ namespace Lawn
                 float modSpeed = modDef != null && modDef.SpeedScale > 0f ? modDef.SpeedScale : 1f;
                 if (modSpeed != 1f) this.mVelX *= modSpeed;
             }
-            this.UpdateAnimSpeed();
+			this.UpdateAnimSpeed();
         }
 
 
@@ -2592,6 +2716,7 @@ namespace Lawn
 
         public Plant FindPlantTarget(Zombie.ZombieAttackType theAttackType)
         {
+            if (Lawn.Modding.ModStatusRegistry.IsZombieTargetingBlocked(this)) return null; // 混乱等状态：僵尸无法索敌（不啃食/碾压/放梯/越过），与植物侧 IsPlantTargetingBlocked 对称
             int minOverlap = this.mZombieType == ZombieType.ZOMBIE_DIGGER ? 5 : 20;
             var plants = this.mBoard.mPlants;
             int count = plants.Count;
@@ -5121,6 +5246,12 @@ namespace Lawn
                     this.RemoveButter();
                 }
             }
+            // MOD 报纸僵尸无敌帧倒计时：硬控（冰冻/冰 Trap/黄油眩晕）期间暂停计时（被硬控则永远无敌）。
+            if (this.mModNewspaperRageTicks > 0
+                && this.mChilledCounter <= 0 && this.mIceTrapCounter <= 0 && this.mButteredCounter <= 0)
+            {
+                this.mModNewspaperRageTicks -= 1;
+            }
             if (this.mZombiePhase == ZombiePhase.PHASE_RISING_FROM_GRAVE)
             {
                 this.UpdateZombieRiseFromGrave();
@@ -5936,10 +6067,15 @@ namespace Lawn
                 }
             }
             int shieldDamageIndex = this.GetShieldDamageIndex();
-            int num = Math.Min(this.mShieldHealth, theDamage);
-            int result = theDamage - num;
-            this.mShieldHealth -= num;
-            if (this.mShieldHealth == 0)
+			int num = Math.Min(this.mShieldHealth, theDamage);
+			int result = theDamage - num;
+			this.mShieldHealth -= num;
+			if (TodCommon.TestBit(theDamageFlags, 2) && TodCommon.TestBit(theDamageFlags, 6) && Lawn.Modding.ModTorchwoodConversionRegistry.IsChillBypassAllowed((int)this.mZombieType))
+			{
+				// MOD 冰火豌豆例外：二爷等被列入例外表的僵尸即使报纸/防具完好也会被减速（扶梯/三爷不在表内，仍被挡）。
+				this.ApplyChill(false);
+			}
+			if (this.mShieldHealth == 0)
             {
                 this.DropShield(theDamageFlags);
                 return result;
@@ -5993,9 +6129,17 @@ namespace Lawn
             int num = Math.Min(this.mHelmHealth, theDamage);
             int result = theDamage - num;
             this.mHelmHealth -= num;
-            if (TodCommon.TestBit(theDamageFlags, 2))
-            {
-                this.ApplyChill(false);
+			if (TodCommon.TestBit(theDamageFlags, 2))
+			{
+				// MOD 防具优先判定：MOD 开启时被完好盔吸收的冰系伤害不对本体施加减速
+				//（盾原本无减速缝；黄油/辣椒冰爆/寒冰菇等例外走直接状态路径，不受本开关影响）。
+				// 当前击破盔且溢出入本体时，本体仍经 TakeBodyDamage bit2 缝受减速（本体已被打到）。
+				// MOD 冰火豌豆 bit6：例外表内的僵尸类型可穿透完好盔减速。
+				bool modIceFireBypass = TodCommon.TestBit(theDamageFlags, 6) && Lawn.Modding.ModTorchwoodConversionRegistry.IsChillBypassAllowed((int)this.mZombieType);
+				if (!Lawn.Modding.ModArmorPriorityRegistry.IsChillBlocked() || modIceFireBypass)
+				{
+					this.ApplyChill(false);
+				}
             }
             if (this.mHelmHealth == 0)
             {
@@ -6500,10 +6644,13 @@ namespace Lawn
 
         public void StartMindControlled()
         {
+            bool wasMindControlled = this.mMindControlled;
             this.mApp.PlaySample(Resources.SOUND_MINDCONTROLLED);
             this.mMindControlled = true;
             if (this.mBoard != null) this.mBoard.mEverHadMindControlledZombie = true;
             this.mLastPortalX = -1;
+            // MOD 僵尸魅惑强化：仅首次魅惑（非重复魅惑）时应用注册效果；放在舞王/伴舞早退之前，使舞王与伴舞同样生效。
+            if (!wasMindControlled) Lawn.Modding.ModZombieCharmRegistry.ApplyOnCharm(this);
             if (this.mZombieType == ZombieType.ZOMBIE_DANCER)
             {
                 for (int i = 0; i < GameConstants.NUM_BACKUP_DANCERS; i++)
@@ -6792,9 +6939,11 @@ namespace Lawn
         }
 
 
-        public bool CanTargetPlant(Plant thePlant, Zombie.ZombieAttackType theAttackType)
-        {
-            if (thePlant.mMindControlled) return false; // 倒戈植物属于僵尸阵营：不索敌、不啃食、不碾压
+		public bool CanTargetPlant(Plant thePlant, Zombie.ZombieAttackType theAttackType)
+		{
+			if (thePlant.mMindControlled) return false; // 倒戈植物属于僵尸阵营：不索敌、不啃食、不碾压
+			if (Lawn.Modding.ModStatusRegistry.IsZombieTargetingBlocked(this)) return false; // 混乱/魅惑反类：僵尸无法索敌（不啃食/不碾压/不放梯/不越过），CheckSquish 等直接目标判定同样受控
+			if (Lawn.Modding.ModStatusRegistry.IsIgnoredByZombieTargeting(thePlant)) return false; // 躲藏/隐匿类：植物被僵尸索敌无视（不啃食、不碾压；FindPlantTarget 与 CheckSquish 共用此闸门）
             if (this.mApp.IsWallnutBowlingLevel() && theAttackType != Zombie.ZombieAttackType.ATTACKTYPE_VAULT)
             {
                 return false;
@@ -6945,7 +7094,14 @@ namespace Lawn
                 Plant plant2 = this.mBoard.mPlants[i];
                 if (!plant2.mDead && this.mRow == plant2.mRow && this.mX >= plant2.mX + 100 && !plant2.NotOnGround() && !plant2.IsSpiky() && (plant == null || plant2.mPlantCol < plant.mPlantCol))
                 {
-                    plant = this.mBoard.GetTopPlantAt(plant2.mPlantCol, plant2.mRow, PlantPriority.TOPPLANT_CATAPULT_ORDER);
+                    Plant topPlant = this.mBoard.GetTopPlantAt(plant2.mPlantCol, plant2.mRow, PlantPriority.TOPPLANT_CATAPULT_ORDER);
+                    // MOD 交互豁免：顶部植物豁免 CatapultTarget 的列不成为篮球目标（未注册时 HasAny 短路，等价原版）。
+                    if (Lawn.Modding.ModPlantInteractionRegistry.HasAny && topPlant != null
+                        && Lawn.Modding.ModPlantInteractionRegistry.IsCatapultTargetImmune(topPlant))
+                    {
+                        continue;
+                    }
+                    plant = topPlant;
                 }
             }
             return plant;
@@ -7046,7 +7202,13 @@ namespace Lawn
                 if (reanimation.ShouldTriggerTimedEvent(0.64f))
                 {
                     plant = this.FindPlantTarget(Zombie.ZombieAttackType.ATTACKTYPE_CHEW);
-                    if (plant != null && plant.mSeedType == SeedType.SEED_SPIKEROCK)
+                    // MOD 巨人砸击改造缝：卡种注册了砸击改造时按伤害结算（巨人反伤 / 植物扣血 / 致命变身目标卡种），
+                    // HasAny 短路与未注册改造时落回原版分支（地刺王尖刺分支 / 其余一击秒杀）。
+                    if (plant != null && Lawn.Modding.ModGargantuarSmashRegistry.HasAny && Lawn.Modding.ModGargantuarSmashRegistry.TryHandleGargantuarSmash(this, plant))
+                    {
+                        // 已由 MOD 改造结算，不再走原版分支。
+                    }
+                    else if (plant != null && plant.mSeedType == SeedType.SEED_SPIKEROCK)
                     {
                         this.TakeDamage(20, 32U);
                         plant.SpikeRockTakeDamage();
@@ -7213,6 +7375,15 @@ namespace Lawn
             if (this.mBodyHealth >= 1800 || this.mZombieType == ZombieType.ZOMBIE_BOSS)
             {
                 this.TakeDamage(1800, 18U);
+                return;
+            }
+            // MOD 防具优先判定：MOD 开启时灰烬/爆炸不再绕防具即死，改走伤害管线顺序吸收
+            //（去 bit1 溅射标记使盾也参与顺序溢出折减；保留 bit4 灰烬死标记）。巨人/BOSS（本体 >= 1800）
+            // 已在上方走原版 18U 早退路径，不受本开关影响。
+            // 占位：本体存活时不进入燃烧死亡相位、不清除冰冻/黄油状态。
+            if (Lawn.Modding.ModArmorPriorityRegistry.IsAshInstantKillBlocked())
+            {
+                this.TakeDamage(1800, Lawn.Modding.ModArmorPriorityRegistry.NormalizeAshFlags(18U));
                 return;
             }
             if (this.mZombieType == ZombieType.ZOMBIE_SQUASH_HEAD && !this.mHasHead)
@@ -7892,7 +8063,9 @@ namespace Lawn
             for (int i = 0; i < count; i++)
             {
                 Plant plant = this.mBoard.mPlants[i];
-                if (!plant.mDead && !plant.mMindControlled && theY == plant.mRow && theX == plant.mPlantCol && (theAttackType != Zombie.ZombieAttackType.ATTACKTYPE_DRIVE_OVER || !plant.IsSpiky()) && plant.mSeedType != SeedType.SEED_SPIKEROCK)
+                // MOD 交互豁免：注册了本次碾压交互位豁免的植物被跳过（未注册时 HasAny 短路，等价原版）。
+                if (!plant.mDead && !plant.mMindControlled && theY == plant.mRow && theX == plant.mPlantCol && (theAttackType != Zombie.ZombieAttackType.ATTACKTYPE_DRIVE_OVER || !plant.IsSpiky()) && plant.mSeedType != SeedType.SEED_SPIKEROCK
+                    && !Lawn.Modding.ModPlantInteractionRegistry.IsSquashImmune(plant, this, theAttackType))
                 {
                     this.mBoard.mPlantsEaten++;
                     plant.Squish();
@@ -9015,6 +9188,22 @@ namespace Lawn
                 this.mZombiePhase = ZombiePhase.PHASE_NEWSPAPER_MADDENING;
                 this.PlayZombieReanim(ref GlobalMembersReanimIds.ReanimTrackId_anim_gasp, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 10, 8f);
                 this.DetachShield();
+                // MOD 报纸僵尸无敌帧：破报进入暴怒时启动无敌计时（硬控期间暂停倒计时，被硬控则永远无敌）；未注册时 HasAny 短路。
+                int rageTicks = 0;
+                if (Lawn.Modding.ModNewspaperRageRegistry.HasAny
+                    && Lawn.Modding.ModNewspaperRageRegistry.TryGetInvincibleTicks((int)this.mZombieType, out rageTicks))
+                {
+                    this.mModNewspaperRageTicks = rageTicks;
+                }
+                // MOD 报纸僵尸脆弱本体：破报时本体置脆弱值（单击伤害大于脆弱值经原版管线结算秒杀）；瞬态标志、不存档。
+                int fragileBody = 0;
+                int recoveredBody = 0;
+                if (Lawn.Modding.ModNewspaperRageRegistry.HasAny
+                    && Lawn.Modding.ModNewspaperRageRegistry.TryGetFragileBody((int)this.mZombieType, out fragileBody, out recoveredBody))
+                {
+                    if (this.mBodyHealth > fragileBody) this.mBodyHealth = fragileBody;
+                    this.mModNewspaperFragile = 1;
+                }
                 if (!TodCommon.TestBit(theDamageFlags, 4))
                 {
                     float theX2 = 0f;
@@ -11508,6 +11697,13 @@ namespace Lawn
         /// <summary>瞬态：该僵尸由波次计划的自定义原型槽位（含预定精英）直接出怪时对应的槽位索引（0 起始）；原版计划槽位/动态生成/读档后既有僵尸为 -1。用于出怪时按槽位读取宿主预规划附件。</summary>
         public int mModWaveSlotIndex = -1;
         public Lawn.Modding.ModZombieElitePolicy mModElitePolicy;
+        /// <summary>瞬态：报纸僵尸破报后无敌帧剩余逻辑 tick（>0 时无敌，硬控期间暂停倒计时）；不存档。</summary>
+        public int mModNewspaperRageTicks;
+        /// <summary>瞬态：报纸僵尸破报后脆弱本体标志——>0 表示本体当前处于脆弱值（FragileBodyHealth），
+        /// 单击伤害大于脆弱值时经原版管线直接结算秒杀；非致命一击先硬化为 RecoveredBodyHealth 再正常结算；不存档。</summary>
+        public int mModNewspaperFragile;
+        /// <summary>瞬态：报纸僵尸破报前阅读/行走步速（阅读期 PickRandomSpeed 捕获），供暴怒速度倍率（SpeedMultiplier × 阅读步速）使用；不存档。</summary>
+        public float mModNewspaperReadingSpeed;
         /// <summary>精英/自定义原型持久着色（由 ModContentRegistry.ApplyZombieArchetype 设置；Zombie.Draw 每帧与基础颜色相乘，不再被原版每帧重写的 mColorOverride 覆盖）。</summary>
         public bool mModHasTint;
         public int mModTintR = 255;

@@ -1,11 +1,11 @@
 # 植物大战僵尸 MOD 版（PlantsVsZombies.NET Fork）
 
-> **MOD 版 2.0.2** · 基于 [Mewnojs/PlantsVsZombies.NET](https://github.com/Mewnojs/PlantsVsZombies.NET) 的独立维护分支
+> **MOD 版 3.0.0** · 基于 [Mewnojs/PlantsVsZombies.NET](https://github.com/Mewnojs/PlantsVsZombies.NET) 的独立维护分支
 > 维护者：[@HSSIIAAo](https://github.com/HSSIIAAo) · 仓库：[Daailizun-HSSIIAAo/PlantsVsZombies.NET-MOD](https://github.com/Daailizun-HSSIIAAo/PlantsVsZombies.NET-MOD)
 
 用 C# / MonoGame 重制的《植物大战僵尸》，支持 Windows PC 与 Android。本分支在继承上游代码的基础上，重点加入并完善了**外置 MOD 系统、开发者 API、MOD 菜单、Android 适配与多项界面/玩法修复**，打包为可独立安装的 **MOD 版**。
 
-![Version](https://img.shields.io/badge/version-2.0.2--MOD-blue)
+![Version](https://img.shields.io/badge/version-3.0.0--MOD-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-green)
 ![License](https://img.shields.io/badge/license-MIT-orange)
 
@@ -83,9 +83,9 @@
 |---|---|
 | 应用显示名称 | 植物大战僵尸MOD版 |
 | Android 包名 | `net.mnjs.pvzcsharp.mod` |
-| Android versionName | `2.0.2` |
-| Android versionCode | `20002` |
-| PC 版本 | `2.0.2` |
+| Android versionName | `3.0.0` |
+| Android versionCode | `30000` |
+| PC 版本 | `3.0.0` |
 
 独立包名可与原版 `net.mnjs.pvzcsharp` 共存，不会覆盖原版存档与外部目录。
 
@@ -246,7 +246,7 @@ pwsh -NoProfile -File tools\New-Mod.ps1 -Id my_mod -Name "我的MOD" -Depends ad
 - [命名空间化内容与附加形态、存档标号映射](docs/NAMESPACED_CONTENT.md)
 - [MOD 防具 API（头饰与手持）](docs/MOD_ARMOR_API.md)
 - [MOD 自定义地图 / 场景 API（ModMapRegistry）](docs/MOD_MAP_API.md)
-- [MOD 种子包背景样式 API（ModSeedPacketStyleRegistry）](docs/MOD_SEED_PACKET_STYLE_API.md)
+- [MOD 卡槽 API：背景样式（ModSeedPacketStyleRegistry）与数值覆盖（ModSeedPacketStatsRegistry）](docs/MOD_SEED_PACKET_STYLE_API.md)
 
 ### 最小事件 MOD 示例
 
@@ -426,7 +426,7 @@ PlantsVsZombies.NET/
 
 - **上游项目**：[Mewnojs/PlantsVsZombies.NET](https://github.com/Mewnojs/PlantsVsZombies.NET)，原移植作者 **MnJS / 2508大帝** 及所有上游贡献者。
 - **历史来源**：Gitee 分支上的 Android 适配、MOD 系统与社区贡献者。
-- **MOD 版作者**：Daailizun、[@HSSIIAAo](https://github.com/HSSIIAAo)，负责 MOD 版 2.0.2 的 API 完善、打包标识、移动端与 UI 修复。
+- **MOD 版作者**：Daailizun、[@HSSIIAAo](https://github.com/HSSIIAAo)，负责 MOD 版 3.0.0 的 API 完善、打包标识、移动端与 UI 修复。
 - **许可**：代码遵循 [MIT License](LICENSE)（Copyright © 2021 MnJS）；请保留原版权声明。
 - **素材**：游戏美术、音频、商标等归原权利方所有，不在 MIT 授权范围内。
 - **上游交流群**：884792079（原 README 信息，仅供上游社区交流参考）。

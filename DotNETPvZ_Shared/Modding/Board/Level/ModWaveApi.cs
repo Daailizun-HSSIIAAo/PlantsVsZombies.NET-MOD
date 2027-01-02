@@ -221,7 +221,10 @@ namespace Lawn.Modding
 					{
 						ZombieDefinition zd = Zombie.GetZombieDefinition(zt);
 						if (zd == null || zd.mZombieValue <= 0 || zd.mPickWeight <= 0) continue;
-						int minWave = theBoard.mModZombieAllowedOverridden ? 0 : Math.Max(0, zd.mFirstAllowedWave - 1);
+						// MOD 出怪时序：波次门槛豁免——原版候选 minWave 构建时置 0
+						//（自定义选项显式 MinWave 为作者意图，保留）。
+						bool modNoThreshold = theBoard.mModZombieAllowedOverridden || (Lawn.Modding.ModSpawnTimingRegistry.HasAny && Lawn.Modding.ModSpawnTimingRegistry.IsAllWavesAllowedEnabled());
+						int minWave = modNoThreshold ? 0 : Math.Max(0, zd.mFirstAllowedWave - 1);
 						int vanillaCost = ModContentRegistry.GetVanillaZombiePoints(zt, theBoard, theBoard != null ? theBoard.mCurrentWave : -1, zd.mZombieValue);
 						if (vanillaCost <= 0) continue;
 						theCandidates.Add(new WaveCandidate { IsCustom = false, VanillaType = zt, Cost = vanillaCost, Weight = zd.mPickWeight, MinWave = minWave, MaxWave = -1 });
@@ -241,6 +244,9 @@ namespace Lawn.Modding
 				if (plan == null) return false;
 				List<WaveCandidate> candidates = new List<WaveCandidate>();
 				if (!BuildCandidates(theBoard, plan, candidates)) return false;
+				// MOD 出怪时序：无限制出怪（允许超支）——成本检查豁免，
+				// 直接入选、预算转负即本波结束（槽位上限与 guard 双保险，无死循环）。
+				bool modUnlimitedBudget = Lawn.Modding.ModSpawnTimingRegistry.HasAny && Lawn.Modding.ModSpawnTimingRegistry.IsUnlimitedBudgetEnabled();
 				int guard = 0;
 				while (thePicker.mZombiePoints > 0 && thePicker.mZombieCount < GameConstants.MAX_ZOMBIES_IN_WAVE && guard++ < 5000)
 				{
@@ -248,7 +254,7 @@ namespace Lawn.Modding
 					for (int i = 0; i < candidates.Count; i++)
 					{
 						WaveCandidate c = candidates[i];
-						if (c.Cost > thePicker.mZombiePoints) continue;
+						if (!modUnlimitedBudget && c.Cost > thePicker.mZombiePoints) continue;
 						if (theWaveIndex < c.MinWave) continue;
 						if (c.MaxWave >= 0 && theWaveIndex > c.MaxWave) continue;
 						if (!CandidateHasSpawnRow(theBoard, c)) continue;
@@ -260,7 +266,7 @@ namespace Lawn.Modding
 					for (int i = 0; i < candidates.Count; i++)
 					{
 						WaveCandidate c = candidates[i];
-						if (c.Cost > thePicker.mZombiePoints) continue;
+						if (!modUnlimitedBudget && c.Cost > thePicker.mZombiePoints) continue;
 						if (theWaveIndex < c.MinWave) continue;
 						if (c.MaxWave >= 0 && theWaveIndex > c.MaxWave) continue;
 						if (!CandidateHasSpawnRow(theBoard, c)) continue;

@@ -91,6 +91,19 @@ namespace Lawn.Modding
 			ModLevelEventApi.RaiseSunChanged(old, now);
 		}
 
+		/// <summary>设置阳光上限（进程级、按调用 MOD Owner 记录，卸载/热重载自动恢复原版 9990）。
+		/// 经济/平衡类 MOD用；与上面的调试 SetSun 即时钳制（99990）相互独立。</summary>
+		public static void SetSunCap(int theCap)
+		{
+			ModOwnedRuntimeSettings.SetSunCap(theCap, System.Reflection.Assembly.GetCallingAssembly());
+		}
+
+		/// <summary>当前生效的阳光上限（无 MOD 提升时为原版 9990）。</summary>
+		public static int GetSunCap()
+		{
+			return ModOwnedRuntimeSettings.EffectiveSunCap;
+		}
+
 		/// <summary>一键完成当前关卡：标记棋盘完成，随后由原版 CheckForGameEnd 走正常结算/奖励流程。</summary>
 		public static bool WinLevel(object theBoard)
 		{

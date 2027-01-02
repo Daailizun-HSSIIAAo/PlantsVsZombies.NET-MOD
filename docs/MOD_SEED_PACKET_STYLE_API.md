@@ -1,8 +1,10 @@
-# MOD 种子包背景样式 API（ModSeedPacketStyleRegistry）
+# MOD 卡槽 API：背景样式（ModSeedPacketStyleRegistry）与数值覆盖（ModSeedPacketStatsRegistry）
 
 卡槽里的每一张种子包（也叫卡片/种子卡）通常由原生图集的一格绘制，里面同时印着背景边框和植物头像。`ModSeedPacketStyleRegistry` 允许 MOD 只接管**卡片本体的背景**：用一张自己的图集图片，或者在受限画布上用代码画圆角、渐变、花纹、职业边框等；植物头像、费用条、冷却遮罩、灰化和 Imitater 的绿色叠层仍由游戏原生流程绘制。
 
 公开类型都在 `Lawn.Modding` 命名空间，属于共享程序集 `DotNETPvZ_Shared`。
+
+本文涵盖两个配套注册表：**`ModSeedPacketStyleRegistry`（卡槽背景样式，下文主体）** 与 **`ModSeedPacketStatsRegistry`（卡槽数值覆盖：阳光费用 / 卡牌冷却 / 开局冷却，见文末章节）**。两者同目录（`DotNETPvZ_Shared/Modding/Content/`）、同约定（owner 作用域、`owner:local` Id 规范化、优先级判定、热重载/卸载按 owner 清理），共同构成卡槽的通用扩展面：背景样式管"卡片长什么样"，数值覆盖管"卡片多少阳光、多久充能"。
 
 - 完整示例：[Mods/Samples/SeedPacketStyleDemo](../Mods/Samples/SeedPacketStyleDemo/README.md)。
 - 需要改的是原版 PNG 图集资源时，请使用 [美术 API](ART_FX_AUDIO_API.md)；本 API 面向运行时按规则给卡片换背景。
@@ -418,3 +420,82 @@ pwsh -NoProfile -File tools\build_mod_samples.ps1 -IncludeSamples
 ```
 
 部署后进入任意标准关卡，在卡槽/选卡界面即可观察普通卡晴空蓝背景、向日葵/阳光菇/双子向日葵金色渐变和紫卡/升级卡紫色渐变。Imitater 使用对应被模仿植物的官方蓝/紫/金主题，并覆盖原生绿色半透明叠层。验证以引擎自检报告和游戏实际渲染为准；该特性不依赖外部服务。
+
+## 卡槽数值覆盖 API（ModSeedPacketStatsRegistry）
+
+`ModSeedPacketStatsRegistry`（`DotNETPvZ_Shared/Modding/Board/Entities/ModPlantFeatureRegistries.cs`，随植物特性注册表合集维护）覆盖卡槽卡片的**数值**：背景样式管"卡片长什么样"，本 API 管"卡片多少阳光、多久充能"。两者相互独立，可搭配使用。
+
+### ModSeedPacketStatsOverride 字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `Id` | `string` | 本地名（如 `potato_50`）；注册后引擎规范化为 `<owner>:<本地名>`，不能使用别人的 owner 前缀。 |
+| `Name` | `string` | 显示名（诊断/日志用）；为空时注册后取本地 Id。 |
+| `SeedType` | `int` | 目标原始卡种（`SeedType` 枚举值）；也接受 `ModContentRegistry` 注册的自定义植物种子值。负值拒绝。 |
+| `SunCost` | `int?` | 阳光费用覆盖；`null`=保持原版。`0` 是合法值（免费卡）。 |
+| `CooldownRefreshTime` | `int?` | 使用后卡牌冷却覆盖；`null`=保持原版。单位与 `Plant.GetRefreshTime` 返回值的引擎充能计数一致。 |
+| `InitialRefreshTime` | `int?` | 开局冷却状态；`null`=原版默认开局状态。`0`=开局即用（可压过升级卡等原版开局冷却规则）。单位同上。 |
+| `Priority` | `int` | 数值越大越优先；同优先级后注册胜出。默认 0。 |
+
+三项数值至少提供一项，否则抛 `ArgumentException`。冷却单位参考（原版 `PlantDefinition.mRefreshTime` 充能计数）：豌豆射手/向日葵 750，坚果墙/土豆雷/魅惑菇/高坚果 3000，樱桃炸弹/寒冰菇/毁灭菇/火爆辣椒 5000——按你想参照的原版节奏同基准换算。
+
+### 快速开始
+
+```csharp
+using Lawn;
+using Lawn.Modding;
+
+namespace MyMod
+{
+    public static class MyModEntry
+    {
+        public static void OnModLoaded(ModInfo info)
+        {
+            // 示例：土豆雷阳光费用 25 → 50
+            ModSeedPacketStatsRegistry.Register(new ModSeedPacketStatsOverride
+            {
+                Id = "potato_50",
+                SeedType = (int)SeedType.SEED_POTATOMINE,
+                SunCost = 50,
+            });
+
+            // 高坚果示例：阳光 125 → 175、开局即用、冷却从原版 3000 缩短为 2000 充能计数
+            ModSeedPacketStatsRegistry.Register(new ModSeedPacketStatsOverride
+            {
+                Id = "tallnut_stats",
+                SeedType = (int)SeedType.SEED_TALLNUT,
+                SunCost = 175,
+                CooldownRefreshTime = 2000,
+                InitialRefreshTime = 0,
+            });
+        }
+    }
+}
+```
+
+### 覆盖生效点
+
+- `SunCost` / `CooldownRefreshTime`：在 `Plant.GetCost` / `Plant.GetRefreshTime` 入口覆盖，全局生效——卡槽费用条、种植购买校验（`Board.GetCurrentPlantCost`）、选卡界面都读覆盖值；覆盖优先于原版全部特殊分支（Beghouled 调价、"我是僵尸"卡种费用、升级卡冷却等）。
+- `InitialRefreshTime`：在 `SeedPacket.SetPacketType` 的开局状态初始化处生效（进入关卡/选卡确认），决定 `mRefreshTime` / `mRefreshing` / `mActive`。
+- 未注册任何覆盖时，原版缝以单个 `HasAny` bool 检查短路，行为与原版完全等价、无额外开销。
+
+### Imitater 与优先级
+
+- Imitater 卡跟随被模仿卡种的覆盖（与原版费用/冷却解析一致：有模仿目标时按目标卡种匹配）；直接注册 `SEED_IMITATER` 的条目只在没有模仿目标时生效。
+- 同一卡种多条注册时：`Priority` 降序、同优先级后注册胜出；**仅胜出条目生效，其 `null` 字段不会从落败条目继承值**——想覆盖同一张卡的多项数值请在一条注册里填全字段。
+
+### 注册表 API 与生命周期
+
+| 成员 | 说明 |
+| --- | --- |
+| `Register(override)` | 注册或覆盖，返回同一定义（Id 已规范化）。同实例换 Id 后重新注册会自动移除旧键。 |
+| `GetOverride(id)` / `GetOverrides()` | 按 Id 查询（本地名自动补全调用方 owner）/ 全部注册项快照。 |
+| `Unregister(id)` | 注销单条；只能注销自己的，Id 不存在或属于他人返回 false。 |
+| `UnregisterByOwner(ownerId)` | 清理一个 MOD 的全部条目并返回数量；热重载/卸载时由引擎自动调用（清理步骤"卡槽数值"）。 |
+| `TryGetSunCost` / `TryGetCooldownRefreshTime` / `TryGetInitialRefreshTime` | 只读查询（含 Imitater 解析）；无覆盖返回 false。 |
+| `GetEffectiveSunCost` / `GetEffectiveRefreshTime` | 生效值 = 覆盖 ?? 原版 `Plant.GetCost` / `Plant.GetRefreshTime`。 |
+| `HasAny` | 是否存在任何覆盖；原版缝用它做热路径短路。 |
+
+### 自检
+
+引擎内置 headless 自检 `ModSeedPacketStatsSelfTest`（K01–K17d，32 断言）：注册校验/归属/Imitater 解析/优先级/自定义种子/三条原版缝（含原版回退断言）/同实例换 Id/owner 清理隔离。在输出目录运行 `.\LAWN.exe --mod-verify`，找到「卡槽数值覆盖 API 自检: 通过」一行。

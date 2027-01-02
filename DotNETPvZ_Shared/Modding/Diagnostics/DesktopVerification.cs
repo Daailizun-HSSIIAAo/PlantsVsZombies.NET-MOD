@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Text;
 using Sexy;
@@ -26,6 +26,7 @@ namespace DotNETPvZ
             bool modArmorSelfTest = Lawn.Modding.ModArmorSelfTest.Run(sb);
             bool modMapSelfTest = Lawn.Modding.ModMapSelfTest.Run(sb);
             bool modSeedPacketStyleSelfTest = Lawn.Modding.ModSeedPacketStyleSelfTest.Run(sb);
+            bool modSeedPacketStatsSelfTest = Lawn.Modding.ModSeedPacketStatsSelfTest.Run(sb);
             bool modCustomContentSelfTest = Lawn.Modding.ModCustomContentSelfTest.Run(sb);
             bool displaySelfTest = Sexy.DisplaySelfTest.Run(sb);
             bool wideScreenSelfTest = Lawn.Modding.WideScreenSelfTest.Run(sb);
@@ -90,11 +91,31 @@ namespace DotNETPvZ
             bool modUISelfTest = Lawn.Modding.ModUISelfTest.Run(sb);
             bool modHotRestartSelfTest = Lawn.Modding.ModHotRestartSelfTest.Run(sb);
             bool modMultiplayerSelfTest = Lawn.Modding.ModMultiplayerSelfTest.Run(sb);
+            bool modPlantStatsSelfTest = Lawn.Modding.ModPlantStatsSelfTest.Run(sb);
+            bool modZombieStatsSelfTest = Lawn.Modding.ModZombieStatsSelfTest.Run(sb);
+            bool modZombieSunDropSelfTest = Lawn.Modding.ModZombieSunDropSelfTest.Run(sb);
+            bool modBloverSelfTest = Lawn.Modding.ModBloverSelfTest.Run(sb);
+            bool modSunCapSelfTest = Lawn.Modding.ModSunCapSelfTest.Run(sb);
+            bool modNewspaperRageSelfTest = Lawn.Modding.ModNewspaperRageSelfTest.Run(sb);
+            bool modZombiePierceSelfTest = Lawn.Modding.ModZombiePierceSelfTest.Run(sb);
+            bool modArmorPrioritySelfTest = Lawn.Modding.ModArmorPrioritySelfTest.Run(sb);
+            bool modTorchwoodConversionSelfTest = Lawn.Modding.ModTorchwoodConversionSelfTest.Run(sb);
+            bool modProjectileTuningSelfTest = Lawn.Modding.ModProjectileTuningSelfTest.Run(sb);
+            bool modZombieCharmSelfTest = Lawn.Modding.ModZombieCharmSelfTest.Run(sb);
+            bool modGraveModeSelfTest = Lawn.Modding.ModGraveModeSelfTest.Run(sb);
+            bool modWhackAZombieSelfTest = Lawn.Modding.ModWhackAZombieSelfTest.Run(sb);
+            bool modSpawnTimingSelfTest = Lawn.Modding.ModSpawnTimingSelfTest.Run(sb);
+            bool modSunValueSelfTest = Lawn.Modding.ModSunValueSelfTest.Run(sb);
+            bool modPlantInteractionSelfTest = Lawn.Modding.ModPlantInteractionSelfTest.Run(sb);
+            bool modPlantSpawnSelfTest = Lawn.Modding.ModPlantSpawnSelfTest.Run(sb);
+            bool modPlantTransformSelfTest = Lawn.Modding.ModPlantTransformSelfTest.Run(sb);
+            bool modVanillaMechanicsSelfTest = Lawn.Modding.ModVanillaMechanicsSelfTest.Run(sb);
             bool passed = result.Success && selfTest && eventIsolation && hooksSelfTest &&
                 dynamicHooksSelfTest && hostEventSelfTest && hotReload && modSaveSelfTest && modRuntimeSaveSelfTest && modSimulationSelfTest && modZombieApiSelfTest && modBoardMenuSelfTest &&
                 modServiceSelfTest && modPlantFormSelfTest && modUiContentSelfTest && modAwardSelfTest &&
                 modNamespaceSelfTest && modPlantStatusSelfTest && modPlantCharmSelfTest && modArmorSelfTest && modMapSelfTest &&
                 modSeedPacketStyleSelfTest && modSeedBankQuerySelfTest && modCustomContentSelfTest && modArtAudioSelfTest && modReanimSelfTest &&
+                modSeedPacketStatsSelfTest && modPlantStatsSelfTest && modZombieStatsSelfTest && modZombieSunDropSelfTest && modBloverSelfTest && modSunCapSelfTest && modNewspaperRageSelfTest && modZombiePierceSelfTest && modArmorPrioritySelfTest && modZombieCharmSelfTest && modTorchwoodConversionSelfTest && modProjectileTuningSelfTest && modGraveModeSelfTest && modWhackAZombieSelfTest && modSpawnTimingSelfTest && modSunValueSelfTest && modPlantInteractionSelfTest && modPlantSpawnSelfTest && modPlantTransformSelfTest && modVanillaMechanicsSelfTest &&
                 modAnimTrackSelfTest && modAnimationRenderSelfTest && modReanimXnbSelfTest && modLegacyReanimSelfTest && modLevelEliteSelfTest &&
                 modLevelSpawnSelfTest && modPoolSpawnSelfTest && modGridSpawnSelfTest && modAlmanacVisibilitySelfTest &&
                 modEntityAnimationSelfTest && modProjectileLobSelfTest && modProjectileTrajectorySelfTest && modLevelPointMultiplierSelfTest &&

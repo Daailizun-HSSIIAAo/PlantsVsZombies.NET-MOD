@@ -1843,7 +1843,8 @@ namespace Lawn
                 new ProjectileDefinition(ProjectileType.PROJECTILE_COBBIG, 0, 300),
                 new ProjectileDefinition(ProjectileType.PROJECTILE_BUTTER, 0, 40),
                 new ProjectileDefinition(ProjectileType.PROJECTILE_ZOMBIE_PEA, 0, 20),
-                new ProjectileDefinition(ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL, 0, 20)
+                new ProjectileDefinition(ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL, 0, 20),
+                new ProjectileDefinition(ProjectileType.PROJECTILE_ICEFIRE, 0, 40)
             };
             GameConstants.SEED_BANK_OFFSET_X = 0;
             GameConstants.SEED_BANK_OFFSET_X_END = 0;

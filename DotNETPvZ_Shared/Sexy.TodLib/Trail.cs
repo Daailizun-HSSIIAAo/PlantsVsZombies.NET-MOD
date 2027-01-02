@@ -18,7 +18,7 @@ namespace Sexy.TodLib
             this.mColorOverride = SexyColor.White;
             for (int i = 0; i < 4; i++)
             {
-                this.mTrailInterp[i] = TodCommon.RandRangeFloat(0f, 1f);
+                this.mTrailInterp[i] = RandomNumbers.NextPresentationRangeFloat(0f, 1f);
             }
         }
 

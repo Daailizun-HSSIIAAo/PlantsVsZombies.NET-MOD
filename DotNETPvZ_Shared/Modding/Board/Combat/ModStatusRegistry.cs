@@ -55,6 +55,12 @@ namespace Lawn.Modding
 		public bool BlocksHealing = false;
 		/// <summary>持有者无法接受新的增益状态（Buff）；已有状态到期后不再获得增益。</summary>
 		public bool BlocksBuffs = false;
+		/// <summary>持有者（僵尸）无法进行植物索敌（混乱类）：僵尸无法选中任何植物为目标（不啃食、不碾压、不放置梯子、不越过）。</summary>
+		public bool BlocksZombieTargeting = false;
+		/// <summary>持有者（植物）被僵尸索敌无视（躲藏/隐匿类）：僵尸选植物目标时跳过该植物（不啃食、不碾压，径直走过）。</summary>
+		public bool IgnoredByZombieTargeting = false;
+		/// <summary>持有者（僵尸）被植物索敌无视（无形/不可选中类）：植物选僵尸目标时跳过该僵尸（不开火、不啃咬）。</summary>
+		public bool IgnoredByPlantTargeting = false;
 		public int DurationTicks = 100;
 		public int MaxStacks = 1;
 		public ModStatusStackMode StackMode = ModStatusStackMode.Refresh;
@@ -804,6 +810,9 @@ namespace Lawn.Modding
 					case 2: if (def.BlocksPlantCasting) return true; break;
 					case 3: if (def.BlocksHealing) return true; break;
 					case 4: if (def.BlocksBuffs) return true; break;
+					case 5: if (def.BlocksZombieTargeting) return true; break;
+					case 6: if (def.IgnoredByZombieTargeting) return true; break;
+					case 7: if (def.IgnoredByPlantTargeting) return true; break;
 				}
 			}
 			return false;
@@ -817,6 +826,12 @@ namespace Lawn.Modding
 		public static bool IsHealingBlocked(object theEntity) { return HasActiveFlag(theEntity, 3); }
 		/// <summary>实体当前是否被状态禁止获得新的 Buff 状态。</summary>
 		public static bool IsBuffBlocked(object theEntity) { return HasActiveFlag(theEntity, 4); }
+		/// <summary>僵尸当前是否被状态禁止索敌（例如混乱）：无法选中植物目标（不啃食/碾压/放梯）。</summary>
+		public static bool IsZombieTargetingBlocked(object theEntity) { return HasActiveFlag(theEntity, 5); }
+		/// <summary>植物当前是否被僵尸索敌无视（躲藏/隐匿类）：僵尸不会将其选为啃食/碾压目标。</summary>
+		public static bool IsIgnoredByZombieTargeting(object theEntity) { return HasActiveFlag(theEntity, 6); }
+		/// <summary>僵尸当前是否被植物索敌无视（无形/不可选中类）：植物不会将其选为开火/啃咬目标。</summary>
+		public static bool IsIgnoredByPlantTargeting(object theEntity) { return HasActiveFlag(theEntity, 7); }
 
 		// 仅当回调确实增删过状态（Version 变化）才做 O(n) 成员校验；稳定路径退化为一次整数比较。
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]

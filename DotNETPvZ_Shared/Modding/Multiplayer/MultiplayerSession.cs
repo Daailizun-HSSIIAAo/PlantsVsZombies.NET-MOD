@@ -111,6 +111,10 @@ namespace Lawn.Modding
 		public event Action<MultiplayerSession, long> TickAdvanced;
 		public event Action<MultiplayerSession, MultiplayerCommandFeedback> CommandAccepted;
 		public event Action<MultiplayerSession, MultiplayerCommandFeedback> CommandRejected;
+		/// <summary>房主回报的命令执行结果（模式/棋盘层应用失败时为 Accepted=false, Code=ModeRejected）。</summary>
+		public event Action<MultiplayerSession, MultiplayerCommandFeedback> CommandResult;
+		/// <summary>收到其他参与者的表现层存在感（指针/手持卡等）；参数为 (participantId, payloadJson)。</summary>
+		public event Action<MultiplayerSession, string, string> PresenceReceived;
 		public event Action<MultiplayerSession, MultiplayerDivergenceInfo> Diverged;
 		public event Action<MultiplayerSession, MultiplayerDivergenceInfo> Resynced;
 		public event Action<MultiplayerSession, MultiplayerMatchResult> Ended;
@@ -144,6 +148,7 @@ namespace Lawn.Modding
 		/// <summary>房主：是否正在等待重同步修复（Frozen 为修复中）。</summary>
 		public bool IsResyncing { get { return this.mRole == MultiplayerSessionRole.Host && this.mPendingResync.Count > 0; } }
 		internal bool IsReplay { get { return this.mReplayMode; } }
+		internal long CurrentCommandGlobalSeq { get { return this.mCurrentCommandGlobalSeq; } }
 
 		/// <summary>本地参与者副本（客户端握手前为 null）。</summary>
 		public MultiplayerParticipant LocalParticipant
@@ -317,6 +322,20 @@ namespace Lawn.Modding
 			Action<MultiplayerSession, MultiplayerCommandFeedback> h = this.CommandRejected;
 			if (h == null) return;
 			foreach (Delegate d in h.GetInvocationList()) { try { ((Action<MultiplayerSession, MultiplayerCommandFeedback>)d)(this, theFeedback); } catch { ModMultiplayer.NoteIsolatedException(); } }
+		}
+
+		private void RaiseCommandResult(MultiplayerCommandFeedback theFeedback)
+		{
+			Action<MultiplayerSession, MultiplayerCommandFeedback> h = this.CommandResult;
+			if (h == null) return;
+			foreach (Delegate d in h.GetInvocationList()) { try { ((Action<MultiplayerSession, MultiplayerCommandFeedback>)d)(this, theFeedback); } catch { ModMultiplayer.NoteIsolatedException(); } }
+		}
+
+		private void RaisePresence(string theParticipantId, string thePayloadJson)
+		{
+			Action<MultiplayerSession, string, string> h = this.PresenceReceived;
+			if (h == null) return;
+			foreach (Delegate d in h.GetInvocationList()) { try { ((Action<MultiplayerSession, string, string>)d)(this, theParticipantId, thePayloadJson); } catch { ModMultiplayer.NoteIsolatedException(); } }
 		}
 
 		private void RaiseDiverged(MultiplayerDivergenceInfo theInfo)
@@ -736,10 +755,11 @@ namespace Lawn.Modding
 			}
 		}
 
-		private bool InvokeOnCommandCore(MultiplayerParticipant theParticipant, string theTypeId, string thePayloadJson, long theTick)
+		private bool InvokeOnCommandCore(MultiplayerParticipant theParticipant, string theTypeId, string thePayloadJson, long theTick, long theGlobalSeq = 0)
 		{
 			this.mContext.Tick = theTick;
-			if (this.mCallbacks.OnCommand == null) return true;
+			this.mCurrentCommandGlobalSeq = theGlobalSeq;
+			if (this.mCallbacks.OnCommand == null) { this.mCurrentCommandGlobalSeq = 0; return true; }
 			try { this.mCallbacks.OnCommand(this.mContext, theParticipant, theTypeId, thePayloadJson ?? "{}"); return true; }
 			catch (Exception ex)
 			{
@@ -747,6 +767,7 @@ namespace Lawn.Modding
 				ModMultiplayer.NoteIsolatedException();
 				return false;
 			}
+			finally { this.mCurrentCommandGlobalSeq = 0; }
 		}
 
 		private void InvokeMatchEndedCallbacks()
@@ -787,5 +808,6 @@ namespace Lawn.Modding
 		private readonly List<KeyValuePair<string, string>> mPendingEvents = new List<KeyValuePair<string, string>>();
 		private string mLastBuiltSnapshotHash = string.Empty;
 		private bool mReplayMode;
+		private long mCurrentCommandGlobalSeq;
 	}
 }

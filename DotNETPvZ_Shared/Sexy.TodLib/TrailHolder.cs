@@ -44,7 +44,7 @@ namespace Sexy.TodLib
 			Trail trail = new Trail();
 			trail.mTrailHolder = this;
 			trail.mDefinition = theDefinition;
-			float theInterp = TodCommon.RandRangeFloat(0f, 1f);
+			float theInterp = RandomNumbers.NextPresentationRangeFloat(0f, 1f);
 			trail.mTrailDuration = (int)Definition.FloatTrackEvaluate(ref trail.mDefinition.mTrailDuration, 0f, theInterp);
 			this.mTrails.Add(trail);
 			return trail;

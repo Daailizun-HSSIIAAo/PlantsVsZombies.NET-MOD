@@ -523,6 +523,7 @@ namespace Lawn.Modding
 				if (!sPointEntries.TryGetValue(PointEntryKey(owner, key), out e))
 					e = new PointEntry { OwnerId = owner, LevelKey = key, ZombieMultiplier = theZombiePointsMultiplier, EliteMultiplier = theElitePointsMultiplier, Priority = priority };
 				Console.WriteLine("[mod_level] 点数倍率: owner=" + owner + " level=" + key + " zombiePoints=" + theZombiePointsMultiplier + " elitePoints=" + theElitePointsMultiplier + " effectiveElite=" + (theZombiePointsMultiplier * theElitePointsMultiplier) + " priority=" + priority);
+				try { ModDiagnostics.Log("mod_level", "点数倍率: owner=" + owner + " level=" + key + " zombiePoints=" + theZombiePointsMultiplier + " elitePoints=" + theElitePointsMultiplier + " effectiveElite=" + (theZombiePointsMultiplier * theElitePointsMultiplier) + " priority=" + priority); } catch { }
 				return SnapshotPointEntry(e);
 			}
 		}

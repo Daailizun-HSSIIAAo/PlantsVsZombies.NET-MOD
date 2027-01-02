@@ -27,6 +27,28 @@ ModStatusRegistry.RegisterStatus(def);
 
 校验：`HealPerTick >= 0`；`DamageReduction` 必须为 `0..1` 有限数；其余既有校验不变。
 
+## 索敌 / 无视 标志位
+
+`ModStatusDefinition` 提供一组"能否索敌 / 是否被索敌无视"标志位，由宿主在索敌入口查询激活状态判定，不修改实体持久字段；与速度/伤害等数值字段正交，可单独或组合使用。标志位按实体类型在对应索敌入口查询，施加到错误实体类型时天然无效果（如 `IgnoredByZombieTargeting` 施加到僵尸不会让植物无视它）：
+
+| 标志位 | 目标实体 | 语义 | 原版缝 |
+| --- | --- | --- | --- |
+| `BlocksPlantTargeting` | 植物 | 植物无法索敌/开火（混乱类）：选不到僵尸目标 | `Plant.FindTargetZombie` 顶部返回 null；`PlantCharmSystem` 同步跳过 |
+| `BlocksZombieTargeting` | 僵尸 | 僵尸无法索敌（混乱类）：选不到任何植物目标（不啃食/不碾压/不放梯/不越过），与植物侧对称 | `Zombie.FindPlantTarget` 顶部返回 null |
+| `IgnoredByZombieTargeting` | 植物 | 植物被僵尸索敌无视（躲藏/隐匿类）：僵尸选植物目标时跳过该植物（不啃食、不碾压，径直走过） | `Zombie.CanTargetPlant` 返回 false（`FindPlantTarget` 与 `CheckSquish` 共用此闸门） |
+| `IgnoredByPlantTargeting` | 僵尸 | 僵尸被植物索敌无视（无形/不可选中类）：植物选僵尸目标时跳过该僵尸（不开火、不啃咬） | `Plant.FindTargetZombie` 循环内跳过 |
+
+对应只读查询（经 `HasActiveFlag` 统一判定，实体无激活状态或无运行时表时快速短路）：
+
+```csharp
+ModStatusRegistry.IsPlantTargetingBlocked(plant);    // 植物无法索敌（既有）
+ModStatusRegistry.IsZombieTargetingBlocked(zombie);  // 僵尸无法索敌（新增，与上行对称）
+ModStatusRegistry.IsIgnoredByZombieTargeting(plant); // 植物被僵尸索敌无视（新增）
+ModStatusRegistry.IsIgnoredByPlantTargeting(zombie); // 僵尸被植物索敌无视（新增）
+```
+
+典型用途：胆小菇躲藏时施加 `IgnoredByZombieTargeting` → 僵尸径直走过不啃食（连炮灰都当不了）；混乱/魅惑反类状态用 `BlocksPlantTargeting` / `BlocksZombieTargeting`；报纸僵尸无敌帧、无形/不可选中类僵尸用 `IgnoredByPlantTargeting` 让植物无法选中。注意：`IgnoredByPlantTargeting` 只过滤"植物主动索敌"（开火/啃咬的目标选择），不拦截已飞行中的弹道命中；如需弹道级无敌需另配合弹道穿透/命中过滤。
+
 ## 运行时 API
 
 ```csharp

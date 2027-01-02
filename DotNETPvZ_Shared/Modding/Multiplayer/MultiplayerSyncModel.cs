@@ -67,14 +67,53 @@ namespace Lawn.Modding
 		}
 	}
 
+	/// <summary>
+	/// 标记接口：声明该同步模型在开局（房主进入 Running）时，需要房主把一份初始权威快照推给所有客户端。
+	/// 确定性同步模型用它下发“初始状态”（例如真实 Board 的起始棋盘），之后各端只按 tick 执行相同命令序列；
+	/// 快照仅在开局、重连、中途加入与分歧重同步时使用，不随每个 tick 广播。
+	/// </summary>
+	public interface IMultiplayerStartSnapshotModel : IMultiplayerSyncModel
+	{
+		bool RequiresStartSnapshot { get; }
+	}
+
+	/// <summary>
+	/// BoardLockstep（棋盘锁步）：面向真实 Board 的确定性锁步。
+	/// 所有端从同一初始快照 + 同一随机种子出发，按房主定序的命令流在每个 tick 本地执行相同命令并推进模拟；
+	/// 周期性校验状态哈希，分歧时通过快照重同步；全量快照只用于开局、重连、中途加入与失配修复（不随 tick 下发）。
+	/// </summary>
+	public sealed class BoardLockstepSyncModel : IMultiplayerStartSnapshotModel
+	{
+		public string Id { get { return MultiplayerSyncModels.BoardLockstep; } }
+		public bool RequiresDeterministicSimulation { get { return true; } }
+		public bool SupportsSnapshotResync { get { return true; } }
+		public bool SupportsReconnect { get { return true; } }
+		public bool RequiresStartSnapshot { get { return true; } }
+
+		public long ScheduleTick(long theCurrentTick, int theInputDelayTicks)
+		{
+			int delay = theInputDelayTicks < 1 ? 1 : theInputDelayTicks;
+			return theCurrentTick + delay;
+		}
+
+		public bool ShouldHashTick(long theTick, int theHashIntervalTicks)
+		{
+			int interval = theHashIntervalTicks <= 0 ? 10 : theHashIntervalTicks;
+			return theTick > 0 && (theTick % interval) == 0;
+		}
+	}
+
 	public static class MultiplayerSyncModels
 	{
 		public const string HostOrderedReplicated = "host_ordered_replicated";
 		/// <summary>房主独占模拟、客户端只应用每 tick 权威快照（MP-10）。模式需关闭 RequiresDeterministicSimulation 并声明支持。</summary>
 		public const string HostAuthoritative = "host_authoritative";
+		/// <summary>棋盘确定性锁步：各端本地执行同一命令流；快照仅用于开局/重连/中途加入/失配重同步。</summary>
+		public const string BoardLockstep = "board_lockstep";
 
 		private static readonly HostOrderedReplicatedSyncModel sOrdered = new HostOrderedReplicatedSyncModel();
 		private static readonly HostAuthoritativeSyncModel sAuthoritative = new HostAuthoritativeSyncModel();
+		private static readonly BoardLockstepSyncModel sBoardLockstep = new BoardLockstepSyncModel();
 		private static readonly object sLock = new object();
 		private static readonly List<KeyValuePair<string, IMultiplayerSyncModel>> sCustom = new List<KeyValuePair<string, IMultiplayerSyncModel>>();
 
@@ -83,6 +122,7 @@ namespace Lawn.Modding
 			if (string.IsNullOrEmpty(theId)) return null;
 			if (string.Equals(theId, HostOrderedReplicated, StringComparison.OrdinalIgnoreCase)) return sOrdered;
 			if (string.Equals(theId, HostAuthoritative, StringComparison.OrdinalIgnoreCase)) return sAuthoritative;
+			if (string.Equals(theId, BoardLockstep, StringComparison.OrdinalIgnoreCase)) return sBoardLockstep;
 			lock (sLock)
 			{
 				for (int i = 0; i < sCustom.Count; i++)
@@ -95,10 +135,11 @@ namespace Lawn.Modding
 		{
 			lock (sLock)
 			{
-			string[] ids = new string[sCustom.Count + 2];
+			string[] ids = new string[sCustom.Count + 3];
 			ids[0] = HostOrderedReplicated;
 			ids[1] = HostAuthoritative;
-			for (int i = 0; i < sCustom.Count; i++) ids[i + 2] = sCustom[i].Key;
+			ids[2] = BoardLockstep;
+			for (int i = 0; i < sCustom.Count; i++) ids[i + 3] = sCustom[i].Key;
 			return ids;
 			}
 		}
@@ -110,7 +151,8 @@ namespace Lawn.Modding
 			string id = theModel.Id ?? string.Empty;
 			if (string.IsNullOrWhiteSpace(id) || id.Length > 64) { theError = "同步模型 Id 非法"; return false; }
 			if (string.Equals(id, HostOrderedReplicated, StringComparison.OrdinalIgnoreCase)
-				|| string.Equals(id, HostAuthoritative, StringComparison.OrdinalIgnoreCase)) { theError = "不能覆盖内置同步模型"; return false; }
+				|| string.Equals(id, HostAuthoritative, StringComparison.OrdinalIgnoreCase)
+				|| string.Equals(id, BoardLockstep, StringComparison.OrdinalIgnoreCase)) { theError = "不能覆盖内置同步模型"; return false; }
 			int colon = id.IndexOf(':');
 			if (colon <= 0 || colon >= id.Length - 1 || !string.Equals(id.Substring(0, colon), theOwnerId, StringComparison.OrdinalIgnoreCase))
 			{

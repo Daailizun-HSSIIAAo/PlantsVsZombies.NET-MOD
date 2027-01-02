@@ -496,3 +496,118 @@ IDisposable plan = ModWavePlanExtensions.RegisterSlotPlanner(ctx => {
 - **出怪读取**：`Board.SpawnZombieWave` 对自定义原型计划槽位（含预定精英）生成的僵尸记录真实槽位索引，`ModWaveApi.GetPlannedSlotIndex(zombie)` 返回该索引（原版计划槽位/动态生成/读档后既有僵尸返回 -1）；规划器出怪时用 `ModWavePlanExtensions.TryGetAttachment(board, wave, slot, ownerId, out payload)` 读取自己的附件。`wave` 为 0 起始波次，`slot` 为波次计划中的槽位索引。
 - **清理**：编排方在新关卡/重新预编排/关卡结束时调用 `ModWavePlanExtensions.ClearSlotPlanAttachments(board)`；卸载可调用 `RemoveByOwner(ownerId)`。宿主读档不会重跑规划器，附件直接恢复。
 - **兼容**：没有规划器或没有附件时，编排方按无额外消耗处理，效果 MOD 走各自运行期回退路径；不要求 `elite_waves` 与 `magic_edition` 同时安装。
+
+## 12. 坟墓模式（ModGraveModeRegistry）
+
+坟墓模式的引擎侧实现：第一面旗帜波后每小波长一个墓碑、每旗帜波墓碑钻出僵尸，采用原版隐藏小游戏《坟墓模式》机制；并在泳池/迷雾与屋顶关卡把珊瑚三人组/空降三人组从"仅终波"扩展为"每个旗帜波"。所有关卡（冒险/迷你/生存）均受此机制影响；仅一波旗帜的关卡自然不长。
+
+
+
+- **注册**：`Lawn.Modding.ModGraveModeRegistry.Register(ModGraveModeOverride)`（全局机制、单一胜出，与其余注册表同约定：owner 作用域、`owner:local` Id 归一化、`Priority` 降序且同优先级后注册胜出、`HasAny` 短路——未注册时行为与原版完全等价）：
+
+```csharp
+ModGraveModeRegistry.Register(new ModGraveModeOverride
+{
+    Id = "grave_mode",               // 注册后归一化为 owner:local
+    Name = "示例·坟墓模式",
+    Enabled = true,                     // 总开关：关闭时长墓与钻墓均不生效
+    GrowGraves = true,                  // 第一面旗帜波后每小波长一个墓碑
+    RiseGraves = true,                  // 每旗帜波场上每个长成墓碑各钻出一个僵尸
+    Priority = 0
+});
+```
+
+- **字段**：`Enabled` / `GrowGraves` / `RiseGraves` 默认均 `true`；全 `false` 条目等效 no-op（`HasAny` 仍为 true）。注册后修改定义对象字段不改变已生效配置，更新请重新 Register。
+
+| 字段 | 默认 | 含义 |
+|---|---|---|
+| `Enabled` | `true` | 总开关，关闭后长墓与钻墓均不生效 |
+| `GrowGraves` | `true` | 第一面旗帜波后，每过一个非旗波在右侧5列长一个墓碑 |
+| `RiseGraves` | `true` | 每旗帜波场上每个长成墓碑各钻出一个普僵/路障/铁桶 |
+| `Priority` | `0` | 优先级，数值越大越优先；同优先级后注册胜出 |
+
+- **总开关**：`ModGraveModeRegistry.MasterEnabled`（静态，默认 `true`）——"可以使用指令关闭此机制"的入口；引擎调试按键系统未对 MOD 开放，置 `false` 后整个机制不生效（无论是否有注册条目），占位。
+- **缝（两处，均在 `Board.SpawnZombieWave` 末尾）**：
+  - **旗波钻墓**：`IsRiseEnabled() && IsFlagWave(本波) && ModGraveRiseAppliesToStage()` 时，由 `ModSpawnGraveModeRisers()` 遍历场上所有已长成（`mGridItemCounter >= 100`）墓碑，各以 `ModPickGraveModeRiserType()` 生成一个僵尸并 `RiseFromGrave`；本波实际钻出 ≥1 只时才压制原版终波钻墓计数器（`mRiseFromGraveCounter = 210` 不再置位，避免同一批墓碑重复钻出），钻出 0 只且非泳池/屋顶时保留原版终波流程。墓碑钻出后不销毁，下一旗帜波可再次钻出，被吞噬后格位释放、长墓恢复。钻出类型沿用原版 `PickGraveRisingZombieType` 约定——`ZombieDefinition.mPickWeight` 权重、一周目 `mStartingLevel` 解锁门控与本关 `mZombieAllowed` 允许表门控。
+  - **珊瑚三人组 / 空降三人组（每旗波）**：`IsRiseEnabled() && IsFlagWave(本波) && (StageHasRoof() || StageHasPool())` 时，额外置 `mRiseFromGraveCounter = 210`（原版终波的 2 秒延迟）；210 tick 后原版 `SpawnZombiesFromGraves` 在泳池/迷雾走 `SpawnZombiesFromPool`（3 只鸭子救生圈普/路障/铁桶）、在屋顶走 `SpawnZombiesFromSky`（3 只蹦极空降普/路障/铁桶）。沿用原版 `mIceTrapCounter > 0` 抑制（寒冰菇仍可冻没三人组）与选型/允许表门控；屋顶旗波同时立即执行墓碑钻墓，二者叠加。`MasterEnabled`/`RiseGraves` 关闭后回退原版（仅终波）。
+  - **小波长墓**：`IsGrowEnabled() && 非旗波 && ModGraveModePriorFlagWaveCount() >= 1`（本关已生成至少一面旗帜波；`IsFlagWave` 为 `GetNumWavesPerFlag` 纯函数，现算不存档）时 `ModGrowOneGraveStone()`：枚举右侧5列（`ActiveGridCols - 5` 起）全部通过 `CanAddGraveStoneAt` 的格位后均匀随机抽取一个 `AddAGraveStone`（不再固定次数重试，避免近满时仍有空位却漏长）。水里（仅认草地/高台）与占用/坑/梯子格不长；上限（草坪/屋顶 25、泳池 20）由格位占用自然约束——长满即停、吞噬后复长；仅一波旗的关卡自然不长（一周目 `mNumWaves < 10` 关卡仅一波旗，"一周目 1-7 首现"为关卡数据自然结果，不另加门控）。
+- **关卡例外**：泳池场景（含迷雾，`StageHasPool`）与小游戏《植物僵尸》（`GAMEMODE_CHALLENGE_WAR_AND_PEAS` / `_2`）的墓碑不钻僵尸；钻墓不适用的关卡保留原版终波钻墓计数器。小游戏《坟墓危机》（`GRAVE_DANGER`）下，开启本机制后旗波钻墓与非旗波长墓由本机制统一接管，原 `Challenge` 的重复钻墓/额外随机长墓被跳过。
+- **说明**：原版终波的珊瑚/空降三人组仍由同一 `SpawnZombiesFromGraves` 流程产生；开启本机制后每个旗帜波均调度，终波不会重复调度。屋顶终波即使没有可钻墓碑，也由本机制调度空降三人组。
+- **清理与查询**：`GetEffectiveOverride` / `GetOverride` / `GetOverrides` / `Unregister` / `UnregisterByOwner`；卸载按 owner 自动清理（ModLoader 清理步"坟墓模式"）。
+- **自检**：`ModGraveModeSelfTest`（headless，30 断言）：注册校验 / 归属归一化 / 默认开关 / `MasterEnabled` 总开关 / 优先级与同优后注册胜 / 同实例换 Id / 注销与 owner 清理 / `IsGrowEnabled` 与 `IsRiseEnabled` 命中与关闭语义。真实缝行为（小波右5列长墓、旗波钻墓类型与泳池/植物僵尸关卡例外）由局内行为覆盖。
+
+## 13. 锤僵尸模式（ModWhackAZombieRegistry）
+
+锤僵尸模式的引擎侧实现：开局约 20 秒等待 + 每次钻墓事件最少两个墓碑同时钻出。只影响冒险 2-5 与小游戏《锤僵尸》。
+
+
+
+- **注册**：`Lawn.Modding.ModWhackAZombieRegistry.Register(ModWhackAZombieOverride)`（全局机制、单一胜出，与其余注册表同约定：owner 作用域、`owner:local` Id 归一化、`Priority` 降序且同优先级后注册胜出、`HasAny` 短路——未注册时行为与原版完全等价）：
+
+```csharp
+ModWhackAZombieRegistry.Register(new ModWhackAZombieOverride
+{
+    Id = "whack_a_zombie",            // 注册后归一化为 owner:local
+    Name = "示例·锤僵尸模式",
+    Enabled = true,                      // 总开关：关闭时开局等待与双墓碑钻出均回退原版
+    MinRiseGraves = 2,                   // 每次钻墓事件的最少墓碑数（0 = 无下限；负值注册拒绝）
+    OpeningWaitTicks = 2000,             // 开局等待 tick（<= 0 保持引擎默认 200 tick ≈2 秒）
+    Priority = 0
+});
+```
+
+- **字段**：`Enabled` 默认 `true`；关闭时两缝均回退原版。注册后修改定义对象字段不改变已生效配置，更新请重新 Register。
+
+| 字段 | 默认 | 含义 |
+|---|---|---|
+| `Enabled` | `true` | 总开关，关闭后开局等待与钻墓下限均不生效 |
+| `MinRiseGraves` | `2` | 每次钻墓事件的最少墓碑数 |
+| `OpeningWaitTicks` | `2000` | 开局等待 tick |
+| `Priority` | `0` | 优先级，数值越大越优先；同优先级后注册胜出 |
+
+- **缝（两处，均 `HasAny` 短路）**：
+  - **开局等待**：`Challenge.StartLevel` 锤僵尸分支原版 `mZombieCountDown = 200`（≈2 秒）；注册且 `Enabled` 时以 `OpeningWaitTicks` 替代。仅在新开局生效（存档直接恢复倒计时，不追溯进行中的关卡）；波次间隔（2000 tick）与后续波节奏不变。
+  - **钻墓下限**：`Challenge.WhackAZombieSpawning` 原版 `num4` 基 1（概率驱动 2/3、终波 20）；注册且 `Enabled` 时先取下限（`num4` 不足 `MinRiseGraves` 时抬高），再受可用墓碑数封顶（不足 2 个时按实际数降级，0 = 本次不钻）。墓碑钻后不销毁、同一墓碑可跨事件重复钻出；钻出类型沿用原版事件级概率表（非终波事件内同类型、终波每墓重掷路障/铁桶）。
+- **关卡范围**：引擎 `IsWhackAZombieLevel`（`GAMEMODE_CHALLENGE_WHACK_A_ZOMBIE` / 冒险 15 关即 2-5 / `GAMEMODE_QUICKPLAY_15`）天然覆盖，本注册表不做关卡门控。生存模式 2-5 随此机制改动为结构性改动（生存关卡小游戏化），归后续生存模式批次，本注册表不覆盖。
+- **占位说明**：①"大约20秒"取 2000 tick 整（逻辑帧率≈100Hz，与波次间隔 2000 tick = 20 秒同基准）；②开局等待仅在新开局生效；③无 `MasterEnabled`。
+- **清理与查询**：`GetEffectiveOverride` / `GetOverride` / `GetOverrides` / `Unregister` / `UnregisterByOwner`；卸载按 owner 自动清理（ModLoader 清理步"锤僵尸模式"）。
+- **自检**：`ModWhackAZombieSelfTest`（headless，27 断言）：注册校验（含负 `MinRiseGraves` 拒绝）/ 归属归一化 / 默认值 / `ResolveMinRiseGraves` 与 `ResolveOpeningWaitTicks` 语义（默认值 / 自定义 / 零值 / 关闭）/ 优先级与同优后注册胜 / 同实例换 Id / 注销与 owner 清理。真实缝行为（开局等待、钻墓下限降级）由局内行为覆盖。
+
+## 14. 出怪时序/无限制出怪（ModSpawnTimingRegistry）
+
+出怪时序/无限制出怪的引擎侧实现：开局 2 秒后出怪 + 无限制出怪（取消波次门槛 + 允许超支）。用户确认口径："无限制出怪" = 取消波次门槛 + 允许超支；**"梦幻开局" = 不设置部分僵尸的最小允许出现波次**，由 `AllowAllWavesFromStart` 的 `mFirstAllowedWave` 豁免直接覆盖，不另建独立机制。出怪倍数 4×由 `ModLevelRegistry.RegisterPointMultipliers` 单独完成（见 §2A-2）。
+
+
+
+- **注册**：`Lawn.Modding.ModSpawnTimingRegistry.Register(ModSpawnTimingOverride)`（全局机制、单一胜出，与其余注册表同约定：owner 作用域、`owner:local` Id 归一化、`Priority` 降序且同优先级后注册胜出、`HasAny` 短路——未注册时行为与原版完全等价）：
+
+```csharp
+ModSpawnTimingRegistry.Register(new ModSpawnTimingOverride
+{
+    Id = "spawn_timing",              // 注册后归一化为 owner:local
+    Name = "示例·出怪时序",
+    Enabled = true,                      // 总开关：关闭时三缝均回退原版
+    OpeningDelayTicks = 200,             // 开局首波倒计时（<= 0 保持引擎默认 1800 tick ≈18 秒）
+    AllowAllWavesFromStart = true,       // 取消波次门槛：mFirstAllowedWave 首波限制不阻选怪
+    UnlimitedBudget = true,              // 无限制出怪（允许超支）：预算上限不阻选怪
+    Priority = 0
+});
+```
+
+- **字段**：`Enabled` 默认 `true`；关闭时三缝均回退原版。`OpeningDelayTicks` 负值注册拒绝。注册后修改定义对象字段不改变已生效配置，更新请重新 Register。
+
+| 字段 | 默认 | 含义 |
+|---|---|---|
+| `Enabled` | `true` | 总开关，关闭后开局延迟/门槛豁免/超支允许均不生效（回退原版） |
+| `OpeningDelayTicks` | `200` | 开局首波倒计时 |
+| `AllowAllWavesFromStart` | `true` | 取消波次门槛 / 梦幻开局：原版 `mFirstAllowedWave` 首波限制（含生存无尽曲线折减）不再阻选怪，开局即可出现全部已允许僵尸类型（用户口径"取消波次门槛"） |
+| `UnlimitedBudget` | `true` | 无限制出怪（允许超支）：僵尸预算上限不阻选怪，直接入选、预算转负即本波结束（用户口径"允许超支"） |
+| `Priority` | `0` | 优先级，数值越大越优先；同优先级后注册胜出 |
+
+- **缝（三处，全部 `HasAny` 短路）**：
+  - **开局延迟**：`Board.InitZombieWaves` 普通分支首波倒计时原版 `mZombieCountDown = 1800`（≈18 秒）；注册且 `Enabled` 且值 `> 0` 时以 `OpeningDelayTicks` 替代。 例外天然满足：雪橇区/排山倒海/跳跳舞会/空袭的等待由 `Challenge.StartLevel` 覆盖（晚于 InitZombieWaves 执行）；教学关 2（4998 tick）与生存轮间（600 tick）在上方分支、保持不动（占位）；锤僵尸约 20 秒由 `ModWhackAZombieRegistry` 覆盖。仅新开局生效（存档直接恢复倒计时，不追溯进行中的关卡）。
+  - **波次门槛豁免**：`Board.PickZombieType` —— `AllowAllWavesFromStart` 开启时 `ZombieDefinition.mFirstAllowedWave` 首波限制（含生存无尽曲线折减）不再阻选怪；`ModWaveApi.BuildCandidates` 统一选怪路径的原版候选 `MinWave` 构建时置 0（自定义选项显式 `MinWave` 为作者意图，保留）。本关允许表与一周目关号解锁门控不受豁免影响（占位）。
+  - **无限制出怪（允许超支）**：`UnlimitedBudget` 开启时预算上限（`theZombiePoints < cost`）不阻选怪——直接入选、`PutZombieInWave` 扣费至预算转负，`while (mZombiePoints > 0)` 主循环即结束本波（与 elite_waves 无限制模式"超支直接入选并结束本波"语义一致）；槽位上限 `GameConstants.MAX_ZOMBIES_IN_WAVE` 与 INVALID break 双保险，无死循环。缝：`Board.PickZombieType` 两分支成本检查（含自定义允许表分支） + `ModWaveApi.TryPlanConfiguredWave` 两处成本检查（权重累计与选择）。
+- **"出怪种类随机"**：沿用原版加权随机池（`mPickWeight` 权重）；门槛豁免已满足"开局即可能出"语义，不单独建模（占位）。
+- **清理与查询**：`GetEffectiveOverride` / `GetOverride` / `GetOverrides` / `Unregister` / `UnregisterByOwner`；卸载按 owner 自动清理（ModLoader 清理步"出怪时序"）。
+- **自检**：`ModSpawnTimingSelfTest`（headless，27 断言）：注册校验（含负 `OpeningDelayTicks` 拒绝）/ 归属归一化 / 默认值 / `ResolveOpeningDelayTicks`、`IsAllWavesAllowedEnabled`、`IsUnlimitedBudgetEnabled` 语义（默认值 / 自定义 / 零值 / 关闭）/ 优先级与同优后注册胜 / 同实例换 Id / 注销与 owner 清理。真实缝行为（开局延迟、门槛豁免、超支终止）由局内行为覆盖。

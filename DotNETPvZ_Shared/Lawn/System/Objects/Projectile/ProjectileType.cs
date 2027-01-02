@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace Lawn
 {
@@ -35,6 +35,9 @@ namespace Lawn
 		PROJECTILE_ZOMBIE_PEA,
 		
 		PROJECTILE_ZOMBIE_PEA_MIND_CONTROL,
+
+		// MOD：冰火豌豆（95版火炬树桩：冰豌豆/双火炬豌豆转化；40 伤害 + 减速，减速例外由 ModTorchwoodConversionRegistry 配置）。
+		PROJECTILE_ICEFIRE,
 		
 		NUM_PROJECTILES
 	}

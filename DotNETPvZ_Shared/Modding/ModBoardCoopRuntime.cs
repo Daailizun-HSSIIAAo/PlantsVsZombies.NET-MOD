@@ -1,13 +1,18 @@
-// ============================================================================
-// 联机框架：真实 Board（原版关卡）房主权威镜像运行时。
-// * 房主运行原版 Board 模拟；主线程以 Board.SaveToFile 抓取完整原生棋盘快照，
+﻿// ============================================================================
+// 联机框架：真实 Board（原版关卡）同步运行时。
+// * 房主权威模式：房主运行原版 Board 模拟；主线程以 Board.SaveToFile 抓取完整原生棋盘快照，
 //   经 HostAuthoritative 会话下发给客户端。
+// * 棋盘锁步模式：各方按联机 tick 以 StepLockstep 推进同一份原生模拟；快照只用于开局、重连、
+//   中途加入与失配重同步。锁步快照使用 v2 全状态载荷（原生 Board 存档 + MOD 存档段 + 逻辑随机流状态），
+//   保证 MOD 的关卡级持久运行态（波次编排/绑定附件等）随快照一致恢复。
 // * 客户端保留真实 Board 实例，但自身原生模拟被冻结（mAdvancedPause），只接收并
 //   LoadFromFile 房主快照；原生 MouseDown/MouseUp 被拦截，改为语义操作命令。
 // * 本类只负责宿主侧 Board 读写与语义操作校验；网络、tick、玩家列表由 CoopBoard MOD 驱动。
 // ============================================================================
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
 using System.Text;
 using Sexy;
 using Sexy.TodLib;
@@ -16,21 +21,152 @@ namespace Lawn.Modding
 {
 	public static class ModBoardCoopRuntime
 	{
+		/// <summary>旧版快照前缀：原始原生字节的 Base64（仍可解码）。</summary>
 		public const string SnapshotPrefix = "b1:";
+		/// <summary>压缩快照前缀：Deflate 压缩后的原生字节 Base64。</summary>
+		public const string CompressedSnapshotPrefix = "b2z:";
+		/// <summary>解压后原生存档字节上限（防解压炸弹）。</summary>
+		public const int MaxSnapshotRawBytes = 4 * 1024 * 1024;
 
 		internal static bool SuppressSaveHooks;
 		internal static bool SuppressLoadHooks;
 
-		/// <summary>客户端拦截原生点击后产生的语义操作：type = plant / shovel / collect，payload 为 JSON。</summary>
+		/// <summary>客户端（镜像端）拦截原生点击后产生的语义操作：type = plant / shovel / collect，payload 为 JSON。</summary>
 		public static event Action<string, string> ClientAction;
 
 		private static volatile bool sMirror;
+		private static volatile bool sHostCapture;
+		private static volatile bool sLockstep;
+		[ThreadStatic] private static bool sLockstepStepping;
 		private static int sSelectedBank = -1;
 		private static bool sShovelSelected;
+
+		// 快照载荷头：PVZL + 版本 + 3 字节保留 + 8 字节随机流状态（小端）+ 原生 Board 存档字节
+		// v2 额外在头部后追加 4 字节小端 nativeLen，随后是原生存档字节与 MOD 存档段（可能为空），用于锁步全状态快照。
+		private const string SnapshotPayloadMagic = "PVZL";
+		private const int SnapshotPayloadHeaderSize = 16;
+		private const byte SnapshotPayloadVersion = 1;
+		private const byte SnapshotPayloadVersionFull = 2;
 
 		public static bool IsMirror(object theBoard)
 		{
 			return sMirror && theBoard is Board;
+		}
+
+		/// <summary>锁步模式（棋盘主循环由联机 tick 驱动）：原生帧不推进模拟，只在联机 tick 内由 StepLockstep 单步推进。</summary>
+		public static bool IsLockstep(object theBoard)
+		{
+			return sLockstep && theBoard is Board;
+		}
+
+		internal static bool ShouldSkipNativeUpdate(Board theBoard)
+		{
+			return sLockstep && !sLockstepStepping && theBoard != null;
+		}
+
+		/// <summary>启用锁步驱动：占用真实 Board 的模拟步进权（必须先取消镜像/捕获或配合输入捕获使用）。</summary>
+		public static void EnableLockstep(object theBoard)
+		{
+			if (!(theBoard is Board)) return;
+			sLockstep = true;
+		}
+
+		public static void DisableLockstep(object theBoard)
+		{
+			sLockstep = false;
+			sLockstepStepping = false;
+		}
+
+		/// <summary>当前线程是否正在锁步步进内执行 Board.Update（供宿主跳过本地暂停面板的冻结判断）。</summary>
+		internal static bool IsSteppingLockstep()
+		{
+			return sLockstep && sLockstepStepping;
+		}
+
+		/// <summary>在联机 tick 内同步推进 theCount 个原生 Board 帧（主线程调用）。返回实际推进次数。</summary>
+		public static int StepLockstep(object theBoardObj, int theCount = 1)
+		{
+			Board board = theBoardObj as Board;
+			if (board == null || !sLockstep || theCount <= 0) return 0;
+			// 锁步模拟不受本地暂停菜单/高级暂停影响：暂停只是本地 UI 状态，不能冻结共享模拟（否则两端必然分歧）。
+			board.mPaused = false;
+			board.mAdvancedPause = false;
+			board.mIgnoreMouseUp = false;
+			int steps = 0;
+			for (int i = 0; i < theCount; i++)
+			{
+				bool prev = sLockstepStepping;
+				sLockstepStepping = true;
+				try
+				{
+					board.Update();
+					steps++;
+				}
+				finally { sLockstepStepping = prev; }
+			}
+			return steps;
+		}
+
+		/// <summary>输入捕获别名（锁步模式下房主与客户端都使用：拦截原生点击并翻译为语义命令）。</summary>
+		public static void EnableInputCapture(object theBoard)
+		{
+			EnableHostInputCapture(theBoard);
+		}
+
+		public static void DisableInputCapture(object theBoard)
+		{
+			DisableHostInputCapture(theBoard);
+		}
+
+		/// <summary>房主输入捕获是否启用：启用后房主自己的点击也被翻译为语义命令（进入同一命令流），不再直接改棋盘。</summary>
+		public static bool IsHostInputCaptured(object theBoard)
+		{
+			return sHostCapture && theBoard is Board;
+		}
+
+		/// <summary>是否正在拦截本地原生鼠标输入（镜像端或房主命令捕获模式）；此时原生 MouseUp 也应跳过。</summary>
+		public static bool IsInputCaptured(object theBoard)
+		{
+			return (sMirror || sHostCapture) && theBoard is Board;
+		}
+
+		/// <summary>当前本地选中的卡槽（-1=无）与是否选中铲子（供存在感/指针同步读取）。</summary>
+		public static void GetSelection(out int theBank, out bool theShovel)
+		{
+			theBank = sSelectedBank;
+			theShovel = sShovelSelected;
+		}
+
+		/// <summary>房主：把本地原生点击捕获为语义命令（与客户端的镜像拦截共用选卡/铲子状态）。</summary>
+		public static void EnableHostInputCapture(object theBoard)
+		{
+			Board board = theBoard as Board;
+			if (board == null) return;
+			sHostCapture = true;
+			sSelectedBank = -1;
+			sShovelSelected = false;
+			ApplyLocalCursor(board);
+		}
+
+		public static void DisableHostInputCapture(object theBoard)
+		{
+			sHostCapture = false;
+			sSelectedBank = -1;
+			sShovelSelected = false;
+			Board board = theBoard as Board;
+			if (board != null)
+			{
+				try { board.ClearCursor(); } catch { }
+			}
+		}
+
+		/// <summary>房主捕获期间每帧调用：原生 UpdateCursor 会把光标改回普通状态，这里重新应用本地选中的手持卡/铲子。</summary>
+		public static void RefreshLocalCursor(object theBoard)
+		{
+			if (!sHostCapture && !sMirror) return;
+			Board board = theBoard as Board;
+			if (board == null || board.mCursorObject == null) return;
+			ApplyLocalCursor(board);
 		}
 
 		public static void EnableMirror(object theBoard)
@@ -38,6 +174,7 @@ namespace Lawn.Modding
 			Board board = theBoard as Board;
 			if (board == null) return;
 			sMirror = true;
+			sHostCapture = false;
 			sSelectedBank = -1;
 			sShovelSelected = false;
 			board.mAdvancedPause = true;
@@ -119,7 +256,7 @@ namespace Lawn.Modding
 		}
 
 		// ================= 原生 Board 快照 =================
-		/// <summary>主线程：把真实 Board 序列化为原生存档字节并 Base64 编码；不触发 MOD 存档钩子与排行榜副作用。</summary>
+		/// <summary>主线程：把真实 Board 序列化为原生存档字节并压缩编码；载荷头部附带逻辑随机流状态（锁步恢复用）。不触发 MOD 存档钩子与排行榜副作用。</summary>
 		public static string CaptureSnapshot(object theBoard, out int theRawBytes, out string theError)
 		{
 			theRawBytes = 0;
@@ -130,14 +267,16 @@ namespace Lawn.Modding
 			SuppressSaveHooks = true;
 			try
 			{
-				Sexy.Buffer b = new Sexy.Buffer();
-				if (!board.SaveToFile(b)) { theError = "board_save_failed"; return null; }
-				// Buffer.GetDataLen() 只统计按位写入；Board 存档走 WriteLong/WriteByte 写入 MemoryStream。
-				int len = (int)b.mData.Length;
-				if (len <= 0) { theError = "board_save_empty"; return null; }
-				byte[] bytes = b.mData.ToArray();
-				theRawBytes = len;
-				return SnapshotPrefix + Convert.ToBase64String(bytes);
+				byte[] bytes;
+				if (!SerializeNative(board, out bytes, out theError)) return null;
+				byte[] payload = new byte[SnapshotPayloadHeaderSize + bytes.Length];
+				Encoding.ASCII.GetBytes(SnapshotPayloadMagic, 0, 4, payload, 0);
+				payload[4] = SnapshotPayloadVersion;
+				long rngState = RandomNumbers.CaptureState();
+				for (int i = 0; i < 8; i++) payload[8 + i] = (byte)((ulong)rngState >> (8 * i));
+				System.Buffer.BlockCopy(bytes, 0, payload, SnapshotPayloadHeaderSize, bytes.Length);
+				theRawBytes = bytes.Length;
+				return EncodeSnapshotBytes(payload);
 			}
 			catch (Exception ex)
 			{
@@ -147,35 +286,485 @@ namespace Lawn.Modding
 			finally { SuppressSaveHooks = prev; }
 		}
 
-		/// <summary>主线程：把房主原生 Board 快照载入客户端真实 Board；不触发 MOD 读档钩子。</summary>
+		private static bool SerializeNative(Board theBoard, out byte[] theBytes, out string theError)
+		{
+			theBytes = null;
+			theError = null;
+			Sexy.Buffer b = new Sexy.Buffer();
+			if (!theBoard.SaveToFile(b)) { theError = "board_save_failed"; return false; }
+			// Buffer.GetDataLen() 只统计按位写入；Board 存档走 WriteLong/WriteByte 写入 MemoryStream。
+			int len = (int)b.mData.Length;
+			if (len <= 0) { theError = "board_save_empty"; return false; }
+			theBytes = b.mData.ToArray();
+			return true;
+		}
+
+		/// <summary>
+		/// 主线程：抓取“全状态”快照（v2 载荷）= 原生存档 + MOD 存档段（BoardSaving 事件 → 模拟服务保存钩子 → WriteSection）+ 逻辑随机流状态。
+		/// 锁步对局使用：MOD 的关卡级编排/运行态（如第三方法术模组的预抽法术附件、可持久化绑定）位于 MOD 存档段内，
+		/// 不随原生快照下发时两端会从关卡开始就各自规划出不同的出怪内容，必然分歧。
+		/// MOD 存档段生成失败时降级为不含 MOD 段的 v2（其中 modLen=0），恢复端按原生快照 + 重建 MOD 运行态处理。
+		/// </summary>
+		public static string CaptureFullSnapshot(object theBoard, out int theRawBytes, out string theError)
+		{
+			theRawBytes = 0;
+			theError = null;
+			Board board = theBoard as Board;
+			if (board == null) { theError = "no_board"; return null; }
+			byte[] native;
+			bool prev = SuppressSaveHooks;
+			SuppressSaveHooks = true;
+			try
+			{
+				if (!SerializeNative(board, out native, out theError)) return null;
+			}
+			catch (Exception ex)
+			{
+				theError = ex.GetType().Name + ": " + ex.Message;
+				return null;
+			}
+			finally { SuppressSaveHooks = prev; }
+
+			byte[] modSection = null;
+			try
+			{
+				Sexy.Buffer modBuf = new Sexy.Buffer();
+				// 与正常存档相同顺序：先广播 BoardSaving（MOD 把运行态写入 Board KV），再让模拟服务写保留键，最后序列化 MOD 段。
+				ModSaveEvents.RaiseBoardSaving(board, modBuf);
+				ModSimulationRuntime.OnBoardSaving(board);
+				if (ModSavePersistence.WriteSection(modBuf, board))
+					modSection = modBuf.mData != null ? modBuf.mData.ToArray() : null;
+			}
+			catch (Exception ex)
+			{
+				modSection = null;
+				try { ModDiagnostics.Log("Coop", "全状态快照 MOD 段生成失败，降级为原生快照: " + ex.Message); } catch { }
+			}
+			if (modSection == null) modSection = new byte[0];
+
+			byte[] payload = new byte[SnapshotPayloadHeaderSize + 4 + native.Length + modSection.Length];
+			Encoding.ASCII.GetBytes(SnapshotPayloadMagic, 0, 4, payload, 0);
+			payload[4] = SnapshotPayloadVersionFull;
+			long rngState = RandomNumbers.CaptureState();
+			for (int i = 0; i < 8; i++) payload[8 + i] = (byte)((ulong)rngState >> (8 * i));
+			payload[16] = (byte)(native.Length & 0xff);
+			payload[17] = (byte)((native.Length >> 8) & 0xff);
+			payload[18] = (byte)((native.Length >> 16) & 0xff);
+			payload[19] = (byte)((native.Length >> 24) & 0xff);
+			System.Buffer.BlockCopy(native, 0, payload, SnapshotPayloadHeaderSize + 4, native.Length);
+			if (modSection.Length > 0) System.Buffer.BlockCopy(modSection, 0, payload, SnapshotPayloadHeaderSize + 4 + native.Length, modSection.Length);
+			theRawBytes = native.Length;
+			return EncodeSnapshotBytes(payload);
+		}
+
+		/// <summary>主线程：把快照载荷拆分为原生 Board 存档字节与逻辑随机流状态；兼容不含头部的旧快照。</summary>
+		internal static bool SplitSnapshotPayload(byte[] thePayload, out byte[] theSaveBytes, out long? theRngState)
+		{
+			byte[] modSection;
+			return SplitSnapshotPayload(thePayload, out theSaveBytes, out theRngState, out modSection);
+		}
+
+		/// <summary>拆分快照载荷：native 原生存档字节 + 随机流状态 +（v2 时）MOD 存档段字节（v1/旧快照为 null）。</summary>
+		internal static bool SplitSnapshotPayload(byte[] thePayload, out byte[] theSaveBytes, out long? theRngState, out byte[] theModSection)
+		{
+			theSaveBytes = thePayload;
+			theRngState = null;
+			theModSection = null;
+			if (thePayload == null || thePayload.Length < SnapshotPayloadHeaderSize) return thePayload != null && thePayload.Length > 0;
+			if (thePayload[0] != (byte)'P' || thePayload[1] != (byte)'V' || thePayload[2] != (byte)'Z' || thePayload[3] != (byte)'L') return true;
+			byte version = thePayload[4];
+			if (version != SnapshotPayloadVersion && version != SnapshotPayloadVersionFull) return false;
+			ulong state = 0;
+			for (int i = 0; i < 8; i++) state |= (ulong)thePayload[8 + i] << (8 * i);
+			theRngState = (long)state;
+			if (version == SnapshotPayloadVersion)
+			{
+				byte[] save = new byte[thePayload.Length - SnapshotPayloadHeaderSize];
+				System.Buffer.BlockCopy(thePayload, SnapshotPayloadHeaderSize, save, 0, save.Length);
+				theSaveBytes = save;
+				return save.Length > 0;
+			}
+			int off = SnapshotPayloadHeaderSize + 4;
+			if (thePayload.Length < off) return false;
+			int nativeLen = (int)((uint)thePayload[16] | ((uint)thePayload[17] << 8) | ((uint)thePayload[18] << 16) | ((uint)thePayload[19] << 24));
+			if (nativeLen <= 0 || off + nativeLen > thePayload.Length) return false;
+			byte[] native2 = new byte[nativeLen];
+			System.Buffer.BlockCopy(thePayload, off, native2, 0, nativeLen);
+			theSaveBytes = native2;
+			int modLen = thePayload.Length - off - nativeLen;
+			byte[] mod = new byte[modLen];
+			if (modLen > 0) System.Buffer.BlockCopy(thePayload, off + nativeLen, mod, 0, modLen);
+			theModSection = mod;
+			return true;
+		}
+
+		/// <summary>把逻辑随机流（RandomNumbers）播种到指定种子（双方一致的锁步种子）。</summary>
+		public static void SeedBoardRandom(long theSeed)
+		{
+			RandomNumbers.Seed(theSeed);
+		}
+
+		public static long CaptureBoardRandomState()
+		{
+			return RandomNumbers.CaptureState();
+		}
+
+		public static void RestoreBoardRandomState(long theState)
+		{
+			RandomNumbers.RestoreState(theState);
+		}
+
+		/// <summary>
+		/// 计算真实 Board 的确定性状态哈希（锁步各端同 tick 比较用）：
+		/// 只投影模拟相关字段（阳光/波次/卡槽/CD、植物、僵尸、子弹、金币、网格物、小推车）+ 逻辑随机流状态；
+		/// 不包含对象 id、光标、FPS、鼠标位置等本地表现字段，避免误判分歧。
+		/// </summary>
+		public static string ComputeBoardStateHash(object theBoard)
+		{
+			string desc = BuildStateDescriptor(theBoard);
+			if (desc == null) return "no_board";
+			if (desc == "board_hash_error") return desc;
+			byte[] bytes = Encoding.UTF8.GetBytes(desc);
+			byte[] hash;
+			using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+			{
+				hash = sha.ComputeHash(bytes);
+			}
+			StringBuilder hex = new StringBuilder(hash.Length * 2);
+			for (int i = 0; i < hash.Length; i++) hex.Append(hash[i].ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+			return hex.ToString();
+		}
+
+		/// <summary>诊断：按分量返回状态描述摘要（b/sb/pl/zb/pj/cn/gi/lm/rng），用于定位分歧来源与比对初始状态。</summary>
+		public static string DescribeStateComponents(object theBoard)
+		{
+			return DescribeStateComponents(theBoard, null);
+		}
+
+		/// <summary>诊断：获取指定分量（b/sb/pl/zb/pj/cn/gi/lm/rng）在状态描述中的完整原文。</summary>
+		public static string DescribeStateSection(object theBoard, string theTag)
+		{
+			string desc = BuildStateDescriptor(theBoard);
+			if (desc == null) return "no_board";
+			if (desc == "board_hash_error") return desc;
+			string[] lines = desc.Split('\n');
+			string tag = theTag ?? string.Empty;
+			for (int i = 0; i < lines.Length; i++)
+			{
+				string line = lines[i];
+				if (line == tag || line.StartsWith(tag + ";", StringComparison.Ordinal) || line.StartsWith(tag + " ", StringComparison.Ordinal)) return line;
+			}
+			return string.Empty;
+		}
+
+		private static string DescribeStateComponents(object theBoard, string theUnused)
+		{
+			string desc = BuildStateDescriptor(theBoard);
+			if (desc == null) return "no_board";
+			if (desc == "board_hash_error") return desc;
+			string[] lines = desc.Split('\n');
+			StringBuilder sb = new StringBuilder();
+			for (int i = 0; i < lines.Length; i++)
+			{
+				string line = lines[i];
+				if (string.IsNullOrEmpty(line)) continue;
+				int sp = line.IndexOf(' ');
+				int semi = line.IndexOf(';');
+				int cut = sp;
+				if (semi >= 0 && (cut < 0 || semi < cut)) cut = semi;
+				string tag = cut > 0 ? line.Substring(0, cut) : line;
+				string body = cut > 0 ? line.Substring(cut + 1) : string.Empty;
+				if (sb.Length > 0) sb.Append(' ');
+				sb.Append(tag).Append('=').Append(ShortHash(body)).Append('(').Append(body.Length).Append(')');
+			}
+			return sb.ToString();
+		}
+
+		private static string ShortHash(string theText)
+		{
+			byte[] bytes = Encoding.UTF8.GetBytes(theText ?? string.Empty);
+			byte[] hash;
+			using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+			{
+				hash = sha.ComputeHash(bytes);
+			}
+			return hash[0].ToString("x2", System.Globalization.CultureInfo.InvariantCulture)
+				+ hash[1].ToString("x2", System.Globalization.CultureInfo.InvariantCulture)
+				+ hash[2].ToString("x2", System.Globalization.CultureInfo.InvariantCulture)
+				+ hash[3].ToString("x2", System.Globalization.CultureInfo.InvariantCulture);
+		}
+
+		internal static string BuildStateDescriptor(object theBoard)
+		{
+			Board board = theBoard as Board;
+			if (board == null) return null;
+			try
+			{
+				StringBuilder sb = new StringBuilder(4096);
+				sb.Append("pvz-board-lockstep-hash/1\n");
+				sb.Append("b ").Append(board.mLevel).Append(',').Append(board.mSunMoney).Append(',').Append(board.mCurrentWave).Append(',').Append(board.mNumWaves)
+					.Append(',').Append(board.mTotalSpawnedWaves).Append(',').Append(board.mZombieCountDown).Append(',').Append(board.mZombieCountDownStart)
+					.Append(',').Append(board.mZombieHealthToNextWave).Append(',').Append(board.mZombieHealthWaveStart).Append(',').Append(board.mHugeWaveCountDown)
+					.Append(',').Append(board.mNextSurvivalStageCounter).Append(',').Append(board.mSunCountDown).Append(',').Append(board.mBoardRandSeed)
+					.Append(',').Append(board.mMainCounter).Append(',').Append(board.mLevelComplete ? 1 : 0).Append(',').Append(board.mBonusLawnMowersRemaining)
+					.Append(',').Append(board.mDoomsUsed).Append(',').Append(board.mGravesCleared).Append(',').Append(board.mPlantsEaten).Append(',').Append(board.mPlantsShoveled)
+					.Append(',').Append(board.mCoinsCollected).Append(',').Append(board.mIceTrapCounter).Append(',').Append(board.mRiseFromGraveCounter)
+					.Append(',').Append(board.mTimeStopCounter).Append(',').Append(board.mFogBlownCountDown).Append(',').Append(board.mFinalBossKilled ? 1 : 0)
+					.Append(',').Append(board.mTriggeredLawnMowers).Append(',').Append(board.mLastBungeeWave).Append(',').Append(board.mLevelAwardSpawned ? 1 : 0)
+					.Append('\n');
+
+				SeedBank bank = board.mSeedBank;
+				if (bank != null)
+				{
+					sb.Append("sb ").Append(bank.mConveyorBeltCounter).Append(',').Append(bank.mNumPackets);
+					int count = bank.mSeedPackets != null ? bank.mSeedPackets.Length : 0;
+					for (int i = 0; i < count; i++)
+					{
+						SeedPacket p = bank.mSeedPackets[i];
+						if (p == null) { sb.Append(";x"); continue; }
+						sb.Append(';').Append((int)p.mPacketType).Append(',').Append(p.mActive ? 1 : 0).Append(',').Append(p.mRefreshing ? 1 : 0)
+							.Append(',').Append(p.mRefreshCounter).Append(',').Append(p.mRefreshTime).Append(',').Append((int)p.mImitaterType);
+					}
+					sb.Append('\n');
+				}
+
+				if (board.mPlants != null)
+				{
+					sb.Append("pl");
+					for (int i = 0; i < board.mPlants.Count; i++)
+					{
+						Plant p = board.mPlants[i];
+						if (p == null) continue;
+						sb.Append(';').Append((int)p.mSeedType).Append(',').Append(p.mRow).Append(',').Append(p.mPlantCol).Append(',').Append(p.mPlantHealth)
+							.Append(',').Append(p.mPlantMaxHealth).Append(',').Append((int)p.mState).Append(',').Append(p.mDead ? 1 : 0)
+							.Append(',').Append(p.mLaunchCounter).Append(',').Append(p.mLaunchRate).Append(',').Append(p.mShootingCounter).Append(',').Append(p.mStateCountdown);
+					}
+					sb.Append('\n');
+				}
+
+				if (board.mZombies != null)
+				{
+					sb.Append("zb");
+					for (int i = 0; i < board.mZombies.Count; i++)
+					{
+						Zombie z = board.mZombies[i];
+						if (z == null) continue;
+						sb.Append(';').Append((int)z.mZombieType).Append(',').Append(z.mRow).Append(',').Append(F(z.mPosX)).Append(',').Append(F(z.mPosY))
+							.Append(',').Append(F(z.mVelX)).Append(',').Append(z.mBodyHealth).Append(',').Append((int)z.mHelmType).Append(',').Append(z.mHelmHealth)
+							.Append(',').Append((int)z.mShieldType).Append(',').Append(z.mShieldHealth).Append(',').Append((int)z.mZombiePhase).Append(',').Append(z.mPhaseCounter)
+							.Append(',').Append(z.mDead ? 1 : 0).Append(',').Append(z.mHasObject ? 1 : 0);
+					}
+					sb.Append('\n');
+				}
+
+				if (board.mProjectiles != null)
+				{
+					sb.Append("pj");
+					for (int i = 0; i < board.mProjectiles.Count; i++)
+					{
+						Projectile p = board.mProjectiles[i];
+						if (p == null) continue;
+						sb.Append(';').Append((int)p.mProjectileType).Append(',').Append(p.mRow).Append(',').Append(F(p.mPosX)).Append(',').Append(F(p.mPosY))
+							.Append(',').Append(F(p.mVelX)).Append(',').Append((int)p.mMotionType).Append(',').Append(p.mProjectileAge).Append(',').Append(p.mDead ? 1 : 0);
+					}
+					sb.Append('\n');
+				}
+
+				if (board.mCoins != null)
+				{
+					sb.Append("cn");
+					for (int i = 0; i < board.mCoins.Count; i++)
+					{
+						Coin c = board.mCoins[i];
+						if (c == null) continue;
+						sb.Append(';').Append((int)c.mType).Append(',').Append(F(c.mPosX)).Append(',').Append(F(c.mPosY)).Append(',').Append(F(c.mVelX))
+							.Append(',').Append(c.mDead ? 1 : 0).Append(',').Append(c.mIsBeingCollected ? 1 : 0).Append(',').Append(c.mCoinAge);
+					}
+					sb.Append('\n');
+				}
+
+				if (board.mGridItems != null)
+				{
+					sb.Append("gi");
+					for (int i = 0; i < board.mGridItems.Count; i++)
+					{
+						GridItem g = board.mGridItems[i];
+						if (g == null) continue;
+						sb.Append(';').Append((int)g.mGridItemType).Append(',').Append(g.mGridX).Append(',').Append(g.mGridY).Append(',').Append((int)g.mGridItemState)
+							.Append(',').Append(g.mGridItemCounter).Append(',').Append(g.mDead ? 1 : 0);
+					}
+					sb.Append('\n');
+				}
+
+				if (board.mLawnMowers != null)
+				{
+					sb.Append("lm");
+					for (int i = 0; i < board.mLawnMowers.Count; i++)
+					{
+						LawnMower m = board.mLawnMowers[i];
+						if (m == null) continue;
+						sb.Append(';').Append(m.mRow).Append(',').Append(F(m.mPosX)).Append(',').Append((int)m.mMowerState).Append(',').Append(m.mDead ? 1 : 0);
+					}
+					sb.Append('\n');
+				}
+
+				sb.Append("rng ").Append(RandomNumbers.CaptureState()).Append('\n');
+				return sb.ToString();
+			}
+			catch
+			{
+				return "board_hash_error";
+			}
+		}
+
+		private static string F(float theValue)
+		{
+			return System.BitConverter.SingleToInt32Bits(theValue).ToString(System.Globalization.CultureInfo.InvariantCulture);
+		}
+
+		/// <summary>把原生存档字节编码为快照文本（Deflate 压缩 + Base64，前缀 b2z:）。</summary>
+		public static string EncodeSnapshotBytes(byte[] theRaw)
+		{
+			if (theRaw == null || theRaw.Length == 0) return null;
+			using (MemoryStream ms = new MemoryStream())
+			{
+				using (DeflateStream ds = new DeflateStream(ms, CompressionLevel.Optimal, true))
+				{
+					ds.Write(theRaw, 0, theRaw.Length);
+				}
+				return CompressedSnapshotPrefix + Convert.ToBase64String(ms.ToArray());
+			}
+		}
+
+		/// <summary>把快照文本解码为原生存档字节；兼容 b2z:（压缩）与 b1:（旧版未压缩）。</summary>
+		public static bool TryDecodeSnapshot(string theSnapshot, out byte[] theRaw, out string theError)
+		{
+			theRaw = null;
+			theError = null;
+			if (string.IsNullOrEmpty(theSnapshot)) { theError = "snapshot_empty"; return false; }
+			try
+			{
+				if (theSnapshot.StartsWith(CompressedSnapshotPrefix, StringComparison.Ordinal))
+				{
+					byte[] compressed = Convert.FromBase64String(theSnapshot.Substring(CompressedSnapshotPrefix.Length));
+					using (MemoryStream input = new MemoryStream(compressed))
+					using (DeflateStream ds = new DeflateStream(input, CompressionMode.Decompress))
+					using (MemoryStream output = new MemoryStream())
+					{
+						byte[] buffer = new byte[8192];
+						int total = 0;
+						int read;
+						while ((read = ds.Read(buffer, 0, buffer.Length)) > 0)
+						{
+							total += read;
+							if (total > MaxSnapshotRawBytes) { theError = "snapshot_too_large"; return false; }
+							output.Write(buffer, 0, read);
+						}
+						if (total <= 0) { theError = "snapshot_empty"; return false; }
+						theRaw = output.ToArray();
+					}
+					return true;
+				}
+				if (theSnapshot.StartsWith(SnapshotPrefix, StringComparison.Ordinal))
+				{
+					byte[] raw = Convert.FromBase64String(theSnapshot.Substring(SnapshotPrefix.Length));
+					if (raw.Length == 0) { theError = "snapshot_empty"; return false; }
+					if (raw.Length > MaxSnapshotRawBytes) { theError = "snapshot_too_large"; return false; }
+					theRaw = raw;
+					return true;
+				}
+				theError = "snapshot_prefix";
+				return false;
+			}
+			catch (Exception ex)
+			{
+				theRaw = null;
+				theError = "snapshot_decode: " + ex.Message;
+				return false;
+			}
+		}
+
+		/// <summary>主线程：把房主原生 Board 快照载入客户端真实 Board（镜像模式语义，不重建 MOD 棋盘运行态）。</summary>
 		public static bool ApplySnapshot(object theBoard, string theSnapshot, out int theRawBytes, out string theError)
+		{
+			return ApplySnapshot(theBoard, theSnapshot, true, out theRawBytes, out theError);
+		}
+
+		/// <summary>
+		/// 主线程：载入 Board 快照（含逻辑随机流状态）。theMirrorFreeze=true 用于 HostAuthoritative 镜像端（保持冻结）；
+		/// false 用于锁步端（载入后由联机 tick 步进）。兼容不含随机流头部的旧快照（此时不恢复随机流）。
+		/// 锁步端（theMirrorFreeze=false）：
+		/// - v2 全状态快照（带 MOD 存档段）：按完整存档路径载入（恢复 MOD 存档段并触发 BoardLoading/BoardLoaded/LevelLoaded，MOD 按存档重建运行态）；
+		///   若完整载入失败（如 MOD 集合指纹不一致），降级为原生快照路径。
+		/// - 仅原生快照（v1 或 MOD 段为空）：载入原生棋盘后重置 MOD 棋盘级模拟状态并广播 LevelLoaded。
+		///   快照不含 MOD 私有运行态时，若不通知，MOD 在快照载入前累积的棋盘运行态（如第三方模组的绑定/定时器/本地随机）
+		///   会残留在新棋盘上，与房主按快照重建的状态不一致，锁步必然分歧。
+		/// </summary>
+		public static bool ApplySnapshot(object theBoard, string theSnapshot, bool theMirrorFreeze, out int theRawBytes, out string theError)
 		{
 			theRawBytes = 0;
 			theError = null;
 			Board board = theBoard as Board;
 			if (board == null) { theError = "no_board"; return false; }
-			if (string.IsNullOrEmpty(theSnapshot) || !theSnapshot.StartsWith(SnapshotPrefix, StringComparison.Ordinal))
-			{
-				theError = "snapshot_prefix";
-				return false;
-			}
 			byte[] raw;
-			try { raw = Convert.FromBase64String(theSnapshot.Substring(SnapshotPrefix.Length)); }
-			catch (Exception ex) { theError = "snapshot_base64: " + ex.Message; return false; }
-			theRawBytes = raw.Length;
+			if (!TryDecodeSnapshot(theSnapshot, out raw, out theError)) return false;
+			byte[] save;
+			long? rngState;
+			byte[] modSection;
+			if (!SplitSnapshotPayload(raw, out save, out rngState, out modSection)) { theError = "snapshot_payload_invalid"; return false; }
+			theRawBytes = save.Length;
+
+			// 锁步 + 全状态快照：走完整存档载入路径（恢复 MOD 存档段 + 触发 MOD 读档/关卡事件）。
+			if (!theMirrorFreeze && modSection != null && modSection.Length > 0)
+			{
+				bool fullLoaded = false;
+				string fullError = null;
+				try
+				{
+					byte[] full = new byte[save.Length + modSection.Length];
+					System.Buffer.BlockCopy(save, 0, full, 0, save.Length);
+					System.Buffer.BlockCopy(modSection, 0, full, save.Length, modSection.Length);
+					Sexy.Buffer fb = new Sexy.Buffer();
+					fb.Data = full;
+					fb.SeekFront();
+					// 此路径不抑制读档钩子：MOD 需要收到 BoardLoading/BoardLoaded/LevelLoaded 以按存档段重建运行态。
+					fullLoaded = board.LoadFromFile(fb);
+					if (!fullLoaded) fullError = "board_load_failed";
+				}
+				catch (Exception ex)
+				{
+					fullLoaded = false;
+					fullError = ex.GetType().Name + ": " + ex.Message;
+				}
+				if (fullLoaded)
+				{
+					if (rngState.HasValue) RandomNumbers.RestoreState(rngState.Value);
+					board.mAdvancedPause = theMirrorFreeze;
+					board.mPaused = false;
+					board.mIgnoreMouseUp = false;
+					ApplyLocalCursor(board);
+					return true;
+				}
+				theError = fullError;
+				try { ModDiagnostics.Log("Coop", "全状态快照载入失败，降级为原生快照: " + (fullError ?? "unknown")); } catch { }
+			}
+
 			bool prev = SuppressLoadHooks;
+			bool loaded = false;
 			SuppressLoadHooks = true;
 			try
 			{
 				Sexy.Buffer b = new Sexy.Buffer();
-				b.Data = raw;
+				b.Data = save;
 				b.SeekFront();
 				if (!board.LoadFromFile(b)) { theError = "board_load_failed"; return false; }
-				// 镜像端必须保持冻结；快照不保存这两个字段。
-				board.mAdvancedPause = true;
+				if (rngState.HasValue) RandomNumbers.RestoreState(rngState.Value);
+				// 快照不保存这两个字段：镜像端保持冻结；锁步端清掉暂停标记以便联机 tick 步进。
+				board.mAdvancedPause = theMirrorFreeze;
 				board.mPaused = false;
 				board.mIgnoreMouseUp = false;
 				ApplyLocalCursor(board);
+				loaded = true;
 				return true;
 			}
 			catch (Exception ex)
@@ -183,7 +772,25 @@ namespace Lawn.Modding
 				theError = ex.GetType().Name + ": " + ex.Message;
 				return false;
 			}
-			finally { SuppressLoadHooks = prev; }
+			finally
+			{
+				SuppressLoadHooks = prev;
+				if (loaded && !theMirrorFreeze) ResetModRuntimeForSnapshot(board);
+			}
+		}
+
+		/// <summary>
+		/// 锁步快照载入后重建 MOD 棋盘运行态：快照不含 MOD 存档段/私有运行态，等价于一张只有原生状态的新棋盘。
+		/// 先丢弃棋盘级模拟服务状态（RNG 流/调度任务/状态槽，与 LoadFromFile 正常读档路径一致），再广播 LevelLoaded，
+		/// 让按 LevelLoaded 重建棋盘运行态的 MOD（如第三方法术模组的绑定/时钟/自动施法）清空陈旧状态、与房主对齐。
+		/// 异常隔离，绝不影响快照载入结果。
+		/// </summary>
+		private static void ResetModRuntimeForSnapshot(Board theBoard)
+		{
+			try { Lawn.Modding.ModSimulationRuntime.ResetBoard(theBoard); }
+			catch (Exception ex) { try { Lawn.Modding.ModDiagnostics.Log("Coop", "snapshot mod sim reset failed: " + ex.Message); } catch { } }
+			try { Lawn.Modding.ModLevelEventApi.RaiseLevelLoaded(theBoard); }
+			catch (Exception ex) { try { Lawn.Modding.ModDiagnostics.Log("Coop", "snapshot level-loaded notify failed: " + ex.Message); } catch { } }
 		}
 
 		// ================= 客户端输入拦截与语义转换 =================
@@ -229,10 +836,10 @@ namespace Lawn.Modding
 			try { handler(theType, thePayload); } catch { }
 		}
 
-		/// <summary>由 Board.MouseDown 在镜像端调用；把点击翻译为本地选卡或语义命令（plant/shovel/collect）。</summary>
+		/// <summary>由 Board.MouseDown 在镜像端或房主命令捕获模式下调用；把点击翻译为本地选卡或语义命令（plant/shovel/collect）。</summary>
 		internal static bool TryHandleClientMouseDown(Board theBoard, int theX, int theY, int theClickCount)
 		{
-			if (!sMirror || theBoard == null) return false;
+			if (theBoard == null || (!sMirror && !sHostCapture)) return false;
 			try
 			{
 				theBoard.mLastToolX = theX;

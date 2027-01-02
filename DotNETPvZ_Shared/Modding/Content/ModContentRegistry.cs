@@ -978,6 +978,7 @@ namespace Lawn.Modding
 					throw new InvalidOperationException("僵尸原型父级循环: " + namespacedKey + " -> " + parentKey);
 				}
 				Console.WriteLine("[mod_content] 注册僵尸原型 " + namespacedKey + " -> archetypeId=" + id + " (" + theDef.Name + ", 精英点数=" + theDef.ElitePoints + (parentKey.Length > 0 ? ", parent=" + parentKey : string.Empty) + ")");
+				try { ModDiagnostics.Log("mod_content", "注册僵尸原型 " + namespacedKey + " -> archetypeId=" + id + " (" + theDef.Name + ", 精英点数=" + theDef.ElitePoints + (parentKey.Length > 0 ? ", parent=" + parentKey : string.Empty) + ")"); } catch { }
 				return id;
 			}
 		}
@@ -2727,6 +2728,37 @@ internal static bool TickPlant(Plant thePlant)
 		public static object SpawnVanillaZombie(object theBoard, int theRow, int theZombieType, ModZombieElitePolicy theElitePolicy = ModZombieElitePolicy.MayBeElite)
 		{
 			return SpawnVanillaZombieAt(theBoard, theRow, 0, theZombieType, theElitePolicy);
+		}
+
+		/// <summary>把生成格位夹取到棋盘活动范围（行/列各自夹到 0..max-1；max&lt;=0 时夹到 0）。提取为内部静态便于自检。</summary>
+		internal static void ClampSpawnGrid(int theMaxRows, int theMaxCols, ref int theRow, ref int theCol)
+		{
+			theRow = Math.Max(0, Math.Min(Math.Max(0, theMaxRows - 1), theRow));
+			theCol = Math.Max(0, Math.Min(Math.Max(0, theMaxCols - 1), theCol));
+		}
+
+		/// <summary>
+		/// 在指定行/列生成原版植物。走 Board.AddPlant 语义：经过 ModHooks.AddPlant 可取消前缀、播放种植效果、
+		/// 计入挑战/成就统计；不扣阳光、不校验格位占用与水域/花盆规则——与 SpawnVanillaZombieAt 同样的宽松语义，
+		/// 调用方应自行校验棋盘规则。种子类型须在 SEED_PEASHOOTER..NUM_SEED_TYPES-1 范围内；
+		/// 棋盘为空或种子类型非法返回 null；行/列夹取到活动范围（ActiveGridRows/ActiveGridCols）。
+		/// 返回 AddPlant 结果（AddPlant 钩子取消时为 null）。模仿者类型按 AddPlant/PlantInitialize 语义解析。
+		/// </summary>
+		public static object SpawnVanillaPlantAt(object theBoard, int theRow, int theCol, int theSeedType, int theImitaterType = 0, int theEntryFormIndex = -1)
+		{
+			if (theSeedType < (int)SeedType.SEED_PEASHOOTER || theSeedType >= (int)SeedType.NUM_SEED_TYPES) return null;
+			Board board = theBoard as Board;
+			if (board == null) return null;
+			int row = theRow;
+			int col = theCol;
+			ClampSpawnGrid(board.ActiveGridRows, board.ActiveGridCols, ref row, ref col);
+			return board.AddPlant(col, row, (SeedType)theSeedType, (SeedType)theImitaterType, theEntryFormIndex);
+		}
+
+		/// <summary>在指定行/列生成原版植物（无模仿者）；其余语义同 SpawnVanillaPlantAt。</summary>
+		public static object SpawnVanillaPlant(object theBoard, int theRow, int theCol, int theSeedType)
+		{
+			return SpawnVanillaPlantAt(theBoard, theRow, theCol, theSeedType);
 		}
 
 		/// <summary>

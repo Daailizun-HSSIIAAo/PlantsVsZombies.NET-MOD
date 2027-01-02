@@ -2717,7 +2717,7 @@ namespace Lawn
             this.mCrazyDaveState = CrazyDaveState.CRAZY_DAVE_ENTERING;
             this.mCrazyDaveMessageIndex = -1;
             this.mCrazyDaveMessageText = string.Empty;
-            this.mCrazyDaveBlinkCounter = TodCommon.RandRangeInt(400, 800);
+            this.mCrazyDaveBlinkCounter = RandomNumbers.NextPresentationRangeInt(400, 800);
             if (this.mGameScene == GameScenes.SCENE_LEVEL_INTRO && this.IsStormyNightLevel())
             {
                 reanimation.mColorOverride = new SexyColor(64, 64, 64);
@@ -2792,7 +2792,7 @@ namespace Lawn
                 this.mCrazyDaveBlinkCounter--;
                 if (this.mCrazyDaveBlinkCounter <= 0)
                 {
-                    this.mCrazyDaveBlinkCounter = TodCommon.RandRangeInt(400, 800);
+                    this.mCrazyDaveBlinkCounter = RandomNumbers.NextPresentationRangeInt(400, 800);
                     reanimation2 = this.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_CRAZY_DAVE);
                     reanimation2.SetFramesForLayer(GlobalMembersReanimIds.ReanimTrackId_anim_blink);
                     reanimation2.mLoopType = ReanimLoopType.REANIM_PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD;
@@ -3082,8 +3082,8 @@ namespace Lawn
                 if (text.IndexOf("{SHAKE}") != -1)
                 {
                     text = TodCommon.TodReplaceString(text, "{SHAKE}", "");
-                    theRect.mX += RandomNumbers.NextNumber() % 2;
-                    theRect.mY += RandomNumbers.NextNumber() % 2;
+                    theRect.mX += RandomNumbers.NextPresentationNumber() % 2;
+                    theRect.mY += RandomNumbers.NextPresentationNumber() % 2;
                 }
                 bool flag = true;
                 if (this.mGameMode == GameMode.GAMEMODE_UPSELL)
@@ -4119,7 +4119,7 @@ namespace Lawn
         private const string PLACEHOLDER_CRAZYDAVE_0 = "[CRAZY_DAVE_{0}]";
 
 
-        public static string AppVersionNumber = "2.0.2";
+        public static string AppVersionNumber = "3.0.0";
 
 
         public Board mBoard;

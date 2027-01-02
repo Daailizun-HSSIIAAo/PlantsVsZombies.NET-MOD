@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.Xna.Framework.Audio;
 
 namespace Sexy.TodLib
@@ -22,7 +22,7 @@ namespace Sexy.TodLib
 			float aPitch = 0f;
 			if (foleyParams.mPitchRange != 0f)
 			{
-				aPitch = TodCommon.RandRangeFloat(0f, foleyParams.mPitchRange);
+				aPitch = RandomNumbers.NextPresentationRangeFloat(0f, foleyParams.mPitchRange);
 			}
 			this.PlayFoleyPitch(theFoleyType, aPitch);
 		}
@@ -119,7 +119,9 @@ namespace Sexy.TodLib
 					num++;
 				}
 			}
-			int num3 = TodCommon.TodPickFromArray(this.aVariationsArray, num);
+			// 音效变体选择属于纯表现：必须走呈现随机流，否则各端播放音效的时机/防抖状态不同会消耗逻辑随机流，
+			// 导致锁步模式下模拟随机序列分叉（状态完全一致但 rng 分量不一致）。
+			int num3 = num > 0 ? this.aVariationsArray[RandomNumbers.NextPresentationNumber(num)] : 0;
 			foleyTypeData.mLastVariationPlayed = num3;
 			int theSfxID = foleyParams.mSfxID[num3];
 			SoundInstance soundInstance = null;

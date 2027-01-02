@@ -926,6 +926,17 @@ namespace Lawn
 				{
 					return;
 				}
+				// MOD 通用缝：开局冷却覆盖（ModSeedPacketStatsRegistry）。
+				// null=原版默认开局状态；0=开局即用（可压过升级卡等原版开局冷却规则）。
+				// 未注册时 TryGetInitialRefreshTime 以单个 bool 检查短路。
+				int modInitialRefreshTime;
+				if (Lawn.Modding.ModSeedPacketStatsRegistry.TryGetInitialRefreshTime(this.mPacketType, this.mImitaterType, out modInitialRefreshTime))
+				{
+					this.mRefreshTime = modInitialRefreshTime;
+					this.mRefreshing = modInitialRefreshTime > 0;
+					this.mActive = modInitialRefreshTime <= 0;
+					return;
+				}
 				if ((Plant.IsUpgrade(theSeedtype) && !((LawnApp)GlobalStaticVars.gSexyAppBase).IsSurvivalMode()) || Plant.GetRefreshTime(this.mPacketType, this.mImitaterType) == 5000)
 				{
 					this.mRefreshTime = 3500;

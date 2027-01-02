@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -314,8 +314,8 @@ namespace Sexy.TodLib
                     }
                     if (reanimatorTrackInstance.mShakeOverride != 0f)
                     {
-                        reanimatorTrackInstance.mShakeX = TodCommon.RandRangeFloat(-reanimatorTrackInstance.mShakeOverride, reanimatorTrackInstance.mShakeOverride);
-                        reanimatorTrackInstance.mShakeY = TodCommon.RandRangeFloat(-reanimatorTrackInstance.mShakeOverride, reanimatorTrackInstance.mShakeOverride);
+                        reanimatorTrackInstance.mShakeX = RandomNumbers.NextPresentationRangeFloat(-reanimatorTrackInstance.mShakeOverride, reanimatorTrackInstance.mShakeOverride);
+                        reanimatorTrackInstance.mShakeY = RandomNumbers.NextPresentationRangeFloat(-reanimatorTrackInstance.mShakeOverride, reanimatorTrackInstance.mShakeOverride);
                     }
                     ReanimatorTrack reanimatorTrack = this.mDefinition.mTracks[i];
                     if (reanimatorTrack.IsAttacher)

@@ -284,6 +284,38 @@ namespace Lawn.Modding
 					expect(ModStatusRegistry.GetStatusRemainingTicks(zn, ModStatusRegistry.ZombieFreezeStatusId) == 300 && ModStatusRegistry.RemoveStatus(zn, ModStatusRegistry.ZombieFreezeStatusId) && zn.mIceTrapCounter == 0 && ModStatusRegistry.HasStatus(zn, ModStatusRegistry.ZombieChillStatusId), "removing freeze clears only ice trap, leaves native chill active");
 					ModStatusRegistry.ClearStatuses(zn);
 					expect(!ModStatusRegistry.HasStatus(zn, ModStatusRegistry.ZombieChillStatusId) && !ModStatusRegistry.HasStatus(zn, ModStatusRegistry.ZombieFreezeStatusId) && zn.mChilledCounter == 0 && zn.mIceTrapCounter == 0, "ClearStatuses removes native zombie status counters and mirrors");
+					// ================= 索敌无视 / 无法索敌 标志位（与"植物无法索敌"对称的三方向） =================
+					// ① 植物被僵尸索敌无视（IgnoredByZombieTargeting，目标=植物）：僵尸选植物目标时跳过（不啃食/不碾压，径直走过）。
+					ModStatusDefinition flagIgnByZ = ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "flag_ignored_by_zombie", Name = "被僵尸索敌无视", TargetEntity = ModStatusTarget.Plant, DurationTicks = 30, IgnoredByZombieTargeting = true });
+					Plant fpIgn = NewPlant(300, 300);
+					expect(flagIgnByZ != null && flagIgnByZ.IgnoredByZombieTargeting, "ignored-by-zombie definition carries flag");
+					expect(!ModStatusRegistry.IsIgnoredByZombieTargeting(fpIgn), "ignored-by-zombie false before apply");
+					expect(ModStatusRegistry.ApplyStatus(fpIgn, "flag_ignored_by_zombie") && ModStatusRegistry.IsIgnoredByZombieTargeting(fpIgn), "ignored-by-zombie true after apply to plant");
+					expect(!ModStatusRegistry.IsIgnoredByZombieTargeting(NewPlant(300, 300)), "ignored-by-zombie false on unapplied plant");
+					expect(!ModStatusRegistry.IsIgnoredByPlantTargeting(fpIgn) && !ModStatusRegistry.IsZombieTargetingBlocked(fpIgn), "ignored-by-zombie does not leak to other targeting flags");
+					// ② 僵尸无法索敌（BlocksZombieTargeting，目标=僵尸）：与植物侧 IsPlantTargetingBlocked 对称，僵尸选不到任何植物目标。
+					ModStatusDefinition flagBlockZ = ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "flag_block_zombie_targeting", Name = "僵尸无法索敌", TargetEntity = ModStatusTarget.Zombie, DurationTicks = 30, BlocksZombieTargeting = true });
+					Zombie fzBlock = NewZombie();
+					expect(flagBlockZ != null && flagBlockZ.BlocksZombieTargeting, "blocks-zombie-targeting definition carries flag");
+					expect(!ModStatusRegistry.IsZombieTargetingBlocked(fzBlock), "blocks-zombie-targeting false before apply");
+					expect(ModStatusRegistry.ApplyStatus(fzBlock, "flag_block_zombie_targeting") && ModStatusRegistry.IsZombieTargetingBlocked(fzBlock), "blocks-zombie-targeting true after apply to zombie");
+					expect(!ModStatusRegistry.IsZombieTargetingBlocked(NewZombie()), "blocks-zombie-targeting false on unapplied zombie");
+					expect(!ModStatusRegistry.IsZombieTargetingBlocked(NewPlant(300, 300)), "blocks-zombie-targeting false on plant (wrong entity)");
+					// ③ 僵尸被植物索敌无视（IgnoredByPlantTargeting，目标=僵尸）：植物选僵尸目标时跳过（不开火/不啃咬）。
+					ModStatusDefinition flagIgnByP = ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "flag_ignored_by_plant", Name = "被植物索敌无视", TargetEntity = ModStatusTarget.Zombie, DurationTicks = 30, IgnoredByPlantTargeting = true });
+					Zombie fzIgn = NewZombie();
+					expect(flagIgnByP != null && flagIgnByP.IgnoredByPlantTargeting, "ignored-by-plant definition carries flag");
+					expect(!ModStatusRegistry.IsIgnoredByPlantTargeting(fzIgn), "ignored-by-plant false before apply");
+					expect(ModStatusRegistry.ApplyStatus(fzIgn, "flag_ignored_by_plant") && ModStatusRegistry.IsIgnoredByPlantTargeting(fzIgn), "ignored-by-plant true after apply to zombie");
+					expect(!ModStatusRegistry.IsIgnoredByPlantTargeting(NewZombie()), "ignored-by-plant false on unapplied zombie");
+					expect(!ModStatusRegistry.IsIgnoredByZombieTargeting(fzIgn) && !ModStatusRegistry.IsZombieTargetingBlocked(fzIgn), "ignored-by-plant does not leak to other targeting flags");
+					// ④ 到期后标志位消失（DurationTicks=1，一次植物 tick 即到期移除）。
+					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "flag_expire_probe", TargetEntity = ModStatusTarget.Both, DurationTicks = 1, IgnoredByZombieTargeting = true });
+					Plant fpExpire = NewPlant(300, 300);
+					ModStatusRegistry.ApplyStatus(fpExpire, "flag_expire_probe");
+					expect(ModStatusRegistry.IsIgnoredByZombieTargeting(fpExpire), "expire probe flag active before tick");
+					ModStatusRegistry.BeforePlantUpdate(fpExpire);
+					expect(!ModStatusRegistry.IsIgnoredByZombieTargeting(fpExpire), "expire probe flag cleared after expiry");
 				}
 				// 对象池复用回归：被冰瓜减速的旧植物销毁后，Plant 对象被池复用为新种下的植物时不得继承旧状态/染色/速度累积。
 				Plant chilledOld = NewPlant(300, 300, (int)SeedType.SEED_PEASHOOTER);
@@ -303,7 +335,7 @@ namespace Lawn.Modding
 				ModStatusEvents.StatusApplied -= onAfterThrow;
 				ModStatusRegistry.UnregisterStatusesByOwner(owner);
 			}
-			theReport.AppendLine("植物状态效果 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failDetail != null ? " [" + failDetail + "]" : "（双实体目标 / DoT与治疗 / 作用速率0·小数·加速 / 减伤与穿透 / 叠层 / 事件隔离 / 着色幂等还原 / 死亡兜底 / owner清理 / 视图透传）"));
+			theReport.AppendLine("植物状态效果 API 自检: " + (failed == 0 ? "通过" : "失败！") + " (" + passed + " passed, " + failed + " failed)" + (failDetail != null ? " [" + failDetail + "]" : "（双实体目标 / DoT与治疗 / 作用速率0·小数·加速 / 减伤与穿透 / 叠层 / 事件隔离 / 着色幂等还原 / 死亡兜底 / owner清理 / 视图透传 / 索敌无视·无法索敌标志位）"));
 			return failed == 0;
 		}
 	}

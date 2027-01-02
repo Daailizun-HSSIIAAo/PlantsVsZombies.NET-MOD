@@ -29,12 +29,18 @@ namespace Lawn.Modding
 				return t == Lawn.CoinType.COIN_SUN || t == Lawn.CoinType.COIN_SMALLSUN || t == Lawn.CoinType.COIN_LARGESUN;
 			}
 		}
-		/// <summary>原版可收集物折算的阳光数（只读估算；非阳光类为 0）。</summary>
+		/// <summary>可收集物折算的阳光数（只读估算；含 MOD 阳光数值覆盖，与 Coin.GetSunValue 同源；非阳光类为 0）。</summary>
 		public int SunValue
 		{
 			get
 			{
 				if (this.mCoin == null) return 0;
+				// MOD 阳光数值覆盖：与 Coin.GetSunValue 同源查询（命中用覆盖值，否则下方原版估算）。
+				int modSunValue;
+				if (Lawn.Modding.ModSunValueRegistry.HasAny && Lawn.Modding.ModSunValueRegistry.TryGetSunValue((int)this.mCoin.mType, out modSunValue))
+				{
+					return modSunValue;
+				}
 				switch (this.mCoin.mType)
 				{
 					case Lawn.CoinType.COIN_SUN: return 25;

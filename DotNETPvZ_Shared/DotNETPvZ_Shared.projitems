@@ -53,6 +53,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Multiplayer\ModMultiplayer.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Multiplayer\MultiplayerSession.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Multiplayer\MultiplayerSession.Net.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Multiplayer\MultiplayerLanDiscovery.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\UI\ModUIApi.cs" />
 		<Compile Include="$(MSBuildThisFileDirectory)Modding\UI\ModUIFramework.cs" />
 		<Compile Include="$(MSBuildThisFileDirectory)Modding\UI\ModUIPopupMenu.cs" />
@@ -82,6 +83,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Level\ModLevelRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModLevelEliteSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Level\ModLevelSpawnApi.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Level\ModLevelFeatureRegistries.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModLevelSpawnSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Spawn\ModPoolSpawnApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModPoolSpawnSelfTest.cs" />
@@ -108,9 +110,15 @@
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\World\ModMapSlope.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModMapSelfTest.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Content\ModSeedPacketStyleRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Entities\ModPlantFeatureRegistries.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Entities\ModZombieFeatureRegistries.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Combat\ModVanillaMechanicsRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Content\ModOfficialSeedPacketStyles.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Content\ModSeedPacketCanvasRounded.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModSeedPacketStyleSelfTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModPlantFeatureSelfTests.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModZombieFeatureSelfTests.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModLevelFeatureSelfTests.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Visuals\ModAnimTrackApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\Board\Visuals\ModEntityAnimationApi.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Modding\SelfTests\ModAnimTrackSelfTest.cs" />

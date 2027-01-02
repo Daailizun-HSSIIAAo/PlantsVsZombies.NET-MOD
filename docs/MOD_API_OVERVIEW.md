@@ -64,6 +64,9 @@
 | `ModWaveApi` | 波次计划、逐波僵尸/精英列表、点数与总数覆盖 |
 | `EliteWavesApi` | 声明精英原型可在哪些关卡/模式出现的允许池贡献 |
 | `ModLevelSpawnApi` | 按关卡覆盖普通僵尸类型与精英允许表 |
+| `ModGraveModeRegistry` | 坟墓模式：旗波后长墓碑、每旗波墓碑钻僵尸 |
+| `ModWhackAZombieRegistry` | 锤僵尸模式：开局等待 + 每钻墓事件最少两墓碑 |
+| `ModSpawnTimingRegistry` | 出怪时序/无限制出怪：2秒开局 + 门槛豁免 + 允许超支 |
 | `ModSpawnApi` | 僵尸创建前注入：修改类型、行、来源或取消生成 |
 | `ModGridSpawnApi` | 按自定义格子属性行配置允许/禁止哪些僵尸出怪 |
 | `ModPoolSpawnApi` | 配置原版/自定义原型是否可走水路或仅限泳池行 |
@@ -78,7 +81,7 @@
 | `ModVanillaObjectApi` | 给原版植物、僵尸、子弹绑定行为对象或注册行为优先级 |
 | `ModPlantFormPoolDefinition` 等 | 植物多形态池与形态切换行为定义/结果类型 |
 | `ModArmorRegistry` / `ModArmorApi` | 自定义防具定义、槽位、状态、伤害流程、损坏事件及查询/施加 API |
-| `ModStatusRegistry` / `ModStatusEvents` | 通用持续状态注册、叠层、周期结算、目标过滤与状态变化事件；`ModStatusDefinition.Polarity` 显式区分 `Neutral / Buff / Debuff`。原版植物冰冻/黄油与僵尸冰冻减速/黄油/冰封（`pvz:core.*`）为内置 Debuff，僵尸原生效果以真实原版计数器为镜像，不重复结算或写入 MOD 存档段 |
+| `ModStatusRegistry` / `ModStatusEvents` | 通用持续状态注册、叠层、周期结算、目标过滤与状态变化事件；`ModStatusDefinition.Polarity` 显式区分 `Neutral / Buff / Debuff`。原版植物冰冻/黄油与僵尸冰冻减速/黄油/冰封（`pvz:core.*`）为内置 Debuff，僵尸原生效果以真实原版计数器为镜像，不重复结算或写入 MOD 存档段。另提供索敌/无视标志位 `BlocksPlantTargeting` / `BlocksZombieTargeting`（无法索敌）与 `IgnoredByZombieTargeting` / `IgnoredByPlantTargeting`（被索敌无视），分别缝在植物/僵尸索敌入口（详见 `PLANT_STATUS_API.md`） |
 | `ModZombieDamageApi` | 僵尸受伤前置拦截/修正 |
 | `ModPlantDamageApi` | 植物受伤前置拦截/修正 |
 | `ModPlantCharmApi` | 宿主原生植物魅惑：`Charm / Restore / IsCharmed`；永久倒戈到僵尸阵营、紫色染色、全部植物动画水平镜像，并随原版棋盘存档保存。魅惑植物停止辅助能力并攻击普通植物，僵尸无视并穿过，玩家不可铲除。射手/投手使用反向真实弹道；食人花复用咬合/咀嚼/消化/吞咽状态，窝瓜复用观察/蓄力跃起/下落/尘土时序，玉米加农炮复用装填/发射状态并发射真实玉米炮弹；一次性植物沿用原版引信、爆炸粒子与音效。其余生产/支援/无对应目标的植物作为被动敌方承伤 |
@@ -149,7 +152,10 @@
 | `MultiplayerSession` | 会话状态机（Created/Lobby/Loading/Running/Paused/Frozen/Ended/Closed）、大厅/槽位/Ready/开始、命令提交与反馈、固定 tick、暂停恢复、快照重同步、断线重连、比赛记录；`SyncModel` 可选 `host_authoritative`（客户端仅应用每 tick 快照） |
 | `MultiplayerModeDefinition` / `MultiplayerSlotDefinition` / `MultiplayerModeCallbacks` / `MultiplayerModeContext` | 模式定义与回调：槽位/队伍/阵营、命令声明与校验、`OnSessionStart/OnTick/OnCommand`、`CaptureState/RestoreState/ComputeStateHash/OnMatchEnded`、`EndMatch`、`SendEvent` |
 | `MultiplayerMatchState`（`Players`/`Entities`/`Rng`） | 每玩家独立 KV、实体生成与伤害/敌我关系（阵营覆盖→队伍覆盖→默认）、确定性 `MultiplayerRng` |
-| `IMultiplayerTransport` / `IMultiplayerConnection` / `IMultiplayerSyncModel` | 自定义传输（Id `<owner>:<name>`）与同步模型接口；内置 `loopback`/`tcp`、`HostOrderedReplicated` 与 `HostAuthoritative` |
+| `IMultiplayerTransport` / `IMultiplayerConnection` / `IMultiplayerSyncModel` | 自定义传输（Id `<owner>:<name>`）与同步模型接口；内置 `loopback`/`tcp`、`HostOrderedReplicated`、`HostAuthoritative` 与 `BoardLockstep`（棋盘确定性锁步，`IMultiplayerStartSnapshotModel`：开局/重连/中途加入/失配才用快照，其余按 tick 本地推进；`MultiplayerSessionConfig.AllowMidGameJoin` 控制中途加入） |
 | `MultiplayerProtocol` / `MultiplayerEnvelope` / `MultiplayerContentStamp` | 协议 `pvz-mp/1` 信封/帧/JSON 校验/内容握手指纹 |
+| `CommandResult` / `ReportCommandResult` / `CurrentCommandGlobalSeq`、`SendPresence` / `PresenceReceived` | 命令结果回执（`command_result`，失败码 `mode_rejected`）与表现层存在感通道（指针/手持卡，不参与模拟与哈希）；`MultiplayerSession` 与 `MultiplayerModeContext` 均提供 |
+| `MultiplayerLanDiscovery` / `MultiplayerLanBeacon` / `MultiplayerLanBrowser` | 局域网房间发现：UDP 广播信标（默认 45231）与监听器，返回 `MultiplayerLanRoom{Address,Payload,LastSeenMs}` 列表（4 秒过期） |
+| `ModBoardCoopRuntime` | 真实 Board 合作辅助：原生快照捕获/应用与 `EncodeSnapshotBytes/TryDecodeSnapshot`（Deflate `b2z:`，兼容 `b1:`）；镜像端与房主端的点击拦截（`EnableMirror`/`EnableHostInputCapture`/`IsInputCaptured`）、`GetSelection`/`RefreshLocalCursor` 与 `ClientAction` 语义命令事件 |
 
-完整说明（协议消息与拒绝码、SDK 用法、两种同步模型/快照/重连、示例 HUD、真实 Board 联机、无头主机与打包、自检/双进程/无头探针、ADR 与限制）见 [MULTIPLAYER_API.md](MULTIPLAYER_API.md) 与 [ADR_联机框架决策记录.md](<D:/PlantsVsZombies.NET/localDocs/ADR_联机框架决策记录.md>)。官方示例：`Mods/Official/Multiplayer/PvpDemo`（`mp_pvp_demo:pvp_plants`，HUD 示例）、`ZvzDemo`（`mp_zvz_demo:zvz_zombies`，HUD 示例）、`CoopDemo`（`mp_coop_demo:coop_board`，真实 Board 房主权威快照联机，2–4 人，见 MULTIPLAYER_API 第 11 节）。
+完整说明（协议消息与拒绝码、SDK 用法、三种同步模型 `HostOrderedReplicated`/`HostAuthoritative`/`BoardLockstep` 与快照/重连/中途加入、命令结果回执与存在感通道、局域网发现、确定性随机流与呈现流隔离、示例 HUD、真实 Board 联机、无头主机与打包、自检/双进程/无头探针、ADR 与限制）见 [MULTIPLAYER_API.md](MULTIPLAYER_API.md) 与 [ADR_联机框架决策记录.md](<D:/PlantsVsZombies.NET/localDocs/ADR_联机框架决策记录.md>)。官方示例：`Mods/Official/Multiplayer/PvpDemo`（`mp_pvp_demo:pvp_plants`，HUD 示例）、`ZvzDemo`（`mp_zvz_demo:zvz_zombies`，HUD 示例）、`CoopDemo`（`mp_coop_demo:coop_board` 房主权威快照 / `mp_coop_demo:coop_board_lockstep` 棋盘确定性锁步，真实 Board 合作 2–4 人，见 MULTIPLAYER_API 第 11 节）。

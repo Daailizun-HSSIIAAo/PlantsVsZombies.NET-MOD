@@ -16,7 +16,7 @@ namespace Lawn.Modding
 	public static class MultiplayerProtocol
 	{
 		public const string ProtocolId = "pvz-mp/1";
-		public const string GameVersion = "2.0.2";
+		public const string GameVersion = "3.0.0";
 		public const int EnvelopeVersion = 1;
 		/// <summary>单帧负载（编码后的信封）最大字节数。超过直接按超限拒绝。</summary>
 		public const int MaxPayloadBytes = 2 * 1024 * 1024;
@@ -119,6 +119,8 @@ namespace Lawn.Modding
 		public const string Command = "command";
 		public const string CommandAccepted = "command_accepted";
 		public const string CommandRejected = "command_rejected";
+		/// <summary>房主在命令执行后回报模式层的结果（如棋盘应用失败），广播给所有端。</summary>
+		public const string CommandResult = "command_result";
 		public const string TickBatch = "tick_batch";
 		public const string Pause = "pause";
 		public const string Resume = "resume";
@@ -126,6 +128,8 @@ namespace Lawn.Modding
 		public const string Resync = "resync";
 		public const string ResyncAck = "resync_ack";
 		public const string Event = "event";
+		/// <summary>表现层存在感（指针/手持卡/预览），不参与模拟与哈希；房主中继。</summary>
+		public const string Presence = "presence";
 		public const string MatchEnded = "match_ended";
 		public const string Heartbeat = "heartbeat";
 		public const string Disconnect = "disconnect";
@@ -133,8 +137,8 @@ namespace Lawn.Modding
 		private static readonly string[] sAll = new string[]
 		{
 			Hello, HelloAck, Reject, LobbyState, JoinSlot, Ready, Leave, StartMatch, ClientLoaded, StartRunning,
-			Command, CommandAccepted, CommandRejected, TickBatch, Pause, Resume, RequestResync, Resync, ResyncAck,
-			Event, MatchEnded, Heartbeat, Disconnect
+			Command, CommandAccepted, CommandRejected, CommandResult, TickBatch, Pause, Resume, RequestResync, Resync, ResyncAck,
+			Event, Presence, MatchEnded, Heartbeat, Disconnect
 		};
 
 		public static string[] All { get { return (string[])sAll.Clone(); } }

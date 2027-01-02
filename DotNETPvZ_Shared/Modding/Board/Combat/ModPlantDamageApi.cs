@@ -136,6 +136,11 @@ namespace Lawn.Modding
 			}
 			thePlant.mPlantHealth -= ctx.Amount;
 			ctx.HealthAfter = thePlant.mPlantHealth;
+			// MOD 植物变身：扣血后立即检查（游戏内全部掉血都走本管道）；未注册规则时 HasAny 短路。
+			if (Lawn.Modding.ModPlantTransformRegistry.HasAny && ctx.HealthAfter > 0)
+			{
+				Lawn.Modding.ModPlantTransformRegistry.TryTransform(thePlant, ctx.HealthBefore, ctx.Amount);
+			}
 			// 与 zombies 的受击闪光同源表现：植物已有 mEatenFlashCountdown 驱动原版白色加色闪烁；
 			// 统一伤害入口在真实扣血后同步点亮，调用方/事件可关闭。取消、0伤害或被减伤归零时不闪。
 			if (theShowHitEffect && ctx.ShowHitEffect && ctx.Amount > 0)

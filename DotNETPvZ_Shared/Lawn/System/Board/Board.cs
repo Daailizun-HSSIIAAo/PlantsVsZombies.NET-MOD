@@ -409,7 +409,8 @@ namespace Lawn
 			this.mIntervalDrawTime = 0;
 			this.mIntervalDrawCountStart = 0;
 			this.mPreloadTime = 0;
-			this.mGameID = DateTime.Now.Millisecond;
+			// 固定值：mGameID 只写入存档，不参与逻辑；避免不同端因创建时刻不同导致快照/哈希不一致（联机确定性）。
+			this.mGameID = 0;
 			this.mGravesCleared = 0;
 			this.mPlantsEaten = 0;
 			this.mPlantsShoveled = 0;
@@ -1823,6 +1824,9 @@ namespace Lawn
 		public ZombieType PickZombieType(int theZombiePoints, int theWaveIndex, ZombiePicker theZombiePicker)
 		{
 			int zombieWAIndex = 0;
+			// MOD 出怪时序：波次门槛豁免 + 无限制出怪（允许超支）。
+			bool modSpawnTimingNoThreshold = Lawn.Modding.ModSpawnTimingRegistry.HasAny && Lawn.Modding.ModSpawnTimingRegistry.IsAllWavesAllowedEnabled();
+			bool modSpawnTimingUnlimited = Lawn.Modding.ModSpawnTimingRegistry.HasAny && Lawn.Modding.ModSpawnTimingRegistry.IsUnlimitedBudgetEnabled();
 			for (int zombieIter = 0; zombieIter < (int)ZombieType.NUM_ZOMBIE_TYPES; zombieIter++)
 			{
 				Board.aZombieWeightArray[zombieIter].Reset();
@@ -1841,7 +1845,7 @@ namespace Lawn
 					else if (this.mModZombieAllowedOverridden)
 					{
 						// 自定义允许出怪表：只受表本身与点数约束，不再被原版“首次冒险解锁关号/首波”过滤。
-						if (theZombiePoints < Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue)) continue;
+						if (!modSpawnTimingUnlimited && theZombiePoints < Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue)) continue;
 					}
 					else if (this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_POGO_PARTY && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_BOBSLED_BONANZA && this.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_AIR_RAID)
 					{
@@ -1852,7 +1856,7 @@ namespace Lawn
 							int num3 = TodCommon.TodAnimateCurve(18, 50, survivalFlagsCompleted, 0, 15, TodCurves.CURVE_LINEAR);
 							num2 = Math.Max(num2 - num3, 1);
 						}
-						if (theWaveIndex + 1 < num2 || theZombiePoints < Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue))
+						if ((!modSpawnTimingNoThreshold && theWaveIndex + 1 < num2) || (!modSpawnTimingUnlimited && theZombiePoints < Lawn.Modding.ModContentRegistry.GetVanillaZombiePoints(zombieDefinition.mZombieType, this, this.mCurrentWave, zombieDefinition.mZombieValue)))
 						{
 							continue;
 						}
@@ -2058,13 +2062,40 @@ namespace Lawn
 			QueueLastSpawnedWave();
 			this.mModLastSpawnedWave = this.mCurrentWave;
 			Lawn.Modding.ModLevelFlowApi.FireWavePhase(this, this.mCurrentWave, Lawn.Modding.ModWavePhase.AfterSpawn);
-			if (this.mCurrentWave == this.mNumWaves - 1 && !this.mApp.IsContinuousChallenge())
+			// MOD 坟墓模式：旗帜波时场上所有墓碑各钻出一个僵尸（普僵/路障/铁桶；
+			// 泳池场景与小游戏《植物僵尸》不钻僵尸，见 ModGraveRiseAppliesToStage）。本波坟墓模式钻墓
+			// 生效时压制原版终波钻墓计数器，避免同一批墓碑重复钻出；钻墓不适用的关卡（泳池/植物僵尸）保留原计数器。
+			// 珊瑚三人组/空降三人组（L931-933）：坟墓模式启用时由"仅终波"改为"每个旗帜波"——泳池/迷雾走
+			// SpawnZombiesFromPool，屋顶走 SpawnZombiesFromSky。沿用原版 mRiseFromGraveCounter=210 的延迟与
+			// mIceTrapCounter 冻结抑制（寒冰菇仍可把三人组冻没），故每个旗波仅调度一次计数器；屋顶旗波同时
+			// 立即执行墓碑钻出，并在 210 tick 后由 SpawnZombiesFromGraves 走空降，二者互不覆盖。
+			bool modGraveRiseEnabled = Lawn.Modding.ModGraveModeRegistry.IsRiseEnabled();
+			bool modGraveRise = modGraveRiseEnabled && this.IsFlagWave(this.mCurrentWave) && this.ModGraveRiseAppliesToStage();
+			bool modFlagTrio = modGraveRiseEnabled && this.IsFlagWave(this.mCurrentWave) && (this.StageHasRoof() || this.StageHasPool());
+			bool suppressVanillaFinalRise = modGraveRise || modFlagTrio;
+			if (modGraveRise)
+			{
+				int risers = this.ModSpawnGraveModeRisers();
+				// 非泳池/屋顶场景且本波没有任何可钻墓碑时，保留原版终波计数器以确保原版终波行为。
+				if (risers == 0 && !modFlagTrio) suppressVanillaFinalRise = false;
+			}
+			if (modFlagTrio)
+			{
+				this.mRiseFromGraveCounter = 210;
+			}
+			if (this.mCurrentWave == this.mNumWaves - 1 && !this.mApp.IsContinuousChallenge() && !suppressVanillaFinalRise)
 			{
 				this.mRiseFromGraveCounter = 210;
 			}
 			if (this.IsFlagWave(this.mCurrentWave))
 			{
 				this.mFlagRaiseCounter = 100;
+			}
+			// MOD 坟墓模式：第一面旗帜波之后，每过一个非旗波在右侧5列长一个墓碑
+			//（水里/左4列不长；上限由格位占用自然约束——长满即停、吞噬后复长；仅一波旗的关卡自然不长）。
+			if (Lawn.Modding.ModGraveModeRegistry.IsGrowEnabled() && !this.IsFlagWave(this.mCurrentWave) && this.ModGraveModePriorFlagWaveCount() >= 1)
+			{
+				this.ModGrowOneGraveStone();
 			}
 			this.mCurrentWave++;
 			this.mTotalSpawnedWaves++;
@@ -2136,6 +2167,96 @@ namespace Lawn
 		}
 
 		
+		/// <summary>MOD 坟墓模式：钻墓关卡例外——泳池场景（含迷雾）与小游戏《植物僵尸》
+		///（WAR_AND_PEAS / WAR_AND_PEAS_2）的墓碑不钻僵尸；其余场景（草坪/黑夜/屋顶）照常。</summary>
+		internal bool ModGraveRiseAppliesToStage()
+		{
+			if (this.StageHasPool()) return false;
+			if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS || this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_WAR_AND_PEAS_2) return false;
+			return true;
+		}
+
+		/// <summary>MOD 坟墓模式：本关已生成的旗帜波数（不含当前波）。IsFlagWave 为 GetNumWavesPerFlag 的纯函数
+		///（含一周目 1-1 无旗例外），现算即可，无需存档字段。</summary>
+		internal int ModGraveModePriorFlagWaveCount()
+		{
+			int count = 0;
+			for (int w = 0; w < this.mCurrentWave; w++)
+			{
+				if (this.IsFlagWave(w)) count++;
+			}
+			return count;
+		}
+
+		/// <summary>MOD 坟墓模式：右侧5列长一个墓碑——水里（CanAddGraveStoneAt 仅认草地/高台）
+		/// 与占用/坑/梯子格不长；上限（草坪/屋顶25、泳池20）由格位数自然约束——长满即停、吞噬后复长。</summary>
+		internal void ModGrowOneGraveStone()
+		{
+			if (!this.doAddGraveStones) return;
+			int startCol = Math.Max(0, this.ActiveGridCols - 5);
+			int colSpan = this.ActiveGridCols - startCol;
+			int activeRows = this.ActiveGridRows;
+			if (colSpan <= 0 || activeRows <= 0) return;
+			List<int> candidates = new List<int>();
+			for (int c = 0; c < colSpan; c++)
+			{
+				for (int r = 0; r < activeRows; r++)
+				{
+					if (this.CanAddGraveStoneAt(startCol + c, r)) candidates.Add((r << 8) | (startCol + c));
+				}
+			}
+			if (candidates.Count == 0) return;
+			int pick = candidates[RandomNumbers.NextNumber(candidates.Count)];
+			this.AddAGraveStone(pick & 0xFF, pick >> 8);
+		}
+
+		/// <summary>MOD 坟墓模式：旗帜波时场上每个已长成（counter >= 100）的墓碑各钻出一个僵尸。
+		/// 墓碑钻出后不销毁——下一旗帜波可再次钻出；被吞噬后格位释放、长墓恢复。</summary>
+		internal int ModSpawnGraveModeRisers()
+		{
+			int num2 = -1;
+			GridItem gridItem = null;
+			int spawned = 0;
+			while (this.IterateGridItems(ref gridItem, ref num2))
+			{
+				if (gridItem.mGridItemType == GridItemType.GRIDITEM_GRAVESTONE && gridItem.mGridItemCounter >= 100)
+				{
+					Zombie theZombie = this.AddZombie(this.ModPickGraveModeRiserType(), this.mCurrentWave);
+					if (theZombie == null) return spawned;
+					theZombie.RiseFromGrave(gridItem.mGridX, gridItem.mGridY);
+					spawned++;
+				}
+			}
+			return spawned;
+		}
+
+		/// <summary>MOD 坟墓模式钻出类型：权重沿用 ZombieDefinition.mPickWeight，
+		/// 一周目解锁门控（mStartingLevel）与本关允许表门控沿用原版 PickGraveRisingZombieType 约定
+		///。</summary>
+		internal ZombieType ModPickGraveModeRiserType()
+		{
+			ZombieType[] candidates = new ZombieType[] { ZombieType.ZOMBIE_NORMAL, ZombieType.ZOMBIE_TRAFFIC_CONE, ZombieType.ZOMBIE_PAIL };
+			int[] weights = new int[candidates.Length];
+			int total = 0;
+			for (int i = 0; i < candidates.Length; i++)
+			{
+				ZombieDefinition definition = Zombie.GetZombieDefinition(candidates[i]);
+				int weight = Math.Max(1, definition.mPickWeight);
+				if (this.mApp.IsFirstTimeAdventureMode() && this.mLevel < definition.mStartingLevel) weight = 0;
+				else if (!this.mZombieAllowed[(int)candidates[i]] && candidates[i] != ZombieType.ZOMBIE_NORMAL) weight = 0;
+				weights[i] = weight;
+				total += weight;
+			}
+			if (total <= 0) return ZombieType.ZOMBIE_NORMAL;
+			int roll = RandomNumbers.NextNumber(total);
+			for (int i = 0; i < candidates.Length; i++)
+			{
+				if (roll < weights[i]) return candidates[i];
+				roll -= weights[i];
+			}
+			return ZombieType.ZOMBIE_NORMAL;
+		}
+
 		private bool IsRoofSquareForPlanting(int theGridX, int theGridY)
 		{
 			Lawn.Modding.ModMapGeometry mapGeometry;
@@ -2533,7 +2654,7 @@ namespace Lawn
 		public override void MouseUp(int x, int y, int theClickCount)
 		{
 			base.MouseUp(x, y, theClickCount);
-			if (Lawn.Modding.ModBoardCoopRuntime.IsMirror(this)) return;
+			if (Lawn.Modding.ModBoardCoopRuntime.IsInputCaptured(this)) return;
 			if (this.mIgnoreMouseUp)
 			{
 				//this.mLastToolX = (this.mLastToolY = -1);
@@ -3541,8 +3662,11 @@ namespace Lawn
 
 		public override void Update() 
 		{
+			// MOD 棋盘锁步：模拟步进权交给联机 tick（ModBoardCoopRuntime.StepLockstep 内单步执行完整更新），原生帧不推进。
+			if (Lawn.Modding.ModBoardCoopRuntime.ShouldSkipNativeUpdate(this)) { this.MarkDirty(); return; }
 			// MOD PauseGame panel: freeze board/cutscene/challenge/entity simulation while allowing overlay input to continue.
-			if (Lawn.Modding.ModUIFramework.IsPaused) { this.MarkDirty(); return; }
+			// 锁步步进期间不受本地暂停面板冻结（暂停只是本地 UI，不能影响共享模拟）。
+			if (Lawn.Modding.ModUIFramework.IsPaused && !Lawn.Modding.ModBoardCoopRuntime.IsSteppingLockstep()) { this.MarkDirty(); return; }
 			base.Update();
 			this.MarkDirty();
 			if (this.mAdvancedPause && !this.mPaused)
@@ -3910,9 +4034,11 @@ namespace Lawn
 		{
 			int oldSun = this.mSunMoney;
 			this.mSunMoney += theAmount;
-			if (this.mSunMoney > 9990)
+			// MOD 阳光上限：未由任何 MOD 提升时取原版 9990；经济类 MOD 可提升至 20 亿。
+			int sunCap = Lawn.Modding.ModOwnedRuntimeSettings.EffectiveSunCap;
+			if (this.mSunMoney > sunCap)
 			{
-				this.mSunMoney = 9990;
+				this.mSunMoney = sunCap;
 			}
 			if (oldSun != this.mSunMoney)
 			{
@@ -7954,6 +8080,14 @@ namespace Lawn
 			else
 			{
 				this.mZombieCountDown = 1800;
+				// MOD 出怪时序：开局 2 秒后出怪——200 tick 替代普通关首波 1800 tick（≈18 秒）。
+				// L918 例外天然满足：雪橇区/排山倒海/跳跳舞会/空袭的等待由 Challenge.StartLevel 覆盖（晚于本方法执行）；
+				// 教学关 2（4998）与生存轮间（600）在上方分支不动；锤僵尸约 20 秒由 ModWhackAZombieRegistry（特性 24）覆盖。
+				if (Lawn.Modding.ModSpawnTimingRegistry.HasAny)
+					{
+						int modOpeningDelay = Lawn.Modding.ModSpawnTimingRegistry.ResolveOpeningDelayTicks();
+						if (modOpeningDelay > 0) this.mZombieCountDown = modOpeningDelay;
+					}
 			}
 			this.mZombieCountDownStart = this.mZombieCountDown;
 			this.mZombieHealthToNextWave = -1;
@@ -9364,7 +9498,9 @@ namespace Lawn
 						}
 						else
 						{
-							zombie.TakeDamage(1800, 18U);
+							// MOD 防具优先判定：MOD 开启时灰烬爆炸伤害去掉 bit1 溅射标记，盾/盔顺序吸收
+							//（bit4 灰烬死标记保留）；未开启时原样返回 18U。
+							zombie.TakeDamage(1800, Lawn.Modding.ModArmorPriorityRegistry.NormalizeAshFlags(18U));
 						}
 						if (!flag && zombie.IsDeadOrDying())
 						{

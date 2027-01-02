@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Sexy;
 using Sexy.TodLib;
 
@@ -262,7 +262,7 @@ namespace Lawn
                     }
                     if (theSeedType == SeedType.SEED_PEASHOOTER || theSeedType == SeedType.SEED_SNOWPEA || theSeedType == SeedType.SEED_REPEATER || theSeedType == SeedType.SEED_LEFTPEATER || theSeedType == SeedType.SEED_GATLINGPEA)
                     {
-                        plantReanim.mAnimRate = TodCommon.RandRangeFloat(15f, 20f);
+                        plantReanim.mAnimRate = RandomNumbers.NextPresentationRangeFloat(15f, 20f);
                         Reanimation reanimation2 = this.mApp.AddReanimation(xPos, yPos, this.mRenderOrder + 2, Plant.GetPlantDefinition(mType).mReanimationType);
                         reanimation2.mLoopType = ReanimLoopType.REANIM_LOOP;
                         reanimation2.mAnimRate = plantReanim.mAnimRate;
@@ -272,7 +272,7 @@ namespace Lawn
                     else if (theSeedType == SeedType.SEED_SPLITPEA)
                     {
                         Debug.ASSERT(plantReanim != null);
-                        plantReanim.mAnimRate = TodCommon.RandRangeFloat(15f, 20f);
+                        plantReanim.mAnimRate = RandomNumbers.NextPresentationRangeFloat(15f, 20f);
                         Reanimation reanimation3 = this.mApp.AddReanimation(xPos, yPos, this.mRenderOrder + 2, plantDef.mReanimationType);
                         reanimation3.mLoopType = ReanimLoopType.REANIM_LOOP;
                         reanimation3.mAnimRate = plantReanim.mAnimRate;
@@ -287,7 +287,7 @@ namespace Lawn
                     else if (theSeedType == SeedType.SEED_THREEPEATER)
                     {
                         Debug.ASSERT(plantReanim != null);
-                        plantReanim.mAnimRate = TodCommon.RandRangeFloat(15f, 20f);
+                        plantReanim.mAnimRate = RandomNumbers.NextPresentationRangeFloat(15f, 20f);
                         Reanimation reanimation5 = this.mApp.AddReanimation(xPos, yPos, this.mRenderOrder + 2, plantDef.mReanimationType);
                         reanimation5.mLoopType = ReanimLoopType.REANIM_LOOP;
                         reanimation5.mAnimRate = plantReanim.mAnimRate;

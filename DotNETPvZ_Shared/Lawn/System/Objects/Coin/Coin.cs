@@ -922,6 +922,12 @@ namespace Lawn
 		
 		public int GetSunValue()
 		{
+			// MOD 阳光数值覆盖：注册了该币种则用覆盖值，否则原版。HasAny 短路热路径。
+			int modSunValue;
+			if (Lawn.Modding.ModSunValueRegistry.HasAny && Lawn.Modding.ModSunValueRegistry.TryGetSunValue((int)this.mType, out modSunValue))
+			{
+				return modSunValue;
+			}
 			if (this.mType == CoinType.COIN_SUN)
 			{
 				return 25;

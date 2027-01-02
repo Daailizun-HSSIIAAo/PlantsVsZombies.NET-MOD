@@ -352,6 +352,16 @@ namespace Lawn
 				this.mBoard.mCursorObject.mCursorType = CursorType.CURSOR_TYPE_HAMMER;
 				this.mBoard.mZombieCountDown = 200;
 				this.mBoard.mZombieCountDownStart = this.mBoard.mZombieCountDown;
+				// MOD 锤僵尸模式：开局等待约 20 秒（2000 tick）替代原版 200 tick（≈2 秒）。
+				if (Lawn.Modding.ModWhackAZombieRegistry.HasAny)
+				{
+					int modOpeningWait = Lawn.Modding.ModWhackAZombieRegistry.ResolveOpeningWaitTicks();
+					if (modOpeningWait > 0)
+					{
+						this.mBoard.mZombieCountDown = modOpeningWait;
+						this.mBoard.mZombieCountDownStart = modOpeningWait;
+					}
+				}
 			}
 			if (this.mApp.IsStormyNightLevel())
 			{
@@ -2162,6 +2172,13 @@ namespace Lawn
 				}
 			}
 			float theMax = (float)TodCommon.TodAnimateCurve(1, 12, this.mBoard.mCurrentWave, 1, 3, TodCurves.CURVE_EASE_IN);
+			// MOD 锤僵尸模式：每次钻墓事件墓碑下限（默认 2，原版基 1、概率驱动 2/3/终波 20）；
+			// 下限先于可用墓碑封顶生效——不足时按实际数降级（0 = 本次不钻）。墓碑钻后不销毁、可跨事件重复钻出。
+			if (Lawn.Modding.ModWhackAZombieRegistry.HasAny)
+			{
+				int modMinRise = Lawn.Modding.ModWhackAZombieRegistry.ResolveMinRiseGraves();
+				if (modMinRise > 0 && num4 < modMinRise) num4 = modMinRise;
+			}
 			if (num4 > num7)
 			{
 				num4 = num7;
@@ -2464,11 +2481,13 @@ namespace Lawn
 			{
 				if (flag)
 				{
-					this.mBoard.SpawnZombiesFromGraves();
+					// MOD 坟墓模式已开启时由 Board.SpawnZombieWave 统一接管旗波钻墓，避免同一批墓碑钻两次。
+					if (!Lawn.Modding.ModGraveModeRegistry.IsRiseEnabled()) this.mBoard.SpawnZombiesFromGraves();
 				}
 				else if (this.mBoard.mCurrentWave > 5)
 				{
-					this.GraveDangerSpawnRandomGrave();
+					// MOD 长墓开启时由 Board.ModGrowOneGraveStone 统一负责右侧5列长墓，避免 Grave Danger 额外随机长墓。
+					if (!Lawn.Modding.ModGraveModeRegistry.IsGrowEnabled()) this.GraveDangerSpawnRandomGrave();
 				}
 			}
 			if (this.mApp.IsSurvivalMode() && this.mBoard.mBackground == BackgroundType.BACKGROUND_2_NIGHT && this.mBoard.mCurrentWave == this.mBoard.mNumWaves - 1)

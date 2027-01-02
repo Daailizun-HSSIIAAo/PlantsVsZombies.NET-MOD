@@ -3,10 +3,13 @@
 // 协议/信封/帧编解码与限界、内容指纹、匹配状态/实体关系/确定性 RNG、同步模型、
 // 模式注册命名空间与清理、Loopback 完整对局（握手/大厅/槽位/加载/命令校验与拒绝/固定 tick/哈希一致/
 // 暂停恢复/表现事件/分歧冻结与重同步/快照防篡改/断线重连/宽限过期/房主拒绝码/结束后关闭）与回放校验、
-// 观战者命令拒绝、限流、模式结束与结果、TCP 传输（原始帧 + 会话端到端）、棋盘子 MOD 状态快照往返、异常隔离。
+// 观战者命令拒绝、限流、模式结束与结果、TCP 传输（原始帧 + 会话端到端）、棋盘子 MOD 状态快照往返、
+// 命令结果回执（command_result）/存在感通道（presence）、局域网发现（UDP 信标/监听）、棋盘快照压缩编解码、异常隔离。
 // ============================================================================
 using System;
 using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -24,6 +27,8 @@ namespace Lawn.Modding
 		private const string ArenaModeId = "mp_self:arena";
 		private const string ThrowModeId = "mp_self:thrower";
 		private const string AuthModeId = "mp_self:auth";
+		private const string FeedbackModeId = "mp_self:feedback";
+		private const string LockstepModeId = "mp_self:lockstep";
 		private static int sSabotageClientTicks;
 		private static int sEndScore;
 		private static int sChannelCounter;
@@ -31,6 +36,14 @@ namespace Lawn.Modding
 		private static int sAuthClientTickCalls;
 		private static int sAuthClientCommandCalls;
 		private static int sAuthClientRestoreCalls;
+		private static long sFbObservedCommandSeq;
+		private static int sFbReportCalls;
+		private static int sLockstepHostTickCalls;
+		private static int sLockstepClientTickCalls;
+		private static int sLockstepHostRestores;
+		private static int sLockstepClientRestores;
+		private static volatile bool sLockstepSabotageClient;
+		private static volatile string sLockstepLastRestoredState = string.Empty;
 
 		private sealed class TestSyncModel : IMultiplayerSyncModel
 		{
@@ -72,6 +85,7 @@ namespace Lawn.Modding
 				RunContentStampChecks(check);
 				RunMatchStateChecks(check);
 				RunSyncModelChecks(check);
+				RunDeterministicRngChecks(check);
 
 				// ---------- 2) 注册表 / 命名空间 / 校验（在 owner 作用域内） ----------
 				Assembly asm = typeof(ModMultiplayerSelfTest).Assembly;
@@ -83,6 +97,8 @@ namespace Lawn.Modding
 					thrower.OnTick = delegate(MultiplayerModeContext ctx, long tick) { throw new InvalidOperationException("selftest mode tick boom"); };
 					check(ModMultiplayer.TryRegisterMode(DefineThrower(), thrower, out err), "register thrower mode [" + err + "]");
 					check(ModMultiplayer.TryRegisterMode(DefineAuthMode(), CreateAuthCallbacks(), out err), "register authoritative mode [" + err + "]");
+					check(ModMultiplayer.TryRegisterMode(DefineFeedbackMode(), CreateFeedbackCallbacks(), out err), "register feedback mode [" + err + "]");
+					check(ModMultiplayer.TryRegisterMode(DefineLockstepMode(), CreateLockstepCallbacks(), out err), "register lockstep mode [" + err + "]");
 					ModMultiplayer.RegisterSyncModel(new TestSyncModel());
 					check(MultiplayerSyncModels.Resolve("mp_self:custom_sync") != null, "custom sync model registered");
 					check(Array.IndexOf(ModMultiplayer.GetSyncModelIds(), "mp_self:custom_sync") >= 0, "sync model id listed");
@@ -128,6 +144,12 @@ namespace Lawn.Modding
 				// ---------- 5b) HostAuthoritative：房主独占模拟、客户端仅应用权威快照 ----------
 				RunAuthoritativeFlow(check);
 
+				// ---------- 5c) 命令结果回执（command_result）+ 存在感通道（presence） ----------
+				RunFeedbackPresenceFlow(check);
+
+				// ---------- 5d) 棋盘锁步同步模型：开局快照 + 本地同命令执行 + 分歧快照重同步 + 中途加入 ----------
+				RunLockstepFlow(check);
+
 				// ---------- 6) 限流 / 载荷上限 / 暂停中命令拒绝 ----------
 				RunRateLimitFlow(check);
 
@@ -146,6 +168,10 @@ namespace Lawn.Modding
 				// ---------- 11) 棋盘子 MOD 状态捕获/恢复 ----------
 				RunBoardStateRoundtrip(check);
 
+				// ---------- 11b) 局域网发现（UDP 信标/监听）与快照压缩编解码 ----------
+				RunLanDiscoveryChecks(check);
+				RunSnapshotCodecChecks(check);
+
 				// ---------- 12) Owner 清理（模式/传输/同步模型/会话/监听器） ----------
 				int sessionsBefore = 0;
 				MultiplayerSession[] activeBefore = ModMultiplayer.GetActiveSessions();
@@ -155,6 +181,7 @@ namespace Lawn.Modding
 				MultiplayerModeEntry entry;
 				check(!MultiplayerRegistry.TryGetMode(DuelModeId, out entry), "cleanup removes duel mode");
 				check(!MultiplayerRegistry.TryGetMode(ArenaModeId, out entry), "cleanup removes arena mode");
+				check(!MultiplayerRegistry.TryGetMode(LockstepModeId, out entry), "cleanup removes lockstep mode");
 				check(MultiplayerSyncModels.Resolve("mp_self:custom_sync") == null, "cleanup removes custom sync model");
 				check(Array.IndexOf(MultiplayerTransports.GetIds(), "mp_other:test_tp") < 0, "cleanup removes other owner transport");
 				int leftoverSessions = 0;
@@ -305,6 +332,56 @@ namespace Lawn.Modding
 			check(!MultiplayerSnapshot.TryParse("{\"v\":1,\"tick\":1,\"seed\":1,\"state\":\"running\"}", out sp2, out serr) && serr.Contains("match_state"), "snapshot missing matchState rejected");
 		}
 
+		private static void RunDeterministicRngChecks(Action<bool, string> check)
+		{
+			RandomNumbers.Seed(12345);
+			int a1 = RandomNumbers.NextNumber();
+			int a2 = RandomNumbers.NextNumber(1000);
+			float a3 = RandomNumbers.NextNumber(1f);
+			long snap = RandomNumbers.CaptureState();
+			int[] first = new int[8];
+			float[] firstF = new float[4];
+			for (int i = 0; i < first.Length; i++) first[i] = RandomNumbers.NextNumber(100000);
+			for (int i = 0; i < firstF.Length; i++) firstF[i] = RandomNumbers.NextNumber(10f);
+			RandomNumbers.Seed(12345);
+			check(RandomNumbers.NextNumber() == a1 && RandomNumbers.NextNumber(1000) == a2 && RandomNumbers.NextNumber(1f) == a3, "rng same seed reproduces sequence");
+			RandomNumbers.RestoreState(snap);
+			bool replay = true;
+			for (int i = 0; i < first.Length; i++) if (RandomNumbers.NextNumber(100000) != first[i]) replay = false;
+			for (int i = 0; i < firstF.Length; i++) if (RandomNumbers.NextNumber(10f) != firstF[i]) replay = false;
+			check(replay, "rng state capture/restore resumes stream");
+
+			RandomNumbers.Seed(777);
+			long s0 = RandomNumbers.CaptureState();
+			RandomNumbers.NextPresentationNumber(100);
+			RandomNumbers.NextPresentationNumber(50);
+			RandomNumbers.NextPresentationNumber(3.5f);
+			RandomNumbers.NextPresentationRangeInt(1, 5);
+			RandomNumbers.NextPresentationRangeFloat(0f, 1f);
+			check(RandomNumbers.CaptureState() == s0, "presentation rng does not advance logic stream");
+			int logicA = RandomNumbers.NextNumber(1000000);
+			RandomNumbers.Seed(777);
+			RandomNumbers.NextPresentationRangeFloat(0f, 1f);
+			check(RandomNumbers.NextNumber(1000000) == logicA, "logic stream independent of presentation calls");
+
+			ModBoardCoopRuntime.SeedBoardRandom(0);
+			long st = ModBoardCoopRuntime.CaptureBoardRandomState();
+			int x = RandomNumbers.NextNumber();
+			ModBoardCoopRuntime.RestoreBoardRandomState(st);
+			check(RandomNumbers.NextNumber() == x, "board random wrapper capture/restore");
+
+			bool inRange = true;
+			for (int i = 0; i < 200; i++)
+			{
+				int v = RandomNumbers.NextNumber(7);
+				if (v < 0 || v >= 7) inRange = false;
+				float f = RandomNumbers.NextNumber(2.5f);
+				if (f < 0f || f > 2.5f) inRange = false;
+			}
+			check(inRange, "rng bounded outputs in range");
+			check(RandomNumbers.NextNumber(0) == 0 && RandomNumbers.NextNumber(1) == 0, "rng degenerate ceilings return zero");
+		}
+
 		private static void RunSyncModelChecks(Action<bool, string> check)
 		{
 			IMultiplayerSyncModel sync = MultiplayerSyncModels.Resolve(MultiplayerSyncModels.HostOrderedReplicated);
@@ -316,8 +393,16 @@ namespace Lawn.Modding
 			check(auth != null && auth.Id == MultiplayerSyncModels.HostAuthoritative && !auth.RequiresDeterministicSimulation
 				&& auth.SupportsSnapshotResync && auth.SupportsReconnect, "host authoritative sync model resolved");
 			check(auth.ScheduleTick(10, 2) == 12 && auth.ScheduleTick(10, 0) == 11, "host authoritative schedules future ticks");
+			IMultiplayerSyncModel lockstep = MultiplayerSyncModels.Resolve(MultiplayerSyncModels.BoardLockstep);
+			check(lockstep != null && lockstep.Id == MultiplayerSyncModels.BoardLockstep && lockstep.RequiresDeterministicSimulation
+				&& lockstep.SupportsSnapshotResync && lockstep.SupportsReconnect, "board lockstep sync model resolved");
+			IMultiplayerStartSnapshotModel lockstepStart = lockstep as IMultiplayerStartSnapshotModel;
+			check(lockstepStart != null && lockstepStart.RequiresStartSnapshot, "board lockstep requires start snapshot");
+			check(HostOrderedRequiresStart(sync) == false && HostOrderedRequiresStart(MultiplayerSyncModels.Resolve(MultiplayerSyncModels.HostAuthoritative)) == false, "non-lockstep models do not require start snapshot");
+			check(lockstep.ScheduleTick(10, 4) == 14 && lockstep.ScheduleTick(10, 0) == 11 && lockstep.ShouldHashTick(20, 10) && !lockstep.ShouldHashTick(21, 10), "board lockstep schedule/hash rules");
 			string[] syncIds = MultiplayerSyncModels.GetIds();
 			check(Array.IndexOf(syncIds, MultiplayerSyncModels.HostAuthoritative) >= 0 && Array.IndexOf(syncIds, MultiplayerSyncModels.HostOrderedReplicated) >= 0, "builtin sync model ids listed");
+			check(Array.IndexOf(syncIds, MultiplayerSyncModels.BoardLockstep) >= 0, "board lockstep id listed");
 			check(MultiplayerSyncModels.Resolve("missing:model") == null, "unknown sync model returns null");
 			check(MultiplayerTransports.Resolve("loopback") != null && MultiplayerTransports.Resolve("tcp") != null && MultiplayerTransports.Resolve("missing") == null, "transport resolution");
 		}
@@ -459,6 +544,222 @@ namespace Lawn.Modding
 			cb.RestoreState = delegate(MultiplayerModeContext ctx, string state)
 			{
 				if (!ctx.IsHost) Interlocked.Increment(ref sAuthClientRestoreCalls);
+				if (string.IsNullOrEmpty(state)) return;
+				string[] parts = state.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+				for (int i = 0; i < parts.Length; i++)
+				{
+					int eq = parts[i].IndexOf('=');
+					if (eq <= 0) continue;
+					long score;
+					if (long.TryParse(parts[i].Substring(eq + 1), out score)) ctx.GetPlayer(parts[i].Substring(0, eq)).SetLong("score", score);
+				}
+			};
+			cb.ComputeStateHash = delegate(MultiplayerModeContext ctx)
+			{
+				StringBuilder sb = new StringBuilder();
+				string[] ids = ctx.Players.PlayerIds;
+				for (int i = 0; i < ids.Length; i++) sb.Append(ids[i]).Append(':').Append(ctx.Players.Get(ids[i]).GetLong("score", 0)).Append(',');
+				return sb.ToString();
+			};
+			return cb;
+		}
+
+		private static MultiplayerModeDefinition DefineLockstepMode()
+		{
+			MultiplayerModeDefinition def = new MultiplayerModeDefinition();
+			def.Id = LockstepModeId;
+			def.DisplayName = "棋盘锁步自检";
+			def.Version = "1.0.0";
+			def.MinPlayers = 2;
+			def.MaxPlayers = 4;
+			def.Slots = new MultiplayerSlotDefinition[]
+			{
+				new MultiplayerSlotDefinition("p1", "red", "a", "红方"),
+				new MultiplayerSlotDefinition("p2", "blue", "b", "蓝方"),
+				new MultiplayerSlotDefinition("p3", "green", "c", "绿方"),
+				new MultiplayerSlotDefinition("p4", "yellow", "d", "黄方"),
+				new MultiplayerSlotDefinition("spec", "spec", "spec", "观战", true)
+			};
+			def.Commands = new string[] { "add", "ping" };
+			def.SupportedSyncModels = new string[] { MultiplayerSyncModels.BoardLockstep };
+			def.RequiresDeterministicSimulation = true;
+			return def;
+		}
+
+		private static string LockstepStateText(MultiplayerModeContext ctx)
+		{
+			StringBuilder sb = new StringBuilder();
+			string[] ids = ctx.Players.PlayerIds;
+			Array.Sort(ids, StringComparer.Ordinal);
+			for (int i = 0; i < ids.Length; i++)
+			{
+				MultiplayerPlayerState st = ctx.Players.Get(ids[i]);
+				sb.Append(ids[i]).Append('=').Append(st.GetLong("v", 0)).Append(':').Append(st.GetLong("init", 0)).Append(';');
+			}
+			sb.Append("rng=").Append(ModBoardCoopRuntime.CaptureBoardRandomState().ToString(System.Globalization.CultureInfo.InvariantCulture));
+			return sb.ToString();
+		}
+
+		private static MultiplayerModeCallbacks CreateLockstepCallbacks()
+		{
+			MultiplayerModeCallbacks cb = new MultiplayerModeCallbacks();
+			cb.OnSessionStart = delegate(MultiplayerModeContext ctx)
+			{
+				ModBoardCoopRuntime.SeedBoardRandom(ctx.Seed);
+				MultiplayerParticipant local = ctx.LocalPlayer;
+				if (local != null && ctx.IsHost && ctx.Participants.Length >= 2)
+				{
+					// 仅房主写入 init=777：客户端必须在收到房主初始快照（锁步开局快照）后才拥有该值。
+					ctx.GetPlayer(local.PlayerId).SetLong("init", 777);
+				}
+			};
+			cb.ValidateCommand = delegate(MultiplayerModeContext ctx, MultiplayerParticipant p, string type, string payload, out string reason)
+			{
+				reason = null;
+				if (p == null || p.IsSpectator) { reason = "spectator"; return false; }
+				if (type == "ping") return true;
+				if (type != "add") { reason = "unknown_command"; return false; }
+				JObject o;
+				try { o = JObject.Parse(payload ?? "{}"); } catch { reason = "bad_payload"; return false; }
+				int n = MultiplayerJson.GetInt(o, "n", -1);
+				if (n <= 0 || n > 10) { reason = "n_out_of_range"; return false; }
+				return true;
+			};
+			cb.OnCommand = delegate(MultiplayerModeContext ctx, MultiplayerParticipant p, string type, string payload)
+			{
+				if (p == null || p.IsSpectator || type != "add") return;
+				int n = 0;
+				try { n = MultiplayerJson.GetInt(JObject.Parse(payload ?? "{}"), "n", 0); } catch { n = 0; }
+				// 自检：客户端故意漏执行命令 → 后续哈希不一致，触发快照重同步。
+				if (!ctx.IsHost && sLockstepSabotageClient) return;
+				ctx.GetPlayer(p.PlayerId).AddLong("v", n);
+				RandomNumbers.NextNumber(n + 1);
+			};
+			cb.OnTick = delegate(MultiplayerModeContext ctx, long tick)
+			{
+				if (ctx.IsHost) Interlocked.Increment(ref sLockstepHostTickCalls);
+				else Interlocked.Increment(ref sLockstepClientTickCalls);
+			};
+			cb.CaptureState = delegate(MultiplayerModeContext ctx)
+			{
+				return LockstepStateText(ctx);
+			};
+			cb.RestoreState = delegate(MultiplayerModeContext ctx, string state)
+			{
+				if (ctx.IsHost) Interlocked.Increment(ref sLockstepHostRestores);
+				else Interlocked.Increment(ref sLockstepClientRestores);
+				sLockstepLastRestoredState = state ?? string.Empty;
+				if (string.IsNullOrEmpty(state)) return;
+				string[] parts = state.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+				for (int i = 0; i < parts.Length; i++)
+				{
+					string part = parts[i];
+					if (part.StartsWith("rng=", StringComparison.Ordinal))
+					{
+						long rng;
+						if (long.TryParse(part.Substring(4), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out rng))
+							ModBoardCoopRuntime.RestoreBoardRandomState(rng);
+						continue;
+					}
+					int eq = part.IndexOf('=');
+					if (eq <= 0) continue;
+					string id = part.Substring(0, eq);
+					string rest = part.Substring(eq + 1);
+					int colon = rest.IndexOf(':');
+					long v, init;
+					long.TryParse(colon >= 0 ? rest.Substring(0, colon) : rest, out v);
+					long.TryParse(colon >= 0 ? rest.Substring(colon + 1) : "0", out init);
+					ctx.GetPlayer(id).SetLong("v", v);
+					ctx.GetPlayer(id).SetLong("init", init);
+				}
+			};
+			cb.ComputeStateHash = delegate(MultiplayerModeContext ctx)
+			{
+				if (!ctx.IsHost && sLockstepSabotageClient) return "sabotage";
+				return LockstepStateText(ctx) + "|rng=" + ModBoardCoopRuntime.CaptureBoardRandomState().ToString(System.Globalization.CultureInfo.InvariantCulture);
+			};
+			return cb;
+		}
+
+		private static bool HostOrderedRequiresStart(IMultiplayerSyncModel theModel)
+		{
+			IMultiplayerStartSnapshotModel m = theModel as IMultiplayerStartSnapshotModel;
+			return m != null && m.RequiresStartSnapshot;
+		}
+
+		private static MultiplayerModeDefinition DefineFeedbackMode()
+		{
+			MultiplayerModeDefinition def = new MultiplayerModeDefinition();
+			def.Id = FeedbackModeId;
+			def.DisplayName = "命令回执与存在感自检";
+			def.Version = "1.0.0";
+			def.MinPlayers = 2;
+			def.MaxPlayers = 4;
+			def.Slots = new MultiplayerSlotDefinition[]
+			{
+				new MultiplayerSlotDefinition("p1", "red", "a", "红方"),
+				new MultiplayerSlotDefinition("p2", "blue", "b", "蓝方"),
+				new MultiplayerSlotDefinition("p3", "green", "c", "绿方"),
+				new MultiplayerSlotDefinition("p4", "yellow", "d", "黄方"),
+				new MultiplayerSlotDefinition("spec", "spec", "spec", "观战", true)
+			};
+			def.Commands = new string[] { "add" };
+			def.SupportedSyncModels = new string[] { MultiplayerSyncModels.HostOrderedReplicated };
+			def.RequiresDeterministicSimulation = true;
+			return def;
+		}
+
+		private static MultiplayerModeCallbacks CreateFeedbackCallbacks()
+		{
+			MultiplayerModeCallbacks cb = new MultiplayerModeCallbacks();
+			cb.OnSessionStart = delegate(MultiplayerModeContext ctx)
+			{
+				MultiplayerParticipant[] ps = ctx.Participants;
+				for (int i = 0; i < ps.Length; i++)
+				{
+					if (ps[i] == null || ps[i].IsSpectator || !ps[i].Active) continue;
+					ctx.GetPlayer(ps[i].PlayerId).SetInt("score", 0);
+				}
+			};
+			cb.ValidateCommand = delegate(MultiplayerModeContext ctx, MultiplayerParticipant p, string type, string payload, out string reason)
+			{
+				reason = null;
+				if (p == null || p.IsSpectator) { reason = "spectator"; return false; }
+				if (type != "add") { reason = "unknown_command"; return false; }
+				return true;
+			};
+			cb.OnCommand = delegate(MultiplayerModeContext ctx, MultiplayerParticipant p, string type, string payload)
+			{
+				if (!ctx.IsHost) return;
+				long seq = ctx.CurrentCommandGlobalSeq;
+				if (seq > 0) Interlocked.Exchange(ref sFbObservedCommandSeq, seq);
+				if (p == null || p.IsSpectator || type != "add") return;
+				string pay = payload ?? "{}";
+				if (pay.IndexOf("\"fail\":true", StringComparison.Ordinal) >= 0)
+				{
+					Interlocked.Increment(ref sFbReportCalls);
+					ctx.ReportCommandResult(seq, false, "board_rejected");
+					return;
+				}
+				if (pay.IndexOf("\"ack\":true", StringComparison.Ordinal) >= 0)
+				{
+					Interlocked.Increment(ref sFbReportCalls);
+					ctx.ReportCommandResult(seq, true, null);
+					return;
+				}
+				int n = 0;
+				try { n = MultiplayerJson.GetInt(JObject.Parse(pay), "n", 0); } catch { n = 0; }
+				ctx.GetPlayer(p.PlayerId).AddInt("score", n);
+			};
+			cb.CaptureState = delegate(MultiplayerModeContext ctx)
+			{
+				StringBuilder sb = new StringBuilder();
+				string[] ids = ctx.Players.PlayerIds;
+				for (int i = 0; i < ids.Length; i++) sb.Append(ids[i]).Append('=').Append(ctx.Players.Get(ids[i]).GetLong("score", 0)).Append(';');
+				return sb.ToString();
+			};
+			cb.RestoreState = delegate(MultiplayerModeContext ctx, string state)
+			{
 				if (string.IsNullOrEmpty(state)) return;
 				string[] parts = state.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
 				for (int i = 0; i < parts.Length; i++)
@@ -1105,6 +1406,360 @@ namespace Lawn.Modding
 			finally { SafeClose(client); SafeClose(host); }
 		}
 
+		private static MultiplayerCommandFeedback FindFeedback(List<MultiplayerCommandFeedback> theList, string theParticipantId, bool theAccepted)
+		{
+			for (int i = 0; i < theList.Count; i++)
+			{
+				MultiplayerCommandFeedback fb = theList[i];
+				if (fb != null && fb.ParticipantId == theParticipantId && fb.Accepted == theAccepted) return fb;
+			}
+			return null;
+		}
+
+		private static bool HasPresence(List<KeyValuePair<string, string>> theList, string theParticipantId, string thePayload)
+		{
+			for (int i = 0; i < theList.Count; i++)
+			{
+				if (theList[i].Key == theParticipantId && theList[i].Value == thePayload) return true;
+			}
+			return false;
+		}
+
+		private static bool HasPresenceFrom(List<KeyValuePair<string, string>> theList, string theParticipantId)
+		{
+			for (int i = 0; i < theList.Count; i++) if (theList[i].Key == theParticipantId) return true;
+			return false;
+		}
+
+		// =====================================================================
+		// 5c) command_result 回执 + presence 存在感中继
+		// =====================================================================
+		private static void RunFeedbackPresenceFlow(Action<bool, string> check)
+		{
+			// 大厅（非 Running/Paused）状态下 presence / 未知序号回执被拒绝
+			string lobbyChannel = NextChannel();
+			MultiplayerSession lobbyHost = null;
+			try
+			{
+				using (ModContext.Activate(new ModOwner(Owner, "MPSelfTest", typeof(ModMultiplayerSelfTest).Assembly)))
+				{
+					string lerr;
+					lobbyHost = ModMultiplayer.StartHost(NewHostConfig(FeedbackModeId, lobbyChannel, 50, 10, 1000, 512), out lerr);
+					check(lobbyHost != null, "fb lobby host started [" + lerr + "]");
+					if (lobbyHost != null)
+					{
+						check(!lobbyHost.SendPresence("{\"x\":1}"), "presence rejected outside running/paused");
+						check(!lobbyHost.ReportCommandResult(1, false, "x"), "report result rejected for unknown seq");
+					}
+				}
+			}
+			finally { SafeClose(lobbyHost); }
+
+			sFbObservedCommandSeq = 0;
+			sFbReportCalls = 0;
+			string channel = NextChannel();
+			MultiplayerSession host = null, client = null, client2 = null;
+			try
+			{
+				using (ModContext.Activate(new ModOwner(Owner, "MPSelfTest", typeof(ModMultiplayerSelfTest).Assembly)))
+				{
+					MultiplayerSessionConfig hc = NewHostConfig(FeedbackModeId, channel, 50, 10, 1000, 512);
+					MultiplayerSessionConfig cc = NewClientConfig(FeedbackModeId, channel);
+					MultiplayerSessionConfig c2 = NewClientConfig(FeedbackModeId, channel);
+					c2.DisplayName = "Guest2";
+					string err;
+					host = ModMultiplayer.StartHost(hc, out err);
+					check(host != null, "fb host started [" + err + "]");
+					if (host == null) return;
+					client = ModMultiplayer.Connect(cc, out err);
+					check(client != null, "fb client connected [" + err + "]");
+					if (client == null) return;
+					client2 = ModMultiplayer.Connect(c2, out err);
+					check(client2 != null, "fb client2 connected [" + err + "]");
+					if (client2 == null) return;
+
+					List<MultiplayerCommandFeedback> hostResults = new List<MultiplayerCommandFeedback>();
+					List<MultiplayerCommandFeedback> clientResults = new List<MultiplayerCommandFeedback>();
+					List<MultiplayerCommandFeedback> client2Results = new List<MultiplayerCommandFeedback>();
+					host.CommandResult += delegate(MultiplayerSession s, MultiplayerCommandFeedback fb) { hostResults.Add(fb); };
+					client.CommandResult += delegate(MultiplayerSession s, MultiplayerCommandFeedback fb) { clientResults.Add(fb); };
+					client2.CommandResult += delegate(MultiplayerSession s, MultiplayerCommandFeedback fb) { client2Results.Add(fb); };
+
+					List<KeyValuePair<string, string>> hostPres = new List<KeyValuePair<string, string>>();
+					List<KeyValuePair<string, string>> clientPres = new List<KeyValuePair<string, string>>();
+					List<KeyValuePair<string, string>> client2Pres = new List<KeyValuePair<string, string>>();
+					host.PresenceReceived += delegate(MultiplayerSession s, string pid, string payload) { hostPres.Add(new KeyValuePair<string, string>(pid, payload)); };
+					client.PresenceReceived += delegate(MultiplayerSession s, string pid, string payload) { clientPres.Add(new KeyValuePair<string, string>(pid, payload)); };
+					client2.PresenceReceived += delegate(MultiplayerSession s, string pid, string payload) { client2Pres.Add(new KeyValuePair<string, string>(pid, payload)); };
+
+					bool lobbyOk = WaitZero(delegate { return client.State == MultiplayerSessionState.Lobby && client2.State == MultiplayerSessionState.Lobby; }, 150, 2, host, client, client2);
+					check(lobbyOk, "fb both clients in lobby [" + client.State + "/" + client2.State + "]");
+					if (!lobbyOk) return;
+					client.SetReady(true);
+					client2.SetReady(true);
+					bool ready = WaitZero(delegate { string r; return host.CanStartMatch(out r); }, 150, 2, host, client, client2);
+					check(ready, "fb three players ready");
+					if (!ready) return;
+					check(host.StartMatch(), "fb start match [" + host.LastError + "]");
+					bool running = WaitZero(delegate
+					{
+						return host.State == MultiplayerSessionState.Running && client.State == MultiplayerSessionState.Running && client2.State == MultiplayerSessionState.Running;
+					}, 250, 2, host, client, client2);
+					check(running, "fb all three running [" + host.State + "/" + client.State + "/" + client2.State + "]");
+					if (!running) return;
+
+					string serr;
+					long cseq = client.SubmitCommand("add", "{\"n\":5,\"fail\":true}", out serr);
+					check(cseq > 0, "fb client failing command submitted [" + serr + "]");
+					long hseq = host.SubmitCommand("add", "{\"n\":7,\"ack\":true}", out serr);
+					check(hseq > 0, "fb host command submitted [" + serr + "]");
+					long c2seq = client2.SubmitCommand("add", "{\"n\":3}", out serr);
+					check(c2seq > 0, "fb client2 plain command submitted [" + serr + "]");
+
+					double dt = 1.0 / Math.Max(1, host.TickRate);
+					for (int i = 0; i < 60; i++)
+					{
+						host.Update(dt);
+						client.Update(dt);
+						client2.Update(dt);
+						if (hostResults.Count >= 2 && clientResults.Count >= 2 && client2Results.Count >= 2) break;
+						Thread.Sleep(2);
+					}
+					check(sFbReportCalls == 2, "fb host reported exactly twice [" + sFbReportCalls + "]");
+					check(sFbObservedCommandSeq > 0 && host.CurrentCommandGlobalSeq == 0 && client.CurrentCommandGlobalSeq == 0, "fb global seq only visible inside OnCommand [" + sFbObservedCommandSeq + "/" + host.CurrentCommandGlobalSeq + "]");
+
+					MultiplayerCommandFeedback cFail = FindFeedback(hostResults, client.LocalPlayerId, false);
+					check(cFail != null && cFail.TypeId == "add" && cFail.Code == MultiplayerCommandRejectCode.ModeRejected && cFail.Reason == "board_rejected" && cFail.GlobalSeq > 0 && cFail.ScheduledTick > 0,
+						"fb host command_result for client fail [" + (cFail != null ? cFail.TypeId + "/" + cFail.Code.ToWire() + "/" + cFail.Reason + "/g=" + cFail.GlobalSeq + "/t=" + cFail.ScheduledTick : "null") + "]");
+					MultiplayerCommandFeedback cFailOnClient = FindFeedback(clientResults, client.LocalPlayerId, false);
+					check(cFailOnClient != null && cFail != null && cFailOnClient.GlobalSeq == cFail.GlobalSeq && cFailOnClient.Code == MultiplayerCommandRejectCode.ModeRejected && cFailOnClient.Reason == "board_rejected" && cFailOnClient.TypeId == "add" && cFailOnClient.ScheduledTick == cFail.ScheduledTick,
+						"fb client received own command_result [" + (cFailOnClient != null ? cFailOnClient.GlobalSeq + "/" + cFailOnClient.Code.ToWire() : "null") + "]");
+					MultiplayerCommandFeedback cFailOnC2 = FindFeedback(client2Results, client.LocalPlayerId, false);
+					check(cFailOnC2 != null && cFail != null && cFailOnC2.GlobalSeq == cFail.GlobalSeq, "fb other client received command_result");
+
+					MultiplayerCommandFeedback hAckHost = FindFeedback(hostResults, host.LocalPlayerId, true);
+					check(hAckHost != null && hAckHost.TypeId == "add" && hAckHost.Code == MultiplayerCommandRejectCode.None && hAckHost.GlobalSeq > 0 && hAckHost.ScheduledTick > 0,
+						"fb host accepted command_result [" + (hAckHost != null ? hAckHost.TypeId + "/g=" + hAckHost.GlobalSeq : "null") + "]");
+					MultiplayerCommandFeedback hAckOnClient = FindFeedback(clientResults, host.LocalPlayerId, true);
+					check(hAckOnClient != null && hAckHost != null && hAckOnClient.GlobalSeq == hAckHost.GlobalSeq && hAckOnClient.TypeId == "add",
+						"fb client received host accepted command_result");
+					check(hostResults.Count == 2 && clientResults.Count == 2 && client2Results.Count == 2, "fb result fanout exact [" + hostResults.Count + "/" + clientResults.Count + "/" + client2Results.Count + "]");
+					check(!host.ReportCommandResult(987654321L, false, "unknown"), "fb report rejects unknown global seq");
+					check(!client.ReportCommandResult(cFail != null ? cFail.GlobalSeq : 1, false, "not_host"), "fb client cannot report command result");
+					check(!client.ReportCommandResult(1, true, null), "fb client cannot report accepted command result");
+
+					// ---------- presence：三方互发，自身不回显 ----------
+					string cPresPayload = "{\"x\":10,\"y\":20,\"b\":1,\"s\":0}";
+					string hPresPayload = "{\"x\":30,\"y\":40}";
+					string c2PresPayload = "{\"x\":50,\"y\":60,\"b\":-1,\"s\":1}";
+					check(client.SendPresence(cPresPayload), "fb client presence sent");
+					check(host.SendPresence(hPresPayload), "fb host presence sent");
+					check(client2.SendPresence(c2PresPayload), "fb client2 presence sent");
+					for (int i = 0; i < 150; i++)
+					{
+						host.Update(0.0);
+						client.Update(0.0);
+						client2.Update(0.0);
+						if (hostPres.Count >= 2 && clientPres.Count >= 2 && client2Pres.Count >= 2) break;
+						Thread.Sleep(1);
+					}
+					check(HasPresence(hostPres, client.LocalPlayerId, cPresPayload) && HasPresence(hostPres, client2.LocalPlayerId, c2PresPayload) && !HasPresenceFrom(hostPres, host.LocalPlayerId),
+						"fb host presence relay [" + hostPres.Count + "]");
+					check(HasPresence(clientPres, host.LocalPlayerId, hPresPayload) && HasPresence(clientPres, client2.LocalPlayerId, c2PresPayload) && !HasPresenceFrom(clientPres, client.LocalPlayerId),
+						"fb client presence relay [" + clientPres.Count + "]");
+					check(HasPresence(client2Pres, host.LocalPlayerId, hPresPayload) && HasPresence(client2Pres, client.LocalPlayerId, cPresPayload) && !HasPresenceFrom(client2Pres, client2.LocalPlayerId),
+						"fb client2 presence relay [" + client2Pres.Count + "]");
+					check(hostPres.Count == 2 && clientPres.Count == 2 && client2Pres.Count == 2, "fb presence fanout exact [" + hostPres.Count + "/" + clientPres.Count + "/" + client2Pres.Count + "]");
+					check(!client.SendPresence(""), "fb presence empty rejected");
+					check(!client.SendPresence(null), "fb presence null rejected");
+					check(!client.SendPresence(new string('a', 600)), "fb presence oversize rejected");
+					check(!client.SendPresence("[1,2,3]"), "fb presence non-object rejected");
+					check(!client.SendPresence("not-json"), "fb presence invalid json rejected");
+					check(!host.SendPresence("[" + new string('1', 510) + "]"), "fb host presence non-object rejected");
+				}
+			}
+			finally { SafeClose(client2); SafeClose(client); SafeClose(host); }
+		}
+
+		private static void RunLockstepFlow(Action<bool, string> check)
+		{
+			sLockstepHostTickCalls = sLockstepClientTickCalls = 0;
+			sLockstepHostRestores = sLockstepClientRestores = 0;
+			sLockstepSabotageClient = false;
+			sLockstepLastRestoredState = string.Empty;
+			string channel = NextChannel();
+			MultiplayerSession host = null, client = null, client2 = null, hostReject = null, late = null;
+			try
+			{
+				using (ModContext.Activate(new ModOwner(Owner, "MPSelfTest", typeof(ModMultiplayerSelfTest).Assembly)))
+				{
+					string err;
+					// 1) 模式声明约束：未声明 board_lockstep 的模式不能用它开局
+					MultiplayerSessionConfig badCfg = NewHostConfig(AuthModeId, NextChannel(), 50, 5, 1000, 512);
+					badCfg.SyncModelId = MultiplayerSyncModels.BoardLockstep;
+					MultiplayerSession badHost = ModMultiplayer.StartHost(badCfg, out err);
+					check(badHost == null && !string.IsNullOrEmpty(err), "mode without board_lockstep support rejected [" + err + "]");
+					SafeClose(badHost);
+
+					// 2) 确定性锁步双人局：开局快照 + 本地执行同一命令流 + 周期哈希一致
+					MultiplayerSessionConfig hc = NewHostConfig(LockstepModeId, channel, 50, 5, 1000, 512);
+					hc.SyncModelId = MultiplayerSyncModels.BoardLockstep;
+					hc.AllowMidGameJoin = true;
+					MultiplayerSessionConfig cc = NewClientConfig(LockstepModeId, channel);
+					host = ModMultiplayer.StartHost(hc, out err);
+					check(host != null && host.SyncModel != null && host.SyncModel.Id == MultiplayerSyncModels.BoardLockstep, "lockstep host started [" + err + "]");
+					if (host == null) return;
+					client = ModMultiplayer.Connect(cc, out err);
+					check(client != null, "lockstep client connected [" + err + "]");
+					if (client == null) return;
+					int diverged = 0, resynced = 0;
+					client.Diverged += delegate(MultiplayerSession s, MultiplayerDivergenceInfo info) { Interlocked.Increment(ref diverged); };
+					client.Resynced += delegate(MultiplayerSession s, MultiplayerDivergenceInfo info) { Interlocked.Increment(ref resynced); };
+
+					bool joined = WaitZero(delegate { return client.State == MultiplayerSessionState.Lobby; }, 100, 2, host, client);
+					check(joined, "lockstep client reached lobby [" + client.State + "/" + client.LastError + "]");
+					if (!joined) return;
+					client.SetReady(true);
+					bool ready = WaitZero(delegate { string r; return host.CanStartMatch(out r); }, 100, 2, host, client);
+					check(ready, "lockstep CanStartMatch after ready");
+					check(host.StartMatch(), "lockstep host StartMatch [" + host.LastError + "]");
+					bool running = WaitZero(delegate { return host.State == MultiplayerSessionState.Running && client.State == MultiplayerSessionState.Running; }, 200, 2, host, client);
+					check(running, "lockstep both sides entered Running [" + host.State + "/" + client.State + "]");
+					if (!running) return;
+					check(client.SyncModel != null && client.SyncModel.Id == MultiplayerSyncModels.BoardLockstep, "lockstep sync model negotiated from start_match");
+					bool startSnapshotApplied = WaitZero(delegate { return sLockstepClientRestores >= 1; }, 100, 2, host, client);
+					check(startSnapshotApplied && sLockstepLastRestoredState.Contains("777"), "lockstep start snapshot pushed to client [" + sLockstepClientRestores + "/" + sLockstepLastRestoredState + "]");
+					check(sLockstepHostRestores == 0, "lockstep host never restores its own snapshot [" + sLockstepHostRestores + "]");
+					int restoresAfterStart = sLockstepClientRestores;
+					int resyncedAfterStart = resynced; // 开局初始快照本身经 resync 通道下发，会触发一次 Resynced
+
+					string submitErr;
+					host.SubmitCommand("add", "{\"n\":3}", out submitErr);
+					client.SubmitCommand("add", "{\"n\":4}", out submitErr);
+					double dt = 1.0 / Math.Max(1, host.TickRate);
+					for (int i = 0; i < 60; i++)
+					{
+						host.Update(dt); client.Update(dt);
+						Thread.Sleep(1);
+					}
+					string hostPid = host.LocalPlayerId, clientPid = client.LocalPlayerId;
+					long hv1 = host.MatchState.Players.Get(hostPid).GetLong("v", 0);
+					long hv2 = host.MatchState.Players.Get(clientPid).GetLong("v", 0);
+					long cv1 = client.MatchState.Players.Get(hostPid).GetLong("v", 0);
+					long cv2 = client.MatchState.Players.Get(clientPid).GetLong("v", 0);
+					check(hv1 == 3 && hv2 == 4 && cv1 == 3 && cv2 == 4, "lockstep commands applied locally on both peers [" + hv1 + "/" + hv2 + " vs " + cv1 + "/" + cv2 + "]");
+					check(sLockstepHostTickCalls > 0 && sLockstepClientTickCalls > 0, "lockstep OnTick runs on both peers [" + sLockstepHostTickCalls + "/" + sLockstepClientTickCalls + "]");
+					check(sLockstepClientRestores == restoresAfterStart, "lockstep does not stream snapshots per tick [" + sLockstepClientRestores + "/" + restoresAfterStart + "]");
+					check(diverged == 0 && resynced == resyncedAfterStart, "lockstep in-sync run has no divergence [" + diverged + "/" + (resynced - resyncedAfterStart) + "]");
+					check(host.CurrentTick == client.CurrentTick && host.CurrentTick > 0, "lockstep tick aligned [" + host.CurrentTick + "/" + client.CurrentTick + "]");
+
+					// 3) 制造客户端分歧 → 哈希不一致 → 冻结并请求快照重同步
+					sLockstepSabotageClient = true;
+					host.SubmitCommand("add", "{\"n\":1}", out submitErr);
+					client.SubmitCommand("add", "{\"n\":5}", out submitErr);
+					bool sawDiverged = false, sawResynced = false;
+					for (int i = 0; i < 400; i++)
+					{
+						host.Update(dt); client.Update(dt);
+						if (!sawDiverged && diverged > 0)
+						{
+							sawDiverged = true;
+							sLockstepSabotageClient = false; // 让重同步快照的哈希校验通过
+						}
+						if (sawDiverged && resynced > 0 && client.State == MultiplayerSessionState.Running) { sawResynced = true; break; }
+						Thread.Sleep(1);
+					}
+					sLockstepSabotageClient = false;
+					check(sawDiverged, "lockstep client detected hash divergence [" + diverged + "]");
+					check(sawResynced, "lockstep client resynced from snapshot [" + resynced + "/" + client.State + "]");
+					check(client.State == MultiplayerSessionState.Running, "lockstep client running after resync [" + client.State + "]");
+					check(sLockstepClientRestores > restoresAfterStart, "lockstep resync restored snapshot [" + sLockstepClientRestores + "]");
+					for (int i = 0; i < 40; i++) { host.Update(dt); client.Update(dt); Thread.Sleep(1); }
+					long h1 = host.MatchState.Players.Get(hostPid).GetLong("v", 0);
+					long h2 = host.MatchState.Players.Get(clientPid).GetLong("v", 0);
+					long c1 = client.MatchState.Players.Get(hostPid).GetLong("v", 0);
+					long c2 = client.MatchState.Players.Get(clientPid).GetLong("v", 0);
+					check(h1 == c1 && h2 == c2 && h1 == 4 && h2 == 9, "lockstep state converged after resync [" + h1 + "/" + h2 + " vs " + c1 + "/" + c2 + "]");
+
+					// 4) 中途加入（AllowMidGameJoin=true）：新玩家通过重同步快照拿到当前状态并继续同步
+					MultiplayerSessionConfig cc2 = NewClientConfig(LockstepModeId, channel);
+					cc2.DisplayName = "Late";
+					client2 = ModMultiplayer.Connect(cc2, out err);
+					check(client2 != null, "lockstep mid-join client connected [" + err + "]");
+					if (client2 != null)
+					{
+						int diverged2 = 0;
+						client2.Diverged += delegate(MultiplayerSession s, MultiplayerDivergenceInfo info) { Interlocked.Increment(ref diverged2); };
+						int restoresBefore2 = sLockstepClientRestores;
+						bool midJoined = false;
+						for (int i = 0; i < 300; i++)
+						{
+							host.Update(dt); client.Update(dt); client2.Update(dt);
+							if (client2.State == MultiplayerSessionState.Running && sLockstepClientRestores > restoresBefore2) { midJoined = true; break; }
+							Thread.Sleep(1);
+						}
+						check(midJoined, "lockstep mid-join reached Running with snapshot [" + client2.State + "/" + sLockstepClientRestores + "]");
+						check(host.Participants.Length >= 3, "lockstep host lists mid-join participant [" + host.Participants.Length + "]");
+						long hvHost = host.MatchState.Players.Get(hostPid).GetLong("v", 0);
+						long hvGuest = host.MatchState.Players.Get(clientPid).GetLong("v", 0);
+						long jvHost = client2.MatchState.Players.Get(hostPid).GetLong("v", 0);
+						long jvGuest = client2.MatchState.Players.Get(clientPid).GetLong("v", 0);
+						check(hvHost == jvHost && hvGuest == jvGuest, "lockstep mid-join snapshot carries current state [" + hvHost + "/" + hvGuest + " vs " + jvHost + "/" + jvGuest + "]");
+						client2.SubmitCommand("add", "{\"n\":2}", out submitErr);
+						for (int i = 0; i < 80; i++)
+						{
+							host.Update(dt); client.Update(dt); client2.Update(dt);
+							Thread.Sleep(1);
+						}
+						string latePid = client2.LocalPlayerId;
+						long lateOnHost = host.MatchState.Players.Get(latePid).GetLong("v", 0);
+						long lateOnClient1 = client.MatchState.Players.Get(latePid).GetLong("v", 0);
+						long lateOnClient2 = client2.MatchState.Players.Get(latePid).GetLong("v", 0);
+						check(lateOnHost == 2 && lateOnClient1 == 2 && lateOnClient2 == 2, "lockstep mid-joined command applied on all peers [" + lateOnHost + "/" + lateOnClient1 + "/" + lateOnClient2 + "]");
+						check(diverged2 == 0, "lockstep mid-join client stays in sync [" + diverged2 + "]");
+					}
+
+					// 5) 未开启 AllowMidGameJoin：对局中普通连接被 already_started 拒绝
+					string channel2 = NextChannel();
+					MultiplayerSessionConfig hc2 = NewHostConfig(LockstepModeId, channel2, 50, 5, 1000, 512);
+					hc2.SyncModelId = MultiplayerSyncModels.BoardLockstep;
+					MultiplayerSessionConfig ccReject = NewClientConfig(LockstepModeId, channel2);
+					hostReject = ModMultiplayer.StartHost(hc2, out err);
+					if (hostReject == null) hostReject = ModMultiplayer.StartHost(hc2, out err);
+					MultiplayerSession rejectClient = ModMultiplayer.Connect(ccReject, out err);
+					if (hostReject != null && rejectClient != null)
+					{
+						WaitZero(delegate { return rejectClient.State == MultiplayerSessionState.Lobby; }, 100, 2, hostReject, rejectClient);
+						rejectClient.SetReady(true);
+						WaitZero(delegate { string r; return hostReject.CanStartMatch(out r); }, 100, 2, hostReject, rejectClient);
+						hostReject.StartMatch();
+						WaitZero(delegate { return hostReject.State == MultiplayerSessionState.Running && rejectClient.State == MultiplayerSessionState.Running; }, 200, 2, hostReject, rejectClient);
+						MultiplayerSessionConfig ccLate = NewClientConfig(LockstepModeId, channel2);
+						ccLate.DisplayName = "LateRejected";
+						late = ModMultiplayer.Connect(ccLate, out err);
+						bool rejected = false;
+						if (late != null)
+						{
+							for (int i = 0; i < 200; i++)
+							{
+								hostReject.Update(dt); rejectClient.Update(dt); late.Update(dt);
+								if (late.State == MultiplayerSessionState.Closed) { rejected = true; break; }
+								Thread.Sleep(2);
+							}
+						}
+						check(rejected && (late.LastError ?? string.Empty).Contains("already_started"), "mid-join rejected when not allowed [" + (late != null ? late.State + "/" + late.LastError : "null") + "]");
+						SafeClose(late); late = null;
+					}
+					SafeClose(rejectClient);
+				}
+			}
+			finally
+			{
+				sLockstepSabotageClient = false;
+				SafeClose(client2); SafeClose(client); SafeClose(host); SafeClose(hostReject); SafeClose(late);
+			}
+		}
+
 		private static void RunSpectatorFlow(Action<bool, string> check)
 		{
 			string channel = NextChannel();
@@ -1436,6 +2091,179 @@ namespace Lawn.Modding
 			b.mLawnMowers = new List<LawnMower>();
 			b.mGridItems = new List<GridItem>();
 			return b;
+		}
+
+		private static void RunLanDiscoveryChecks(Action<bool, string> check)
+		{
+			byte[] dg = MultiplayerLanDiscovery.EncodeDatagram("{\"name\":\"room\"}");
+			string payload;
+			check(MultiplayerLanDiscovery.TryDecodeDatagram(dg, out payload) && payload == "{\"name\":\"room\"}", "lan datagram roundtrip [" + payload + "]");
+			string over = new string('a', MultiplayerLanDiscovery.MaxPayloadBytes + 50);
+			byte[] truncated = MultiplayerLanDiscovery.EncodeDatagram(over);
+			check(MultiplayerLanDiscovery.TryDecodeDatagram(truncated, out payload) && payload != null && payload.Length == MultiplayerLanDiscovery.MaxPayloadBytes, "lan datagram truncates oversize payload");
+			check(!MultiplayerLanDiscovery.TryDecodeDatagram(null, out payload), "lan decode rejects null");
+			check(!MultiplayerLanDiscovery.TryDecodeDatagram(new byte[0], out payload), "lan decode rejects empty");
+			check(!MultiplayerLanDiscovery.TryDecodeDatagram(Encoding.UTF8.GetBytes("garbage"), out payload), "lan decode rejects garbage");
+			check(!MultiplayerLanDiscovery.TryDecodeDatagram(Encoding.UTF8.GetBytes("pvz-mp-lan/9\n{}"), out payload), "lan decode rejects wrong tag");
+			check(!MultiplayerLanDiscovery.TryDecodeDatagram(Encoding.UTF8.GetBytes(MultiplayerLanDiscovery.ProtocolTag + "\n"), out payload), "lan decode rejects empty payload");
+			check(!MultiplayerLanDiscovery.TryDecodeDatagram(Encoding.UTF8.GetBytes(MultiplayerLanDiscovery.ProtocolTag + "\n" + new string('b', 600)), out payload), "lan decode rejects oversize payload");
+
+			int port = 0;
+			try
+			{
+				using (UdpClient probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+				{
+					port = ((IPEndPoint)probe.Client.LocalEndPoint).Port;
+				}
+			}
+			catch { port = 0; }
+			check(port > 0, "lan test free port allocated [" + port + "]");
+			if (port <= 0) return;
+
+			MultiplayerLanBrowser browser = null;
+			MultiplayerLanBeacon beacon = null;
+			try
+			{
+				browser = new MultiplayerLanBrowser(port);
+				browser.Start();
+				check(browser.IsRunning && browser.BoundPort == port, "lan browser started [" + browser.BoundPort + "/" + port + "]");
+				Func<string, bool> hasRoom = delegate(string want)
+				{
+					MultiplayerLanRoom[] rooms = browser.Rooms;
+					for (int i = 0; i < rooms.Length; i++)
+					{
+						MultiplayerLanRoom r = rooms[i];
+						if (r != null && r.Payload == want && !string.IsNullOrEmpty(r.Address) && r.LastSeenMs > 0) return true;
+					}
+					return false;
+				};
+				beacon = new MultiplayerLanBeacon(port, "{\"name\":\"room1\"}", 100);
+				beacon.Start();
+				check(beacon.IsRunning, "lan beacon started");
+				bool seen = false;
+				for (int i = 0; i < 200; i++)
+				{
+					if (hasRoom("{\"name\":\"room1\"}")) { seen = true; break; }
+					Thread.Sleep(20);
+				}
+				check(seen, "lan browser discovered beacon [" + browser.ReceivedCount + "/" + beacon.SentCount + "]");
+				check(beacon.SentCount > 0, "lan beacon sent count [" + beacon.SentCount + "]");
+
+				beacon.Payload = "{\"name\":\"room2\"}";
+				bool updated = false;
+				for (int i = 0; i < 200; i++)
+				{
+					if (hasRoom("{\"name\":\"room2\"}")) { updated = true; break; }
+					Thread.Sleep(20);
+				}
+				check(updated, "lan beacon payload update propagated");
+
+				beacon.Dispose();
+				check(!beacon.IsRunning, "lan beacon disposed");
+				browser.Dispose();
+				check(!browser.IsRunning, "lan browser disposed");
+			}
+			finally
+			{
+				if (beacon != null) beacon.Dispose();
+				if (browser != null) browser.Dispose();
+			}
+		}
+
+		private static bool BytesEqual(byte[] a, byte[] b)
+		{
+			if (a == null || b == null || a.Length != b.Length) return false;
+			for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+			return true;
+		}
+
+		private static void RunSnapshotCodecChecks(Action<bool, string> check)
+		{
+			byte[] raw = Encoding.UTF8.GetBytes("board-state-selftest-0123456789-board-state-selftest");
+			string enc = ModBoardCoopRuntime.EncodeSnapshotBytes(raw);
+			check(!string.IsNullOrEmpty(enc) && enc.StartsWith(ModBoardCoopRuntime.CompressedSnapshotPrefix, StringComparison.Ordinal), "snapshot encode compressed prefix");
+			byte[] dec;
+			string err;
+			check(ModBoardCoopRuntime.TryDecodeSnapshot(enc, out dec, out err) && BytesEqual(dec, raw), "snapshot b2z roundtrip [" + err + "]");
+
+			byte[] patterned = new byte[64 * 1024];
+			for (int i = 0; i < patterned.Length; i++) patterned[i] = (byte)(i % 7);
+			string encLarge = ModBoardCoopRuntime.EncodeSnapshotBytes(patterned);
+			byte[] decLarge;
+			check(ModBoardCoopRuntime.TryDecodeSnapshot(encLarge, out decLarge, out err) && BytesEqual(decLarge, patterned), "snapshot b2z large roundtrip [" + err + "]");
+			check(!string.IsNullOrEmpty(encLarge) && encLarge.Length < (ModBoardCoopRuntime.SnapshotPrefix.Length + patterned.Length * 4 / 3), "snapshot b2z smaller than raw base64 [" + (encLarge != null ? encLarge.Length : 0) + "]");
+
+			string legacy = ModBoardCoopRuntime.SnapshotPrefix + Convert.ToBase64String(raw);
+			check(ModBoardCoopRuntime.TryDecodeSnapshot(legacy, out dec, out err) && BytesEqual(dec, raw), "snapshot b1 legacy decode [" + err + "]");
+			check(!ModBoardCoopRuntime.TryDecodeSnapshot(null, out dec, out err) && err == "snapshot_empty", "snapshot null rejected");
+			check(!ModBoardCoopRuntime.TryDecodeSnapshot("", out dec, out err) && err == "snapshot_empty", "snapshot empty rejected");
+			check(!ModBoardCoopRuntime.TryDecodeSnapshot("xx:" + Convert.ToBase64String(raw), out dec, out err) && err == "snapshot_prefix", "snapshot bad prefix rejected [" + err + "]");
+			check(!ModBoardCoopRuntime.TryDecodeSnapshot(ModBoardCoopRuntime.CompressedSnapshotPrefix + "!!!not-base64!!!", out dec, out err) && err != null && err.StartsWith("snapshot_decode", StringComparison.Ordinal), "snapshot corrupt base64 rejected [" + err + "]");
+			string ndErr;
+			string badDeflate = ModBoardCoopRuntime.CompressedSnapshotPrefix + Convert.ToBase64String(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF });
+			check(!ModBoardCoopRuntime.TryDecodeSnapshot(badDeflate, out dec, out ndErr) && ndErr != null && ndErr.StartsWith("snapshot_decode", StringComparison.Ordinal), "snapshot non-deflate payload rejected [" + ndErr + "]");
+
+			byte[] huge = new byte[ModBoardCoopRuntime.MaxSnapshotRawBytes + 4096];
+			string encHuge = ModBoardCoopRuntime.EncodeSnapshotBytes(huge);
+			check(!string.IsNullOrEmpty(encHuge), "snapshot oversize source encoded");
+			check(!ModBoardCoopRuntime.TryDecodeSnapshot(encHuge, out dec, out err) && err == "snapshot_too_large", "snapshot decompressed limit enforced [" + err + "]");
+			check(ModBoardCoopRuntime.EncodeSnapshotBytes(null) == null && ModBoardCoopRuntime.EncodeSnapshotBytes(new byte[0]) == null, "snapshot encode rejects empty");
+
+			// 快照载荷 v1/v2 拆分：v2 = 原生字节 + 可选 MOD 存档段 + 逻辑随机流状态（锁步全状态快照）。
+			byte[] native = Encoding.UTF8.GetBytes("native-board-save-bytes");
+			byte[] modSection = Encoding.UTF8.GetBytes("mod-save-section-bytes");
+			long rngValue = 0x1122334455667788L;
+			byte[] v2 = new byte[20 + native.Length + modSection.Length];
+			v2[0] = (byte)'P'; v2[1] = (byte)'V'; v2[2] = (byte)'Z'; v2[3] = (byte)'L';
+			v2[4] = 2;
+			for (int i = 0; i < 8; i++) v2[8 + i] = (byte)((ulong)rngValue >> (8 * i));
+			int nl = native.Length;
+			v2[16] = (byte)(nl & 0xff); v2[17] = (byte)((nl >> 8) & 0xff); v2[18] = (byte)((nl >> 16) & 0xff); v2[19] = (byte)((nl >> 24) & 0xff);
+			Buffer.BlockCopy(native, 0, v2, 20, native.Length);
+			Buffer.BlockCopy(modSection, 0, v2, 20 + native.Length, modSection.Length);
+			string encV2 = ModBoardCoopRuntime.EncodeSnapshotBytes(v2);
+			byte[] decV2;
+			byte[] saveOut, modOut;
+			long? rngOut;
+			check(ModBoardCoopRuntime.TryDecodeSnapshot(encV2, out decV2, out err)
+				&& ModBoardCoopRuntime.SplitSnapshotPayload(decV2, out saveOut, out rngOut, out modOut)
+				&& BytesEqual(saveOut, native) && BytesEqual(modOut, modSection) && rngOut.HasValue && rngOut.Value == rngValue,
+				"snapshot v2 full payload splits native+mod+rng [" + err + "]");
+
+			byte[] v2EmptyMod = new byte[20 + native.Length];
+			Buffer.BlockCopy(v2, 0, v2EmptyMod, 0, 20);
+			Buffer.BlockCopy(native, 0, v2EmptyMod, 20, native.Length);
+			byte[] emptySave, emptyMod;
+			long? emptyRng;
+			check(ModBoardCoopRuntime.SplitSnapshotPayload(v2EmptyMod, out emptySave, out emptyRng, out emptyMod)
+				&& BytesEqual(emptySave, native) && emptyMod != null && emptyMod.Length == 0,
+				"snapshot v2 allows empty mod section");
+			byte[] v2BadLen = (byte[])v2EmptyMod.Clone();
+			v2BadLen[16] = 0xff; v2BadLen[17] = 0xff;
+			byte[] dummySave, dummyMod;
+			long? dummyRng;
+			check(!ModBoardCoopRuntime.SplitSnapshotPayload(v2BadLen, out dummySave, out dummyRng, out dummyMod), "snapshot v2 rejects out-of-range native length");
+			byte[] v1 = new byte[16 + native.Length];
+			v1[0] = (byte)'P'; v1[1] = (byte)'V'; v1[2] = (byte)'Z'; v1[3] = (byte)'L'; v1[4] = 1;
+			Buffer.BlockCopy(native, 0, v1, 16, native.Length);
+			byte[] v1Save, v1Mod;
+			long? v1Rng;
+			check(ModBoardCoopRuntime.SplitSnapshotPayload(v1, out v1Save, out v1Rng, out v1Mod)
+				&& BytesEqual(v1Save, native) && v1Mod == null, "snapshot v1 payload keeps native-only semantics");
+
+			Board nb = NewHeadlessBoard();
+			check(!ModBoardCoopRuntime.IsInputCaptured(nb) && !ModBoardCoopRuntime.IsHostInputCaptured(nb) && !ModBoardCoopRuntime.IsMirror(nb), "input capture initially off");
+			ModBoardCoopRuntime.EnableHostInputCapture(nb);
+			check(ModBoardCoopRuntime.IsHostInputCaptured(nb) && ModBoardCoopRuntime.IsInputCaptured(nb) && !ModBoardCoopRuntime.IsMirror(nb), "host input capture toggles on");
+			int bank;
+			bool shovel;
+			ModBoardCoopRuntime.GetSelection(out bank, out shovel);
+			check(bank == -1 && !shovel, "host input capture resets selection");
+			ModBoardCoopRuntime.EnableMirror(nb);
+			check(ModBoardCoopRuntime.IsMirror(nb) && !ModBoardCoopRuntime.IsHostInputCaptured(nb) && ModBoardCoopRuntime.IsInputCaptured(nb), "mirror clears host capture");
+			ModBoardCoopRuntime.DisableMirror(nb);
+			ModBoardCoopRuntime.DisableHostInputCapture(nb);
+			check(!ModBoardCoopRuntime.IsInputCaptured(nb), "input capture toggles off");
 		}
 
 		private static void RunBoardStateRoundtrip(Action<bool, string> check)

@@ -117,6 +117,10 @@ namespace Lawn
 			{
 				this.ConvertToFireball();
 			}
+			else if (this.mProjectileType == ProjectileType.PROJECTILE_ICEFIRE)
+			{
+				this.AttachFirePeaReanim();
+			}
 		}
 
 		
@@ -153,6 +157,8 @@ namespace Lawn
 			this.mLastPortalX = 0;
 			this.mFromCharmedPlant = false;
 			this.mCharmedEffect = 0;
+			this.mModOffscreenRightLimit = 0;
+			this.ModStickyReset();
 		}
 
 		
@@ -181,6 +187,8 @@ namespace Lawn
 			this.mCobTargetRow = 0;
 			this.mTargetZombieID = null;
 			this.mLastPortalX = -1;
+			this.mModOffscreenRightLimit = (this.mBoard != null ? this.mBoard.WorldRightPixel : Constants.WIDE_BOARD_WIDTH) + 40;
+			this.ModStickyReset();
 			if (this.mBoard.mGridSquareType[num, this.mRow] == GridSquareType.GRIDSQUARE_HIGH_GROUND)
 			{
 				this.mOnHighGround = true;
@@ -325,7 +333,36 @@ namespace Lawn
 			Lawn.Modding.ModContentRegistry.DispatchProjectileUpdate(this);
 			Lawn.Modding.ModContentRegistry.DispatchProjectileTrajectoryUpdate(this);
 			this.UpdateMotion();
+			if (!this.mDead && this.ModIsOffscreen())
+			{
+				this.Die();
+				return;
+			}
 			GlobalMembersAttachment.AttachmentUpdateAndMove(ref this.mAttachmentID, this.mPosX, this.mPosY + this.mPosZ);
+		}
+
+		/// <summary>
+		/// 全弹种越界剔除（每枚弹每 tick 仅一次，热路径只做几个浮点比较）：
+		/// 左右越界一律销毁；普通弹上下越过 0/600 销毁；抛物线弹允许屏幕上方的高弧线（含玉米加农炮 -700 级），
+		/// 仅保留极大安全边界，避免正常弧线被误删。所有调用点最终都经 Projectile.Update，避免各处重复判定。
+		/// </summary>
+		private bool ModIsOffscreen()
+		{
+			float x = this.mPosX;
+			float width = (float)this.mWidth;
+			if (x + width < 0f) return true;
+			// 右界在 ProjectileInitialize 时缓存一次（关卡内世界宽固定），热路径不再每弹每 tick 查询 Board/ModMapRegistry。
+			int rightLimit = this.mModOffscreenRightLimit > 0
+				? this.mModOffscreenRightLimit
+				: (this.mBoard != null ? this.mBoard.WorldRightPixel : Constants.WIDE_BOARD_WIDTH) + 40;
+			if (x > (float)rightLimit) return true;
+			float renderY = this.mPosY + this.mPosZ;
+			if (this.mMotionType == ProjectileMotion.MOTION_LOBBED)
+			{
+				// 合法抛物线在屏幕上方（mPosZ 为负）仍会回落；只在远超出画面上下限时兜底销毁。
+				return renderY < -1200f || renderY > 900f;
+			}
+			return renderY < 0f || renderY > (float)Constants.PC_BOARD_HEIGHT;
 		}
 
 		
@@ -386,6 +423,10 @@ namespace Lawn
 				image = AtlasResources.IMAGE_PROJECTILESNOWPEA;
 			}
 			else if (this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL)
+			{
+				image = null;
+			}
+			else if (this.mProjectileType == ProjectileType.PROJECTILE_ICEFIRE)
 			{
 				image = null;
 			}
@@ -540,7 +581,7 @@ namespace Lawn
 					num2 = 3f;
 					num3 += 57f;
 				}
-				else if (this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL)
+				else if (this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL || this.mProjectileType == ProjectileType.PROJECTILE_ICEFIRE)
 				{
 					num = 1.4f;
 				}
@@ -568,9 +609,142 @@ namespace Lawn
 		}
 
 		
+		private void ModStickyReset()
+		{
+			this.mModStickyActive = false;
+			this.mModStickyInitialized = false;
+			this.mModStickyBudgetUsed = 0;
+			this.mModStickyTargetsHit = 0;
+			this.mModStickyPerTick = 0;
+			this.mModStickyTotal = 64;
+			this.mModStickyMaxTargets = 1;
+			this.mModStickyRetarget = false;
+		}
+
+		private void ModStickySnapToTarget(Zombie theZombie)
+		{
+			if (theZombie == null) return;
+			this.mPosX = theZombie.mX + 40f;
+			this.mPosY = theZombie.mY + 30f;
+			this.mPosZ = 0f;
+			this.mShadowY = this.mPosY + 67f;
+			this.mRow = theZombie.mRow;
+			this.mVelX = 0f;
+			this.mVelY = 0f;
+		}
+
+		/// <summary>帧伤命中：把弹体附着到目标并每 tick 扣血；返回 true 表示已接管本次命中（不再走原版 DoImpact）。</summary>
+		private bool ModStickyTryHit(Zombie theZombie)
+		{
+			if (!Lawn.Modding.ModProjectileTuningRegistry.HasAny) return false;
+			int perTick, total, maxTargets;
+			bool retarget;
+			if (!Lawn.Modding.ModProjectileTuningRegistry.TryGetFrameDamage((int)this.mProjectileType, (int)this.mMotionType, out perTick, out total, out maxTargets, out retarget)) return false;
+			if (!this.mModStickyInitialized)
+			{
+				this.mModStickyInitialized = true;
+				this.mModStickyPerTick = perTick;
+				this.mModStickyTotal = total;
+				this.mModStickyMaxTargets = maxTargets;
+				this.mModStickyRetarget = retarget;
+			}
+			if (this.mModStickyBudgetUsed >= this.mModStickyTotal || this.mModStickyTargetsHit >= this.mModStickyMaxTargets)
+			{
+				// 预算耗尽/目标数达上限后不再附着/造成伤害，但弹体继续飞行，仅在超出屏幕时销毁。
+				return true;
+			}
+			this.mTargetZombieID = theZombie;
+			this.mModStickyActive = true;
+			this.mModStickyTargetsHit++;
+			this.ModStickySnapToTarget(theZombie);
+			return true;
+		}
+
+		private Zombie ModStickyFindNextTarget(Zombie theCurrent)
+		{
+			if (this.mBoard == null) return null;
+			Zombie best = null;
+			float bestDistance = float.MaxValue;
+			for (int i = 0; i < this.mBoard.mZombies.Count; i++)
+			{
+				Zombie candidate = this.mBoard.mZombies[i];
+				if (candidate == null || candidate == theCurrent || candidate.mDead || candidate.IsDeadOrDying() || candidate.mMindControlled) continue;
+				if (!candidate.EffectedByDamage((uint)this.mDamageRangeFlags)) continue;
+				float dx = candidate.mX - this.mPosX;
+				float dy = candidate.mY - this.mPosY;
+				float dist = dx * dx + dy * dy;
+				if (dist < bestDistance)
+				{
+					bestDistance = dist;
+					best = candidate;
+				}
+			}
+			return best;
+		}
+
+		/// <summary>帧伤每 tick 更新：附着期间持续 1/帧伤害；预算耗尽/目标死亡后仅解除附着并继续飞行，不在此处销毁（越界才消失）。</summary>
+		private void ModStickyUpdate()
+		{
+			Zombie z = this.mBoard != null ? this.mBoard.ZombieTryToGet(this.mTargetZombieID) : null;
+			bool alive = z != null && !z.mDead && !z.IsDeadOrDying();
+			if (alive)
+			{
+				this.ModStickySnapToTarget(z);
+				if (this.mModStickyBudgetUsed < this.mModStickyTotal)
+				{
+					int tickDamage = Math.Min(this.mModStickyPerTick, this.mModStickyTotal - this.mModStickyBudgetUsed);
+					uint flags = this.GetDamageFlags(z);
+					Lawn.Modding.ModZombieDamageApi.Damage(z, tickDamage, Lawn.Modding.ModZombieDamageKind.Projectile, this, flags);
+					this.mModStickyBudgetUsed += tickDamage;
+				}
+				alive = !z.mDead && !z.IsDeadOrDying();
+				if (alive && this.mModStickyBudgetUsed < this.mModStickyTotal) return;
+			}
+			this.mModStickyActive = false;
+			bool budgetExhausted = this.mModStickyBudgetUsed >= this.mModStickyTotal;
+			bool targetsExhausted = this.mModStickyTargetsHit >= this.mModStickyMaxTargets;
+			if (alive || budgetExhausted || targetsExhausted)
+			{
+				// 目标仍存活但预算已耗尽，或目标数达上限/预算耗尽后目标死亡：解除附着，保持直行飞出屏幕。
+				this.mTargetZombieID = null;
+				this.mMotionType = ProjectileMotion.MOTION_STRAIGHT;
+				this.mVelX = 3.33f;
+				this.mVelY = 0f;
+				return;
+			}
+			if (!this.mModStickyRetarget)
+			{
+				// 仙人掌：目标提前死亡且预算/目标数未耗尽时保持直行，由正常碰撞继续穿透。
+				this.mTargetZombieID = null;
+				this.mMotionType = ProjectileMotion.MOTION_STRAIGHT;
+				this.mVelX = 3.33f;
+				this.mVelY = 0f;
+				return;
+			}
+			Zombie next = this.ModStickyFindNextTarget(z);
+			if (next == null)
+			{
+				// 没有下一个目标时不再强制销毁，保持直行飞出屏幕。
+				this.mTargetZombieID = null;
+				this.mMotionType = ProjectileMotion.MOTION_STRAIGHT;
+				this.mVelX = 3.33f;
+				this.mVelY = 0f;
+				return;
+			}
+			// 香蒲：穿透后重新追踪下一个目标，飞抵后再次附着并消耗剩余预算。
+			this.mTargetZombieID = next;
+			this.mMotionType = ProjectileMotion.MOTION_HOMING;
+			this.mVelX = 2f;
+			this.mVelY = 0f;
+		}
+
 		public void DoImpact(Zombie theZombie)
 		{
 			if (theZombie != null && Lawn.Modding.ModContentRegistry.IsDuplicatePierceHit(this, theZombie))
+			{
+				return;
+			}
+			if (theZombie != null && this.ModStickyTryHit(theZombie))
 			{
 				return;
 			}
@@ -588,7 +762,7 @@ namespace Lawn
 			{
 				ProjectileDefinition projectileDef = this.GetProjectileDef();
 				uint damageFlags = this.GetDamageFlags(theZombie);
-				int mDamage = projectileDef.mDamage;
+				int mDamage = Lawn.Modding.ModProjectileTuningRegistry.GetEffectiveDamage((int)this.mProjectileType, (int)this.mMotionType, projectileDef.mDamage);
 				Lawn.Modding.ModContentRegistry.DispatchProjectileImpact(this, theZombie, ref mDamage);
 				ProjectileType projectileType = this.mProjectileType;
 				Lawn.Modding.ModZombieDamageApi.Damage(theZombie, mDamage, Lawn.Modding.ModZombieDamageKind.Projectile, this, damageFlags);
@@ -648,6 +822,11 @@ namespace Lawn
 				num3 -= 15f;
 				particleEffect = ParticleEffect.PARTICLE_SNOWPEA_SPLAT;
 			}
+			else if (this.mProjectileType == ProjectileType.PROJECTILE_ICEFIRE)
+			{
+				num3 -= 15f;
+				particleEffect = ParticleEffect.PARTICLE_SNOWPEA_SPLAT;
+			}
 			else if (this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL)
 			{
 				if (this.IsSplashDamage(theZombie))
@@ -680,7 +859,16 @@ namespace Lawn
 				particleEffect = ParticleEffect.PARTICLE_BUTTER_SPLAT;
 				if (theZombie != null)
 				{
-					theZombie.ApplyButter();
+					// MOD：黄油命中改为冰冻并减速（复用原版僵尸冰冻镜像状态 pvz:core.zombie_freeze：设冰冻定身 mIceTrapCounter 并附带减速 mChilledCounter），替代原版黄油眩晕；无改造时沿用原版。
+					int kernelPultFreeze;
+					if (Lawn.Modding.ModKernelPultRegistry.HasAny && Lawn.Modding.ModKernelPultRegistry.TryGetFreezeTicks(out kernelPultFreeze) && kernelPultFreeze > 0)
+					{
+						Lawn.Modding.ModStatusRegistry.ApplyStatus(theZombie, Lawn.Modding.ModStatusRegistry.ZombieFreezeStatusId, kernelPultFreeze, 1, this);
+					}
+					else
+					{
+						theZombie.ApplyButter();
+					}
 				}
 			}
 			else if (Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
@@ -726,6 +914,11 @@ namespace Lawn
 		
 		public void UpdateMotion()
 		{
+			if (this.mModStickyActive)
+			{
+				this.ModStickyUpdate();
+				return;
+			}
 			if (this.mAnimTicksPerFrame > 0)
 			{
 				this.mAnimCounter = (this.mAnimCounter + 1) % (this.mNumFrames * this.mAnimTicksPerFrame);
@@ -860,12 +1053,6 @@ namespace Lawn
 				this.Die();
 				return;
 			}
-			float worldRightLimit = (this.mBoard != null ? this.mBoard.WorldRightPixel : Constants.WIDE_BOARD_WIDTH) + 40;
-			if (this.mPosX > worldRightLimit || this.mPosX + (float)this.mWidth < 0f)
-			{
-				this.Die();
-				return;
-			}
 			// 植物阵营飞行子弹先检查倒戈到僵尸阵营的原生魅惑植物；命中则消耗子弹并按其原生伤害/附加效果结算。
 			if (Lawn.Modding.ModGridItemApi.TryBlockProjectile(this.mBoard, this)) return;
 			// 植物阵营直射子弹命中显式配置为敌方且可破坏的 GridItem/ModGridItem（按原弹种伤害与溅射；状态效果不施加于物品）。
@@ -888,11 +1075,6 @@ namespace Lawn
 						this.DoImpact(zombie);
 					}
 				}
-				return;
-			}
-			if (this.mProjectileType == ProjectileType.PROJECTILE_STAR && (this.mPosY > 600f || this.mPosY < 0f))
-			{
-				this.Die();
 				return;
 			}
 			if ((this.mProjectileType == ProjectileType.PROJECTILE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_STAR) && this.mShadowY - this.mPosY > 90f)
@@ -1243,7 +1425,7 @@ namespace Lawn
 		
 		public bool CantHitHighGround()
 		{
-			return this.mMotionType != ProjectileMotion.MOTION_BACKWARDS && this.mMotionType != ProjectileMotion.MOTION_HOMING && (this.mProjectileType == ProjectileType.PROJECTILE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA || this.mProjectileType == ProjectileType.PROJECTILE_STAR || this.mProjectileType == ProjectileType.PROJECTILE_PUFF || this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL) && !this.mOnHighGround;
+			return this.mMotionType != ProjectileMotion.MOTION_BACKWARDS && this.mMotionType != ProjectileMotion.MOTION_HOMING && (this.mProjectileType == ProjectileType.PROJECTILE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA || this.mProjectileType == ProjectileType.PROJECTILE_ICEFIRE || this.mProjectileType == ProjectileType.PROJECTILE_STAR || this.mProjectileType == ProjectileType.PROJECTILE_PUFF || this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL) && !this.mOnHighGround;
 		}
 
 		
@@ -1372,9 +1554,9 @@ namespace Lawn
 					if (this.IsZombieHitBySplash(zombie)) num++;
 				}
 			}
-			int mDamage = projectileDef.mDamage;
+			int mDamage = Lawn.Modding.ModProjectileTuningRegistry.GetEffectiveDamage((int)this.mProjectileType, (int)this.mMotionType, projectileDef.mDamage);
 			int num2 = 3;
-			int num3 = projectileDef.mDamage / num2;
+			int num3 = mDamage / num2;
 			int num4 = mDamage * 7;
 			if (this.mProjectileType == ProjectileType.PROJECTILE_FIREBALL)
 			{
@@ -1383,7 +1565,7 @@ namespace Lawn
 			int num5 = num3 * num;
 			if (num5 > num4)
 			{
-				num3 = Math.Max(1, projectileDef.mDamage * num4 / (num5 * num2));
+				num3 = Math.Max(1, mDamage * num4 / (num5 * num2));
 			}
 			for (int j = 0; j < count; j++)
 			{
@@ -1451,6 +1633,12 @@ namespace Lawn
 			{
 				TodCommon.SetBit(ref result, 2, 1);
 			}
+			if (this.mProjectileType == ProjectileType.PROJECTILE_ICEFIRE)
+			{
+				TodCommon.SetBit(ref result, 2, 1);
+				// bit6：冰火豌豆标记——命中时允许按 ModTorchwoodConversionRegistry 的例外列表穿透完好防具减速（如二爷）。
+				TodCommon.SetBit(ref result, 6, 1);
+			}
 			if (Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
 			{
 				Lawn.Modding.ModProjectileDefinition modProjFlags = Lawn.Modding.ModContentRegistry.GetProjectileDefinition((int)this.mProjectileType);
@@ -1466,6 +1654,7 @@ namespace Lawn
 		public TRect GetProjectileRect()
 		{
 			if (this.mProjectileType == ProjectileType.PROJECTILE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA ||
+				this.mProjectileType == ProjectileType.PROJECTILE_ICEFIRE ||
 				this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA || this.mProjectileType == ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL ||
 				Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
 			{
@@ -1522,6 +1711,17 @@ namespace Lawn
 			}
 			else if (this.mMotionType == ProjectileMotion.MOTION_STAR)
 			{
+				int modStraightenAge;
+				float modStraightenSpeedX;
+				if (Lawn.Modding.ModProjectileTuningRegistry.TryGetStraighten((int)this.mProjectileType, (int)this.mMotionType, out modStraightenAge, out modStraightenSpeedX)
+					&& this.mProjectileAge >= modStraightenAge)
+				{
+					// MOD 原版子弹调优：星形弹道飞行指定弹龄后改为水平正前方（mVelY 归零），锁定当前行并更新影子高度。
+					this.mVelY = 0f;
+					this.mVelX = modStraightenSpeedX;
+					this.mRow = this.mBoard.PixelToGridYKeepOnBoard((int)this.mPosX, (int)this.mPosY);
+					this.mShadowY = this.mBoard.GetPosYBasedOnRow(this.mPosX, this.mRow) + 67f;
+				}
 				this.mPosY += this.mVelY; //3f * 
 				this.mPosX += this.mVelX; //3f * 
 				this.mShadowY += this.mVelY; //3f * 
@@ -1635,6 +1835,55 @@ namespace Lawn
 		}
 
 		
+		private void AttachFirePeaReanim()
+		{
+			float num = -25f;
+			float num2 = -25f;
+			Reanimation reanimation = this.mApp.AddReanimation(0f, 0f, 0, ReanimationType.REANIM_FIRE_PEA);
+			if (this.mMotionType == ProjectileMotion.MOTION_BACKWARDS)
+			{
+				reanimation.OverrideScale(-1f, 1f);
+				num += 80f;
+			}
+			reanimation.SetPosition((this.mPosX + num) * Constants.S, (this.mPosY + num2) * Constants.S);
+			reanimation.mLoopType = ReanimLoopType.REANIM_LOOP;
+			reanimation.mAnimRate = TodCommon.RandRangeFloat(50f, 80f);
+			GlobalMembersAttachment.AttachReanim(ref this.mAttachmentID, reanimation, num, num2);
+		}
+
+
+		/// <summary>
+		/// MOD 火炬树桩转换缝：把当前弹丸转换为注册表指定的目标弹种并接管 mHitTorchwoodGridX（同一火炬只触发一次）。
+		/// 目标为 FIREBALL/ICEFIRE 时挂原版火焰豌豆 reanim；SNOWPEA 挂原版冰豌豆拖尾；其余弹种仅切换类型。
+		/// </summary>
+		public void ModConvertAtTorchwood(int aGridX, int toProjectileType)
+		{
+			if (this.mHitTorchwoodGridX == aGridX)
+			{
+				return;
+			}
+			this.mHitTorchwoodGridX = aGridX;
+			ProjectileType target = (ProjectileType)toProjectileType;
+			if (target == ProjectileType.PROJECTILE_FIREBALL || target == ProjectileType.PROJECTILE_ICEFIRE)
+			{
+				this.mProjectileType = target;
+				this.mApp.PlayFoley(FoleyType.FOLEY_FIREPEA);
+				this.AttachFirePeaReanim();
+				return;
+			}
+			GlobalMembersAttachment.AttachmentDie(ref this.mAttachmentID);
+			this.mProjectileType = target;
+			if (target == ProjectileType.PROJECTILE_SNOWPEA)
+			{
+				float num2 = 8f;
+				float num3 = 13f;
+				TodParticleSystem theParticleSystem = this.mApp.AddTodParticle(this.mPosX + num2, this.mPosY + num3, 400000, ParticleEffect.PARTICLE_SNOWPEA_TRAIL);
+				GlobalMembersAttachment.AttachParticle(ref this.mAttachmentID, theParticleSystem, num2, num3);
+			}
+			this.mApp.PlayFoley(FoleyType.FOLEY_THROW);
+		}
+
+
 		public void ConvertToFireball()
 		{
 			this.mProjectileType = ProjectileType.PROJECTILE_FIREBALL;
@@ -1773,7 +2022,15 @@ namespace Lawn
 			{
 				return false;
 			}
-			if (this.mProjectileType != ProjectileType.PROJECTILE_PEA && this.mProjectileType != ProjectileType.PROJECTILE_SNOWPEA && this.mProjectileType != ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL)
+			if (Lawn.Modding.ModTorchwoodConversionRegistry.HasAny)
+			{
+				int modConvertedType;
+				if (!Lawn.Modding.ModTorchwoodConversionRegistry.TryGetConversion((int)this.mProjectileType, out modConvertedType))
+				{
+					return false;
+				}
+			}
+			else if (this.mProjectileType != ProjectileType.PROJECTILE_PEA && this.mProjectileType != ProjectileType.PROJECTILE_SNOWPEA && this.mProjectileType != ProjectileType.PROJECTILE_ZOMBIE_PEA_MIND_CONTROL)
 			{
 				return false;
 			}
@@ -1886,6 +2143,17 @@ namespace Lawn
 
 		
 		public int mLastPortalX;
+
+		// MOD 帧伤附着运行时状态（不存档；读档后回退为普通飞行弹）。
+		internal bool mModStickyActive;
+		internal bool mModStickyInitialized;
+		internal int mModStickyBudgetUsed;
+		internal int mModStickyTargetsHit;
+		internal int mModStickyPerTick;
+		internal int mModStickyTotal;
+		internal int mModStickyMaxTargets;
+		internal bool mModStickyRetarget;
+		private int mModOffscreenRightLimit;
 
 		
 		private static Stack<Projectile> unusedObjects = new Stack<Projectile>(200);

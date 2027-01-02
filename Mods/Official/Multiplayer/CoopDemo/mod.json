@@ -1,10 +1,10 @@
 {
   "id": "mp_coop_demo",
   "name": "联机合作：真实 Board",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "assembly": "MpCoopDemo.dll",
   "order": 42,
   "author": "PlantsVsZombies.NET-MOD官方",
   "dependencies": [],
-  "description": "2-4 人共同操作同一局真实 PvZ 关卡：模式 mp_coop_demo:coop_board，HostAuthoritative 房主权威。房主运行原版 Board 并周期广播原生棋盘快照；客户端处于真实 Board 镜像（原生模拟冻结），接收快照显示同一棋盘，并把点击翻译为语义命令 plant（选卡+格子）/ shovel（格子）/ collect（阳光金币）交由房主应用到真实 Board。支持真实阳光、卡槽、植物、僵尸、波次、小推车与胜负。主菜单「MOD 菜单」→「植物防御（Coop）」提供创建房间/加入房间/开始对局/离开。使用前所有玩家先进入同一关卡；房主开始后客户端棋盘被房主快照接管。当前为 MVP：无断线重连/中途加入，不含玉米加农炮等特殊操作。"
+  "description": "2-4 人共同操作同一局真实 PvZ 关卡，提供两种模式：mp_coop_demo:coop_board（HostAuthoritative 房主权威，房主周期广播压缩棋盘快照，客户端镜像显示）、mp_coop_demo:coop_board_lockstep（棋盘确定性锁步：开局/重连/中途加入/失配时用快照同步真实 Board，之后各端按 tick 以同一随机种子本地执行相同命令序列并推进模拟，周期校验状态哈希，分歧自动快照重同步；不再逐 tick 广播快照）。所有玩家的种植/铲除/收金币统一走命令流（plant/shovel/collect），棋盘层失败回执 command_result；支持真实阳光、卡槽、植物、僵尸、波次、小推车与胜负。主菜单「MOD 菜单」→「植物防御（Coop）」提供创建/加入房间（两种模式各自入口）、开始对局、离开；含局域网自动发现房间列表（UDP 45231 广播）、可填 IP/端口的地址设置面板（保存到游戏目录 mp_coop_demo.json）、断线重连（30 秒宽限，客户端自动重连）、队友指针与手持卡/铲子显示（presence 通道，50ms 采样）及未生效命令提示条。使用前所有玩家先进入同一关卡；锁步模式支持对局中从空闲玩家槽位中途加入。仍不含玉米加农炮等特殊操作。"
 }

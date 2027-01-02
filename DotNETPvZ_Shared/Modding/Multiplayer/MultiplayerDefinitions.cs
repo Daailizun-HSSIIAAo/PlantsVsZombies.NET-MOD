@@ -58,7 +58,9 @@ namespace Lawn.Modding
 		StaleSequence,
 		UnknownParticipant,
 		QueueFull,
-		NotAllowed
+		NotAllowed,
+		/// <summary>会话已接受并执行命令，但模式/棋盘层应用失败（由房主经 command_result 回执）。</summary>
+		ModeRejected
 	}
 
 	public static class MultiplayerEnums
@@ -103,6 +105,7 @@ namespace Lawn.Modding
 				case MultiplayerCommandRejectCode.UnknownParticipant: return "unknown_participant";
 				case MultiplayerCommandRejectCode.QueueFull: return "queue_full";
 				case MultiplayerCommandRejectCode.NotAllowed: return "not_allowed";
+				case MultiplayerCommandRejectCode.ModeRejected: return "mode_rejected";
 				default: return "none";
 			}
 		}
@@ -124,6 +127,7 @@ namespace Lawn.Modding
 				case "unknown_participant": return MultiplayerCommandRejectCode.UnknownParticipant;
 				case "queue_full": return MultiplayerCommandRejectCode.QueueFull;
 				case "not_allowed": return MultiplayerCommandRejectCode.NotAllowed;
+				case "mode_rejected": return MultiplayerCommandRejectCode.ModeRejected;
 				default: return MultiplayerCommandRejectCode.None;
 			}
 		}
@@ -456,6 +460,8 @@ namespace Lawn.Modding
 		public int MaxCommandsPerBatch = MultiplayerProtocol.MaxCommandsPerBatch;
 		/// <summary>客户端断线后由 Update() 自动尝试重连。</summary>
 		public bool AutoReconnect;
+		/// <summary>对局进行中（Running/Paused/Frozen）是否允许新玩家从空闲槽位中途加入；加入后由房主下发重同步快照作为初始状态（适用于锁步模型）。</summary>
+		public bool AllowMidGameJoin;
 
 		public MultiplayerSessionConfig Clone()
 		{

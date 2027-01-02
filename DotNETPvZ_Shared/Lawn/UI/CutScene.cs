@@ -972,21 +972,21 @@ namespace Lawn
 			}
 			else if (this.mApp.IsLittleTroubleLevel())
 			{
-				zombie.mPosY += (float)(RandomNumbers.NextNumber(50) - 25);
-				zombie.mPosX += (float)(RandomNumbers.NextNumber(50) - 25);
+				zombie.mPosY += (float)(RandomNumbers.NextPresentationNumber(50) - 25);
+				zombie.mPosX += (float)(RandomNumbers.NextPresentationNumber(50) - 25);
 			}
 			else if (this.Is2x2Zombie(theZombieType))
 			{
-				zombie.mPosX += (float)(-20 + RandomNumbers.NextNumber(15));
+				zombie.mPosX += (float)(-20 + RandomNumbers.NextPresentationNumber(15));
 			}
 			else if (theGridY == 4 && (this.mApp.CanShowAlmanac() || this.mApp.CanShowStore()))
 			{
-				zombie.mPosX += (float)RandomNumbers.NextNumber(15);
+				zombie.mPosX += (float)RandomNumbers.NextPresentationNumber(15);
 			}
 			else
 			{
-				zombie.mPosY += (float)RandomNumbers.NextNumber(15);
-				zombie.mPosX += (float)RandomNumbers.NextNumber(15);
+				zombie.mPosY += (float)RandomNumbers.NextPresentationNumber(15);
+				zombie.mPosX += (float)RandomNumbers.NextPresentationNumber(15);
 			}
 			int num = theGridY * 2 + theGridX % 2;
 			zombie.mRenderOrder = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_LAWN, 0, num * 2);
@@ -1025,8 +1025,8 @@ namespace Lawn
 				zombie.mPosX -= 5f;
 			}
 			if (visualType == ZombieType.ZOMBIE_ZAMBONI) { zombie.mPosY -= 10f; zombie.mPosX -= 30f; }
-			else if (theGridY == 4 && (this.mApp.CanShowAlmanac() || this.mApp.CanShowStore())) zombie.mPosX += (float)RandomNumbers.NextNumber(15);
-			else { zombie.mPosY += (float)RandomNumbers.NextNumber(15); zombie.mPosX += (float)RandomNumbers.NextNumber(15); }
+			else if (theGridY == 4 && (this.mApp.CanShowAlmanac() || this.mApp.CanShowStore())) zombie.mPosX += (float)RandomNumbers.NextPresentationNumber(15);
+			else { zombie.mPosY += (float)RandomNumbers.NextPresentationNumber(15); zombie.mPosX += (float)RandomNumbers.NextPresentationNumber(15); }
 			int num = theGridY * 2 + theGridX % 2;
 			zombie.mRenderOrder = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_LAWN, 0, num * 2);
 		}

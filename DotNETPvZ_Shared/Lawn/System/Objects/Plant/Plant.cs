@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Sexy;
@@ -376,7 +376,9 @@ namespace Lawn
                 if (this.IsInPlay())
                 {
                     reanimation.AssignRenderGroupToTrack(GlobalMembersReanimIds.ReanimTrackId_anim_glow, -1);
-                    this.mStateCountdown = 1500;
+                    int potatoEmerge;
+                    Lawn.Modding.ModPotatoMineRegistry.TryGetEmergeCountdown(this, out potatoEmerge);
+                    this.mStateCountdown = potatoEmerge;
                 }
                 else
                 {
@@ -415,6 +417,11 @@ namespace Lawn
                 }
                 this.mState = PlantState.STATE_SUNSHROOM_SMALL;
                 this.mStateCountdown = 12000;
+                // MOD 阳光菇成长倒计时改造缝：注册了成长倒计时覆盖时使用覆盖值；未注册时原版 12000（120 秒，HasAny 短路）。
+                if (Lawn.Modding.ModSunShroomRegistry.HasAny)
+                {
+                    this.mStateCountdown = Lawn.Modding.ModSunShroomRegistry.GetGrowthCountdown(this);
+                }
             }
             else if (theSeedType == SeedType.SEED_PUFFSHROOM || theSeedType == SeedType.SEED_SEASHROOM)
             {
@@ -519,6 +526,12 @@ namespace Lawn
             if (this.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_BIG_TIME && (this.mSeedType == SeedType.SEED_WALLNUT || this.mSeedType == SeedType.SEED_SUNFLOWER || this.mSeedType == SeedType.SEED_MARIGOLD))
             {
                 this.mPlantHealth *= 2;
+            }
+            // MOD 植物属性覆盖：在最大血量同步前应用，优先于模式翻倍与全部原版分支；未注册时 HasAny 短路。
+            if (Lawn.Modding.ModPlantStatsRegistry.HasAny)
+            {
+                Lawn.Modding.ModPlantStatsRegistry.ApplyInitStats(this);
+                Lawn.Modding.ModPlantStatsRegistry.ApplyInitProductionCounter(this);
             }
             this.mPlantMaxHealth = this.mPlantHealth;
             if (this.mSeedType != SeedType.SEED_FLOWERPOT && this.IsOnBoard())
@@ -906,6 +919,12 @@ namespace Lawn
                 }
                 this.mState = PlantState.STATE_DOINGSPECIAL;
                 this.BlowAwayFliers(this.mX, this.mRow);
+                // MOD 三叶草增强：迷雾时长 / 全屏伤害 / 吹帽 / 额外吹走 / 额外减速；
+                // 未注册时 HasAny 短路，行为与原版完全等价。
+                if (Lawn.Modding.ModBloverRegistry.HasAny)
+                {
+                    Lawn.Modding.ModBloverRegistry.ApplyBloverEffects(this);
+                }
                 return;
             }
             else
@@ -980,7 +999,9 @@ namespace Lawn
                         num = this.mX + this.mWidth / 2 - 20;
                         num2 = this.mY + this.mHeight / 2;
                         this.mApp.PlaySample(Resources.SOUND_POTATO_MINE);
-                        this.mBoard.KillAllZombiesInRadius(this.mRow, num, num2, 60, 0, false, damageRangeFlags);
+                        int potatoRadius, potatoRowRange;
+                        Lawn.Modding.ModPotatoMineRegistry.TryGetExplosionConfig(this, out potatoRadius, out potatoRowRange);
+                        this.mBoard.KillAllZombiesInRadius(this.mRow, num, num2, potatoRadius, potatoRowRange, false, damageRangeFlags);
                         int aRenderOrder = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_PARTICLE, this.mRow, 0);
                         this.mApp.AddTodParticle((float)num + 20f, (float)num2, aRenderOrder, ParticleEffect.PARTICLE_POTATO_MINE);
                         this.mBoard.ShakeBoard(3, -4);
@@ -1372,6 +1393,7 @@ namespace Lawn
             {
                 Zombie it = useRowIndex ? rowCandidates[i] : zombies[i];
                 if (it.mDead) continue;
+                if (Lawn.Modding.ModStatusRegistry.IsIgnoredByPlantTargeting(it)) continue; // 无形/不可选中类：僵尸被植物索敌无视（不开火、不啃咬）
                 if (portalModeAndLinearBullet)
                 {
                     if (!this.mBoard.mChallenge.CanTargetZombieWithPortals(this, it)) continue;
@@ -1539,9 +1561,28 @@ namespace Lawn
             {
                 this.mLaunchCounter = TodCommon.RandRangeInt(this.mLaunchRate - 150, this.mLaunchRate);
                 this.mApp.PlayFoley(FoleyType.FOLEY_SPAWN_SUN);
-                if (this.mSeedType == SeedType.SEED_SUNSHROOM)
+                int[] modDropCoins;
+                int[] modDropWeights;
+                int modDropCount;
+                if (Lawn.Modding.ModPlantStatsRegistry.TryGetSunDropPlan(this, out modDropCoins, out modDropWeights, out modDropCount))
                 {
-                    if (this.mState == PlantState.STATE_SUNSHROOM_SMALL)
+                    // MOD 生产覆盖：整个基础掉落链替换为 候选币种（逐颗加权随机）× DropCount；BonusSunDrops 追加与 Big Time 附加仍叠加。
+                    for (int modDropIndex = 0; modDropIndex < modDropCount; modDropIndex++)
+                    {
+                        CoinType modDropCoin = (CoinType)Lawn.Modding.ModPlantStatsRegistry.PickSunCoin(modDropCoins, modDropWeights);
+                        this.mBoard.AddCoin(this.mX, this.mY, modDropCoin, CoinMotion.COIN_MOTION_FROM_PLANT);
+                    }
+                }
+                else if (this.mSeedType == SeedType.SEED_SUNSHROOM)
+                {
+                    // MOD 阳光菇产量改造缝：注册了状态相关币种覆盖时使用覆盖值；未注册或该状态未设覆盖时沿用原版
+                    // （幼苗 COIN_SMALLSUN 15 / 成熟 COIN_SUN 25，HasAny 短路）。
+                    CoinType sunShroomCoin;
+                    if (Lawn.Modding.ModSunShroomRegistry.HasAny && Lawn.Modding.ModSunShroomRegistry.TryGetProductionCoin(this, out sunShroomCoin))
+                    {
+                        this.mBoard.AddCoin(this.mX, this.mY, sunShroomCoin, CoinMotion.COIN_MOTION_FROM_PLANT);
+                    }
+                    else if (this.mState == PlantState.STATE_SUNSHROOM_SMALL)
                     {
                         this.mBoard.AddCoin(this.mX, this.mY, CoinType.COIN_SMALLSUN, CoinMotion.COIN_MOTION_FROM_PLANT);
                     }
@@ -1568,6 +1609,11 @@ namespace Lawn
                         theCoinType = CoinType.COIN_GOLD;
                     }
 					this.mBoard.AddCoin(this.mX, this.mY, theCoinType, CoinMotion.COIN_MOTION_COIN);
+				}
+				if (Lawn.Modding.ModPlantStatsRegistry.HasAny)
+				{
+					// MOD 生产间隔覆盖：本次产出后按 ProductionIntervalMin/Max 重置下一次倒计时。
+					Lawn.Modding.ModPlantStatsRegistry.ApplyPostProductionCounter(this);
 				}
 				int modBonusSun = Lawn.Modding.ModLevelEventApi.RaisePlantProducedSun(this.mBoard, this);
 				for (int modSunIndex = 0; modSunIndex < modBonusSun; modSunIndex++)
@@ -1631,21 +1677,33 @@ namespace Lawn
                     this.FindTargetAndFire(this.mRow, PlantWeapon.WEAPON_PRIMARY);
                 }
             }
-            if (this.mLaunchCounter == 50 && this.mSeedType == SeedType.SEED_CATTAIL)
+            int modExtraShotCounter;
+            if (Lawn.Modding.ModPlantStatsRegistry.HasAny && Lawn.Modding.ModPlantStatsRegistry.TryGetExtraShotCounter(this, out modExtraShotCounter))
             {
-                this.FindTargetAndFire(this.mRow, PlantWeapon.WEAPON_PRIMARY);
-            }
-            if (this.mLaunchCounter == 25)
-            {
-                if (this.mSeedType == SeedType.SEED_REPEATER || this.mSeedType == SeedType.SEED_LEFTPEATER)
+                // MOD 额外发射覆盖：0 = 关闭额外发射（如 95 版猫尾草一次一发）；>0 = 在该 mLaunchCounter 追加一次射击。
+                if (modExtraShotCounter > 0 && this.mLaunchCounter == modExtraShotCounter)
                 {
                     this.FindTargetAndFire(this.mRow, PlantWeapon.WEAPON_PRIMARY);
-                    return;
                 }
-                if (this.mSeedType == SeedType.SEED_SPLITPEA)
+            }
+            else
+            {
+                if (this.mLaunchCounter == 50 && this.mSeedType == SeedType.SEED_CATTAIL)
                 {
                     this.FindTargetAndFire(this.mRow, PlantWeapon.WEAPON_PRIMARY);
-                    this.FindTargetAndFire(this.mRow, PlantWeapon.WEAPON_SECONDARY);
+                }
+                if (this.mLaunchCounter == 25)
+                {
+                    if (this.mSeedType == SeedType.SEED_REPEATER || this.mSeedType == SeedType.SEED_LEFTPEATER)
+                    {
+                        this.FindTargetAndFire(this.mRow, PlantWeapon.WEAPON_PRIMARY);
+                        return;
+                    }
+                    if (this.mSeedType == SeedType.SEED_SPLITPEA)
+                    {
+                        this.FindTargetAndFire(this.mRow, PlantWeapon.WEAPON_PRIMARY);
+                        this.FindTargetAndFire(this.mRow, PlantWeapon.WEAPON_SECONDARY);
+                    }
                 }
             }
         }
@@ -1814,6 +1872,13 @@ namespace Lawn
 
         public static int GetCost(SeedType theSeedType, SeedType theImitaterType)
         {
+            // MOD 通用缝：卡槽阳光费用覆盖（ModSeedPacketStatsRegistry）。
+            // 未注册任何覆盖时 TryGetSunCost 以单个 bool 检查短路，行为与原版完全等价。
+            int modSeedCost;
+            if (Lawn.Modding.ModSeedPacketStatsRegistry.TryGetSunCost(theSeedType, theImitaterType, out modSeedCost))
+            {
+                return modSeedCost;
+            }
             if (GlobalStaticVars.gLawnApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_BEGHOULED || GlobalStaticVars.gLawnApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_BEGHOULED_TWIST)
             {
                 if (theSeedType == SeedType.SEED_REPEATER)
@@ -1922,6 +1987,13 @@ namespace Lawn
 
         public static int GetRefreshTime(SeedType theSeedType, SeedType theImitaterType)
         {
+            // MOD 通用缝：卡牌冷却覆盖（ModSeedPacketStatsRegistry）。
+            // 覆盖优先于原版全部分支（含我是僵尸卡种的 0 冷却）；未注册时单个 bool 短路。
+            int modRefreshTime;
+            if (Lawn.Modding.ModSeedPacketStatsRegistry.TryGetCooldownRefreshTime(theSeedType, theImitaterType, out modRefreshTime))
+            {
+                return modRefreshTime;
+            }
             if (Challenge.IsZombieSeedType(theSeedType))
             {
                 return 0;
@@ -2301,6 +2373,18 @@ namespace Lawn
 
         public TRect GetPlantAttackRect(PlantWeapon thePlantWeapon)
         {
+            TRect result = this.GetVanillaPlantAttackRect(thePlantWeapon);
+            // MOD 缝：攻击范围覆盖（如大嘴花"前方2.5格"）；未注册时保持原版矩形宽度。
+            int forwardWidth;
+            if (Lawn.Modding.ModPlantAttackRangeRegistry.TryGetForwardWidth(this, out forwardWidth) && forwardWidth > 0)
+            {
+                result = new TRect(result.mX, result.mY, forwardWidth, result.mHeight);
+            }
+            return result;
+        }
+
+        private TRect GetVanillaPlantAttackRect(PlantWeapon thePlantWeapon)
+        {
             TRect result;
             if (this.mApp.IsWallnutBowlingLevel())
             {
@@ -2586,6 +2670,10 @@ namespace Lawn
         {
             int damageRangeFlags = this.GetDamageRangeFlags(PlantWeapon.WEAPON_PRIMARY);
             int count = this.mBoard.mZombies.Count;
+            // MOD 火爆辣椒冰爆改造：循环外查询一次配置；未注册时 jalapenoActive=false，走原版灰烬即死（HasAny 短路热路径）。
+            int jalapenoDamage = 0;
+            int jalapenoFreeze = 0;
+            bool jalapenoActive = Lawn.Modding.ModJalapenoRegistry.HasAny && Lawn.Modding.ModJalapenoRegistry.TryGetConfig(this, out jalapenoDamage, out jalapenoFreeze);
             for (int i = 0; i < count; i++)
             {
                 Zombie zombie = this.mBoard.mZombies[i];
@@ -2598,8 +2686,22 @@ namespace Lawn
                     }
                     if (num == 0 && zombie.EffectedByDamage((uint)damageRangeFlags))
                     {
-                        zombie.RemoveColdEffects();
-                        zombie.ApplyBurn();
+                        if (jalapenoActive)
+                        {
+                            // MOD 冰爆辣椒：改为伤害结算 + 幸存者冰冻，不再灰烬即死。
+                            // MOD 防具优先判定：MOD 开启时辣椒冰爆伤害去掉 bit1 溅射标记，防具顺序吸收
+                            //（bit4 保留）；未开启时原样返回 18U。
+                            zombie.TakeDamage(jalapenoDamage, Lawn.Modding.ModArmorPriorityRegistry.NormalizeAshFlags(18U));
+                            if (jalapenoFreeze > 0 && !zombie.mDead && !zombie.IsDeadOrDying())
+                            {
+                                Lawn.Modding.ModStatusRegistry.ApplyStatus(zombie, Lawn.Modding.ModStatusRegistry.ZombieFreezeStatusId, jalapenoFreeze, 1, this);
+                            }
+                        }
+                        else
+                        {
+                            zombie.RemoveColdEffects();
+                            zombie.ApplyBurn();
+                        }
 					}
 				}
 			}
@@ -2894,7 +2996,23 @@ namespace Lawn
             Projectile projectile = null;
             while (this.mBoard.IterateProjectiles(ref projectile, ref num))
             {
-                if (projectile.mRow == this.mRow && (projectile.mProjectileType == ProjectileType.PROJECTILE_PEA || projectile.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA))
+                if (projectile.mRow != this.mRow) continue;
+                if (Lawn.Modding.ModTorchwoodConversionRegistry.HasAny)
+                {
+                    // MOD 火炬转换：按来源弹种查询规则（如 PEA→SNOWPEA、SNOWPEA→ICEFIRE 链式），
+                    // 同一火炬由 mHitTorchwoodGridX 保证只触发一次；未命中规则的弹种直接穿过。
+                    int modToType;
+                    if (!Lawn.Modding.ModTorchwoodConversionRegistry.TryGetConversion((int)projectile.mProjectileType, out modToType))
+                        continue;
+                    if (projectile.mHitTorchwoodGridX == this.mPlantCol) continue;
+                    TRect projectileRect = projectile.GetProjectileRect();
+                    int rectOverlap = GameConstants.GetRectOverlap(plantAttackRect, projectileRect);
+                    if (rectOverlap >= 1)
+                    {
+                        projectile.ModConvertAtTorchwood(this.mPlantCol, modToType);
+                    }
+                }
+                else if (projectile.mProjectileType == ProjectileType.PROJECTILE_PEA || projectile.mProjectileType == ProjectileType.PROJECTILE_SNOWPEA)
                 {
                     TRect projectileRect = projectile.GetProjectileRect();
                     int rectOverlap = GameConstants.GetRectOverlap(plantAttackRect, projectileRect);
@@ -3020,9 +3138,19 @@ namespace Lawn
                     this.mApp.PlayFoley(FoleyType.FOLEY_BIGCHOMP);
                     Zombie zombie2 = this.FindTargetZombie(this.mRow, PlantWeapon.WEAPON_PRIMARY);
                     bool flag = false;
-                    if (zombie2 != null && (zombie2.mZombieType == ZombieType.ZOMBIE_GARGANTUAR || zombie2.mZombieType == ZombieType.ZOMBIE_REDEYE_GARGANTUAR || zombie2.mZombieType == ZombieType.ZOMBIE_BOSS))
+                    // MOD 大嘴花吞噬改造缝：注册了"啃咬而不吞噬"集合时按集合判定（命中→啃咬、未命中→吞噬）；
+                    // 未注册或改造未定义集合时沿用原版集合 {巨人, 红眼巨人, 僵王}（HasAny 短路，等价原版）。
+                    if (zombie2 != null)
                     {
-                        flag = true;
+                        int[] biteTypes;
+                        if (Lawn.Modding.ModChomperRegistry.TryGetBiteInsteadOfSwallowTypes(this, out biteTypes))
+                        {
+                            flag = Array.IndexOf(biteTypes, (int)zombie2.mZombieType) >= 0;
+                        }
+                        else
+                        {
+                            flag = (zombie2.mZombieType == ZombieType.ZOMBIE_GARGANTUAR || zombie2.mZombieType == ZombieType.ZOMBIE_REDEYE_GARGANTUAR || zombie2.mZombieType == ZombieType.ZOMBIE_BOSS);
+                        }
                     }
                     bool flag2 = false;
                     if (zombie2 == null)
@@ -3067,7 +3195,8 @@ namespace Lawn
                         reanimation.mAnimRate = 0f;
                     }
                     this.mState = PlantState.STATE_CHOMPER_DIGESTING;
-                    this.mStateCountdown = 4000;
+                    // MOD 大嘴花消化倒计时改造缝：注册了消化倒计时覆盖时使用覆盖值；未注册时原版 4000（HasAny 短路）。
+                    this.mStateCountdown = Lawn.Modding.ModChomperRegistry.HasAny ? Lawn.Modding.ModChomperRegistry.GetDigestionCountdown(this) : 4000;
                     return;
                 }
             }
@@ -3239,6 +3368,12 @@ namespace Lawn
                     float plantWorldRight = this.mBoard != null ? (float)this.mBoard.WorldRightPixel : (float)Constants.WIDE_BOARD_WIDTH;
                     if (!zombie2.mMindControlled && zombie2.mHasHead && zombie2.mZombieHeight == ZombieHeight.HEIGHT_ZOMBIE_NORMAL && zombie2.mZombiePhase != ZombiePhase.PHASE_RISING_FROM_GRAVE && !zombie2.IsDeadOrDying() && zombieRect.mX <= plantWorldRight && num3 <= 2 && num3 >= -2)
                     {
+                        // MOD 磁力菇选目标过滤缝：佩戴被屏蔽头盔（HelmType 位掩码并集）的僵尸整体跳过，
+                        // 磁力菇转而锁定次近的可吸目标（例如屏蔽橄榄球僵尸头盔）；未注册时 HasAny 短路等价原版。
+                        if (Lawn.Modding.ModMagnetTargetRegistry.HasAny && Lawn.Modding.ModMagnetTargetRegistry.IsMagnetTargetExcluded(zombie2))
+                        {
+                            continue;
+                        }
                         if (zombie2.mZombiePhase == ZombiePhase.PHASE_DIGGER_TUNNELING || zombie2.mZombiePhase == ZombiePhase.PHASE_DIGGER_STUNNED || zombie2.mZombiePhase == ZombiePhase.PHASE_DIGGER_WALKING || zombie2.mZombieType == ZombieType.ZOMBIE_POGO)
                         {
                             if (!zombie2.mHasObject && !hasStealableModArmor)
@@ -3792,7 +3927,7 @@ namespace Lawn
             }
             else if (this.mSeedType == SeedType.SEED_GATLINGPEA)
             {
-                if ((this.mShootingCounter == 18) || (this.mShootingCounter == 35) || (this.mShootingCounter == 51) || (this.mShootingCounter == 68))
+                if (Lawn.Modding.ModPlantStatsRegistry.ShouldFireVolleyShot(this, this.mShootingCounter))
                 {
                     this.Fire(null, this.mRow, PlantWeapon.WEAPON_PRIMARY);
                 }
@@ -4139,6 +4274,10 @@ namespace Lawn
                 {
                     this.mState = PlantState.STATE_SCAREDYSHROOM_LOWERING;
                     this.PlayBodyReanim(GlobalMembersReanimIds.ReanimTrackId_anim_scared, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 10, 10f);
+                    // MOD：进入躲藏即施加"被僵尸索敌无视"状态（僵尸不啃食躲藏中的胆小菇）；未注册则维持原版（躲藏仍被啃）。
+                    string hideStatusId;
+                    if (Lawn.Modding.ModScaredyShroomRegistry.TryGetHideStatusId(this, out hideStatusId) && !string.IsNullOrEmpty(hideStatusId))
+                        Lawn.Modding.ModStatusRegistry.ApplyStatus(this, hideStatusId, Lawn.Modding.ModScaredyShroomRegistry.HideStatusDurationTicks, 1, this);
                 }
             }
             else if (this.mState == PlantState.STATE_SCAREDYSHROOM_LOWERING)
@@ -4163,6 +4302,10 @@ namespace Lawn
                 this.mState = PlantState.STATE_READY;
                 float theRate = TodCommon.RandRangeFloat(10f, 15f);
                 this.PlayIdleAnim(theRate);
+                // 离开躲藏：移除"被僵尸索敌无视"状态（僵尸恢复啃食）。
+                string hideStatusId;
+                if (Lawn.Modding.ModScaredyShroomRegistry.TryGetHideStatusId(this, out hideStatusId) && !string.IsNullOrEmpty(hideStatusId))
+                    Lawn.Modding.ModStatusRegistry.RemoveStatus(this, hideStatusId);
             }
             if (this.mState != PlantState.STATE_READY)
             {
@@ -5778,8 +5921,8 @@ namespace Lawn
         }
 
 
-        public static PlantDefinition GetPlantDefinition(SeedType theSeedtype)
-        {
+		public static PlantDefinition GetPlantDefinition(SeedType theSeedtype)
+		{
             if (Lawn.Modding.ModContentRegistry.IsCustomPlant((int)theSeedtype))
             {
                 PlantDefinition customDef = Lawn.Modding.ModContentRegistry.GetEnginePlantDef((int)theSeedtype);
@@ -5790,8 +5933,19 @@ namespace Lawn
             }
             Debug.ASSERT(theSeedtype >= SeedType.SEED_PEASHOOTER && theSeedtype < SeedType.NUM_SEED_TYPES);
             Debug.ASSERT(GameConstants.gPlantDefs[(int)theSeedtype].mSeedType == theSeedtype);
-            return GameConstants.gPlantDefs[(int)theSeedtype];
-        }
+			return GameConstants.gPlantDefs[(int)theSeedtype];
+		}
+
+		/// <summary>该种子值是否对应真实可用的植物定义（原版有效卡种或已注册的自定义植物）。</summary>
+		internal static bool IsValidPlantSeedType(SeedType theSeedType)
+		{
+			int value = (int)theSeedType;
+			if (Lawn.Modding.ModContentRegistry.IsCustomPlant(value))
+				return Lawn.Modding.ModContentRegistry.GetEnginePlantDef(value) != null;
+			if (value < (int)SeedType.SEED_PEASHOOTER || value >= (int)SeedType.NUM_SEED_TYPES) return false;
+			PlantDefinition[] defs = GameConstants.gPlantDefs;
+			return defs != null && value < defs.Length && defs[value] != null && defs[value].mSeedType == theSeedType;
+		}
 
 
         public override bool SaveToFile(Sexy.Buffer b)

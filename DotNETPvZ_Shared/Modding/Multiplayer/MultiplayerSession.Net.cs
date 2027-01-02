@@ -28,6 +28,17 @@ namespace Lawn.Modding
 		private long mLoadingStartedMs;
 		private int mNextJoinOrder;
 
+		// 已接受命令追踪（用于房主执行后回报 command_result；按全局序号索引，有界）
+		private sealed class SentCommandInfo
+		{
+			public string ParticipantId = string.Empty;
+			public string TypeId = string.Empty;
+			public long ScheduledTick;
+		}
+		private const int MaxTrackedSentCommands = 4096;
+		private const int MaxPresencePayloadBytes = 512;
+		private readonly SortedDictionary<long, SentCommandInfo> mSentCommands = new SortedDictionary<long, SentCommandInfo>();
+
 		// ================= 客户端字段 =================
 		private IMultiplayerConnection mConn;
 		private Task<IMultiplayerConnection> mPendingConnect;
@@ -460,6 +471,9 @@ namespace Lawn.Modding
 					return;
 				case MultiplayerMessageTypes.Event:
 					return;
+				case MultiplayerMessageTypes.Presence:
+					this.HostHandleClientPresence(link, body);
+					return;
 				case MultiplayerMessageTypes.Disconnect:
 					if (link.Authenticated)
 					{
@@ -541,12 +555,14 @@ namespace Lawn.Modding
 			}
 			else
 			{
-				if (this.mState != MultiplayerSessionState.Lobby)
+				bool midJoinAllowed = this.mConfig.AllowMidGameJoin
+					&& (this.mState == MultiplayerSessionState.Running || this.mState == MultiplayerSessionState.Paused || this.mState == MultiplayerSessionState.Frozen);
+				if (this.mState != MultiplayerSessionState.Lobby && !midJoinAllowed)
 				{
 					this.SendHostReject(link, MultiplayerRejectCodes.AlreadyStarted, "对局已开始，无法加入", true);
 					return;
 				}
-				if (this.mState == MultiplayerSessionState.Lobby)
+				if (this.mState == MultiplayerSessionState.Lobby || midJoinAllowed)
 				{
 					MultiplayerSlotDefinition slot = this.AllocateSlotForPlayer(preferredSlot);
 					if (slot == null)
@@ -554,17 +570,23 @@ namespace Lawn.Modding
 						this.SendHostReject(link, MultiplayerRejectCodes.RoomFull, "房间已满", true);
 						return;
 					}
+					if (midJoinAllowed && IsSpectatorSlot(slot))
+					{
+						this.SendHostReject(link, MultiplayerRejectCodes.RoomFull, "房间已满（对局中只能以玩家槽位中途加入）", true);
+						return;
+					}
 					participant = new MultiplayerParticipant();
 					participant.PlayerId = "p" + (this.mNextPlayerNumber++);
 					participant.DisplayName = this.UniqueDisplayName(name);
 					participant.IsHost = false;
 					participant.Connected = true;
-					participant.Ready = false;
+					participant.Ready = midJoinAllowed;
 					participant.Active = true;
 					participant.JoinedOrder = this.mNextJoinOrder++;
 					participant.ReconnectToken = this.NewToken();
 					ApplySlotToParticipant(participant, slot);
 					this.mParticipants.Add(participant);
+					if (midJoinAllowed) this.Log("中途加入: " + participant.DisplayName + " -> " + participant.PlayerId + " slot=" + participant.SlotId);
 				}
 			}
 			if (participant == null)
@@ -618,6 +640,12 @@ namespace Lawn.Modding
 				{
 					this.SendLobbyStateTo(link);
 				}
+				this.RaiseParticipantChanged(participant.Clone(false));
+			}
+			else if (this.mState == MultiplayerSessionState.Running || this.mState == MultiplayerSessionState.Paused || this.mState == MultiplayerSessionState.Frozen)
+			{
+				// 中途加入：对局进行中无 lobby/加载流程，直接把当前权威快照作为初始状态发给新玩家（客户端按 Resync 应用）。
+				this.HostSendResync(link);
 				this.RaiseParticipantChanged(participant.Clone(false));
 			}
 			this.HostBroadcastLobbyState();
@@ -921,7 +949,20 @@ namespace Lawn.Modding
 			body["tick"] = 0;
 			body["state"] = "running";
 			this.HostBroadcast(MultiplayerMessageTypes.StartRunning, body);
-			this.Log("对局开始: session=" + this.mSessionId + " tickRate=" + this.mTickRate);
+			IMultiplayerStartSnapshotModel startSnapshot = this.mSyncModel as IMultiplayerStartSnapshotModel;
+			if (startSnapshot != null && startSnapshot.RequiresStartSnapshot)
+			{
+				// 锁步类同步模型：开局把房主初始状态（tick 0）作为重同步快照推给所有已认证客户端；
+				// 之后各端只按 tick 执行相同命令序列，不再逐 tick 下发快照。
+				HostLink[] links = this.mHostLinks.ToArray();
+				for (int i = 0; i < links.Length; i++)
+				{
+					HostLink link = links[i];
+					if (link == null || !link.Authenticated || link.Closing || link.ParticipantId == this.mLocalPlayerId) continue;
+					this.HostSendResync(link);
+				}
+			}
+			this.Log("对局开始: session=" + this.mSessionId + " tickRate=" + this.mTickRate + " sync=" + (this.mSyncModel != null ? this.mSyncModel.Id : "?"));
 			this.RaiseStateChanged();
 		}
 
@@ -1030,7 +1071,7 @@ namespace Lawn.Modding
 						p.Connected = false;
 						p.Active = false;
 					}
-					this.InvokeOnCommandCore(p, cmd.TypeId, cmd.PayloadJson, tick);
+					this.InvokeOnCommandCore(p, cmd.TypeId, cmd.PayloadJson, tick, cmd.GlobalSeq);
 					if (this.mRecord != null)
 					{
 						MultiplayerRecordedCommand rc = new MultiplayerRecordedCommand();
@@ -1248,6 +1289,7 @@ namespace Lawn.Modding
 									cmd.PayloadJson = payload;
 									batch.Entries.Add(cmd);
 									batch.PayloadBytes += payloadBytes;
+									this.TrackSentCommand(globalSeq, theParticipant.PlayerId, type, tick);
 									fb = new MultiplayerCommandFeedback();
 									fb.ParticipantId = theParticipant.PlayerId;
 									fb.ClientSeq = theClientSeq;
@@ -1318,6 +1360,110 @@ namespace Lawn.Modding
 				return;
 			}
 			this.HostProcessCommand(p, theLink, seq, type, payload);
+		}
+
+		// ================= 房主：命令结果回执 / 存在感中继 =================
+		private void TrackSentCommand(long theGlobalSeq, string theParticipantId, string theTypeId, long theTick)
+		{
+			SentCommandInfo info = new SentCommandInfo();
+			info.ParticipantId = theParticipantId ?? string.Empty;
+			info.TypeId = theTypeId ?? string.Empty;
+			info.ScheduledTick = theTick;
+			this.mSentCommands[theGlobalSeq] = info;
+			while (this.mSentCommands.Count > MaxTrackedSentCommands)
+			{
+				long oldest = 0;
+				bool found = false;
+				foreach (long k in this.mSentCommands.Keys) { oldest = k; found = true; break; }
+				if (!found) break;
+				this.mSentCommands.Remove(oldest);
+			}
+		}
+
+		/// <summary>
+		/// 房主：回报一条已接受命令在模式/棋盘层的执行结果（如应用失败）。广播 command_result 并触发本地 CommandResult 事件；
+		/// 未知全局序号或非房主返回 false。接受类回执（theAccepted=true）可用于清除客户端的“待生效”提示。
+		/// </summary>
+		public bool ReportCommandResult(long theGlobalSeq, bool theAccepted, string theReason = null)
+		{
+			if (this.mRole != MultiplayerSessionRole.Host) return false;
+			if (this.mState == MultiplayerSessionState.Closed || this.mState == MultiplayerSessionState.Created) return false;
+			SentCommandInfo info;
+			if (!this.mSentCommands.TryGetValue(theGlobalSeq, out info) || info == null) return false;
+			MultiplayerCommandFeedback fb = new MultiplayerCommandFeedback();
+			fb.ParticipantId = info.ParticipantId;
+			fb.GlobalSeq = theGlobalSeq;
+			fb.ScheduledTick = info.ScheduledTick;
+			fb.TypeId = info.TypeId;
+			fb.Accepted = theAccepted;
+			fb.Code = theAccepted ? MultiplayerCommandRejectCode.None : MultiplayerCommandRejectCode.ModeRejected;
+			fb.Reason = theReason ?? string.Empty;
+			JObject body = new JObject();
+			body["g"] = theGlobalSeq;
+			body["p"] = info.ParticipantId;
+			body["type"] = info.TypeId;
+			body["tick"] = info.ScheduledTick;
+			body["accepted"] = theAccepted;
+			if (!theAccepted)
+			{
+				body["code"] = MultiplayerCommandRejectCode.ModeRejected.ToWire();
+				body["reason"] = MultiplayerProtocol.Truncate(fb.Reason, 200);
+			}
+			this.HostBroadcast(MultiplayerMessageTypes.CommandResult, body);
+			this.RaiseCommandResult(fb);
+			return true;
+		}
+
+		/// <summary>发送表现层存在感（指针/手持卡/预览等，不参与模拟与哈希）；载荷须为 JSON 对象且不超过 512 字节。</summary>
+		public bool SendPresence(string thePayloadJson)
+		{
+			string payload = thePayloadJson ?? string.Empty;
+			if (payload.Length == 0 || payload.Length > MaxPresencePayloadBytes) return false;
+			if (this.mState != MultiplayerSessionState.Running && this.mState != MultiplayerSessionState.Paused) return false;
+			JToken token;
+			string perr;
+			if (!MultiplayerJson.TryParse(payload, MaxPresencePayloadBytes, 8, out token, out perr) || !(token is JObject)) return false;
+			if (this.mRole == MultiplayerSessionRole.Host)
+			{
+				if (string.IsNullOrEmpty(this.mLocalPlayerId)) return false;
+				this.HostRelayPresence(this.mLocalPlayerId, payload, null);
+				return true;
+			}
+			if (this.mConn == null || !this.mConn.IsOpen || string.IsNullOrEmpty(this.mLocalPlayerId)) return false;
+			JObject body = new JObject();
+			body["p"] = this.mLocalPlayerId;
+			body["payload"] = payload;
+			return this.SendToHost(MultiplayerMessageTypes.Presence, body);
+		}
+
+		private void HostRelayPresence(string theParticipantId, string thePayload, HostLink theExceptLink)
+		{
+			if (this.mState == MultiplayerSessionState.Closed) return;
+			JObject relay = new JObject();
+			relay["p"] = theParticipantId ?? string.Empty;
+			relay["payload"] = thePayload ?? "{}";
+			HostLink[] links = this.mHostLinks.ToArray();
+			for (int i = 0; i < links.Length; i++)
+			{
+				HostLink link = links[i];
+				if (link == null || object.ReferenceEquals(link, theExceptLink) || !link.Authenticated || link.Closing || link.Conn == null || !link.Conn.IsOpen) continue;
+				this.SendToLink(link, MultiplayerMessageTypes.Presence, relay);
+			}
+			// 不向发送者自身回显：房主本地存在的 Raise 仅对“其他参与者”触达。
+			if (!string.Equals(theParticipantId ?? string.Empty, this.mLocalPlayerId ?? string.Empty, StringComparison.Ordinal))
+				this.RaisePresence(theParticipantId ?? string.Empty, thePayload ?? "{}");
+		}
+
+		private void HostHandleClientPresence(HostLink theLink, JObject theBody)
+		{
+			if (theLink == null || !theLink.Authenticated || string.IsNullOrEmpty(theLink.ParticipantId)) return;
+			if (this.mState != MultiplayerSessionState.Running && this.mState != MultiplayerSessionState.Paused) return;
+			string payload = MultiplayerJson.GetString(theBody, "payload", string.Empty);
+			if (string.IsNullOrEmpty(payload) || payload.Length > MaxPresencePayloadBytes) return;
+			JToken token;
+			string perr;
+			if (!MultiplayerJson.TryParse(payload, MaxPresencePayloadBytes, 8, out token, out perr) || !(token is JObject)) return;
+			this.HostRelayPresence(theLink.ParticipantId, payload, theLink);
 		}
 
 		private void HostSendResync(HostLink theLink)
@@ -1584,6 +1730,12 @@ namespace Lawn.Modding
 				case MultiplayerMessageTypes.CommandRejected:
 					this.ClientHandleCommandRejected(body);
 					return;
+				case MultiplayerMessageTypes.CommandResult:
+					this.ClientHandleCommandResult(body);
+					return;
+				case MultiplayerMessageTypes.Presence:
+					this.ClientHandlePresence(body);
+					return;
 				case MultiplayerMessageTypes.Pause:
 					{
 						if (this.mState != MultiplayerSessionState.Running) return;
@@ -1826,7 +1978,7 @@ namespace Lawn.Modding
 						p.Connected = false;
 						p.Active = false;
 					}
-					this.InvokeOnCommandCore(p, type, payload, tick);
+					this.InvokeOnCommandCore(p, type, payload, tick, MultiplayerJson.GetLong(cj, "g", 0));
 				}
 			}
 			this.mCurrentTick = tick;
@@ -1899,6 +2051,29 @@ namespace Lawn.Modding
 			fb.Reason = MultiplayerJson.GetString(theBody, "reason", string.Empty) ?? string.Empty;
 			fb.TypeId = pending != null ? pending.TypeId : (MultiplayerJson.GetString(theBody, "type", string.Empty) ?? string.Empty);
 			this.RaiseCommandRejected(fb);
+		}
+
+		private void ClientHandleCommandResult(JObject theBody)
+		{
+			MultiplayerCommandFeedback fb = new MultiplayerCommandFeedback();
+			fb.GlobalSeq = MultiplayerJson.GetLong(theBody, "g", 0);
+			fb.ParticipantId = MultiplayerJson.GetString(theBody, "p", string.Empty);
+			fb.TypeId = MultiplayerJson.GetString(theBody, "type", string.Empty);
+			fb.ScheduledTick = MultiplayerJson.GetLong(theBody, "tick", 0);
+			fb.Accepted = MultiplayerJson.GetBool(theBody, "accepted", false);
+			fb.Code = MultiplayerEnums.ParseRejectCode(MultiplayerJson.GetString(theBody, "code", string.Empty));
+			fb.Reason = MultiplayerJson.GetString(theBody, "reason", string.Empty) ?? string.Empty;
+			this.RaiseCommandResult(fb);
+		}
+
+		private void ClientHandlePresence(JObject theBody)
+		{
+			if (this.mState != MultiplayerSessionState.Running && this.mState != MultiplayerSessionState.Paused) return;
+			string p = MultiplayerJson.GetString(theBody, "p", string.Empty);
+			string payload = MultiplayerJson.GetString(theBody, "payload", string.Empty);
+			if (string.IsNullOrEmpty(p) || string.IsNullOrEmpty(payload) || payload.Length > MaxPresencePayloadBytes) return;
+			if (p == this.mLocalPlayerId) return;
+			this.RaisePresence(p, payload);
 		}
 
 		private void ClientHandleResync(JObject theBody)
