@@ -20,7 +20,8 @@
     <PackageReference Include="MonoGame.IMEHelper.WindowsDX" Version="0.10.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
 		<PackageReference Include="Lib.Harmony" Version="2.4.3" />
-		<PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
+    <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
+    <PackageReference Include="NVorbis" Version="0.10.5" Aliases="NVorbisDecode" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\Assets.zip" Link="Assets.zip" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\Assets.zip')" />

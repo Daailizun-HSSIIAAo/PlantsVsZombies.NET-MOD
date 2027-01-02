@@ -49,6 +49,7 @@
     <!-- MOD 系统：Harmony 由游戏侧全局单实例提供（MOD 目录内不得放置该 dll） -->
     <PackageReference Include="Lib.Harmony" Version="2.4.3" />
     <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
+    <PackageReference Include="NVorbis" Version="0.10.5" Aliases="NVorbisDecode" />
   </ItemGroup>
   <!-- 游戏内容资产：Assets/**/* 由 SDK 自动打包为 AndroidAsset（来自根目录 Assets.zip，见 README） -->
   <Import Project="..\DotNETPvZ_Shared\DotNETPvZ_Shared.projitems" Label="Shared" />

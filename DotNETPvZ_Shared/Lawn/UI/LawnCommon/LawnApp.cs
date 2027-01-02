@@ -1528,24 +1528,9 @@ namespace Lawn
             {
                 this.mPlayerInfo = this.mProfileMgr.GetProfile(empty);
             }
-            try
-            {
-                if (MediaPlayer.GameHasControl)
-                {
-                    MediaPlayer.Play(this.mContentManager.Load<Song>(GlobalStaticVars.GetResourceDir() + "music/crazydave"));
-                }
-            }
-            catch (Exception)
-            {
-            }
             if (this.mPlayerInfo == null)
             {
-                PlayerInfo anyProfile = this.mProfileMgr.GetAnyProfile();
-                if (!MediaPlayer.GameHasControl)
-                {
-                    anyProfile.mMusicVolume = (double)MediaPlayer.Volume;
-                }
-                this.mPlayerInfo = anyProfile;
+                this.mPlayerInfo = this.mProfileMgr.GetAnyProfile();
             }
             this.mMaxExecutions = base.GetInteger("MaxExecutions", 0);
             this.mMaxPlays = base.GetInteger("MaxPlays", 0);

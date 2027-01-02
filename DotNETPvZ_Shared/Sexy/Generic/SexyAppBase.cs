@@ -436,6 +436,10 @@ namespace Sexy
 		public void EnableMusic(bool enable)
 		{
 			this.mMusicEnabled = enable;
+			if (this.mMusicInterface != null)
+			{
+				this.mMusicInterface.Enable(enable);
+			}
 		}
 
 		
