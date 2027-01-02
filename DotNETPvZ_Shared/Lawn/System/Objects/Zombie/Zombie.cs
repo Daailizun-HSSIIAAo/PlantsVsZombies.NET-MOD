@@ -2410,7 +2410,7 @@ namespace Lawn
                     if (this.mModNextPoleVaultBonusDistance > 0f)
                     {
                         // MOD 额外翻越（撑杆精英1第二跳）：在标准一跳空中位移上再增加设计像素跨度，仍沿用原版动画与 Tall-nut 阻挡。
-                        num2 += (int)Math.Round(this.mModNextPoleVaultBonusDistance);
+                        num2 += (int)DeterministicMath.Round(this.mModNextPoleVaultBonusDistance);
                         this.mModNextPoleVaultBonusDistance = 0f;
                     }
                     if (this.mApp.IsWallnutBowlingLevel())
@@ -9989,8 +9989,8 @@ namespace Lawn
             for (int i = 0; i < 6; i++)
             {
                 float num3 = 1.5707964f + 6.2831855f * (float)i / 6f;
-                float theX = num + 60f * (float)Math.Sin((double)num3);
-                float theY = num2 + 60f * (float)Math.Cos((double)num3);
+                float theX = num + 60f * (float)DeterministicMath.Sin((double)num3);
+                float theY = num2 + 60f * (float)DeterministicMath.Cos((double)num3);
                 Reanimation reanimation2 = this.mApp.AddReanimation(theX, theY, 400000, ReanimationType.REANIM_JALAPENO_FIRE);
                 reanimation2.mLoopType = ReanimLoopType.REANIM_PLAY_ONCE_FULL_LAST_FRAME;
                 reanimation2.mAnimTime = 0.2f;
@@ -10915,8 +10915,8 @@ namespace Lawn
                     reanimation.mAnimRate = TodCommon.RandRangeFloat(15f, 20f);
                 }
             }
-            float num4 = (float)Math.Cos((double)num);
-            float num5 = (float)Math.Sin((double)num);
+            float num4 = (float)DeterministicMath.Cos((double)num);
+            float num5 = (float)DeterministicMath.Sin((double)num);
             bool flag = false;
             if (this.mPosX < 0f && num4 < 0f)
             {
@@ -11032,7 +11032,7 @@ namespace Lawn
                 float num8 = gridItem.mPosX + num2 - (this.mPosX + num4);
                 float num9 = gridItem.mPosY + num3 - (this.mPosY + num5);
                 float num10 = this.mVelZ;
-                num10 = (float)Math.Atan2((double)num9, (double)num8);
+                num10 = (float)DeterministicMath.Atan2((double)num9, (double)num8);
                 if (num10 < 0f)
                 {
                     num10 += 6.2831855f;

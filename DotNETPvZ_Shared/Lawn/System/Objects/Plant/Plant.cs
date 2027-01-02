@@ -724,7 +724,7 @@ namespace Lawn
                     num3 = this.mApp.mAppCounter;
                 }
                 float num4 = (float)(num3 + this.mRow * 97 + this.mPlantCol * 61) * 0.03f;
-                float num5 = (float)Math.Sin((double)num4) * 2f;
+                float num5 = (float)DeterministicMath.Sin((double)num4) * 2f;
                 num2 += num5;
             }
             if (flag && plant.mBodyReanimID.mActive)
@@ -3116,7 +3116,7 @@ namespace Lawn
                             }
                             int num4 = num3 + zombieRect.mWidth / 2;
                             int num5 = zombieRect.mY + zombieRect.mHeight / 2;
-                            float num6 = TodCommon.RadToDeg((float)Math.Atan2((double)((float)(num5 - num2)), (double)((float)(num4 - num))));
+                            float num6 = TodCommon.RadToDeg((float)DeterministicMath.Atan2((double)((float)(num5 - num2)), (double)((float)(num4 - num))));
                             if (Math.Abs(zombie.mRow - this.mRow) < 2)
                             {
                                 if (num6 > 20f && num6 < 40f)
@@ -4820,8 +4820,8 @@ namespace Lawn
                 if (projectile == null) continue;
                 projectile.mDamageRangeFlags = this.GetDamageRangeFlags(PlantWeapon.WEAPON_PRIMARY);
                 projectile.mMotionType = ProjectileMotion.MOTION_STAR;
-                float mVelX = (float)Math.Cos((double)TodCommon.DegToRad(30f)) * 3.33f;
-                float num = (float)Math.Sin((double)TodCommon.DegToRad(30f)) * 3.33f;
+                float mVelX = (float)DeterministicMath.Cos((double)TodCommon.DegToRad(30f)) * 3.33f;
+                float num = (float)DeterministicMath.Sin((double)TodCommon.DegToRad(30f)) * 3.33f;
                 switch (i)
                 {
                     case 0:
@@ -6163,7 +6163,7 @@ namespace Lawn
                 }
                 float num3 = (float)theRow * 3.1415927f + (float)theCol * 3.1415927f * 0.25f;
                 float num4 = (float)num2 * 3.1415927f * 2f / 200f;
-                float num5 = (float)Math.Sin((double)(num3 + num4)) * 2f;
+                float num5 = (float)DeterministicMath.Sin((double)(num3 + num4)) * 2f;
                 num += num5;
             }
             if (theBoard != null && (thePlant == null || !thePlant.mSquished) && thePlant.mInFlowerPot)

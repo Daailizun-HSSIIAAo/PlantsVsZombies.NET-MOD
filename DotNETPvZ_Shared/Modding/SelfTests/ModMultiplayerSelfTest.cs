@@ -16,6 +16,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
+using Sexy.TodLib;
 
 namespace Lawn.Modding
 {
@@ -86,6 +87,9 @@ namespace Lawn.Modding
 				RunMatchStateChecks(check);
 				RunSyncModelChecks(check);
 				RunDeterministicRngChecks(check);
+				RunDeterministicMathChecks(check);
+				RunSpecialToolStateChecks(check);
+				RunLongPressFormChecks(check);
 
 				// ---------- 2) 注册表 / 命名空间 / 校验（在 owner 作用域内） ----------
 				Assembly asm = typeof(ModMultiplayerSelfTest).Assembly;
@@ -380,6 +384,314 @@ namespace Lawn.Modding
 			}
 			check(inRange, "rng bounded outputs in range");
 			check(RandomNumbers.NextNumber(0) == 0 && RandomNumbers.NextNumber(1) == 0, "rng degenerate ceilings return zero");
+		}
+
+		// ---------- 跨平台确定性数学（模拟层去掉平台 libm 依赖） ----------
+		private static void RunDeterministicMathChecks(Action<bool, string> check)
+		{
+			double s1 = Sexy.TodLib.DeterministicMath.Sin(1.2345);
+			double s2 = Sexy.TodLib.DeterministicMath.Sin(1.2345);
+			check(BitConverter.DoubleToInt64Bits(s1) == BitConverter.DoubleToInt64Bits(s2), "det math sin repeatable bitwise");
+			check(Math.Abs(Sexy.TodLib.DeterministicMath.Sin(0.0)) < 1e-15 && Math.Abs(Sexy.TodLib.DeterministicMath.Cos(0.0) - 1.0) < 1e-15, "det math sin/cos zero");
+			double[] xs = { -100.5, -7.0, -3.14159, -1.5707963, -0.5, 0.25, 1.0, 1.5707963, 3.14159265, 7.3, 99.9 };
+			double maxErr = 0.0;
+			for (int i = 0; i < xs.Length; i++)
+			{
+				double x = xs[i];
+				double y = xs[(i * 3 + 1) % xs.Length];
+				maxErr = Math.Max(maxErr, Math.Abs(Sexy.TodLib.DeterministicMath.Sin(x) - Math.Sin(x)));
+				maxErr = Math.Max(maxErr, Math.Abs(Sexy.TodLib.DeterministicMath.Cos(x) - Math.Cos(x)));
+				maxErr = Math.Max(maxErr, Math.Abs(Sexy.TodLib.DeterministicMath.Atan2(x, y) - Math.Atan2(x, y)));
+				maxErr = Math.Max(maxErr, Math.Abs(Sexy.TodLib.DeterministicMath.Sin(x) - Sexy.TodLib.DeterministicMath.Sin(x)));
+			}
+			check(maxErr < 1e-12, "det math sin/cos/atan2 accuracy vs reference [" + maxErr.ToString("E2") + "]");
+			check(Math.Abs(Sexy.TodLib.DeterministicMath.Atan2(0.0, -1.0) - Math.PI) < 1e-12
+				&& Math.Abs(Sexy.TodLib.DeterministicMath.Atan2(-1.0, 0.0) + Math.PI * 0.5) < 1e-12
+				&& Math.Abs(Sexy.TodLib.DeterministicMath.Atan2(1.0, 1.0) - Math.PI * 0.25) < 1e-12,
+				"det math atan2 quadrants");
+			check(Math.Abs(Sexy.TodLib.DeterministicMath.Sqrt(2.0) - 1.4142135623730951) < 1e-12
+				&& Math.Abs(Sexy.TodLib.DeterministicMath.Sqrt(1e-12) - 1e-6) < 1e-12
+				&& Sexy.TodLib.DeterministicMath.Sqrt(0.0) == 0.0,
+				"det math sqrt");
+			check(Sexy.TodLib.DeterministicMath.Pow(2.0, 10.0) == 1024.0
+				&& Sexy.TodLib.DeterministicMath.Pow(0.5, 3.0) == 0.125
+				&& Math.Abs(Sexy.TodLib.DeterministicMath.Pow(9.0, 0.5) - 3.0) < 1e-9
+				&& Math.Abs(Sexy.TodLib.DeterministicMath.Pow(2.0, 1.5) - Math.Pow(2.0, 1.5)) < 1e-9,
+				"det math pow integer and fractional exponents");
+			check(Sexy.TodLib.DeterministicMath.Round(2.5) == 2.0 && Sexy.TodLib.DeterministicMath.Round(3.5) == 4.0
+				&& Sexy.TodLib.DeterministicMath.Round(-1.5) == -2.0 && Sexy.TodLib.DeterministicMath.Round(-2.5) == -2.0
+				&& Sexy.TodLib.DeterministicMath.Round(2.6) == 3.0,
+				"det math round half-to-even");
+			float curve = TodCommon.TodCurveEvaluate(0.37f, 0f, 1f, TodCurves.CURVE_SIN_WAVE);
+			float expected = (float)Sexy.TodLib.DeterministicMath.Sin((double)(0.37f * 3.1415927f * 2f));
+			check(Math.Abs(curve - expected) < 1e-6f, "tod sin-wave curve uses deterministic sin");
+			check(Math.Abs(TodCommon.Distance2D(0f, 0f, 3f, 4f) - 5f) < 1e-5f, "tod distance uses deterministic sqrt");
+		}
+
+		// ---------- 特殊工具状态哈希与表现补帧 ----------
+		private static void RunSpecialToolStateChecks(Action<bool, string> check)
+		{
+			Board hb = NewHeadlessBoard();
+			Challenge ch = (Challenge)RuntimeHelpers.GetUninitializedObject(typeof(Challenge));
+			ch.mChallengeState = (ChallengeState)0;
+			ch.mChallengeStateCounter = 0;
+			ch.mChallengeGridX = 0;
+			ch.mChallengeGridY = 0;
+			ch.mChallengeScore = 0;
+			ch.mScaryPotterPots = 0;
+			ch.mSlotMachineRollCount = 0;
+			ch.mSurvivalStage = 0;
+			hb.mChallenge = ch;
+			string desc0 = ModBoardCoopRuntime.BuildStateDescriptor(hb);
+			check(desc0 != null && desc0.Contains("\nch "), "state descriptor has challenge section");
+			check(ModBoardCoopRuntime.DescribeStateSection(hb, "ch").StartsWith("ch ", StringComparison.Ordinal), "challenge section addressable");
+			string h0 = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+
+			hb.mCobCannonCursorDelayCounter = 30;
+			string hDelay = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+			check(hDelay != h0, "hash includes cob cannon aim delay counter");
+			hb.mCobCannonCursorDelayCounter = 0;
+			hb.mCobCannonMouseX = 123;
+			hb.mCobCannonMouseY = 456;
+			string hAim = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+			check(hAim != h0, "hash includes cob cannon aim mouse coords");
+			check(ModBoardCoopRuntime.DescribeStateSection(hb, "b").Contains(",0,123,456"), "board section exposes cob cannon fields");
+			hb.mCobCannonMouseX = 0;
+			hb.mCobCannonMouseY = 0;
+
+			ch.mChallengeState = (ChallengeState)7;
+			string hChState = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+			check(hChState != h0, "hash includes challenge state");
+			ch.mChallengeState = (ChallengeState)0;
+			ch.mChallengeStateCounter = 55;
+			string hChCounter = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+			check(hChCounter != h0, "hash includes challenge state counter");
+			ch.mChallengeStateCounter = 0;
+			check(ModBoardCoopRuntime.ComputeBoardStateHash(hb) == h0, "hash restores after special tool state reset");
+
+			Plant p = (Plant)RuntimeHelpers.GetUninitializedObject(typeof(Plant));
+			p.mSeedType = SeedType.SEED_COBCANNON;
+			p.mState = PlantState.STATE_COBCANNON_READY;
+			hb.mPlants.Add(p);
+			string ph0 = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+			p.mTargetX = 100;
+			p.mTargetY = 200;
+			string phTarget = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+			check(phTarget != ph0, "hash includes plant target coords");
+			p.mGloveGrabbed = true;
+			string phGlove = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+			check(phGlove != phTarget, "hash includes plant glove grabbed flag");
+			check(ModBoardCoopRuntime.DescribeStateSection(hb, "pl").Contains(",100,200,1"), "plant section exposes target and glove fields");
+
+			string err;
+			check(!ModBoardCoopRuntime.ApplyCobCannonCommand(null, 0, 0, 0, out err) && err == "no_board", "cobcannon command rejects null board");
+			check(!ModBoardCoopRuntime.ApplyHammerCommand(null, 0, 0, out err) && err == "no_board", "hammer command rejects null board");
+			check(!ModBoardCoopRuntime.ApplyGloveCommand(null, 0, 0, 0, 0, 0, out err) && err == "no_board", "glove command rejects null board");
+			check(!ModBoardCoopRuntime.ApplyCobCannonCommand(hb, 0, 10, 10, out err) && err == "not_playing", "cobcannon command rejects non-playing board [" + err + "]");
+			check(!ModBoardCoopRuntime.ApplyHammerCommand(hb, 10, 10, out err) && err == "not_playing", "hammer command rejects non-playing board [" + err + "]");
+			check(!ModBoardCoopRuntime.ApplyGloveCommand(hb, 0, 0, 0, 1, 1, out err) && err == "not_playing", "glove command rejects non-playing board [" + err + "]");
+
+			check(ModBoardCoopRuntime.CatchUpPresentation(null, 3) == 0 && ModBoardCoopRuntime.CatchUpPresentation(hb, 3) == 0
+				&& ModBoardCoopRuntime.CatchUpPresentation(hb, -1) == 0, "presentation catch-up tolerates headless board and invalid frames");
+			long rngBefore = RandomNumbers.CaptureState();
+			Sexy.TodLib.EffectSystem fx = Sexy.TodLib.EffectSystem.gEffectSystem;
+			bool ownFx = false;
+			if (fx == null)
+			{
+				fx = new Sexy.TodLib.EffectSystem();
+				fx.EffectSystemInitialize();
+				ownFx = true;
+			}
+			try
+			{
+				int done = ModBoardCoopRuntime.CatchUpEffectSystem(fx, 3);
+				check(done == 3, "presentation catch-up advances effect frames [" + done + "]");
+				check(ModBoardCoopRuntime.CatchUpEffectSystem(fx, 0) == 0, "presentation catch-up zero frames no-op");
+				check(ModBoardCoopRuntime.CatchUpEffectSystem(fx, 999) == ModBoardCoopRuntime.MaxPresentationCatchUpFrames, "presentation catch-up clamps frames");
+				check(RandomNumbers.CaptureState() == rngBefore, "presentation catch-up preserves logic rng stream");
+			}
+			finally
+			{
+				if (ownFx) fx.EffectSystemDispose();
+			}
+			RandomNumbers.RestoreState(rngBefore);
+			ModBoardCoopRuntime.ResetSelection();
+			check(true, "special tool selection reset accepted");
+		}
+
+		// ---------- 长按输入（植物形态切换）命令/哈希/本地按压状态机 ----------
+		private static void RunLongPressFormChecks(Action<bool, string> check)
+		{
+			const int formSeed = 190777;
+			FieldInfo tintField = typeof(ModContentRegistry).GetField("sFormTintEnabled", BindingFlags.NonPublic | BindingFlags.Static);
+			object oldTint = tintField != null ? tintField.GetValue(null) : null;
+			List<string> emitted = new List<string>();
+			Action<string, string> onAction = delegate(string type, string payload) { emitted.Add(type + "|" + payload); };
+			try
+			{
+				if (tintField != null) tintField.SetValue(null, false);
+				using (ModContext.Activate(new ModOwner(Owner, "MPSelfTest", typeof(ModMultiplayerSelfTest).Assembly)))
+				{
+					ModContentRegistry.RegisterPlantForms(formSeed, new ModPlantFormDefinition[]
+					{
+						new ModPlantFormDefinition { Name = "形态A", AttackInterval = 100 },
+						new ModPlantFormDefinition { Name = "形态B", AttackInterval = 100 },
+						new ModPlantFormDefinition { Name = "形态C", AttackInterval = 100 }
+					});
+				}
+				check(ModContentRegistry.HasMultiplePlantFormsForSeed(formSeed), "long press test seed has multiple forms");
+
+				string err;
+				check(!ModBoardCoopRuntime.ApplyFormBankCommand(null, 0, 0, out err) && err == "no_board", "form_bank rejects null board");
+				check(!ModBoardCoopRuntime.ApplyFormPlantCommand(null, 0, 0, out err) && err == "no_board", "form_plant rejects null board");
+				Board bare = NewHeadlessBoard();
+				check(!ModBoardCoopRuntime.ApplyFormBankCommand(bare, 0, 1, out err) && err == "not_playing", "form_bank rejects non-playing board [" + err + "]");
+				check(!ModBoardCoopRuntime.ApplyFormPlantCommand(bare, 0, 1, out err) && err == "not_playing", "form_plant rejects non-playing board [" + err + "]");
+
+				// 状态哈希覆盖多形态字段：卡槽入场形态，植物当前形态/切换冷却/阳光计数/攻击计数/基血量。
+				Board hb = NewHeadlessBoard();
+				SeedBank bank = (SeedBank)RuntimeHelpers.GetUninitializedObject(typeof(SeedBank));
+				SeedPacket packet = (SeedPacket)RuntimeHelpers.GetUninitializedObject(typeof(SeedPacket));
+				packet.mPacketType = (SeedType)formSeed;
+				packet.mImitaterType = SeedType.SEED_NONE;
+				packet.mModEntryFormIndex = 0;
+				packet.mIndex = 0;
+				bank.mSeedPackets = new SeedPacket[] { packet };
+				bank.mNumPackets = 1;
+				hb.mSeedBank = bank;
+				string hb0 = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+				packet.mModEntryFormIndex = 1;
+				string hb1 = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+				check(hb1 != hb0 && ModBoardCoopRuntime.DescribeStateSection(hb, "sb").EndsWith(",1", StringComparison.Ordinal), "hash includes seed packet entry form");
+				packet.mModEntryFormIndex = 0;
+
+				Plant plant = (Plant)RuntimeHelpers.GetUninitializedObject(typeof(Plant));
+				plant.mSeedType = (SeedType)formSeed;
+				plant.mModFormIndex = 0;
+				plant.mPlantHealth = 300;
+				plant.mPlantMaxHealth = 300;
+				hb.mPlants.Add(plant);
+				string hp0 = ModBoardCoopRuntime.ComputeBoardStateHash(hb);
+				plant.mModFormIndex = 1;
+				check(ModBoardCoopRuntime.ComputeBoardStateHash(hb) != hp0, "hash includes plant active form");
+				plant.mModFormIndex = 0;
+				plant.mModFormSwitchCooldown = 30;
+				check(ModBoardCoopRuntime.ComputeBoardStateHash(hb) != hp0, "hash includes plant form switch cooldown");
+				plant.mModFormSwitchCooldown = 0;
+				plant.mModFormSunCounter = 20;
+				check(ModBoardCoopRuntime.ComputeBoardStateHash(hb) != hp0, "hash includes plant form sun counter");
+				plant.mModFormSunCounter = 0;
+				plant.mModFormAttackCounter = 7;
+				check(ModBoardCoopRuntime.ComputeBoardStateHash(hb) != hp0, "hash includes plant form attack counter");
+				plant.mModFormAttackCounter = 0;
+				plant.mModFormBaseMaxHealth = 456;
+				check(ModBoardCoopRuntime.ComputeBoardStateHash(hb) != hp0, "hash includes plant form base max health");
+				plant.mModFormBaseMaxHealth = 0;
+				check(ModBoardCoopRuntime.ComputeBoardStateHash(hb) == hp0, "hash restores after plant form state reset");
+				hb.mPlants.Clear();
+				hb.mSeedBank = null;
+
+				// 命令应用：双端调用形态系统官方长按入口；先校验目标形态与当前状态计算一致。
+				Board gb = NewHeadlessBoard();
+				LawnApp app = (LawnApp)RuntimeHelpers.GetUninitializedObject(typeof(LawnApp));
+				app.mGameScene = GameScenes.SCENE_PLAYING;
+				gb.mApp = app;
+				gb.mPaused = false;
+				gb.mSunMoney = 1000;
+				SeedBank gbBank = (SeedBank)RuntimeHelpers.GetUninitializedObject(typeof(SeedBank));
+				SeedPacket gbPacket = (SeedPacket)RuntimeHelpers.GetUninitializedObject(typeof(SeedPacket));
+				gbPacket.mPacketType = (SeedType)formSeed;
+				gbPacket.mImitaterType = SeedType.SEED_NONE;
+				gbPacket.mModEntryFormIndex = 0;
+				gbPacket.mIndex = 0;
+				gbBank.mSeedPackets = new SeedPacket[] { gbPacket };
+				gbBank.mNumPackets = 1;
+				gb.mSeedBank = gbBank;
+				Plant gbPlant = (Plant)RuntimeHelpers.GetUninitializedObject(typeof(Plant));
+				gbPlant.mSeedType = (SeedType)formSeed;
+				gbPlant.mBoard = gb;
+				gbPlant.mModFormIndex = 0;
+				gbPlant.mPlantHealth = 300;
+				gbPlant.mPlantMaxHealth = 300;
+				gb.mPlants.Add(gbPlant);
+
+				check(!ModBoardCoopRuntime.ApplyFormBankCommand(gb, 0, 0, out err) && err == "form_target_mismatch", "form_bank rejects mismatched target [" + err + "]");
+				check(ModBoardCoopRuntime.ApplyFormBankCommand(gb, 0, 1, out err) && gbPacket.mModEntryFormIndex == 1, "form_bank cycles packet entry form [" + (err ?? "ok") + "]");
+				check(!ModBoardCoopRuntime.ApplyFormBankCommand(gb, 5, 0, out err) && err == "bad_bank", "form_bank rejects bad bank [" + err + "]");
+				check(!ModBoardCoopRuntime.ApplyFormPlantCommand(gb, 0, 0, out err) && err == "form_target_mismatch", "form_plant rejects mismatched target [" + err + "]");
+				check(ModBoardCoopRuntime.ApplyFormPlantCommand(gb, 0, 1, out err) && gbPlant.mModFormIndex == 1, "form_plant switches plant active form [" + (err ?? "ok") + "]");
+				check(!ModBoardCoopRuntime.ApplyFormPlantCommand(gb, 9, 1, out err) && err == "no_plant", "form_plant rejects missing plant [" + err + "]");
+
+				// 本地长按状态机：阈值前不发命令；恰达 LongPressTicks 发一次；之后不重复；松手区分短按/长按语义。
+				ModBoardCoopRuntime.ResetSelection();
+				ModBoardCoopRuntime.EnableHostInputCapture(gb);
+				ModBoardCoopRuntime.ClientAction += onAction;
+				ModBoardCoopRuntime.BeginLocalPressForTest(true, 0);
+				ModBoardCoopRuntime.AdvanceLocalPressForTest(gb, ModPlantFormSwitch.LongPressTicks - 1);
+				check(emitted.Count == 0 && ModBoardCoopRuntime.HasPendingLocalPress && !ModBoardCoopRuntime.LocalLongPressFired, "seed bank long press waits for threshold");
+				ModBoardCoopRuntime.AdvanceLocalPressForTest(gb, 1);
+				int expectedBankTo = ModContentRegistry.CycleSeedBankEntryForm(formSeed, gbPacket.mModEntryFormIndex);
+				check(emitted.Count == 1 && emitted[0].StartsWith("form_bank|", StringComparison.Ordinal)
+					&& emitted[0].Contains("\"bank\":0") && emitted[0].Contains("\"to\":" + expectedBankTo), "seed bank long press emits form_bank once [" + (emitted.Count > 0 ? emitted[0] : "none") + "]");
+				ModBoardCoopRuntime.AdvanceLocalPressForTest(gb, 10);
+				check(emitted.Count == 1, "long press does not repeat after threshold");
+				check(ModBoardCoopRuntime.TryHandleClientMouseUp(gb, 0, 0, 0) && !ModBoardCoopRuntime.HasPendingLocalPress, "long press release is consumed");
+				int selBank;
+				bool selShovel;
+				ModBoardCoopRuntime.GetSelection(out selBank, out selShovel);
+				check(selBank == -1 && !selShovel, "long press release does not select seed packet");
+
+				ModBoardCoopRuntime.BeginLocalPressForTest(true, 0);
+				ModBoardCoopRuntime.AdvanceLocalPressForTest(gb, 5);
+				check(ModBoardCoopRuntime.TryHandleClientMouseUp(gb, 0, 0, 0), "short press release consumed");
+				ModBoardCoopRuntime.GetSelection(out selBank, out selShovel);
+				check(selBank == 0 && !selShovel && emitted.Count == 1, "short press selects seed packet without form command");
+
+				ModBoardCoopRuntime.ResetSelection();
+				ModBoardCoopRuntime.BeginLocalPressForTest(false, 0);
+				ModBoardCoopRuntime.AdvanceLocalPressForTest(gb, ModPlantFormSwitch.LongPressTicks - 1);
+				check(emitted.Count == 1, "plant long press waits for threshold");
+				ModBoardCoopRuntime.AdvanceLocalPressForTest(gb, 1);
+				int expectedPlantTo = ModContentRegistry.GetLongPressNextFormIndex(formSeed, gbPlant.mModFormIndex);
+				check(emitted.Count == 2 && emitted[1].StartsWith("form_plant|", StringComparison.Ordinal)
+					&& emitted[1].Contains("\"plant\":0") && emitted[1].Contains("\"to\":" + expectedPlantTo), "plant long press emits form_plant once [" + (emitted.Count > 1 ? emitted[1] : "none") + "]");
+				check(ModBoardCoopRuntime.TryHandleClientMouseUp(gb, 0, 0, 0) && !ModBoardCoopRuntime.HasPendingLocalPress, "plant long press release consumed");
+
+				gbPlant.mDead = true;
+				ModBoardCoopRuntime.BeginLocalPressForTest(false, 0);
+				ModBoardCoopRuntime.AdvanceLocalPressForTest(gb, 1);
+				check(!ModBoardCoopRuntime.HasPendingLocalPress && emitted.Count == 2, "long press cancels when target invalid");
+				gbPlant.mDead = false;
+
+				// 锁步死亡清理确定性：死亡对象由逻辑 tick 前置清理移除（先清理后更新），不能依赖原生帧循环异步清理，
+				// 否则两端会在不同 tick 移除死亡投掷物/僵尸而出现 pj/zb 哈希分歧。
+				Board pb = NewHeadlessBoard();
+				Projectile deadProj = (Projectile)RuntimeHelpers.GetUninitializedObject(typeof(Projectile));
+				deadProj.mDead = true;
+				deadProj.mProjectileType = ProjectileType.PROJECTILE_PEA;
+				Projectile liveProj = (Projectile)RuntimeHelpers.GetUninitializedObject(typeof(Projectile));
+				liveProj.mDead = false;
+				liveProj.mProjectileType = ProjectileType.PROJECTILE_PEA;
+				pb.mProjectiles.Add(deadProj);
+				pb.mProjectiles.Add(liveProj);
+				ModBoardCoopRuntime.EnableLockstep(pb);
+				check(ModBoardCoopRuntime.IsLockstep(pb), "lockstep flag gates native delete queue");
+				ModBoardCoopRuntime.PurgeDeadBeforeTick(pb);
+				check(pb.mProjectiles.Count == 1 && ReferenceEquals(pb.mProjectiles[0], liveProj), "lockstep tick purge removes dead projectile before update");
+				ModBoardCoopRuntime.DisableLockstep(pb);
+				check(!ModBoardCoopRuntime.IsLockstep(pb), "lockstep flag cleared after disable");
+			}
+			catch (Exception ex)
+			{
+				check(false, "long press form checks exception: " + ex);
+			}
+			finally
+			{
+				try { ModBoardCoopRuntime.ClientAction -= onAction; } catch { }
+				try { ModBoardCoopRuntime.DisableHostInputCapture(null); } catch { }
+				ModBoardCoopRuntime.ResetSelection();
+				if (tintField != null) tintField.SetValue(null, oldTint);
+			}
 		}
 
 		private static void RunSyncModelChecks(Action<bool, string> check)

@@ -575,8 +575,8 @@ namespace Sexy.TodLib
 			{
 				float theInterp6 = RandomNumbers.NextPresentationNumber(1f);
 				float num5 = Definition.FloatTrackEvaluate(ref this.mEmitterDef.mEmitterRadius, this.mSystemTimeValue, theInterp6);
-				num3 = (float)Math.Sin((double)num2) * num5;
-				num4 = (float)Math.Cos((double)num2) * num5;
+				num3 = (float)DeterministicMath.Sin((double)num2) * num5;
+				num4 = (float)DeterministicMath.Cos((double)num2) * num5;
 			}
 			else if (this.mEmitterDef.mEmitterType == EmitterType.EMITTER_BOX)
 			{
@@ -623,8 +623,8 @@ namespace Sexy.TodLib
 			float num16 = Definition.FloatTrackEvaluate(ref this.mEmitterDef.mEmitterSkewY, this.mSystemTimeValue, theInterp10);
 			newTodParticle.mPosition.x = this.mSystemCenter.x + num3 + num4 * num15;
 			newTodParticle.mPosition.y = this.mSystemCenter.y + num4 + num3 * num16;
-			newTodParticle.mVelocity.x = (float)Math.Sin((double)num2) * num;
-			newTodParticle.mVelocity.y = (float)Math.Cos((double)num2) * num;
+			newTodParticle.mVelocity.x = (float)DeterministicMath.Sin((double)num2) * num;
+			newTodParticle.mVelocity.y = (float)DeterministicMath.Cos((double)num2) * num;
 			float num17 = Definition.FloatTrackEvaluate(ref this.mEmitterDef.mEmitterOffsetX, this.mSystemTimeValue, theInterp3);
 			float num18 = Definition.FloatTrackEvaluate(ref this.mEmitterDef.mEmitterOffsetY, this.mSystemTimeValue, theInterp4);
 			TodParticle todParticle = newTodParticle;

@@ -2654,6 +2654,7 @@ namespace Lawn
 		public override void MouseUp(int x, int y, int theClickCount)
 		{
 			base.MouseUp(x, y, theClickCount);
+			if (Lawn.Modding.ModBoardCoopRuntime.TryHandleClientMouseUp(this, x, y, theClickCount)) return;
 			if (Lawn.Modding.ModBoardCoopRuntime.IsInputCaptured(this)) return;
 			if (this.mIgnoreMouseUp)
 			{
@@ -8405,7 +8406,7 @@ namespace Lawn
 						float num8 = (float)this.mMainCounter * 3.1415927f * 2f / 500f;
 						float num9 = 3f * (float)i * 3.1415927f * 2f / (float)activeCols;
 						float num10 = 3f * (float)j * 3.1415927f * 2f / 7f;
-						float num11 = (float)(13.0 + 4.0 * Math.Sin((double)(num10 + num7)) + 8.0 * Math.Sin((double)(num9 + num8)));
+						float num11 = (float)(13.0 + 4.0 * DeterministicMath.Sin((double)(num10 + num7)) + 8.0 * DeterministicMath.Sin((double)(num9 + num8)));
 						num5 -= (int)(num11 * 1.5f);
 						num6 -= (int)num11;
 						g.SetColorizeImages(true);

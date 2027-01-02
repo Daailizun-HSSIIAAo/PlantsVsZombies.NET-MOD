@@ -88,7 +88,7 @@ namespace Lawn
 			if (team == CombatTeam.Neutral) return null;
 			if (raw is ModGridItem m)
 			{
-				int x = (int)Math.Round(m.X), y = (int)Math.Round(m.Y), w = Math.Max(1, m.Width), h = Math.Max(1, m.Height);
+				int x = (int)Sexy.TodLib.DeterministicMath.Round(m.X), y = (int)Sexy.TodLib.DeterministicMath.Round(m.Y), w = Math.Max(1, m.Width), h = Math.Max(1, m.Height);
 				return new CombatTarget { Kind = CombatTargetKind.GridItem, Raw = raw, Team = team, Row = m.GridY, Col = m.GridX, Rect = new TRect(x, y, w, h), CenterX = x + w * 0.5f, CenterY = y + h * 0.5f };
 			}
 			GridItem g = raw as GridItem;

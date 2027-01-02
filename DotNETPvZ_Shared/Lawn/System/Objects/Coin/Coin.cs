@@ -1328,7 +1328,7 @@ namespace Lawn
 			{
 				this.mPosY += num4 / 21f; //7f
 			}
-			this.mCollectionDistance = (float)Math.Sqrt((double)(num4 * num4 + num3 * num3));
+			this.mCollectionDistance = (float)DeterministicMath.Sqrt((double)(num4 * num4 + num3 * num3));
 			if (this.IsPresentWithAdvice())
 			{
 				if (this.mCollectionDistance < Constants.InvertAndScale(15f))
@@ -1442,8 +1442,8 @@ namespace Lawn
 				float num3 = this.mPosY;
 				Coin coin = this.mBoard.AddCoin((int)num2, (int)num3, theCoinType, CoinMotion.COIN_MOTION_FROM_PRESENT);
 				if (coin == null) continue;
-				coin.mVelX = 5f * (float)Math.Sin((double)num);
-				coin.mVelY = 5f * (float)Math.Cos((double)num);
+				coin.mVelX = 5f * (float)DeterministicMath.Sin((double)num);
+				coin.mVelY = 5f * (float)DeterministicMath.Cos((double)num);
 			}
 		}
 
@@ -1584,8 +1584,8 @@ namespace Lawn
 			// 读档/联机快照：金币的绘制位置由 mPosX/mPosY 决定，而 mX/mY 在部分时刻可能尚未同步
 			// （例如刚生成的阳光）。旧逻辑用 mX/mY 重建动画附件，会把金币画到错误位置；
 			// 这里按存档中的真实坐标重建，并抵消 CoinInitialize 对银币/金币/钻石的内部偏移。
-			int initX = (int)Math.Round((double)this.mPosX);
-			int initY = (int)Math.Round((double)this.mPosY);
+			int initX = (int)DeterministicMath.Round((double)this.mPosX);
+			int initY = (int)DeterministicMath.Round((double)this.mPosY);
 			if (this.mType == CoinType.COIN_SILVER || this.mType == CoinType.COIN_GOLD)
 			{
 				initX += 10;

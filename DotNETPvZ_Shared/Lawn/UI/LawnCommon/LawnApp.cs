@@ -2005,8 +2005,10 @@ namespace Lawn
                 for (int i = 0; i < num; i++)
                 {
                     this.mAppCounter++;
-                    if (this.mBoard != null)
+                    if (this.mBoard != null && !Lawn.Modding.ModBoardCoopRuntime.IsLockstep(this.mBoard))
                     {
+                        // MOD 棋盘锁步：死亡清理已移入 StepLockstep 内按逻辑 tick 顺序执行；原生帧循环若仍清理，
+                        // 两端会在不同 tick 移除死亡对象（死亡投掷物/僵尸）而哈希分歧，故锁步期间跳过。
                         this.mBoard.ProcessDeleteQueue();
                     }
                     base.UpdateFrames();

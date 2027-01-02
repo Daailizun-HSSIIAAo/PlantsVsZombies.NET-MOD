@@ -2058,7 +2058,7 @@ namespace Lawn
 			reanimation.Draw(@new);
 			if (this.mSlotMachineRollCount < 3 && this.mBoard.mCursorObject.mCursorType == CursorType.CURSOR_TYPE_NORMAL && this.mChallengeState != ChallengeState.STATECHALLENGE_SLOT_MACHINE_ROLLING && !this.mBoard.HasLevelAwardDropped())
 			{
-				byte b = (byte)(150.0 * Math.Sin((double)this.mBoard.mMainCounter % 150.0 / 150.0 * 3.1415927410125732));
+				byte b = (byte)(150.0 * DeterministicMath.Sin((double)this.mBoard.mMainCounter % 150.0 / 150.0 * 3.1415927410125732));
 				SexyColor aColor = new SexyColor((int)b, (int)b, (int)b, 255);
 				@new.SetColorizeImages(true);
 				@new.SetDrawMode(Graphics.DrawMode.DRAWMODE_ADDITIVE);

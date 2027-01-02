@@ -40,6 +40,21 @@ namespace Lawn.Modding
 		[ThreadStatic] private static bool sLockstepStepping;
 		private static int sSelectedBank = -1;
 		private static bool sShovelSelected;
+		// 特殊工具的本地输入选择态（仅本地光标/待提交状态，不参与模拟哈希）：
+		// 手套按钮选中、手套抓取中的植物索引（mPlants 索引）、玉米加农炮瞄准中的植物索引（mPlants 索引）。
+		private static bool sGloveSelected;
+		private static int sGlovePlantIndex = -1;
+		private static int sCobCannonPlantIndex = -1;
+		// 长按类操作的本地按压状态机（按住时长以逻辑 tick 计，仅本地输入态，不参与模拟哈希）：
+		// 长按关卡内多形态卡槽 -> form_bank；长按多形态植物 -> form_plant（均为官方植物形态切换触发器）。
+		private enum LocalPressKind { None = 0, SeedBankForm = 1, PlantForm = 2 }
+		private static LocalPressKind sPressKind;
+		private static int sPressIndex = -1;
+		private static int sPressTicks;
+		private static bool sPressLongFired;
+		private static long sLastLocalInputAdvanceMs;
+		/// <summary>快照载入后表现补帧的单次上限（避免卡顿后一次性追帧过多）。</summary>
+		public const int MaxPresentationCatchUpFrames = 8;
 
 		// 快照载荷头：PVZL + 版本 + 3 字节保留 + 8 字节随机流状态（小端）+ 原生 Board 存档字节
 		// v2 额外在头部后追加 4 字节小端 nativeLen，随后是原生存档字节与 MOD 存档段（可能为空），用于锁步全状态快照。
@@ -99,12 +114,26 @@ namespace Lawn.Modding
 				sLockstepStepping = true;
 				try
 				{
+					// 长按判定按逻辑 tick 推进（30 tick 达到官方 LongPressTicks）；达阈值即发语义命令，下一 tick 两端同序应用。
+					AdvanceLocalLongPress(board, 1);
+					// 与原生帧序一致（原生 LawnApp.UpdateFrames 也是先 ProcessDeleteQueue 再 Board.Update）：
+					// 死亡对象清理必须落在逻辑 tick 内，否则两端原生帧循环会在不同 tick 清理，导致 pj/zb 等分量哈希分歧。
+					PurgeDeadBeforeTick(board);
 					board.Update();
 					steps++;
 				}
 				finally { sLockstepStepping = prev; }
 			}
 			return steps;
+		}
+
+		/// <summary>
+		/// 锁步单 tick 前置清理：与原生帧序一致（先处理死亡清理队列，再执行模拟更新）。
+		/// 锁步期间原生帧循环（LawnApp.UpdateFrames）不得再调用 ProcessDeleteQueue，否则两端清理时机不同（哪个逻辑 tick 移除死亡投掷物/僵尸）会不一致，导致 pj/zb 哈希分歧。
+		/// </summary>
+		internal static void PurgeDeadBeforeTick(Board theBoard)
+		{
+			if (theBoard != null) theBoard.ProcessDeleteQueue();
 		}
 
 		/// <summary>输入捕获别名（锁步模式下房主与客户端都使用：拦截原生点击并翻译为语义命令）。</summary>
@@ -143,16 +172,14 @@ namespace Lawn.Modding
 			Board board = theBoard as Board;
 			if (board == null) return;
 			sHostCapture = true;
-			sSelectedBank = -1;
-			sShovelSelected = false;
+			ResetSelection();
 			ApplyLocalCursor(board);
 		}
 
 		public static void DisableHostInputCapture(object theBoard)
 		{
 			sHostCapture = false;
-			sSelectedBank = -1;
-			sShovelSelected = false;
+			ResetSelection();
 			Board board = theBoard as Board;
 			if (board != null)
 			{
@@ -175,8 +202,7 @@ namespace Lawn.Modding
 			if (board == null) return;
 			sMirror = true;
 			sHostCapture = false;
-			sSelectedBank = -1;
-			sShovelSelected = false;
+			ResetSelection();
 			board.mAdvancedPause = true;
 			board.mPaused = false;
 			board.mIgnoreMouseUp = false;
@@ -186,8 +212,7 @@ namespace Lawn.Modding
 		public static void DisableMirror(object theBoard)
 		{
 			sMirror = false;
-			sSelectedBank = -1;
-			sShovelSelected = false;
+			ResetSelection();
 			Board board = theBoard as Board;
 			if (board != null)
 			{
@@ -199,6 +224,48 @@ namespace Lawn.Modding
 		{
 			sSelectedBank = -1;
 			sShovelSelected = false;
+			sGloveSelected = false;
+			sGlovePlantIndex = -1;
+			sCobCannonPlantIndex = -1;
+			ResetPress();
+		}
+
+		private static void ResetPress()
+		{
+			sPressKind = LocalPressKind.None;
+			sPressIndex = -1;
+			sPressTicks = 0;
+			sPressLongFired = false;
+			sLastLocalInputAdvanceMs = 0;
+		}
+
+		private static void BeginLocalPress(LocalPressKind theKind, int theIndex)
+		{
+			sPressKind = theKind;
+			sPressIndex = theIndex;
+			sPressTicks = 0;
+			sPressLongFired = false;
+			sLastLocalInputAdvanceMs = Environment.TickCount64;
+		}
+
+		/// <summary>是否处于本地长按按压中（尚未松手）。</summary>
+		internal static bool HasPendingLocalPress { get { return sPressKind != LocalPressKind.None; } }
+
+		/// <summary>本次按压是否已经触发过长按（触发后松手不再执行短按语义）。</summary>
+		internal static bool LocalLongPressFired { get { return sPressLongFired; } }
+
+		/// <summary>自检入口：直接开启一段本地按压（等价于命中多形态卡槽/植物后的按下状态）。</summary>
+		internal static void BeginLocalPressForTest(bool theSeedBank, int theIndex)
+		{
+			ResetPress();
+			BeginLocalPress(theSeedBank ? LocalPressKind.SeedBankForm : LocalPressKind.PlantForm, theIndex);
+		}
+
+		/// <summary>自检入口：按逻辑 tick 推进本地长按判定（等价于锁步模式每个 StepLockstep 步进）。</summary>
+		internal static void AdvanceLocalPressForTest(object theBoard, int theTicks)
+		{
+			Board board = theBoard as Board;
+			for (int i = 0; i < theTicks; i++) AdvanceLocalLongPress(board, 1);
 		}
 
 		public static bool CanStartHost(object theBoard, out string theReason)
@@ -511,7 +578,20 @@ namespace Lawn.Modding
 					.Append(',').Append(board.mCoinsCollected).Append(',').Append(board.mIceTrapCounter).Append(',').Append(board.mRiseFromGraveCounter)
 					.Append(',').Append(board.mTimeStopCounter).Append(',').Append(board.mFogBlownCountDown).Append(',').Append(board.mFinalBossKilled ? 1 : 0)
 					.Append(',').Append(board.mTriggeredLawnMowers).Append(',').Append(board.mLastBungeeWave).Append(',').Append(board.mLevelAwardSpawned ? 1 : 0)
+					// 特殊工具：玉米加农炮瞄准/开火门限字段（随存档保存并影响后续开火判定）。
+					.Append(',').Append(board.mCobCannonCursorDelayCounter).Append(',').Append(board.mCobCannonMouseX).Append(',').Append(board.mCobCannonMouseY)
 					.Append('\n');
+
+				// 挑战/小游戏运行时状态（打僵尸锤子、花瓶、老虎机等原生模拟状态）。
+				Challenge challenge = board.mChallenge;
+				if (challenge != null)
+				{
+					sb.Append("ch ").Append((int)challenge.mChallengeState).Append(',').Append(challenge.mChallengeStateCounter)
+						.Append(',').Append(challenge.mChallengeGridX).Append(',').Append(challenge.mChallengeGridY)
+						.Append(',').Append(challenge.mChallengeScore).Append(',').Append(challenge.mScaryPotterPots)
+						.Append(',').Append(challenge.mSlotMachineRollCount).Append(',').Append(challenge.mSurvivalStage)
+						.Append('\n');
+				}
 
 				SeedBank bank = board.mSeedBank;
 				if (bank != null)
@@ -523,7 +603,9 @@ namespace Lawn.Modding
 						SeedPacket p = bank.mSeedPackets[i];
 						if (p == null) { sb.Append(";x"); continue; }
 						sb.Append(';').Append((int)p.mPacketType).Append(',').Append(p.mActive ? 1 : 0).Append(',').Append(p.mRefreshing ? 1 : 0)
-							.Append(',').Append(p.mRefreshCounter).Append(',').Append(p.mRefreshTime).Append(',').Append((int)p.mImitaterType);
+							.Append(',').Append(p.mRefreshCounter).Append(',').Append(p.mRefreshTime).Append(',').Append((int)p.mImitaterType)
+							// 多形态：卡槽配置的下次种下入场形态（长按卡槽 form_bank 命令修改）。
+							.Append(',').Append(p.mModEntryFormIndex);
 					}
 					sb.Append('\n');
 				}
@@ -537,7 +619,13 @@ namespace Lawn.Modding
 						if (p == null) continue;
 						sb.Append(';').Append((int)p.mSeedType).Append(',').Append(p.mRow).Append(',').Append(p.mPlantCol).Append(',').Append(p.mPlantHealth)
 							.Append(',').Append(p.mPlantMaxHealth).Append(',').Append((int)p.mState).Append(',').Append(p.mDead ? 1 : 0)
-							.Append(',').Append(p.mLaunchCounter).Append(',').Append(p.mLaunchRate).Append(',').Append(p.mShootingCounter).Append(',').Append(p.mStateCountdown);
+							.Append(',').Append(p.mLaunchCounter).Append(',').Append(p.mLaunchRate).Append(',').Append(p.mShootingCounter).Append(',').Append(p.mStateCountdown)
+							// 特殊工具：玉米加农炮目标坐标、手套抓取标记（禅境花园移动/抓取态）。
+							.Append(',').Append(p.mTargetX).Append(',').Append(p.mTargetY).Append(',').Append(p.mGloveGrabbed ? 1 : 0)
+							// 多形态：当前形态与切换/产出/攻击计数（长按植物 form_plant 命令与形态 OnTick 修改；冷却与服务端阳光扣费参与模拟）。
+							.Append(',').Append(p.mModFormIndex).Append(',').Append(p.mModFormSwitchCooldown)
+							.Append(',').Append(p.mModFormSunCounter).Append(',').Append(p.mModFormAttackCounter)
+							.Append(',').Append(p.mModFormBaseMaxHealth);
 					}
 					sb.Append('\n');
 				}
@@ -690,6 +778,11 @@ namespace Lawn.Modding
 			return ApplySnapshot(theBoard, theSnapshot, true, out theRawBytes, out theError);
 		}
 
+		public static bool ApplySnapshot(object theBoard, string theSnapshot, bool theMirrorFreeze, out int theRawBytes, out string theError)
+		{
+			return ApplySnapshot(theBoard, theSnapshot, theMirrorFreeze, 0, out theRawBytes, out theError);
+		}
+
 		/// <summary>
 		/// 主线程：载入 Board 快照（含逻辑随机流状态）。theMirrorFreeze=true 用于 HostAuthoritative 镜像端（保持冻结）；
 		/// false 用于锁步端（载入后由联机 tick 步进）。兼容不含随机流头部的旧快照（此时不恢复随机流）。
@@ -699,8 +792,9 @@ namespace Lawn.Modding
 		/// - 仅原生快照（v1 或 MOD 段为空）：载入原生棋盘后重置 MOD 棋盘级模拟状态并广播 LevelLoaded。
 		///   快照不含 MOD 私有运行态时，若不通知，MOD 在快照载入前累积的棋盘运行态（如第三方模组的绑定/定时器/本地随机）
 		///   会残留在新棋盘上，与房主按快照重建的状态不一致，锁步必然分歧。
+		/// thePresentationCatchUpFrames：载入成功后对 EffectSystem 做表现补帧的帧数（只推进表现层，不触碰模拟与逻辑随机流）。
 		/// </summary>
-		public static bool ApplySnapshot(object theBoard, string theSnapshot, bool theMirrorFreeze, out int theRawBytes, out string theError)
+		public static bool ApplySnapshot(object theBoard, string theSnapshot, bool theMirrorFreeze, int thePresentationCatchUpFrames, out int theRawBytes, out string theError)
 		{
 			theRawBytes = 0;
 			theError = null;
@@ -742,7 +836,9 @@ namespace Lawn.Modding
 					board.mAdvancedPause = theMirrorFreeze;
 					board.mPaused = false;
 					board.mIgnoreMouseUp = false;
+					ResetPress();
 					ApplyLocalCursor(board);
+					if (thePresentationCatchUpFrames > 0) CatchUpPresentation(board, thePresentationCatchUpFrames);
 					return true;
 				}
 				theError = fullError;
@@ -763,7 +859,9 @@ namespace Lawn.Modding
 				board.mAdvancedPause = theMirrorFreeze;
 				board.mPaused = false;
 				board.mIgnoreMouseUp = false;
+				ResetPress();
 				ApplyLocalCursor(board);
+				if (thePresentationCatchUpFrames > 0) CatchUpPresentation(board, thePresentationCatchUpFrames);
 				loaded = true;
 				return true;
 			}
@@ -777,6 +875,42 @@ namespace Lawn.Modding
 				SuppressLoadHooks = prev;
 				if (loaded && !theMirrorFreeze) ResetModRuntimeForSnapshot(board);
 			}
+		}
+
+		/// <summary>
+		/// 快照载入后的表现补帧：快照只含模拟状态，不含 EffectSystem（粒子/独立重动画/拖尾/附件）的表现进度。
+		/// 载入后推进表现层若干帧，使重建出的独立特效/粒子继续播放、镜像冻结端在两次快照之间仍有正常动画节奏；
+		/// 只调用 EffectSystem.Update/ProcessDeleteQueue（只消耗呈现随机流），不修改任何模拟字段与逻辑随机流。
+		/// 返回值：实际推进的表现帧数（上限 MaxPresentationCatchUpFrames）。
+		/// </summary>
+		public static int CatchUpPresentation(object theBoard, int theFrames)
+		{
+			Board board = theBoard as Board;
+			if (board == null || board.mApp == null || board.mApp.mEffectSystem == null) return 0;
+			return CatchUpEffectSystem(board.mApp.mEffectSystem, theFrames);
+		}
+
+		/// <summary>对指定 EffectSystem 做表现补帧（供 CatchUpPresentation 与自检使用）。</summary>
+		internal static int CatchUpEffectSystem(EffectSystem theEffects, int theFrames)
+		{
+			if (theEffects == null || theFrames <= 0) return 0;
+			if (theEffects.mParticleHolder == null || theEffects.mTrailHolder == null
+				|| theEffects.mReanimationHolder == null || theEffects.mAttachmentHolder == null) return 0;
+			int count = theFrames > MaxPresentationCatchUpFrames ? MaxPresentationCatchUpFrames : theFrames;
+			int done = 0;
+			try
+			{
+				for (int i = 0; i < count; i++)
+				{
+					theEffects.Update();
+					done++;
+				}
+				theEffects.ProcessDeleteQueue();
+			}
+			catch
+			{
+			}
+			return done;
 		}
 
 		/// <summary>
@@ -794,14 +928,83 @@ namespace Lawn.Modding
 		}
 
 		// ================= 客户端输入拦截与语义转换 =================
+		private static Plant PlantAt(Board theBoard, int theIndex)
+		{
+			if (theBoard == null || theBoard.mPlants == null || theIndex < 0 || theIndex >= theBoard.mPlants.Count) return null;
+			return theBoard.mPlants[theIndex];
+		}
+
+		/// <summary>打僵尸关卡：确保光标锤子重动画存在（读档/快照载入后 mReanimCursorID 可能为空或已失活）。</summary>
+		private static void EnsureHammerCursorReanim(Board theBoard)
+		{
+			if (theBoard == null || theBoard.mApp == null || theBoard.mCursorObject == null) return;
+			CursorObject cursor = theBoard.mCursorObject;
+			if (cursor.mReanimCursorID != null && theBoard.mApp.ReanimationTryToGet(cursor.mReanimCursorID) != null) return;
+			try
+			{
+				ReanimatorXnaHelpers.ReanimatorEnsureDefinitionLoaded(ReanimationType.REANIM_HAMMER, true);
+				Reanimation reanim = theBoard.mApp.AddReanimation(-25f, 16f, 0, ReanimationType.REANIM_HAMMER);
+				if (reanim == null) return;
+				reanim.mIsAttachment = true;
+				reanim.PlayReanim(GlobalMembersReanimIds.ReanimTrackId_anim_whack_zombie, ReanimLoopType.REANIM_PLAY_ONCE_AND_HOLD, 0, 24f);
+				reanim.mAnimTime = 1f;
+				cursor.mReanimCursorID = theBoard.mApp.ReanimationGetID(reanim);
+			}
+			catch { }
+		}
+
 		private static void ApplyLocalCursor(Board theBoard)
 		{
 			if (theBoard == null || theBoard.mCursorObject == null) return;
+			CursorObject cursor = theBoard.mCursorObject;
+			// 本地手套抓取态（禅境花园）：PLANT_FROM_GLOVE + 抓取中的植物。
+			if (sGlovePlantIndex >= 0)
+			{
+				Plant grabbed = PlantAt(theBoard, sGlovePlantIndex);
+				if (grabbed != null && !grabbed.mDead)
+				{
+					cursor.mCursorType = CursorType.CURSOR_TYPE_PLANT_FROM_GLOVE;
+					cursor.mType = grabbed.mSeedType;
+					cursor.mImitaterType = grabbed.mImitaterType;
+					cursor.mSeedBankIndex = -1;
+					cursor.mCobCannonPlantID = null;
+					cursor.mGlovePlantID = grabbed;
+					return;
+				}
+				sGlovePlantIndex = -1;
+			}
+			// 本地玉米加农炮瞄准态：COBCANNON_TARGET + 瞄准中的植物。
+			if (sCobCannonPlantIndex >= 0)
+			{
+				Plant cob = PlantAt(theBoard, sCobCannonPlantIndex);
+				if (cob != null && !cob.mDead && cob.mState == PlantState.STATE_COBCANNON_READY)
+				{
+					cursor.mCursorType = CursorType.CURSOR_TYPE_COBCANNON_TARGET;
+					cursor.mType = SeedType.SEED_NONE;
+					cursor.mImitaterType = SeedType.SEED_NONE;
+					cursor.mSeedBankIndex = -1;
+					cursor.mCobCannonPlantID = cob;
+					cursor.mGlovePlantID = null;
+					return;
+				}
+				sCobCannonPlantIndex = -1;
+			}
+			cursor.mCobCannonPlantID = null;
+			cursor.mGlovePlantID = null;
 			if (sShovelSelected)
 			{
-				theBoard.mCursorObject.mCursorType = CursorType.CURSOR_TYPE_SHOVEL;
-				theBoard.mCursorObject.mType = SeedType.SEED_NONE;
-				theBoard.mCursorObject.mSeedBankIndex = -1;
+				cursor.mCursorType = CursorType.CURSOR_TYPE_SHOVEL;
+				cursor.mType = SeedType.SEED_NONE;
+				cursor.mImitaterType = SeedType.SEED_NONE;
+				cursor.mSeedBankIndex = -1;
+				return;
+			}
+			if (sGloveSelected)
+			{
+				cursor.mCursorType = CursorType.CURSOR_TYPE_GLOVE;
+				cursor.mType = SeedType.SEED_NONE;
+				cursor.mImitaterType = SeedType.SEED_NONE;
+				cursor.mSeedBankIndex = -1;
 				return;
 			}
 			if (sSelectedBank >= 0 && theBoard.mSeedBank != null && sSelectedBank < theBoard.mSeedBank.mNumPackets)
@@ -809,24 +1012,34 @@ namespace Lawn.Modding
 				SeedPacket packet = theBoard.mSeedBank.mSeedPackets[sSelectedBank];
 				if (packet != null && packet.mPacketType != SeedType.SEED_NONE && packet.mActive)
 				{
-					theBoard.mCursorObject.mCursorType = CursorType.CURSOR_TYPE_PLANT_FROM_BANK;
-					theBoard.mCursorObject.mType = packet.mPacketType;
-					theBoard.mCursorObject.mImitaterType = packet.mImitaterType;
-					theBoard.mCursorObject.mSeedBankIndex = sSelectedBank;
+					cursor.mCursorType = CursorType.CURSOR_TYPE_PLANT_FROM_BANK;
+					cursor.mType = packet.mPacketType;
+					cursor.mImitaterType = packet.mImitaterType;
+					cursor.mSeedBankIndex = sSelectedBank;
 					return;
 				}
 				sSelectedBank = -1;
 			}
-			theBoard.mCursorObject.mCursorType = CursorType.CURSOR_TYPE_NORMAL;
-			theBoard.mCursorObject.mType = SeedType.SEED_NONE;
-			theBoard.mCursorObject.mImitaterType = SeedType.SEED_NONE;
-			theBoard.mCursorObject.mSeedBankIndex = -1;
+			cursor.mType = SeedType.SEED_NONE;
+			cursor.mImitaterType = SeedType.SEED_NONE;
+			cursor.mSeedBankIndex = -1;
+			// 打僵尸关卡默认光标为锤子（与 Challenge.ClearCursor 一致；领奖落下后恢复普通）。
+			if (theBoard.mApp != null && theBoard.mApp.IsWhackAZombieLevel() && !theBoard.HasLevelAwardDropped())
+			{
+				cursor.mCursorType = CursorType.CURSOR_TYPE_HAMMER;
+				EnsureHammerCursorReanim(theBoard);
+				return;
+			}
+			cursor.mCursorType = CursorType.CURSOR_TYPE_NORMAL;
 		}
 
 		private static void SetSelection(int theBank, bool theShovel)
 		{
 			sSelectedBank = theBank;
 			sShovelSelected = theShovel;
+			sGloveSelected = false;
+			sGlovePlantIndex = -1;
+			sCobCannonPlantIndex = -1;
 		}
 
 		private static void EmitAction(string theType, string thePayload)
@@ -836,7 +1049,136 @@ namespace Lawn.Modding
 			try { handler(theType, thePayload); } catch { }
 		}
 
-		/// <summary>由 Board.MouseDown 在镜像端或房主命令捕获模式下调用；把点击翻译为本地选卡或语义命令（plant/shovel/collect）。</summary>
+		/// <summary>
+		/// 房主权威（非锁步）模式：每帧推进本地长按判定（按真实时间折算逻辑 tick，10ms=1 tick）。
+		/// 锁步模式改由 StepLockstep 每个逻辑 tick 调用 AdvanceLocalLongPress(board, 1)，保证与原生 LongPressTicks 对齐。
+		/// </summary>
+		public static void AdvanceLocalInput(object theBoard)
+		{
+			if (sPressKind == LocalPressKind.None) return;
+			long now = Environment.TickCount64;
+			long last = sLastLocalInputAdvanceMs;
+			sLastLocalInputAdvanceMs = now;
+			if (last <= 0) return;
+			long delta = now - last;
+			if (delta <= 0) return;
+			if (delta > 200) delta = 200;
+			int ticks = (int)(delta / 10);
+			if (ticks <= 0) return;
+			AdvanceLocalLongPress(theBoard as Board, ticks);
+		}
+
+		/// <summary>
+		/// 推进本地长按状态机（仅本地输入态，不写入模拟状态）：累计逻辑 tick，达到官方 LongPressTicks 时发出一条语义命令：
+		/// 多形态卡槽 -> form_bank {"bank","to"}；多形态植物 -> form_plant {"plant","to"}；之后松手不再执行短按语义。
+		/// 按压对象失效（卡槽/植物被移除、不再是多形态、鼠标已松开）则取消本次按压。
+		/// </summary>
+		private static void AdvanceLocalLongPress(Board theBoard, int theTicks)
+		{
+			if (sPressKind == LocalPressKind.None || theBoard == null || theTicks <= 0) return;
+			if (!sMirror && !sHostCapture) { ResetPress(); return; }
+			try
+			{
+				// 兜底：鼠标键实际已松开（如丢失 MouseUp）时取消按压，避免长按在松手后仍触发。
+				if (theBoard.mApp != null && theBoard.mApp.mWidgetManager != null
+					&& (theBoard.mApp.mWidgetManager.mDownButtons & 1) == 0)
+				{
+					ResetPress();
+					return;
+				}
+			}
+			catch { }
+			if (sPressKind == LocalPressKind.SeedBankForm)
+			{
+				SeedBank bank = theBoard.mSeedBank;
+				if (bank == null || bank.mSeedPackets == null || sPressIndex < 0 || sPressIndex >= bank.mNumPackets || sPressIndex >= bank.mSeedPackets.Length)
+				{
+					ResetPress();
+					return;
+				}
+				SeedPacket packet = bank.mSeedPackets[sPressIndex];
+				if (packet == null || packet.mPacketType == SeedType.SEED_NONE
+					|| (theBoard.mApp != null && theBoard.mApp.IsSlotMachineLevel()))
+				{
+					ResetPress();
+					return;
+				}
+				int seedId = packet.mPacketType == SeedType.SEED_IMITATER && packet.mImitaterType != SeedType.SEED_NONE
+					? (int)packet.mImitaterType : (int)packet.mPacketType;
+				if (!ModContentRegistry.HasMultiplePlantFormsForSeed(seedId))
+				{
+					ResetPress();
+					return;
+				}
+				if (sPressLongFired) return;
+				sPressTicks += theTicks;
+				if (sPressTicks >= ModPlantFormSwitch.LongPressTicks)
+				{
+					sPressLongFired = true;
+					int to = ModContentRegistry.CycleSeedBankEntryForm(seedId, packet.mModEntryFormIndex);
+					EmitAction("form_bank", "{\"bank\":" + sPressIndex + ",\"to\":" + to + "}");
+				}
+				return;
+			}
+			if (sPressKind == LocalPressKind.PlantForm)
+			{
+				Plant plant = PlantAt(theBoard, sPressIndex);
+				if (plant == null || plant.mDead || !ModContentRegistry.HasMultiplePlantForms(plant))
+				{
+					ResetPress();
+					return;
+				}
+				if (sPressLongFired) return;
+				sPressTicks += theTicks;
+				if (sPressTicks >= ModPlantFormSwitch.LongPressTicks)
+				{
+					sPressLongFired = true;
+					int to = ModContentRegistry.GetLongPressNextFormIndex((int)plant.mSeedType, plant.mModFormIndex);
+					EmitAction("form_plant", "{\"plant\":" + sPressIndex + ",\"to\":" + to + "}");
+				}
+			}
+		}
+
+		/// <summary>
+		/// 由 Board.MouseUp 在输入捕获模式下调用：结束本地长按按压。
+		/// 多形态卡槽：阈值前松手=原版短按选卡（同卡取消）；达到长按后松手不选卡（与关卡内卡槽长按语义一致）。
+		/// 多形态植物：短按无操作、长按已发命令，松手仅清本地按压状态。
+		/// 返回 true 表示本次 MouseUp 已被长按状态机消费（不再交由原生 MouseUp）。
+		/// </summary>
+		internal static bool TryHandleClientMouseUp(Board theBoard, int theX, int theY, int theClickCount)
+		{
+			if (theBoard == null || (!sMirror && !sHostCapture)) return false;
+			try
+			{
+				if (sPressKind == LocalPressKind.SeedBankForm)
+				{
+					int bankSlot = sPressIndex;
+					bool wasLong = sPressLongFired;
+					ResetPress();
+					if (!wasLong && theBoard.mSeedBank != null && theBoard.mSeedBank.mSeedPackets != null
+						&& bankSlot >= 0 && bankSlot < theBoard.mSeedBank.mNumPackets && bankSlot < theBoard.mSeedBank.mSeedPackets.Length)
+					{
+						SeedPacket packet = theBoard.mSeedBank.mSeedPackets[bankSlot];
+						if (packet != null && packet.mPacketType != SeedType.SEED_NONE)
+						{
+							if (sSelectedBank == bankSlot && !sShovelSelected) SetSelection(-1, false);
+							else SetSelection(bankSlot, false);
+							ApplyLocalCursor(theBoard);
+						}
+					}
+					return true;
+				}
+				if (sPressKind == LocalPressKind.PlantForm)
+				{
+					ResetPress();
+					return true;
+				}
+			}
+			catch { }
+			return false;
+		}
+
+		/// <summary>由 Board.MouseDown 在镜像端或房主命令捕获模式下调用；把点击/长按起点翻译为本地选卡/工具选择或语义命令（plant/shovel/collect/cobcannon/hammer/glove/form_bank/form_plant）。</summary>
 		internal static bool TryHandleClientMouseDown(Board theBoard, int theX, int theY, int theClickCount)
 		{
 			if (theBoard == null || (!sMirror && !sHostCapture)) return false;
@@ -849,9 +1191,11 @@ namespace Lawn.Modding
 					theBoard.mCursorObject.mX = theX;
 					theBoard.mCursorObject.mY = theY;
 				}
-				if (theClickCount < 0) return true;
-				if (theBoard.mApp == null || theBoard.mApp.mGameScene != GameScenes.SCENE_PLAYING) return true;
-				if (theBoard.mLevelComplete || theBoard.mBoardFadeOutCounter >= 0) return true;
+				if (theClickCount < 0) { ResetPress(); return true; }
+				if (theBoard.mApp == null || theBoard.mApp.mGameScene != GameScenes.SCENE_PLAYING) { ResetPress(); return true; }
+				if (theBoard.mLevelComplete || theBoard.mBoardFadeOutCounter >= 0) { ResetPress(); return true; }
+				// 新的一次按下会取代尚未结束的本地按压（例如丢失 MouseUp 时的残留）。
+				if (sPressKind != LocalPressKind.None) { ResetPress(); }
 
 				// 1) 种子卡槽点击（直接命中，避免 Board.MouseHitTest 改动本地光标）。
 				HitResult hit;
@@ -859,6 +1203,17 @@ namespace Lawn.Modding
 					&& hit.mObjectType == GameObjectType.OBJECT_TYPE_SEEDPACKET && hit.mObject is SeedPacket)
 				{
 					SeedPacket packet = (SeedPacket)hit.mObject;
+					// 多形态卡槽：延迟到松手判定——短按选卡（阈值前松手），长按循环入场形态（form_bank）。
+					int formSeed = packet.mPacketType == SeedType.SEED_IMITATER && packet.mImitaterType != SeedType.SEED_NONE
+						? (int)packet.mImitaterType : (int)packet.mPacketType;
+					if (!theBoard.mApp.IsSlotMachineLevel() && ModContentRegistry.HasMultiplePlantFormsForSeed(formSeed))
+					{
+						int bankSlot = -1;
+						if (theBoard.mSeedBank.mSeedPackets != null) bankSlot = Array.IndexOf(theBoard.mSeedBank.mSeedPackets, packet);
+						if (bankSlot < 0) bankSlot = packet.mIndex;
+						BeginLocalPress(LocalPressKind.SeedBankForm, bankSlot);
+						return true;
+					}
 					if (sSelectedBank == packet.mIndex && !sShovelSelected) SetSelection(-1, false);
 					else SetSelection(packet.mIndex, false);
 					ApplyLocalCursor(theBoard);
@@ -868,6 +1223,8 @@ namespace Lawn.Modding
 				// 2) 其余命中：Board.MouseHitTest 在未点中卡槽时不会改动光标。
 				bool hasHit = theBoard.MouseHitTest(theX, theY, out hit, false);
 				GameObjectType hitType = hasHit ? hit.mObjectType : GameObjectType.OBJECT_TYPE_NONE;
+				bool whackLevel = theBoard.mApp.IsWhackAZombieLevel();
+				bool zenGarden = theBoard.mApp.mGameMode == GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN;
 
 				if (hitType == GameObjectType.OBJECT_TYPE_SHOVEL)
 				{
@@ -876,11 +1233,137 @@ namespace Lawn.Modding
 					ApplyLocalCursor(theBoard);
 					return true;
 				}
+				if (hitType == GameObjectType.OBJECT_TYPE_GLOVE)
+				{
+					bool next = !sGloveSelected;
+					SetSelection(-1, false);
+					sGloveSelected = next;
+					ApplyLocalCursor(theBoard);
+					return true;
+				}
 				if (hitType == GameObjectType.OBJECT_TYPE_COIN && hit.mObject is Coin)
 				{
 					Coin coin = (Coin)hit.mObject;
 					EmitAction("collect", "{\"i\":" + theBoard.mCoins.IndexOf(coin) + ",\"type\":" + (int)coin.mType
 						+ ",\"x\":" + coin.mX + ",\"y\":" + coin.mY + "}");
+					return true;
+				}
+
+				// 3) 打僵尸关卡：锤子敲击（原版任意左键命中空地时调用 MouseDownWhackAZombie，这里统一发 hammer 命令）。
+				if (whackLevel && !theBoard.HasLevelAwardDropped() && hitType == GameObjectType.OBJECT_TYPE_NONE
+					&& !sShovelSelected && sSelectedBank < 0 && !sGloveSelected && sGlovePlantIndex < 0)
+				{
+					EmitAction("hammer", "{\"x\":" + theX + ",\"y\":" + theY + "}");
+					return true;
+				}
+
+				// 4) 禅境花园手套抓取态：点击目标格 -> 发出 glove 移动命令；无效目标取消抓取。
+				if (sGlovePlantIndex >= 0)
+				{
+					Plant grabbed = PlantAt(theBoard, sGlovePlantIndex);
+					if (grabbed == null || grabbed.mDead || !zenGarden)
+					{
+						sGlovePlantIndex = -1;
+						ApplyLocalCursor(theBoard);
+						return true;
+					}
+					int gpx = (int)((float)theX * Constants.IS);
+					int gpy = (int)((float)theY * Constants.IS);
+					int gx = theBoard.PixelToGridX(gpx, gpy);
+					int gy = theBoard.PixelToGridY(gpx, gpy);
+					if (gx < 0 || gx >= Constants.MOD_MAX_GRIDSIZEX || gy < 0 || gy >= Constants.MOD_MAX_GRIDSIZEY
+						|| (gx == grabbed.mPlantCol && gy == grabbed.mRow)
+						|| theBoard.GetTopPlantAt(gx, gy, PlantPriority.TOPPLANT_ANY) != null)
+					{
+						sGlovePlantIndex = -1;
+						ApplyLocalCursor(theBoard);
+						return true;
+					}
+					int plantIndex = sGlovePlantIndex;
+					int fromCol = grabbed.mPlantCol;
+					int fromRow = grabbed.mRow;
+					sGlovePlantIndex = -1;
+					ApplyLocalCursor(theBoard);
+					EmitAction("glove", "{\"plant\":" + plantIndex + ",\"fromCol\":" + fromCol + ",\"fromRow\":" + fromRow
+						+ ",\"toCol\":" + gx + ",\"toRow\":" + gy + "}");
+					return true;
+				}
+
+				// 5) 玉米加农炮瞄准态：点击草坪目标点 -> 发出 cobcannon 发射命令。
+				if (sCobCannonPlantIndex >= 0)
+				{
+					Plant cob = PlantAt(theBoard, sCobCannonPlantIndex);
+					if (cob == null || cob.mDead || cob.mState != PlantState.STATE_COBCANNON_READY)
+					{
+						sCobCannonPlantIndex = -1;
+						ApplyLocalCursor(theBoard);
+						return true;
+					}
+					int cpx = (int)((float)theX * Constants.IS);
+					int cpy = (int)((float)theY * Constants.IS);
+					int cmaxX = Constants.LAWN_XMIN + theBoard.ActiveGridCols * 80;
+					int cmaxY = Constants.LAWN_YMIN + theBoard.ActiveGridRows * 100;
+					bool inLawnTarget = cpx >= Constants.LAWN_XMIN && cpx < cmaxX && cpy >= Constants.LAWN_YMIN && cpy < cmaxY;
+					if (!inLawnTarget)
+					{
+						sCobCannonPlantIndex = -1;
+						ApplyLocalCursor(theBoard);
+						return true;
+					}
+					int cobIndex = sCobCannonPlantIndex;
+					sCobCannonPlantIndex = -1;
+					ApplyLocalCursor(theBoard);
+					EmitAction("cobcannon", "{\"plant\":" + cobIndex + ",\"x\":" + theX + ",\"y\":" + theY + "}");
+					return true;
+				}
+
+				// 6) 未选卡/铲子/手套时点植物：
+				//    - 多形态植物：按下进入本地长按判定（短按不切换不触发 OnClick；长按达到阈值发 form_plant 命令）；
+				//    - 就绪的玉米加农炮：进入本地瞄准态（对应原生 Plant.MouseDown → COBCANNON_TARGET）。
+				if (!sShovelSelected && sSelectedBank < 0 && !sGloveSelected && sGlovePlantIndex < 0 && hitType == GameObjectType.OBJECT_TYPE_PLANT && hit.mObject is Plant)
+				{
+					Plant clicked = (Plant)hit.mObject;
+					if (!clicked.mDead && !clicked.mMindControlled && theBoard.mPlants != null)
+					{
+						if (ModContentRegistry.HasMultiplePlantForms(clicked))
+						{
+							int formIdx = theBoard.mPlants.IndexOf(clicked);
+							if (formIdx >= 0)
+							{
+								BeginLocalPress(LocalPressKind.PlantForm, formIdx);
+								return true;
+							}
+						}
+						if (clicked.mState == PlantState.STATE_COBCANNON_READY)
+						{
+							int idx = theBoard.mPlants.IndexOf(clicked);
+							if (idx >= 0)
+							{
+								sCobCannonPlantIndex = idx;
+								ApplyLocalCursor(theBoard);
+								return true;
+							}
+						}
+					}
+				}
+
+				// 7) 禅境花园：手套选中后点击盆栽植物 -> 本地抓取态（对应原生 ZenGarden.MouseDownWithTool GLOVE → PLANT_FROM_GLOVE）。
+				if (sGloveSelected && zenGarden)
+				{
+					Plant plant = hit.mObject as Plant;
+					if (hitType == GameObjectType.OBJECT_TYPE_PLANT && plant != null && !plant.mDead && plant.mPottedPlantIndex != -1 && theBoard.mPlants != null)
+					{
+						int idx = theBoard.mPlants.IndexOf(plant);
+						if (idx >= 0)
+						{
+							sGlovePlantIndex = idx;
+							sGloveSelected = false;
+							ApplyLocalCursor(theBoard);
+							return true;
+						}
+					}
+					sGloveSelected = false;
+					ApplyLocalCursor(theBoard);
 					return true;
 				}
 
@@ -1037,6 +1520,143 @@ namespace Lawn.Modding
 				// 部分金币（如小阳光）Collect 直接标记；再次确认状态。
 				if (board.mSunMoney == 0 && coin.mType == CoinType.COIN_SUN) { theError = "collect_failed"; return false; }
 			}
+			return true;
+		}
+
+		// ================= 特殊工具语义操作（玉米加农炮 / 锤子 / 手套） =================
+		/// <summary>
+		/// 玉米加农炮发射命令：payload {"plant": mPlants 索引, "x": 目标原始 X, "y": 目标原始 Y}。
+		/// 双端走同一原生路径：设置 COBCANNON_TARGET 光标与 mCobCannonPlantID，清零本地瞄准延迟计数后调用
+		/// Board.MouseDownCobcannonFire → Plant.CobCannonFire（植物状态、目标坐标、发射计数全部由原生逻辑写入，哈希一致）。
+		/// 本地输入先进入本地瞄准态（光标/待提交状态，不入哈希），真正开火时才发命令。
+		/// </summary>
+		public static bool ApplyCobCannonCommand(object theBoardObj, int thePlantIndex, int theX, int theY, out string theError)
+		{
+			theError = null;
+			Board board = theBoardObj as Board;
+			if (board == null) { theError = "no_board"; return false; }
+			if (board.mPaused || board.mApp == null || board.mApp.mGameScene != GameScenes.SCENE_PLAYING) { theError = "not_playing"; return false; }
+			Plant plant = PlantAt(board, thePlantIndex);
+			if (plant == null || plant.mDead) { theError = "no_plant"; return false; }
+			if (plant.mState != PlantState.STATE_COBCANNON_READY) { theError = "cobcannon_not_ready"; return false; }
+			if (board.mCursorObject == null) { theError = "no_cursor"; return false; }
+			if (board.mCursorObject.mCursorType == CursorType.CURSOR_TYPE_PLANT_FROM_DUPLICATOR) { theError = "cursor_busy"; return false; }
+			board.mCursorObject.mCursorType = CursorType.CURSOR_TYPE_COBCANNON_TARGET;
+			board.mCursorObject.mType = SeedType.SEED_NONE;
+			board.mCursorObject.mImitaterType = SeedType.SEED_NONE;
+			board.mCursorObject.mSeedBankIndex = -1;
+			board.mCursorObject.mGlovePlantID = null;
+			board.mCursorObject.mCobCannonPlantID = plant;
+			// 命令在应用当帧直接开火，跳过本地瞄准延迟门限（该门限只用于防误触本地鼠标点击；双端写入同一组字段保证状态一致）。
+			board.mCobCannonCursorDelayCounter = 0;
+			board.mCobCannonMouseX = theX;
+			board.mCobCannonMouseY = theY;
+			board.MouseDownCobcannonFire(theX, theY, 0);
+			if (plant.mState != PlantState.STATE_COBCANNON_FIRING)
+			{
+				theError = "cobcannon_fire_failed";
+				try { board.ClearCursor(); } catch { }
+				return false;
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// 锤子敲击命令（打僵尸关卡）：payload {"x","y"} 为 Board.MouseDown 原始坐标。
+		/// 双端调用 Challenge.MouseDownWhackAZombie（取圆/矩形重叠中渲染序最大的未死僵尸；有盔甲扣盔甲，否则击杀并掉落），
+		/// 锤子重动画缺失时先重建光标重动画，避免读档/快照载入后空引用。
+		/// </summary>
+		public static bool ApplyHammerCommand(object theBoardObj, int theX, int theY, out string theError)
+		{
+			theError = null;
+			Board board = theBoardObj as Board;
+			if (board == null) { theError = "no_board"; return false; }
+			if (board.mPaused || board.mApp == null || board.mApp.mGameScene != GameScenes.SCENE_PLAYING) { theError = "not_playing"; return false; }
+			if (!board.mApp.IsWhackAZombieLevel()) { theError = "not_whack_a_zombie"; return false; }
+			if (board.mChallenge == null || board.mCursorObject == null) { theError = "no_cursor"; return false; }
+			if (board.HasLevelAwardDropped()) { theError = "level_award_dropped"; return false; }
+			board.mCursorObject.mCursorType = CursorType.CURSOR_TYPE_HAMMER;
+			board.mCursorObject.mType = SeedType.SEED_NONE;
+			board.mCursorObject.mSeedBankIndex = -1;
+			EnsureHammerCursorReanim(board);
+			if (board.mApp.ReanimationTryToGet(board.mCursorObject.mReanimCursorID) == null) { theError = "hammer_reanim_missing"; return false; }
+			board.mChallenge.MouseDownWhackAZombie(theX, theY);
+			return true;
+		}
+
+		/// <summary>
+		/// 手套移动命令（禅境花园）：payload {"plant": mPlants 索引, "fromCol","fromRow","toCol","toRow"}。
+		/// 原子完成“抓取 + 放下”：校验源植物/花盆/目标格后调用 ZenGarden.MovePlant（更新坐标/行列/花盆/种植特效）；
+		/// 中间抓取态只存在于本地光标（mGloveGrabbed 在双端始终为 false），不进入共享模拟状态。
+		/// </summary>
+		public static bool ApplyGloveCommand(object theBoardObj, int thePlantIndex, int theFromCol, int theFromRow, int theToCol, int theToRow, out string theError)
+		{
+			theError = null;
+			Board board = theBoardObj as Board;
+			if (board == null) { theError = "no_board"; return false; }
+			if (board.mPaused || board.mApp == null || board.mApp.mGameScene != GameScenes.SCENE_PLAYING) { theError = "not_playing"; return false; }
+			if (board.mApp.mGameMode != GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN || board.mApp.mZenGarden == null) { theError = "not_zen_garden"; return false; }
+			Plant plant = PlantAt(board, thePlantIndex);
+			if (plant == null || plant.mDead) { theError = "no_plant"; return false; }
+			if (plant.mPottedPlantIndex == -1) { theError = "not_potted"; return false; }
+			if (plant.mPlantCol != theFromCol || plant.mRow != theFromRow) { theError = "source_mismatch"; return false; }
+			if (theToCol < 0 || theToCol >= Constants.MOD_MAX_GRIDSIZEX || theToRow < 0 || theToRow >= Constants.MOD_MAX_GRIDSIZEY) { theError = "bad_cell"; return false; }
+			if (theToCol == theFromCol && theToRow == theFromRow) { theError = "same_cell"; return false; }
+			if (board.GetTopPlantAt(theToCol, theToRow, PlantPriority.TOPPLANT_ANY) != null) { theError = "target_occupied"; return false; }
+			plant.mGloveGrabbed = false;
+			board.mApp.mZenGarden.MovePlant(plant, theToCol, theToRow);
+			if (plant.mPlantCol != theToCol || plant.mRow != theToRow)
+			{
+				theError = "move_failed";
+				return false;
+			}
+			return true;
+		}
+
+		// ================= 长按输入（植物形态切换）语义操作 =================
+		/// <summary>
+		/// 关卡内长按卡槽命令：payload {"bank": 卡槽数组索引, "to": 触发时长按将循环到的入场形态索引}。
+		/// 双端调用 SeedPacket.HandleModBankLongPress（只修改该卡槽的 mModEntryFormIndex，影响之后从该槽种下的植物）；
+		/// 先校验 to 与按当前状态计算的 CycleSeedBankEntryForm 一致，避免两端状态漂移时把错误形态写入不同卡槽。
+		/// </summary>
+		public static bool ApplyFormBankCommand(object theBoardObj, int theBank, int theTargetForm, out string theError)
+		{
+			theError = null;
+			Board board = theBoardObj as Board;
+			if (board == null) { theError = "no_board"; return false; }
+			if (board.mPaused || board.mApp == null || board.mApp.mGameScene != GameScenes.SCENE_PLAYING) { theError = "not_playing"; return false; }
+			SeedBank bank = board.mSeedBank;
+			if (bank == null || bank.mSeedPackets == null || theBank < 0 || theBank >= bank.mNumPackets || theBank >= bank.mSeedPackets.Length) { theError = "bad_bank"; return false; }
+			SeedPacket packet = bank.mSeedPackets[theBank];
+			if (packet == null || packet.mPacketType == SeedType.SEED_NONE) { theError = "empty_packet"; return false; }
+			if (board.mApp.IsSlotMachineLevel()) { theError = "slot_machine"; return false; }
+			int seedId = packet.mPacketType == SeedType.SEED_IMITATER && packet.mImitaterType != SeedType.SEED_NONE
+				? (int)packet.mImitaterType : (int)packet.mPacketType;
+			if (!ModContentRegistry.HasMultiplePlantFormsForSeed(seedId)) { theError = "forms_disabled"; return false; }
+			int next = ModContentRegistry.CycleSeedBankEntryForm(seedId, packet.mModEntryFormIndex);
+			if (theTargetForm != next) { theError = "form_target_mismatch"; return false; }
+			packet.HandleModBankLongPress();
+			return true;
+		}
+
+		/// <summary>
+		/// 长按已种下植物命令：payload {"plant": mPlants 索引, "to": 触发时长按将切换到的形态索引}。
+		/// 双端调用 ModContentRegistry.HandlePlantLongPress（遵守目标形态冷却/阳光，触发 OnFormExit/OnFormEnter/OnClick 与 PlantFormChanged）；
+		/// 先校验 to 与当前形态计算出的下一长按形态一致。冷却/阳光不足等被形态系统拒绝的结果两端一致（命令仍算已消费）。
+		/// </summary>
+		public static bool ApplyFormPlantCommand(object theBoardObj, int thePlantIndex, int theTargetForm, out string theError)
+		{
+			theError = null;
+			Board board = theBoardObj as Board;
+			if (board == null) { theError = "no_board"; return false; }
+			if (board.mPaused || board.mApp == null || board.mApp.mGameScene != GameScenes.SCENE_PLAYING) { theError = "not_playing"; return false; }
+			Plant plant = PlantAt(board, thePlantIndex);
+			if (plant == null || plant.mDead) { theError = "no_plant"; return false; }
+			if (!ModContentRegistry.HasMultiplePlantForms(plant)) { theError = "forms_disabled"; return false; }
+			int current = plant.mModFormIndex;
+			int next = ModContentRegistry.GetLongPressNextFormIndex((int)plant.mSeedType, current);
+			if (theTargetForm != next) { theError = "form_target_mismatch"; return false; }
+			if (!ModContentRegistry.HandlePlantLongPress(plant)) { theError = "forms_disabled"; return false; }
 			return true;
 		}
 	}

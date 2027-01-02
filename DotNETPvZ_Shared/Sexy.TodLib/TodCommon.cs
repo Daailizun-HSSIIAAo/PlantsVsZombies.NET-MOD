@@ -81,7 +81,7 @@ namespace Sexy.TodLib
 
         public static float Distance2D(float x1, float y1, float x2, float y2)
         {
-            return (float)Math.Sqrt((double)((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)));
+            return (float)DeterministicMath.Sqrt((double)((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)));
         }
 
 
@@ -159,10 +159,10 @@ namespace Sexy.TodLib
                     relativeDisplacement = TodCommon.TodCurveInvQuad(TodCommon.TodCurveBounce(theTime));
                     break;
                 case TodCurves.CURVE_SIN_WAVE:
-                    relativeDisplacement = (float)Math.Sin((double)(theTime * 3.1415927f * 2f));
+                    relativeDisplacement = (float)DeterministicMath.Sin((double)(theTime * 3.1415927f * 2f));
                     break;
                 case TodCurves.CURVE_EASE_SIN_WAVE:
-                    relativeDisplacement = (float)Math.Sin((double)(TodCommon.TodCurveS(theTime) * 3.1415927f * 2f));
+                    relativeDisplacement = (float)DeterministicMath.Sin((double)(TodCommon.TodCurveS(theTime) * 3.1415927f * 2f));
                     break;
                 default:
                     Debug.ASSERT(false);
@@ -775,13 +775,13 @@ namespace Sexy.TodLib
 
         public static float TodCurvePoly(float theTime, float thePoly)
         {
-            return (float)Math.Pow((double)theTime, (double)thePoly);
+            return (float)DeterministicMath.Pow((double)theTime, (double)thePoly);
         }
 
 
         public static float TodCurveInvPoly(float theTime, float thePoly)
         {
-            return (float)Math.Pow((double)(theTime - 1f), (double)thePoly) + 1f;
+            return (float)DeterministicMath.Pow((double)(theTime - 1f), (double)thePoly) + 1f;
         }
 
 
@@ -801,7 +801,7 @@ namespace Sexy.TodLib
             {
                 return 1f;
             }
-            return 1f - (float)Math.Sqrt((double)(1f - theTime * theTime));
+            return 1f - (float)DeterministicMath.Sqrt((double)(1f - theTime * theTime));
         }
 
 
@@ -811,7 +811,7 @@ namespace Sexy.TodLib
             {
                 return 0f;
             }
-            return (float)Math.Sqrt((double)(1f - (theTime - 1f) * (theTime - 1f)));
+            return (float)DeterministicMath.Sqrt((double)(1f - (theTime - 1f) * (theTime - 1f)));
         }
 
 
@@ -853,22 +853,22 @@ namespace Sexy.TodLib
 
         public static void SexyMatrix3ExtractScale(Matrix m, ref float theScaleX, ref float theScaleY)
         {
-            float num = (float)Math.Atan2((double)m.M11, (double)m.M21);
+            float num = (float)DeterministicMath.Atan2((double)m.M11, (double)m.M21);
             if (Math.Abs(num) < 0.7853982f || Math.Abs(num) > 2.3561945f)
             {
-                theScaleX = m.M21 / (float)Math.Cos((double)num);
+                theScaleX = m.M21 / (float)DeterministicMath.Cos((double)num);
             }
             else
             {
-                theScaleX = m.M11 / (float)Math.Sin((double)num);
+                theScaleX = m.M11 / (float)DeterministicMath.Sin((double)num);
             }
-            float num2 = (float)Math.Atan2((double)m.M22, (double)m.M12);
+            float num2 = (float)DeterministicMath.Atan2((double)m.M22, (double)m.M12);
             if (Math.Abs(num2) < 0.7853982f || Math.Abs(num2) > 2.3561945f)
             {
-                theScaleY = m.M12 / (float)Math.Cos((double)num2);
+                theScaleY = m.M12 / (float)DeterministicMath.Cos((double)num2);
                 return;
             }
-            theScaleY = m.M22 / (float)Math.Sin((double)num2);
+            theScaleY = m.M22 / (float)DeterministicMath.Sin((double)num2);
         }
 
 

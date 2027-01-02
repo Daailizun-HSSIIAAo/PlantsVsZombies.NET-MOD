@@ -400,6 +400,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Sexy.TodLib\CustomContentReader.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy.TodLib\DefFieldType.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy.TodLib\Definition.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Sexy.TodLib\DeterministicMath.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy.TodLib\DrawCall.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy.TodLib\DrawStringJustification.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Sexy.TodLib\EffectSystem.cs" />

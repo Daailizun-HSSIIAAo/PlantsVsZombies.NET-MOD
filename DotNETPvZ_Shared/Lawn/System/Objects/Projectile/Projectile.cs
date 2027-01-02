@@ -1740,7 +1740,7 @@ namespace Lawn
 					sexyVector2.mVector *= 2f;
 					this.mVelX = sexyVector2.x;
 					this.mVelY = sexyVector2.y;
-					this.mRotation = (float)(-(float)Math.Atan2((double)this.mVelY, (double)this.mVelX));
+					this.mRotation = (float)(-(float)DeterministicMath.Atan2((double)this.mVelY, (double)this.mVelX));
 				}
 				this.mPosY += this.mVelY; //3f * 
 				this.mPosX += this.mVelX; //3f * 

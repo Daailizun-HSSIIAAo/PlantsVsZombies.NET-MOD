@@ -67,10 +67,10 @@ namespace Sexy.TodLib
 					ReanimatorXnaHelpers.ReanimationFillInMissingData(ref num7, ref reanimatorTransform.mScaleY);
 					ReanimatorXnaHelpers.ReanimationFillInMissingData(ref num8, ref reanimatorTransform.mFrame);
 					ReanimatorXnaHelpers.ReanimationFillInMissingData(ref num9, ref reanimatorTransform.mAlpha);
-					reanimatorTransform.mSkewXCos = (float)Math.Cos((double)(reanimatorTransform.mSkewX * -(double)TodCommon.DEG_TO_RAD));
-					reanimatorTransform.mSkewXSin = (float)Math.Sin((double)(reanimatorTransform.mSkewX * -(double)TodCommon.DEG_TO_RAD));
-					reanimatorTransform.mSkewYCos = (float)Math.Cos((double)(reanimatorTransform.mSkewY * -(double)TodCommon.DEG_TO_RAD));
-					reanimatorTransform.mSkewYSin = (float)Math.Sin((double)(reanimatorTransform.mSkewY * -(double)TodCommon.DEG_TO_RAD));
+					reanimatorTransform.mSkewXCos = (float)DeterministicMath.Cos((double)(reanimatorTransform.mSkewX * -(double)TodCommon.DEG_TO_RAD));
+					reanimatorTransform.mSkewXSin = (float)DeterministicMath.Sin((double)(reanimatorTransform.mSkewX * -(double)TodCommon.DEG_TO_RAD));
+					reanimatorTransform.mSkewYCos = (float)DeterministicMath.Cos((double)(reanimatorTransform.mSkewY * -(double)TodCommon.DEG_TO_RAD));
+					reanimatorTransform.mSkewYSin = (float)DeterministicMath.Sin((double)(reanimatorTransform.mSkewY * -(double)TodCommon.DEG_TO_RAD));
 					if (reanimatorTransform.mImage == null)
 					{
 						reanimatorTransform.mImage = mImage;
@@ -247,8 +247,8 @@ namespace Sexy.TodLib
 		internal static void ComputeSkew(float x, float y, out float cosX, out float sinX, out float cosY, out float sinY)
 		{
 			double radiansX = x * -(double)TodCommon.DEG_TO_RAD;
-			cosX = (float)Math.Cos(radiansX);
-			sinX = (float)Math.Sin(radiansX);
+			cosX = (float)DeterministicMath.Cos(radiansX);
+			sinX = (float)DeterministicMath.Sin(radiansX);
 			// A pure rotation has equal axes. Preserve the sign of zero for reflected tracks.
 			if (BitConverter.SingleToInt32Bits(x) == BitConverter.SingleToInt32Bits(y))
 			{
@@ -257,8 +257,8 @@ namespace Sexy.TodLib
 				return;
 			}
 			double radiansY = y * -(double)TodCommon.DEG_TO_RAD;
-			cosY = (float)Math.Cos(radiansY);
-			sinY = (float)Math.Sin(radiansY);
+			cosY = (float)DeterministicMath.Cos(radiansY);
+			sinY = (float)DeterministicMath.Sin(radiansY);
 		}
 
 		

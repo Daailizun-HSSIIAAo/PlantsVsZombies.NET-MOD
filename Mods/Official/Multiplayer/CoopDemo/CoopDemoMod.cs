@@ -6,7 +6,9 @@
 // * 所有人的操作统一走同一条命令流：房主点击被捕获并翻译为语义命令提交会话（与客户端一样
 //   在 InputDelay 个 tick 后应用），所有玩家按全局序号在同一 tick 应用到真实 Board；
 //   棋盘层应用失败时房主回报 command_result，所有端收到提示。
-//   命令：plant {bank,seed,row,col} / shovel {row,col} / collect {i,type,x,y}。
+//   命令：plant {bank,seed,row,col} / shovel {row,col} / collect {i,type,x,y} /
+//         cobcannon {plant,x,y} / hammer {x,y} / glove {plant,fromCol,fromRow,toCol,toRow} /
+//         form_bank {bank,to}（长按多形态卡槽）/ form_plant {plant,to}（长按多形态植物）。
 // * 表现层存在感（presence，不参与模拟/哈希）：各端 ~20Hz 上报指针/选卡/铲子，房主中继，
 //   用于在棋盘上显示队友指针与手持卡。
 // * 房间发现：房主创建房间后在局域网 UDP 广播信标；加入方可浏览“局域网房间”或设置
@@ -65,6 +67,8 @@ namespace MpCoopDemo
 		private static long sLastTick;
 		private static int sCaptureCount;
 		private static int sApplyCount;
+		private static long sLastMirrorCatchUpMs;
+		private static long sMirrorCatchUpAccumMs;
 		private static int sApplyFailCount;
 		private static int sRejectedCommands;
 		private static int sAppliedCommands;
@@ -599,7 +603,7 @@ namespace MpCoopDemo
 				MinPlayers = 2,
 				MaxPlayers = 4,
 				Slots = CreateCoopSlots(),
-				Commands = new string[] { "plant", "shovel", "collect", "ping" },
+				Commands = new string[] { "plant", "shovel", "collect", "cobcannon", "hammer", "glove", "form_bank", "form_plant", "ping" },
 				RequiresDeterministicSimulation = false,
 				SupportedSyncModels = new string[] { HostAuthoritativeSyncModelId }
 			};
@@ -621,7 +625,7 @@ namespace MpCoopDemo
 				MinPlayers = 2,
 				MaxPlayers = 4,
 				Slots = CreateCoopSlots(),
-				Commands = new string[] { "plant", "shovel", "collect", "ping" },
+				Commands = new string[] { "plant", "shovel", "collect", "cobcannon", "hammer", "glove", "form_bank", "form_plant", "ping" },
 				RequiresDeterministicSimulation = true,
 				SupportedSyncModels = new string[] { LockstepSyncModelId }
 			};
@@ -698,6 +702,27 @@ namespace MpCoopDemo
 					{
 						ok = ModBoardCoopRuntime.ApplyCollectCommand(board, IntOf(obj, "i", -1), IntOf(obj, "type", -1), IntOf(obj, "x", 0), IntOf(obj, "y", 0), out err);
 					}
+					else if (type == "cobcannon")
+					{
+						ok = ModBoardCoopRuntime.ApplyCobCannonCommand(board, IntOf(obj, "plant", -1), IntOf(obj, "x", 0), IntOf(obj, "y", 0), out err);
+					}
+					else if (type == "hammer")
+					{
+						ok = ModBoardCoopRuntime.ApplyHammerCommand(board, IntOf(obj, "x", 0), IntOf(obj, "y", 0), out err);
+					}
+					else if (type == "glove")
+					{
+						ok = ModBoardCoopRuntime.ApplyGloveCommand(board, IntOf(obj, "plant", -1), IntOf(obj, "fromCol", -1), IntOf(obj, "fromRow", -1),
+							IntOf(obj, "toCol", -1), IntOf(obj, "toRow", -1), out err);
+					}
+					else if (type == "form_bank")
+					{
+						ok = ModBoardCoopRuntime.ApplyFormBankCommand(board, IntOf(obj, "bank", -1), IntOf(obj, "to", -1), out err);
+					}
+					else if (type == "form_plant")
+					{
+						ok = ModBoardCoopRuntime.ApplyFormPlantCommand(board, IntOf(obj, "plant", -1), IntOf(obj, "to", -1), out err);
+					}
 					else err = "unknown_command";
 				}
 			}
@@ -772,7 +797,7 @@ namespace MpCoopDemo
 			if (board == null) return false;
 			int raw;
 			string err;
-			if (!ModBoardCoopRuntime.ApplySnapshot(board, theSnapshot, false, out raw, out err))
+			if (!ModBoardCoopRuntime.ApplySnapshot(board, theSnapshot, false, 1, out raw, out err))
 			{
 				Log("[mp_coop_demo] 锁步载入快照失败 tick=" + theTick + " err=" + err);
 				return false;
@@ -855,6 +880,32 @@ namespace MpCoopDemo
 			if (type == "collect")
 			{
 				if (!InRange(obj, "i", -1, 100000) || !InRange(obj, "type", 0, 1000)) { reason = "collect_args"; return false; }
+				return true;
+			}
+			if (type == "cobcannon")
+			{
+				if (!InRange(obj, "plant", 0, 4096) || !InRange(obj, "x", -100000, 100000) || !InRange(obj, "y", -100000, 100000)) { reason = "cobcannon_args"; return false; }
+				return true;
+			}
+			if (type == "hammer")
+			{
+				if (!InRange(obj, "x", -100000, 100000) || !InRange(obj, "y", -100000, 100000)) { reason = "hammer_args"; return false; }
+				return true;
+			}
+			if (type == "glove")
+			{
+				if (!InRange(obj, "plant", 0, 4096) || !InRange(obj, "fromCol", 0, 63) || !InRange(obj, "fromRow", 0, 63)
+					|| !InRange(obj, "toCol", 0, 63) || !InRange(obj, "toRow", 0, 63)) { reason = "glove_args"; return false; }
+				return true;
+			}
+			if (type == "form_bank")
+			{
+				if (!InRange(obj, "bank", 0, 15) || !InRange(obj, "to", 0, 1023)) { reason = "form_bank_args"; return false; }
+				return true;
+			}
+			if (type == "form_plant")
+			{
+				if (!InRange(obj, "plant", 0, 4096) || !InRange(obj, "to", 0, 1023)) { reason = "form_plant_args"; return false; }
 				return true;
 			}
 			reason = "unknown_command";
@@ -1106,6 +1157,8 @@ namespace MpCoopDemo
 			sClientSnapshot = string.Empty;
 			sClientSnapshotTick = -1;
 			sAppliedClientTick = -1;
+			sLastMirrorCatchUpMs = 0;
+			sMirrorCatchUpAccumMs = 0;
 			sHostSnapshotRaw = 0;
 			sCaptureCount = 0; sApplyCount = 0; sApplyFailCount = 0; sRejectedCommands = 0; sAppliedCommands = 0;
 			sOutcomeReported = 0; sOutcomeRejected = 0;
@@ -1197,6 +1250,10 @@ namespace MpCoopDemo
 				Log("[mp_coop_demo] 检测到分歧 tick=" + (info != null ? info.Tick : -1) + " -> 请求重同步 期望=" + (info != null ? info.ExpectedHash : string.Empty)
 					+ " 实际=" + (info != null ? info.ActualHash : string.Empty) + " 说明=" + (info != null ? info.Detail : string.Empty)
 					+ " 分量=[" + ModBoardCoopRuntime.DescribeStateComponents(db) + "]");
+				// 分歧诊断：完整输出易漂移分量（投掷物/僵尸/植物）原文，便于定位差异对象。
+				Log("[mp_coop_demo] 分歧原文 pj=" + ModBoardCoopRuntime.DescribeStateSection(db, "pj"));
+				Log("[mp_coop_demo] 分歧原文 zb=" + ModBoardCoopRuntime.DescribeStateSection(db, "zb"));
+				Log("[mp_coop_demo] 分歧原文 pl=" + ModBoardCoopRuntime.DescribeStateSection(db, "pl"));
 			};
 			theSession.Resynced += delegate(MultiplayerSession ss, MultiplayerDivergenceInfo info)
 			{
@@ -1507,6 +1564,7 @@ namespace MpCoopDemo
 			{
 				if (!ModBoardCoopRuntime.IsLockstep(board)) ModBoardCoopRuntime.EnableLockstep(board);
 				if (!ModBoardCoopRuntime.IsInputCaptured(board)) ModBoardCoopRuntime.EnableInputCapture(board);
+				else ModBoardCoopRuntime.RefreshLocalCursor(board);
 				string pending = sPendingRestore;
 				if (pending != null)
 				{
@@ -1539,6 +1597,8 @@ namespace MpCoopDemo
 			if (board == null) return;
 			if (!ModBoardCoopRuntime.IsHostInputCaptured(board)) ModBoardCoopRuntime.EnableHostInputCapture(board);
 			else ModBoardCoopRuntime.RefreshLocalCursor(board);
+			// 房主权威模式按真实时间推进本地长按（锁步模式由 StepLockstep 每逻辑 tick 推进）。
+			ModBoardCoopRuntime.AdvanceLocalInput(board);
 			ApplyQueuedHostCommands(s, board);
 			if (sPendingEndResult != null) return;
 			bool won;
@@ -1613,6 +1673,27 @@ namespace MpCoopDemo
 				{
 					ok = ModBoardCoopRuntime.ApplyCollectCommand(board, IntOf(obj, "i", -1), IntOf(obj, "type", -1), IntOf(obj, "x", 0), IntOf(obj, "y", 0), out err);
 				}
+				else if (cmd.Type == "cobcannon")
+				{
+					ok = ModBoardCoopRuntime.ApplyCobCannonCommand(board, IntOf(obj, "plant", -1), IntOf(obj, "x", 0), IntOf(obj, "y", 0), out err);
+				}
+				else if (cmd.Type == "hammer")
+				{
+					ok = ModBoardCoopRuntime.ApplyHammerCommand(board, IntOf(obj, "x", 0), IntOf(obj, "y", 0), out err);
+				}
+				else if (cmd.Type == "glove")
+				{
+					ok = ModBoardCoopRuntime.ApplyGloveCommand(board, IntOf(obj, "plant", -1), IntOf(obj, "fromCol", -1), IntOf(obj, "fromRow", -1),
+						IntOf(obj, "toCol", -1), IntOf(obj, "toRow", -1), out err);
+				}
+				else if (cmd.Type == "form_bank")
+				{
+					ok = ModBoardCoopRuntime.ApplyFormBankCommand(board, IntOf(obj, "bank", -1), IntOf(obj, "to", -1), out err);
+				}
+				else if (cmd.Type == "form_plant")
+				{
+					ok = ModBoardCoopRuntime.ApplyFormPlantCommand(board, IntOf(obj, "plant", -1), IntOf(obj, "to", -1), out err);
+				}
 				else err = "unknown_command";
 				if (ok)
 				{
@@ -1653,7 +1734,21 @@ namespace MpCoopDemo
 			if (string.IsNullOrEmpty(snap) || tick == sAppliedClientTick) return;
 			int raw;
 			string err;
-			bool ok = ModBoardCoopRuntime.ApplySnapshot(board, snap, out raw, out err);
+			// 镜像冻结端：Board.Update 不推进 EffectSystem，按距上次应用快照的真实时间补算表现帧（约 60fps，1..6 帧），
+			// 让粒子/独立重动画/拖尾在两次快照之间继续播放；只推进表现层，不影响房主权威模拟。
+			long nowMs = Environment.TickCount64;
+			if (sLastMirrorCatchUpMs > 0)
+			{
+				long delta = nowMs - sLastMirrorCatchUpMs;
+				if (delta > 0 && delta < 2000) sMirrorCatchUpAccumMs += delta;
+			}
+			sLastMirrorCatchUpMs = nowMs;
+			int catchUpFrames = (int)(sMirrorCatchUpAccumMs / 16);
+			if (catchUpFrames < 1) catchUpFrames = 1;
+			if (catchUpFrames > 6) catchUpFrames = 6;
+			sMirrorCatchUpAccumMs -= (long)catchUpFrames * 16;
+			if (sMirrorCatchUpAccumMs < 0) sMirrorCatchUpAccumMs = 0;
+			bool ok = ModBoardCoopRuntime.ApplySnapshot(board, snap, true, catchUpFrames, out raw, out err);
 			if (!ok)
 			{
 				sApplyFailCount++;

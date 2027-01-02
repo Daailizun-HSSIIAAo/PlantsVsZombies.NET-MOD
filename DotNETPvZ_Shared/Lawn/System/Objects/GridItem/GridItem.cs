@@ -227,7 +227,7 @@ namespace Lawn
 				}
 				float num3 = (float)this.mGridY * 3.1415927f + (float)this.mGridX * 3.1415927f * 0.25f;
 				float num4 = (float)this.mBoard.mMainCounter * 3.1415927f * 2f / 200f;
-				float num5 = (float)Math.Sin((double)(num3 + num4)) * 2f;
+				float num5 = (float)DeterministicMath.Sin((double)(num3 + num4)) * 2f;
 				num2 += num5;
 			}
 			else if (this.mBoard.StageHasRoof())
