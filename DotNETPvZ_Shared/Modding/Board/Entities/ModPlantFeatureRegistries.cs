@@ -1911,6 +1911,8 @@ namespace Lawn.Modding
 		public string Name = string.Empty;
 		/// <summary>全屏伤害（>=0；0 = 无伤害，默认）。示例为 50（2.5 颗豌豆）。</summary>
 		public int ScreenDamage;
+		/// <summary>全屏伤害的 TakeDamage 标志位（默认 0）；设置时须 &gt;= 0。</summary>
+		public int? ScreenDamageFlags;
 		/// <summary>迷雾吹散时长（逻辑 tick，>=0；0 = 缺省沿用原版 4000 ≈ 40s）。示例 60s ≈ 6000。</summary>
 		public int FogBlownTicks;
 		/// <summary>减速时长（逻辑 tick，必填 > 0）。1000 = 原版豌豆冰冻减速时长（速度 ×0.4）。</summary>
@@ -1932,6 +1934,7 @@ namespace Lawn.Modding
 	internal sealed class ModBloverConfig
 	{
 		public int ScreenDamage;
+		public int ScreenDamageFlags;
 		public int FogBlownTicks;
 		public int SlowTicks;
 		public bool RemoveConeHats;
@@ -1945,6 +1948,7 @@ namespace Lawn.Modding
 		{
 			public ModBloverOverride Definition;
 			public int ScreenDamage;
+			public int ScreenDamageFlags;
 			public int FogBlownTicks;
 			public int SlowTicks;
 			public bool RemoveConeHats;
@@ -2000,6 +2004,8 @@ namespace Lawn.Modding
 					throw new ArgumentException("Blover override Id belongs to another owner; register under your own local name", "theOverride");
 			}
 			if (theOverride.ScreenDamage < 0) throw new ArgumentException("ScreenDamage must be >= 0", "theOverride");
+			if (theOverride.ScreenDamageFlags.HasValue && theOverride.ScreenDamageFlags.Value < 0)
+				throw new ArgumentException("ScreenDamageFlags cannot be negative", "theOverride");
 			if (theOverride.FogBlownTicks < 0) throw new ArgumentException("FogBlownTicks must be >= 0", "theOverride");
 			if (theOverride.SlowTicks <= 0) throw new ArgumentException("SlowTicks is required and must be > 0", "theOverride");
 			int zombieTypeCount = (int)ZombieType.NUM_ZOMBIE_TYPES;
@@ -2013,6 +2019,7 @@ namespace Lawn.Modding
 			Entry entry = new Entry();
 			entry.Definition = theOverride;
 			entry.ScreenDamage = theOverride.ScreenDamage;
+			entry.ScreenDamageFlags = theOverride.ScreenDamageFlags.HasValue ? theOverride.ScreenDamageFlags.Value : 0;
 			entry.FogBlownTicks = theOverride.FogBlownTicks;
 			entry.SlowTicks = theOverride.SlowTicks;
 			entry.RemoveConeHats = theOverride.RemoveConeHats;
@@ -2092,6 +2099,7 @@ namespace Lawn.Modding
 			{
 				ModBloverConfig cfg = new ModBloverConfig();
 				cfg.ScreenDamage = winner.ScreenDamage;
+				cfg.ScreenDamageFlags = winner.ScreenDamageFlags;
 				cfg.FogBlownTicks = winner.FogBlownTicks;
 				cfg.SlowTicks = winner.SlowTicks;
 				cfg.RemoveConeHats = winner.RemoveConeHats;
@@ -2235,7 +2243,7 @@ namespace Lawn.Modding
 				if (zombie == null || zombie.mDead || zombie.IsDeadOrDying()) continue;
 				if (cfg.ScreenDamage > 0)
 				{
-					zombie.TakeDamage(cfg.ScreenDamage, 0U);
+					zombie.TakeDamage(cfg.ScreenDamage, (uint)cfg.ScreenDamageFlags);
 					if (zombie.mDead || zombie.IsDeadOrDying()) continue;
 				}
 				if (cfg.RemoveConeHats && zombie.mHelmType == HelmType.HELMTYPE_TRAFFIC_CONE)

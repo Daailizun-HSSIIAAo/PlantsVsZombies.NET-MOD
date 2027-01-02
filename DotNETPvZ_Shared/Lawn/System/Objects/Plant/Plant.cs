@@ -999,9 +999,10 @@ namespace Lawn
                         num = this.mX + this.mWidth / 2 - 20;
                         num2 = this.mY + this.mHeight / 2;
                         this.mApp.PlaySample(Resources.SOUND_POTATO_MINE);
-                        int potatoRadius, potatoRowRange;
-                        Lawn.Modding.ModPotatoMineRegistry.TryGetExplosionConfig(this, out potatoRadius, out potatoRowRange);
-                        this.mBoard.KillAllZombiesInRadius(this.mRow, num, num2, potatoRadius, potatoRowRange, false, damageRangeFlags);
+                        int potatoRadius, potatoRowRange, potatoDamage, potatoDamageFlags;
+                        bool potatoDestroyLadders;
+                        Lawn.Modding.ModPotatoMineRegistry.TryGetExplosionConfig(this, out potatoRadius, out potatoRowRange, out potatoDamage, out potatoDamageFlags, out potatoDestroyLadders);
+                        this.mBoard.KillAllZombiesInRadius(this.mRow, num, num2, potatoRadius, potatoRowRange, false, damageRangeFlags, potatoDamage, potatoDamageFlags, potatoDestroyLadders);
                         int aRenderOrder = Board.MakeRenderOrder(RenderLayer.RENDER_LAYER_PARTICLE, this.mRow, 0);
                         this.mApp.AddTodParticle((float)num + 20f, (float)num2, aRenderOrder, ParticleEffect.PARTICLE_POTATO_MINE);
                         this.mBoard.ShakeBoard(3, -4);
@@ -1577,19 +1578,15 @@ namespace Lawn
                 {
                     // MOD 阳光菇产量改造缝：注册了状态相关币种覆盖时使用覆盖值；未注册或该状态未设覆盖时沿用原版
                     // （幼苗 COIN_SMALLSUN 15 / 成熟 COIN_SUN 25，HasAny 短路）。
-                    CoinType sunShroomCoin;
-                    if (Lawn.Modding.ModSunShroomRegistry.HasAny && Lawn.Modding.ModSunShroomRegistry.TryGetProductionCoin(this, out sunShroomCoin))
+                    CoinType sunShroomCoin = CoinType.COIN_SUN;
+                    bool sunShroomCoinOverridden = Lawn.Modding.ModSunShroomRegistry.HasAny && Lawn.Modding.ModSunShroomRegistry.TryGetProductionCoin(this, out sunShroomCoin);
+                    if (!sunShroomCoinOverridden)
                     {
+                        sunShroomCoin = this.mState == PlantState.STATE_SUNSHROOM_SMALL ? CoinType.COIN_SMALLSUN : CoinType.COIN_SUN;
+                    }
+                    int sunShroomDrops = Lawn.Modding.ModSunShroomRegistry.HasAny ? Lawn.Modding.ModSunShroomRegistry.GetProductionDropCount(this) : 1;
+                    for (int sunShroomDropIndex = 0; sunShroomDropIndex < sunShroomDrops; sunShroomDropIndex++)
                         this.mBoard.AddCoin(this.mX, this.mY, sunShroomCoin, CoinMotion.COIN_MOTION_FROM_PLANT);
-                    }
-                    else if (this.mState == PlantState.STATE_SUNSHROOM_SMALL)
-                    {
-                        this.mBoard.AddCoin(this.mX, this.mY, CoinType.COIN_SMALLSUN, CoinMotion.COIN_MOTION_FROM_PLANT);
-                    }
-                    else
-                    {
-                        this.mBoard.AddCoin(this.mX, this.mY, CoinType.COIN_SUN, CoinMotion.COIN_MOTION_FROM_PLANT);
-                    }
                 }
                 else if (this.mSeedType == SeedType.SEED_SUNFLOWER)
                 {
@@ -2374,11 +2371,23 @@ namespace Lawn
         public TRect GetPlantAttackRect(PlantWeapon thePlantWeapon)
         {
             TRect result = this.GetVanillaPlantAttackRect(thePlantWeapon);
-            // MOD 缝：攻击范围覆盖（如大嘴花"前方2.5格"）；未注册时保持原版矩形宽度。
-            int forwardWidth;
-            if (Lawn.Modding.ModPlantAttackRangeRegistry.TryGetForwardWidth(this, out forwardWidth) && forwardWidth > 0)
+            // MOD 缝：攻击矩形覆盖（偏移/宽高通用覆盖；旧 ForwardWidth 仅改宽度）；未注册时保持原版矩形。
+            int offsetX, offsetY, widthOverride, heightOverride;
+            if (Lawn.Modding.ModPlantAttackRangeRegistry.TryGetRectOverride(this, out offsetX, out offsetY, out widthOverride, out heightOverride))
             {
-                result = new TRect(result.mX, result.mY, forwardWidth, result.mHeight);
+                result = new TRect(
+                    result.mX + offsetX,
+                    result.mY + offsetY,
+                    widthOverride > 0 ? widthOverride : result.mWidth,
+                    heightOverride > 0 ? heightOverride : result.mHeight);
+            }
+            else
+            {
+                int forwardWidth;
+                if (Lawn.Modding.ModPlantAttackRangeRegistry.TryGetForwardWidth(this, out forwardWidth) && forwardWidth > 0)
+                {
+                    result = new TRect(result.mX, result.mY, forwardWidth, result.mHeight);
+                }
             }
             return result;
         }
@@ -2670,10 +2679,10 @@ namespace Lawn
         {
             int damageRangeFlags = this.GetDamageRangeFlags(PlantWeapon.WEAPON_PRIMARY);
             int count = this.mBoard.mZombies.Count;
-            // MOD 火爆辣椒冰爆改造：循环外查询一次配置；未注册时 jalapenoActive=false，走原版灰烬即死（HasAny 短路热路径）。
-            int jalapenoDamage = 0;
-            int jalapenoFreeze = 0;
-            bool jalapenoActive = Lawn.Modding.ModJalapenoRegistry.HasAny && Lawn.Modding.ModJalapenoRegistry.TryGetConfig(this, out jalapenoDamage, out jalapenoFreeze);
+            // MOD 整行效果改造（火爆辣椒及自定义卡种）：循环外取一次快照配置；未注册时走原版灰烬即死（HasAny 短路热路径）。
+            Lawn.Modding.ModJalapenoConfig rowConfig = null;
+            bool rowOverride = Lawn.Modding.ModJalapenoRegistry.HasAny && Lawn.Modding.ModJalapenoRegistry.TryGetConfig(this, out rowConfig);
+            int rowRange = rowOverride ? rowConfig.RowRange : 0;
             for (int i = 0; i < count; i++)
             {
                 Zombie zombie = this.mBoard.mZombies[i];
@@ -2684,17 +2693,29 @@ namespace Lawn
                     {
                         num = 0;
                     }
-                    if (num == 0 && zombie.EffectedByDamage((uint)damageRangeFlags))
+                    bool inAffectedRows = rowOverride ? Math.Abs(num) <= rowRange : num == 0;
+                    if (inAffectedRows && zombie.EffectedByDamage((uint)damageRangeFlags))
                     {
-                        if (jalapenoActive)
+                        if (rowOverride)
                         {
-                            // MOD 冰爆辣椒：改为伤害结算 + 幸存者冰冻，不再灰烬即死。
-                            // MOD 防具优先判定：MOD 开启时辣椒冰爆伤害去掉 bit1 溅射标记，防具顺序吸收
-                            //（bit4 保留）；未开启时原样返回 18U。
-                            zombie.TakeDamage(jalapenoDamage, Lawn.Modding.ModArmorPriorityRegistry.NormalizeAshFlags(18U));
-                            if (jalapenoFreeze > 0 && !zombie.mDead && !zombie.IsDeadOrDying())
+                            if (rowConfig.ClearColdEffects) zombie.RemoveColdEffects();
+                            // 默认沿用防具优先归一后的灰烬标志；显式 DamageFlags 可自定义任意标志组合。
+                            uint rowDamageFlags = rowConfig.HasDamageFlags
+                                ? (uint)rowConfig.DamageFlags
+                                : Lawn.Modding.ModArmorPriorityRegistry.NormalizeAshFlags(18U);
+                            zombie.TakeDamage(rowConfig.Damage, rowDamageFlags);
+                            if (!zombie.mDead && !zombie.IsDeadOrDying())
                             {
-                                Lawn.Modding.ModStatusRegistry.ApplyStatus(zombie, Lawn.Modding.ModStatusRegistry.ZombieFreezeStatusId, jalapenoFreeze, 1, this);
+                                if (rowConfig.FreezeTicks > 0)
+                                {
+                                    string freezeStatusId = string.IsNullOrEmpty(rowConfig.FreezeStatusId)
+                                        ? Lawn.Modding.ModStatusRegistry.ZombieFreezeStatusId
+                                        : rowConfig.FreezeStatusId;
+                                    Lawn.Modding.ModStatusRegistry.ApplyStatus(zombie, freezeStatusId, rowConfig.FreezeTicks, 1, this);
+                                }
+                                if (rowConfig.SlowTicks > 0) zombie.ApplyChill(rowConfig.SlowTicks);
+                                if (!string.IsNullOrEmpty(rowConfig.StatusEffectId))
+                                    Lawn.Modding.ModStatusRegistry.ApplyStatus(zombie, rowConfig.StatusEffectId, rowConfig.StatusDurationTicks ?? -1, 1, this);
                             }
                         }
                         else
@@ -2705,25 +2726,34 @@ namespace Lawn
 					}
 				}
 			}
-			for (int j = 0; j < this.mBoard.mPlants.Count; j++)
-			{
-				Plant hostile = this.mBoard.mPlants[j];
-				if (hostile != null && !hostile.mDead && hostile.mMindControlled && hostile.mRow == theRow && hostile.mPlantHealth > 0)
-					Lawn.Modding.ModPlantDamageApi.Damage(hostile, 1800, Lawn.Modding.ModPlantDamageKind.Special, this, 0U);
-			}
-			int num2 = -1;
-            GridItem gridItem = null;
-            while (this.mBoard.IterateGridItems(ref gridItem, ref num2))
+            if (!rowOverride || rowConfig.AffectHostilePlants)
             {
-                if (gridItem.mGridY == theRow && gridItem.mGridItemType == GridItemType.GRIDITEM_LADDER)
+                int hostileDamage = rowOverride ? rowConfig.Damage : 1800;
+                for (int j = 0; j < this.mBoard.mPlants.Count; j++)
                 {
-                    gridItem.GridItemDie();
+                    Plant hostile = this.mBoard.mPlants[j];
+                    if (hostile != null && !hostile.mDead && hostile.mMindControlled && Math.Abs(hostile.mRow - theRow) <= rowRange && hostile.mPlantHealth > 0)
+                        Lawn.Modding.ModPlantDamageApi.Damage(hostile, hostileDamage, Lawn.Modding.ModPlantDamageKind.Special, this, 0U);
+                }
+            }
+            if (!rowOverride || rowConfig.DestroyLadders)
+            {
+                int num2 = -1;
+                GridItem gridItem = null;
+                while (this.mBoard.IterateGridItems(ref gridItem, ref num2))
+                {
+                    if (Math.Abs(gridItem.mGridY - theRow) <= rowRange && gridItem.mGridItemType == GridItemType.GRIDITEM_LADDER)
+                    {
+                        gridItem.GridItemDie();
+                    }
                 }
             }
             Zombie bossZombie = this.mBoard.GetBossZombie();
             if (bossZombie != null)
             {
-                bossZombie.BossDestroyIceballInRow(theRow);
+                int minRow = Math.Max(0, theRow - rowRange);
+                int maxRow = Math.Min(5, theRow + rowRange);
+                for (int r = minRow; r <= maxRow; r++) bossZombie.BossDestroyIceballInRow(r);
             }
         }
 
@@ -3171,7 +3201,7 @@ namespace Lawn
                     if (flag)
                     {
                         this.mApp.PlayFoley(FoleyType.FOLEY_SPLAT);
-                        zombie2.TakeDamage(40, 0U);
+                        zombie2.TakeDamage(Lawn.Modding.ModChomperRegistry.GetBiteDamage(this), 0U);
                         this.mState = PlantState.STATE_CHOMPER_BITING_MISSED;
                         return;
                     }
@@ -4277,7 +4307,7 @@ namespace Lawn
                     // MOD：进入躲藏即施加"被僵尸索敌无视"状态（僵尸不啃食躲藏中的胆小菇）；未注册则维持原版（躲藏仍被啃）。
                     string hideStatusId;
                     if (Lawn.Modding.ModScaredyShroomRegistry.TryGetHideStatusId(this, out hideStatusId) && !string.IsNullOrEmpty(hideStatusId))
-                        Lawn.Modding.ModStatusRegistry.ApplyStatus(this, hideStatusId, Lawn.Modding.ModScaredyShroomRegistry.HideStatusDurationTicks, 1, this);
+                        Lawn.Modding.ModStatusRegistry.ApplyStatus(this, hideStatusId, Lawn.Modding.ModScaredyShroomRegistry.GetHideStatusDuration(this), 1, this);
                 }
             }
             else if (this.mState == PlantState.STATE_SCAREDYSHROOM_LOWERING)

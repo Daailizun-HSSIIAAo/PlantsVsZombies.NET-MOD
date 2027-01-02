@@ -220,10 +220,12 @@ ModPlantTransformRegistry.Register(new ModPlantTransformOverride
 | `SeedType` | int | 目标卡种（含自定义植物种子），必填（`>= 0`） |
 | `SmashDamage` | int? | 砸击对植物造成的伤害（替代原版一击秒杀）。**必填、非负** |
 | `ReflectDamage` | int? | 每次砸击反伤巨人的血量；`null` 不反伤。非负 |
+| `ReflectDamageFlags` | int? | 反伤 `TakeDamage` 标志（默认 `32U`）；须 `>= 0` |
+| `SmashDamageFlags` | int? | 砸击植物时传给 `ModPlantDamageApi.Apply` 的标志（默认 `0U`）；须 `>= 0` |
 | `TransformOnLethalSeedType` | int? | 致命一击的变身目标卡种：本次砸击会把植物打到血量≤0 时不死亡而是变身为此卡种（血量保持变身前正值）。`null`/负值表示致命时照常死亡。`>= -1` |
 | `Priority` | int | 优先级，默认 0；同卡种仅胜出条目生效 |
 
-**原版缝**：`Zombie.UpdateZombieGargantuar` 的 `PHASE_GARGANTUAR_SMASHING` 分支（覆盖普通+红眼巨人）。注册后：巨人按 `ReflectDamage` 反伤（`TakeDamage(x, 32U)`）→ 植物按 `SmashDamage` 经 `ModPlantDamageApi.Apply` 扣血（掉血≤0 由 `Plant.Update` 原生 `Die`）；致命（`当前血量 - SmashDamage <= 0`）且配置了 `TransformOnLethalSeedType` 则写 `mSeedType` + 重置 `STATE_NOTREADY`（血量保持变身前正值）。未注册卡种沿用原版分支（地刺王尖刺 `SpikeRockTakeDamage` / 其余 `SquishAllInSquare` 秒杀）。"致命一击"判定用注册时的原始 `SmashDamage` 比较（不预扣状态减伤）。
+**原版缝**：`Zombie.UpdateZombieGargantuar` 的 `PHASE_GARGANTUAR_SMASHING` 分支（覆盖普通+红眼巨人）。注册后：巨人按 `ReflectDamage` 反伤（`TakeDamage(x, ReflectDamageFlags ?? 32U)`）→ 植物按 `SmashDamage` 经 `ModPlantDamageApi.Apply(..., SmashDamageFlags ?? 0U)` 扣血（掉血≤0 由 `Plant.Update` 原生 `Die`）；致命（`当前血量 - SmashDamage <= 0`）且配置了 `TransformOnLethalSeedType` 则写 `mSeedType` + 重置 `STATE_NOTREADY`（血量保持变身前正值）。未注册卡种沿用原版分支（地刺王尖刺 `SpikeRockTakeDamage` / 其余 `SquishAllInSquare` 秒杀）。"致命一击"判定用注册时的原始 `SmashDamage` 比较（不预扣状态减伤）。
 
 ```csharp
 // 示例：地刺王 16200 血受砸 1800（9 击）；高坚果受砸 1800、第 5 击致命变倭瓜
@@ -250,7 +252,8 @@ ModGargantuarSmashRegistry.Register(new ModGargantuarSmashOverride
 
 | 字段 | 类型 | 语义 |
 | --- | --- | --- |
-| `ExcludeHelmTypeMask` | int | 屏蔽的头盔类型位掩码：`1 << (int)HelmType` 的按位或。佩戴被屏蔽头盔的僵尸整体不进入磁力菇候选。**必填、须 > 0** |
+| `ExcludeHelmTypeMask` | int | 屏蔽的头盔类型位掩码：`1 << (int)HelmType` 的按位或。佩戴被屏蔽头盔的僵尸整体不进入磁力菇候选。与 `ExcludeZombieTypes` 至少填一项，`>= 0` |
+| `ExcludeZombieTypes` | int[]? | 按僵尸类型整体屏蔽（`ZombieType` 枚举值数组，可选）；与 `ExcludeHelmTypeMask` 取并集。非空数组时允许 `ExcludeHelmTypeMask = 0`；元素须合法、数组不能为空 |
 | `Priority` | int | 保留字段（过滤规则为并集语义、不参与裁决），默认 0 |
 
 **原版缝**：`Plant.UpdateMagnetShroom` 的选目标循环（候选有效性检查之后、特殊阶段分支之前）。被屏蔽僵尸整体跳过——磁力菇转而锁定次近可吸目标，不会"空吸"。仅影响磁力菇（`SEED_MAGNETSHROOM`），金磁铁（`UpdateGoldMagnetShroom`）不受影响。未注册时 `HasAny` 短路。
@@ -271,7 +274,8 @@ ModMagnetTargetRegistry.Register(new ModMagnetTargetOverride
 | 字段 | 类型 | 语义 |
 | --- | --- | --- |
 | `SeedType` | int | 目标卡种（大嘴花，含自定义植物种子），必填（`>= 0`） |
-| `BiteInsteadOfSwallowZombieTypes` | int[] | "啃咬而不吞噬"的僵尸类型集合（`ZombieType` 枚举值数组）。命中的僵尸不被秒杀、改为造成啃咬伤害（`TakeDamage(40)`）。`null` 沿用原版集合 `{巨人, 红眼巨人, 僵王}`。元素非负 |
+| `BiteInsteadOfSwallowZombieTypes` | int[] | "啃咬而不吞噬"的僵尸类型集合（`ZombieType` 枚举值数组）。命中的僵尸不被秒杀、改为造成 `BiteDamage` 啃咬伤害。`null` 沿用原版集合 `{巨人, 红眼巨人, 僵王}`。元素非负 |
+| `BiteDamage` | int? | 啃咬而不吞噬时的单次伤害（默认 40，须 `>= 0`） |
 | `DigestionCountdown` | int? | 消化倒计时初值（`STATE_CHOMPER_DIGESTING` 的 `mStateCountdown`），单位与引擎充能计数一致（100≈1 秒）。`null` 沿用原版 4000。设置时须 > 0 |
 | `Priority` | int | 优先级，默认 0；同卡种仅胜出条目生效 |
 
@@ -303,9 +307,10 @@ ModChomperRegistry.Register(new ModChomperOverride
 | `GrowthCountdown` | int? | 幼苗期（`STATE_SUNSHROOM_SMALL`）成长倒计时初值，单位与引擎充能计数一致（100≈1 秒）。`null` 沿用原版 12000（120 秒）。设置时须 > 0 |
 | `SmallSunCoinType` | int? | 幼苗期阳光币种（`CoinType` 枚举值）。`null` 沿用原版 `COIN_SMALLSUN`（15）。示例幼苗产 25 → `COIN_SUN` |
 | `BigSunCoinType` | int? | 成熟期（`STATE_SUNSHROOM_BIG`）阳光币种（`CoinType` 枚举值）。`null` 沿用原版 `COIN_SUN`（25）。示例成熟产 50 → `COIN_LARGESUN` |
+| `SmallSunDropCount` / `BigSunDropCount` | int? | 幼苗期/成熟期每次产出的阳光币数量（默认 1，须 `> 0`） |
 | `Priority` | int | 优先级，默认 0；同卡种仅胜出条目生效 |
 
-`GrowthCountdown / SmallSunCoinType / BigSunCoinType` 至少填一项，否则注册被拒。
+`GrowthCountdown / SmallSunCoinType / BigSunCoinType / SmallSunDropCount / BigSunDropCount` 至少填一项，否则注册被拒。
 
 **原版缝**：两处。① **成长倒计时缝**：`Plant` 初始化阳光菇分支（`STATE_SUNSHROOM_SMALL` 的 `mStateCountdown = 12000` 之后），注册了 `GrowthCountdown` 覆盖时使用覆盖值。② **产量缝**：`Plant.UpdateProductionPlant` 的阳光菇掉落分支（`SEED_SUNSHROOM`），按植物当前状态（幼苗/成熟）经 `TryGetProductionCoin` 选币种。**状态独立回退**：某状态未设币种覆盖（`null`）时，该状态回退原版币种（幼苗 `COIN_SMALLSUN` / 成熟 `COIN_SUN`），不会被另一状态的覆盖误改；成长倒计时同理（只覆盖产量时成长时间不变）。未注册时 `HasAny` 短路。注意：本缝与 `ModPlantStatsRegistry` 的 `SunCoinType`（单币种、整链替换）互斥——若某卡种同时注册了两者，`TryGetSunDrop` 先命中、阳光菇状态分支不再执行。
 
@@ -321,23 +326,32 @@ ModSunShroomRegistry.Register(new ModSunShroomOverride
 });
 ```
 
-### 5.5 ModJalapenoRegistry（火爆辣椒冰爆改造）
+### 5.5 ModJalapenoRegistry（整行效果改造，火爆辣椒等）
 
-`Register(ModJalapenoOverride)` 按卡种把火爆辣椒从"灰烬即死"改为"伤害结算 + 幸存者冰冻"：
+`Register(ModJalapenoOverride)` 按卡种把火爆辣椒/自定义整行植物的效果数据化：默认仍可走原版灰烬即死；注册后改为伤害结算，并可按需配置行范围、伤害标志、冻结/减速/任意状态、清状态、梯子与倒伏植物开关。
 
 | 字段 | 类型 | 语义 |
 | --- | --- | --- |
 | `SeedType` | int | 目标卡种（火爆辣椒，含自定义植物种子），必填（`>= 0`） |
-| `Damage` | int | 对本行僵尸造成的伤害，必填（`>= 0`）。替代原版"低于 1800 血即死、否则扣 1800"的灰烬即死，沿用原版火爆辣椒灰烬伤害通道（`TakeDamage(18U)` 标志）。示例冰爆辣椒伤害 1000 |
-| `FreezeTicks` | int? | 伤害后仍存活的僵尸被冰冻的时长，单位与引擎充能计数一致（100≈1 秒）。`null` 或 `<= 0` 表示不冰冻。设置时须 > 0。示例冰冻 7 秒 → 700 |
+| `Damage` | int | 对受影响僵尸造成的伤害，必填（`>= 0`）。替代原版"低于 1800 血即死、否则扣 1800"的灰烬即死；默认沿用灰烬伤害标志，可被 `DamageFlags` 覆盖 |
+| `FreezeTicks` | int? | 伤害后仍存活的僵尸被冻结的时长（100≈1 秒）。`null` 或 `<= 0` 不冻结。设置时须 > 0 |
+| `RowRange` | int | 效果波及的上下行数（0=仅当前行，1=上下各一行）；默认 0，负值拒绝 |
+| `DamageFlags` | int? | 覆盖 `TakeDamage` 标志位（如 18=灰烬+溅射）；`null` 沿用防具优先归一后的灰烬标志；须 `>= 0` |
+| `FreezeStatusId` | string | 冻结状态 Id（须已注册）；空/未设沿用 `ModStatusRegistry.ZombieFreezeStatusId` |
+| `SlowTicks` | int? | 伤害后对幸存者追加的纯减速 tick（`ApplyChill`）；`null`/`<=0` 不施加；须 `> 0` |
+| `StatusEffectId` | string | 伤害后对幸存者追加的任意已注册僵尸状态 Id；空 = 不施加 |
+| `StatusDurationTicks` | int? | `StatusEffectId` 持续 tick；`null` 用状态定义默认时长，设置时须 `> 0` |
+| `ClearColdEffects` | bool | 伤害前是否清除目标既有寒冷/冰封效果；默认 `false` |
+| `DestroyLadders` | bool | 是否销毁受影响行上的梯子；默认 `true`（原版行为） |
+| `AffectHostilePlants` | bool | 是否同时影响受影响行上倒戈到僵尸阵营的魅惑植物；默认 `true`（原版行为） |
 | `Priority` | int | 优先级，默认 0；同卡种仅胜出条目生效 |
 
-`Damage` 必填非负；`FreezeTicks` 设置时须 > 0。
+`SeedType`、`Damage` 必填；其余为可选扩展字段，未设置时保持原版火爆辣椒语义。
 
-**原版缝**：`Plant.BurnRow`（火爆辣椒专属，火爆辣椒种植后整行燃烧）。循环外查询一次配置（`ModJalapenoRegistry.HasAny` 短路热路径），命中行僵尸改走"伤害结算（`TakeDamage(Damage, 18U)`）→ 幸存者冰冻"：造成 `Damage` 伤害后，若僵尸仍存活（`!mDead && !IsDeadOrDying()`）且 `FreezeTicks > 0`，施加冰冻；未注册卡种沿用原版 `RemoveColdEffects()` + `ApplyBurn()`（灰烬即死）。冰冻复用原版僵尸冰冻镜像状态 `ModStatusRegistry.ApplyStatus(zombie, ZombieFreezeStatusId, FreezeTicks, 1, this)`（设 `mIceTrapCounter` + `mChilledCounter`，不重造冰冻轮子）。示例阳光 125 与原版一致，不注册。注："灰烬判定"（无视防具）属全局防具机制，另行批次处理。
+**原版缝**：`Plant.BurnRow`（火爆辣椒及使用该整行效果的卡种）。循环外查询一次配置（`ModJalapenoRegistry.HasAny` 短路热路径），按 `RowRange` 筛选受影响行（Boss 视为当前行），命中僵尸改走"可选清状态 → `TakeDamage(Damage, DamageFlags ?? 归一灰烬标志)` → 幸存者冻结/减速/任意状态"；未注册卡种沿用原版 `RemoveColdEffects()` + `ApplyBurn()`。梯子与倒伏植物分别由 `DestroyLadders` / `AffectHostilePlants` 控制；Boss 冰球按行范围清理。`FreezeStatusId` 与 `StatusEffectId` 允许任意已注册状态，不再绑定特定 95 玩法。
 
 ```csharp
-// 示例：火爆辣椒冰爆——1000 伤害 + 幸存者冰冻 7 秒
+// 示例：整行 1000 伤害 + 幸存者冻结 7 秒（火爆辣椒）
 ModJalapenoRegistry.Register(new ModJalapenoOverride
 {
     Id = "jalapeno_ice_blast",
@@ -347,13 +361,17 @@ ModJalapenoRegistry.Register(new ModJalapenoOverride
 });
 ```
 
-### 5.6 ModKernelPultRegistry（玉米投手黄油冰冻改造）
+### 5.6 ModKernelPultRegistry（黄油命中效果改造）
 
 `Register(ModKernelPultOverride)` 把玉米投手投出的黄油从“眩晕僵尸”改为“冰冻并减速僵尸”（全局配置——黄油投射物 `PROJECTILE_BUTTER` 唯一由玉米投手产生，故不区分卡种）：
 
 | 字段 | 类型 | 语义 |
 | --- | --- | --- |
 | `FreezeTicks` | int | 黄油命中后僵尸被冰冻的时长，单位与引擎充能计数一致（100≈1 秒）。必填、须 `> 0`。替代原版黄油眩晕（`mButteredCounter=400`）。原需求未给精确时长，占位 400（与原版黄油眩晕一致，待校准） |
+| `FreezeStatusId` | string | 冻结状态 Id（须已注册）；空/未设沿用 `ModStatusRegistry.ZombieFreezeStatusId` |
+| `SlowTicks` | int? | 冻结后追加的纯减速 tick（`ApplyChill`）；`null`/`<=0` 不施加；须 `> 0` |
+| `StatusEffectId` | string | 命中后追加的任意已注册僵尸状态 Id；空 = 不施加 |
+| `StatusDurationTicks` | int? | `StatusEffectId` 持续 tick；`null` 用状态定义默认时长，设置时须 `> 0` |
 | `Priority` | int | 优先级，默认 0；全局仅胜出条目生效 |
 
 `FreezeTicks` 必填且 `> 0`。
@@ -379,11 +397,14 @@ ModKernelPultRegistry.Register(new ModKernelPultOverride
 | `EmergeCountdown` | int? | 出土（arming）倒计时初值，单位与引擎充能计数一致（100≈1 秒）。`STATE_NOTREADY` 期间 `mStateCountdown` 的初值，归零后钻出地面进入待击状态。`null` 沿用原版 1500（15 秒）。示例出土 10 秒 → 1000。设置时须 > 0 |
 | `ExplosionRadius` | int? | 爆炸半径（像素）：取代原版 `KillAllZombiesInRadius` 的 60，以土豆地雷自身为中心、该半径圆内僵尸受伤害。`null` 沿用原版 60。示例与樱桃炸弹相同 → 115（约 1.5 格）。设置时须 > 0 |
 | `ExplosionRowRange` | int? | 爆炸波及的上下行数（0=仅本行，1=本行及上下各一行）：取代原版 `KillAllZombiesInRadius` 的 0。`null` 沿用原版 0。示例波及相邻行 → 1。设置时须 >= 0 |
+| `ExplosionDamage` | int? | 爆炸伤害（默认 1800，须 `>= 0`）；`null` 沿用原版 1800 |
+| `ExplosionDamageFlags` | int? | 爆炸 `TakeDamage` 标志位；`null` 沿用防具优先归一的灰烬标志；须 `>= 0` |
+| `DestroyLadders` | bool | 爆炸是否顺带销毁范围内梯子；默认 `true`（原版行为） |
 | `Priority` | int | 优先级，默认 0；同卡种仅胜出条目生效 |
 
 `SeedType` 必填非负；`EmergeCountdown / ExplosionRadius` 设置时须 > 0，`ExplosionRowRange` 设置时须 >= 0。三项均可选，某项未设（`null`）时该项回退原版默认。
 
-**原版缝**：两处，互相独立、各自回退。① **出土倒计时缝**：`Plant` 初始化土豆地雷分支（`STATE_NOTREADY` 的 `mStateCountdown = 1500` 之后），经 `TryGetEmergeCountdown` 取出土倒计时，未注册或该字段未设时沿用原版 1500。② **爆炸范围缝**：`Plant.DoSpecial` 的土豆地雷爆炸分支（`PlaySample(SOUND_POTATO_MINE)` 之后），经 `TryGetExplosionConfig` 取半径与行范围传入 `KillAllZombiesInRadius`，未注册或对应字段未设时沿用原版 60 / 0。两处查询在 `HasAny` 短路时零开销。示例阳光 50 / 冷却 30s / 开局 20s 已在卡槽数值表（`ModSeedPacketStatsRegistry`）注册。注："灰烬判定（炸掉梯子）/ 防具优先判定"属全局防具机制，另行批次处理。
+**原版缝**：两处，互相独立、各自回退。① **出土倒计时缝**：`Plant` 初始化土豆地雷分支（`STATE_NOTREADY` 的 `mStateCountdown = 1500` 之后），经 `TryGetEmergeCountdown` 取出土倒计时，未注册或该字段未设时沿用原版 1500。② **爆炸范围缝**：`Plant.DoSpecial` 的土豆地雷爆炸分支（`PlaySample(SOUND_POTATO_MINE)` 之后），经 `TryGetExplosionConfig` 取半径/行范围/伤害/伤害标志/清梯子开关并传入 `KillAllZombiesInRadius`（该函数新增可选参数，原调用方默认保持 1800、归一灰烬标志、清梯子）；未注册或对应字段未设时沿用原版默认 60 / 0 / 1800 / 归一灰烬标志 / 清梯子。两处查询在 `HasAny` 短路时零开销。示例阳光 50 / 冷却 30s / 开局 20s 已在卡槽数值表（`ModSeedPacketStatsRegistry`）注册。注：灰烬标志默认仍经 `ModArmorPriorityRegistry.NormalizeAshFlags` 归一；具体梯子/灰烬行为可由上述字段独立配置。
 
 ```csharp
 // 示例：土豆地雷出土 10 秒、爆炸半径与樱桃炸弹相同（115、波及相邻行）
@@ -397,7 +418,7 @@ ModPotatoMineRegistry.Register(new ModPotatoMineOverride
 });
 ```
 
-### 5.8 ModScaredyShroomRegistry（胆小菇躲藏无视改造）
+### 5.8 ModScaredyShroomRegistry（胆小菇躲藏状态改造）
 
 `Register(ModScaredyShroomOverride)` 按卡种把胆小菇从"躲藏后仍会被啃"改为"躲藏后僵尸无视"：
 
@@ -405,11 +426,12 @@ ModPotatoMineRegistry.Register(new ModPotatoMineOverride
 | --- | --- | --- |
 | `SeedType` | int | 目标卡种（胆小菇，含自定义植物种子），必填（`>= 0`） |
 | `HideStatusId` | string | 躲藏期间施加给该植物的状态 Id，必填非空。须已注册且携带 `ModStatusDefinition.IgnoredByZombieTargeting = true`；引擎在胆小菇进入躲藏时施加、离开躲藏时移除 |
+| `HideStatusDurationTicks` | int? | 躲藏状态施加时长（100≈1 秒）；`null` 沿用默认 `HideStatusDurationTicks`（离开躲藏时由状态机主动移除）；设置时须 `> 0` |
 | `Priority` | int | 优先级，默认 0；同卡种仅胜出条目生效 |
 
 `SeedType` 必填非负；`HideStatusId` 必填非空。
 
-**原版缝**：`Plant.UpdateScaredyShroom` 的躲藏状态机（`STATE_READY` → `LOWERING` → `SCARED` → `RAISING` → `READY`）。进入躲藏（`READY`→`LOWERING`）时经 `TryGetHideStatusId` 取出状态 Id 并对该植物 `ApplyStatus`（时长取 `HideStatusDurationTicks` 大额定值，实际由状态机在离开躲藏时移除）；离开躲藏（`RAISING`→`READY`）时 `RemoveStatus`。僵尸索敌缝 `Zombie.CanTargetPlant` 查到 `IgnoredByZombieTargeting` 标志即跳过此植物（不啃食、不碾压，径直走过；`FindPlantTarget` 与 `CheckSquish` 共用此闸门）。未注册卡种沿用原版（躲藏仍会被啃）。示例阳光/冷却与原版一致，不注册。注：该状态须由 MOD 自行注册（如 `my_mod:scaredy_hide_ignore`，`TargetEntity=Plant`、`IgnoredByZombieTargeting=true`）。
+**原版缝**：`Plant.UpdateScaredyShroom` 的躲藏状态机（`STATE_READY` → `LOWERING` → `SCARED` → `RAISING` → `READY`）。进入躲藏（`READY`→`LOWERING`）时经 `TryGetHideStatusId` 取出状态 Id 并对该植物 `ApplyStatus`（时长取 `HideStatusDurationTicks` 字段覆盖或默认大额定值，实际由状态机在离开躲藏时移除）；离开躲藏（`RAISING`→`READY`）时 `RemoveStatus`。僵尸索敌缝 `Zombie.CanTargetPlant` 查到 `IgnoredByZombieTargeting` 标志即跳过此植物（不啃食、不碾压，径直走过；`FindPlantTarget` 与 `CheckSquish` 共用此闸门）。未注册卡种沿用原版（躲藏仍会被啃）。示例阳光/冷却与原版一致，不注册。注：该状态须由 MOD 自行注册（如 `my_mod:scaredy_hide_ignore`，`TargetEntity=Plant`、`IgnoredByZombieTargeting=true`）。
 
 ```csharp
 // 示例：胆小菇躲藏时僵尸无视（先注册携带 IgnoredByZombieTargeting 的状态，再绑定卡种）
@@ -437,11 +459,13 @@ ModScaredyShroomRegistry.Register(new ModScaredyShroomOverride
 | --- | --- | --- |
 | `SeedType` | int | 目标卡种（含自定义植物种子），必填（`>= 0`） |
 | `ForwardWidth` | int? | 前方攻击宽度（像素），可选。覆盖 `GetPlantAttackRect` 返回矩形的宽度（保留原版 `mX`/`mY`/`mHeight`）；`null` 沿用原版宽度；1 格 = 80 像素。设置时须 `> 0` |
+| `XOffset` / `YOffset` | int? | 相对原版攻击矩形的 X/Y 偏移（像素，可负）；默认 0 |
+| `Width` / `Height` | int? | 攻击矩形宽/高覆盖（像素）；`null` 保持原版；`Width` 与 `ForwardWidth` 同设时 `Width` 优先；设置时须 `> 0` |
 | `Priority` | int | 优先级，默认 0；同卡种仅胜出条目生效 |
 
-`SeedType` 必填非负；`ForwardWidth` 可选，设置时须 `> 0`。
+`SeedType` 必填非负；`ForwardWidth / Width / Height` 设置时须 `> 0`；`XOffset / YOffset` 可任意。任一项未设时该项保持原版几何。
 
-**原版缝**：`Plant.GetPlantAttackRect` 公共包装器。先计算原版矩形（`GetVanillaPlantAttackRect`，保留各卡种原版几何），再按卡种经 `TryGetForwardWidth` 查询；命中则覆盖矩形宽度（保留原版 `mX`/`mY`/`mHeight`）。索敌缝 `FindTargetZombie` / `FindSquashTarget` 以 `GetRectOverlap(攻击矩形, 僵尸矩形)` 判定命中，加宽后植物可攻击更前方的僵尸；范围伤害缝（大喷菇/忧郁菇/地刺的 `DoRowAreaDamage`）同样读取该矩形，因此扩宽到整行即可实现"大喷菇整行穿透"（原版每行判定保留，仍只打同一行）。未注册卡种沿用原版矩形。典型用途：大嘴花 `ForwardWidth=200` → 前方 2.5 格（原版宽 40 像素 = 0.5 格）；大喷菇 `ForwardWidth=900` → 正前方整行（棋盘宽 800 像素）。
+**原版缝**：`Plant.GetPlantAttackRect` 公共包装器。先计算原版矩形（`GetVanillaPlantAttackRect`，保留各卡种原版几何），再按卡种经 `TryGetRectOverride`（X/Y 偏移 + 宽高，优先）或 `TryGetForwardWidth`（仅改宽度）查询覆盖。索敌缝 `FindTargetZombie` / `FindSquashTarget` 以 `GetRectOverlap(攻击矩形, 僵尸矩形)` 判定命中；范围伤害缝（大喷菇/忧郁菇/地刺的 `DoRowAreaDamage`）同样读取该矩形并保留原版同行判定。未注册卡种沿用原版矩形。典型用途：大嘴花 `ForwardWidth=200` → 前方 2.5 格；大喷菇 `ForwardWidth=900` → 正前方整行（棋盘宽 800 像素）；也可用 `XOffset/YOffset/Width/Height` 精确构造任意攻击矩形。
 
 ```csharp
 // 示例：大嘴花攻击范围前方 2.5 格（2.5 × 80 = 200 像素）
@@ -467,6 +491,7 @@ ModPlantAttackRangeRegistry.Register(new ModPlantAttackRangeOverride
 | 字段 | 类型 | 语义 |
 | --- | --- | --- |
 | `ScreenDamage` | int | 全屏伤害（`>= 0`；0 = 无伤害，默认）。示例为 50（2.5 颗豌豆）；走 `Zombie.TakeDamage` 原版管线（盾→盔→本体顺序，天然符合"植物攻击优先判定防具"；报纸暴怒无敌帧 / 玩偶匣爆弹免疫天然生效） |
+| `ScreenDamageFlags` | int? | 全屏伤害的 `TakeDamage` 标志位（默认 0）；须 `>= 0` |
 | `FogBlownTicks` | int | 迷雾吹散时长（逻辑 tick，`>= 0`；0 = 缺省沿用原版 4000 ≈ 40s）。示例 60s ≈ 6000 |
 | `SlowTicks` | int | 减速时长（逻辑 tick，**必填 `> 0`**）。1000 = 原版豌豆冰冻减速时长（速度 ×0.4） |
 | `RemoveConeHats` | bool | `true` = 吹掉场上所有僵尸的路障（交通锥）帽子 |
@@ -547,6 +572,10 @@ ModTorchwoodConversionRegistry.Register(new ModTorchwoodConversionOverride
 | `ProjectileType` | int | 目标弹种（`ProjectileType` 枚举值），必填 |
 | `RequiredMotionType` | int? | 可选：仅当子弹当前 `mMotionType` 匹配时生效；`null` = 通配 |
 | `Damage` | int? | 基础伤害覆盖（`>= 0`）；`null` 沿用原版 `ProjectileDefinition.mDamage`。命中时经 `GetEffectiveDamage(弹种, 弹道, 原值)` 读取 |
+| `LifetimeTicks` | int? | 弹体寿命上限（tick，`> 0`）：超过即销毁；`null` 不按寿命销毁 |
+| `IgnoreZombieRow` | bool | `true` 时忽略发射行标记，按实际坐标跨行命中；默认 `false` |
+| `AddDamageFlags` | int? | 命中时按位或进 `GetDamageFlags` 的伤害标志（如 `4`=冰冻减速 bit2、`16`=灰烬 bit4 或任意组合）；`null`/0 不改 |
+| `Effects` | `List<ModProjectileEffectRule>`? | 命中僵尸后按顺序施加的任意状态列表；每条含 `StatusEffectId`（必填，须为已注册且 TargetEntity=Zombie/Both 的状态）、`DurationTicks`（可选 `>0`）、`Stacks`（可选 `>0`）、`ZombieTypes`（可选目标类型过滤）。空/null=无 |
 | `StraightenAfterAgeTicks` | int? | `MOTION_STAR` 变轨弹龄（`> 0`）：达到后 `mVelY=0`、`mVelX=StraightenSpeedX`、`mRow` 锁定当前行并刷新影子高度；`null` 不变轨 |
 | `StraightenSpeedX` | float? | 变轨后的水平速度（默认 3.33，须有限且 `> 0`）；设置时必须同时设置 `StraightenAfterAgeTicks` |
 | `FrameDamagePerTick` | int? | 帧伤每 tick 伤害（必填 `> 0` 才启用帧伤）；`null` 不启用 |
@@ -558,6 +587,7 @@ ModTorchwoodConversionRegistry.Register(new ModTorchwoodConversionOverride
 **引擎缝**：
 
 1. **伤害缝**：`Projectile.DoImpact` 直接命中与 `Projectile.DoSplashDamage` 基础伤害计算处，读取 `GetEffectiveDamage(mProjectileType, mMotionType, 原版值)`；未注册/该规则未设 `Damage` 时返回原版值。
+1b. **寿命/行/标志/附加效果缝**：`Projectile.Update` 读取 `LifetimeTicks` 到期销毁；`IgnoresZombieRowForCollision` 读取 `IgnoreZombieRow` 决定是否跨行命中；`GetDamageFlags` 按位或 `AddDamageFlags`；`Projectile.DoImpact`（直接命中/帧伤首次附着）与 `Projectile.DoSplashDamage`（每个溅射目标）在伤害结算后调用 `ModProjectileTuningRegistry.ApplyEffects`，对存活目标逐条 `ModStatusRegistry.ApplyStatus`（支持任意已注册状态、层数、时长与目标类型过滤）。
 2. **星形变轨缝**：`Projectile.UpdateNormalMotion` 的 `MOTION_STAR` 分支。`TryGetStraighten(弹种, 弹道)` 命中后，当 `mProjectileAge >= StraightenAfterAgeTicks`，将 `mVelY` 归零、`mVelX` 设为 `StraightenSpeedX`（默认 3.33）、`mRow` 改为当前 Y 所在行并更新 `mShadowY`；随后按常规 `MOTION_STAR` 位移与碰撞检测。目标在变轨前飞出屏幕仍由原版越界检测销毁。
 3. **帧伤缝**：`Projectile.DoImpact` 顶部（目标非空）→ `ModStickyTryHit`；`Projectile.UpdateMotion` 顶部 `mModStickyActive` → `ModStickyUpdate`。命中时弹体附着目标（不再走原版一次伤害），每 tick 经 `ModZombieDamageApi.Damage(z, tickDamage, Projectile, this, GetDamageFlags(z))` 扣血并累计预算。**帧伤弹唯一销毁条件是超出屏幕**：预算耗尽、命中目标数达上限、目标消失/死亡、无下一个目标均**不销毁**，预算/目标数限制只让弹体停止附着/停止造成伤害，解除附着后保持 `MOTION_STRAIGHT` 继续飞行直到越界。目标在预算未耗尽且未达目标上限时死亡：`RetargetAfterTarget=false` 保持直行（由正常碰撞寻找下一个目标），`true` 则 `MOTION_HOMING` 追踪最近存活僵尸（跳过魅惑/死亡/不可受击目标），到达后继续消耗剩余预算；无下一个目标时同样直行至越界。帧伤弹不存档运行时附着状态（读档回退为普通飞行弹）。
 
@@ -599,10 +629,10 @@ ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride
 - 植物属性覆盖 API 自检（`ModPlantStatsSelfTest`，43 断言）：注册校验 / 归一化 / 优先级 / 同实例换 Id / 自定义种子 / owner 清理 / 两条缝查询端 / 多币种与权重 / 首次与后续生产间隔 / 齐射发数 / 额外发射时机。
 - 植物交互豁免 API 自检（`ModPlantInteractionSelfTest`）：注册校验 / 位映射全组合 / 两条缝豁免判定 / 优先级 / 清理。
 - 植物变身 API 自检（`ModPlantTransformSelfTest`）：注册校验 / 归一化 / 阈值边界与一次性 / 死株与空对象安全 / 优先级 / 清理 / 自定义谓词（替代阈值、异常隔离、上下文快照）/ 自定义回调（默认动作叠加、Cancel 否决、覆盖目标、关闭状态重置、异常隔离、谓词回调组合）。
-- 原版机制改造 API 自检（`ModVanillaMechanicsSelfTest`）：巨人砸击（注册校验 / 致命变身分支 / 非致命扣血 / 优先级 / 清理）+ 磁力菇（屏蔽位命中/并集/越界 / 清理）+ 大嘴花（注册校验 / 啃咬集合三态语义 / 消化倒计时覆盖与原版回退 / 优先级 / 清理）+ 阳光菇（注册校验 / 成长倒计时覆盖与原版回退 / 状态相关币种幼苗·成熟·单状态回退 / 优先级 / 清理）+ 火爆辣椒（注册校验 / 伤害·冰冻配置查询 / 仅伤害覆盖时冰冻时长为 0 / 优先级 / 清理）+ 玉米投手黄油冰冻（注册校验 / 全局冰冻配置查询 / 优先级与同优后注册胜 / owner 清理）+ 土豆地雷（注册校验 / 出土·爆炸配置查询 / 仅出土覆盖时爆炸配置回退原版默认 / 优先级 / 清理）+ 胆小菇（注册校验 / 躲藏状态 Id 绑定查询 / 未注册卡种回退原版 / 躲藏状态判定 / 优先级 / 清理）+ 植物攻距（注册校验 / 前方宽度覆盖查询 / 未注册卡种与未设宽度回退原版 / 优先级 / 清理），共 224 断言。
+- 原版机制改造 API 自检（`ModVanillaMechanicsSelfTest`，246 断言）：巨人砸击（含 `ReflectDamageFlags/SmashDamageFlags`） / 磁力菇（含 `ExcludeZombieTypes` 类型屏蔽与并集）/ 大嘴花（含 `BiteDamage`）/ 阳光菇（含状态相关 `SunDropCount`）/ 整行效果（`RowRange`、`DamageFlags`、`FreezeStatusId`、`SlowTicks`、`StatusEffectId` 等扩展快照）/ 黄油命中（`SlowTicks`、附加状态）/ 土豆地雷（`ExplosionDamage/Flags/DestroyLadders`）/ 胆小菇（`HideStatusDurationTicks`）/ 植物攻距（`XOffset/YOffset/Width/Height` 扩展矩形）的注册校验、回退、优先级与 owner 清理。
 - 火炬树桩弹道转换 API 自检（`ModTorchwoodConversionSelfTest`，25 断言）：注册校验（null / 缺 Id / 他人 owner / 非法弹种 / 同源同目标 / 非 ICEFIRE 带例外表 / 非法僵尸类型）、归一化与查询、按源弹种分桶优先级与同优后注册胜、`TryGetConversion` 命中/未命中、`IsChillBypassAllowed` 例外表、同实例换 Id、`PROJECTILE_ICEFIRE` 伤害标记（bit2+bit6）与 SNOWPEA 对照、注销与 owner 清理；真实火炬重叠转换与防具减速由局内行为覆盖。
-- 原版子弹调优 API 自检（`ModProjectileTuningSelfTest`，29 断言）：注册校验（含非法弹道类型/帧伤配置/通配与精确弹道）、伤害覆盖、星形变轨配置、按弹道类型分别解析帧伤配置、精确弹道优先于通配、同实例换 Id、注销与 owner 清理；真实星形变轨位移、帧伤逐帧扣血/穿透/再追踪与越界销毁由局内行为覆盖。
-- 三叶草增强 API 自检（`ModBloverSelfTest`）：注册校验（Id 形态 / `ScreenDamage` / `SlowTicks` / `FogBlownTicks` / 规则 `ZombieType` 越界 / null 规则元素）、归一化、单一胜出优先级仲裁与同优后注册胜、快照隔离（深拷贝，注册后改原定义/规则/列表不可见）、同实例换 Id、注销与 owner 清理、缝查询端 `TryGetBloverConfig`，共 25 断言。
+- 原版子弹调优 API 自检（`ModProjectileTuningSelfTest`，31 断言）：注册校验（含非法弹道类型/帧伤配置/寿命/附加效果/通配与精确弹道）、伤害覆盖、星形变轨配置、按弹道类型分别解析帧伤配置、精确弹道优先于通配、`LifetimeTicks/IgnoreZombieRow/AddDamageFlags/Effects` 扩展、同实例换 Id、注销与 owner 清理；真实星形变轨位移、帧伤逐帧扣血/穿透/再追踪与越界销毁由局内行为覆盖。
+- 三叶草增强 API 自检（`ModBloverSelfTest`，27 断言）：注册校验（Id 形态 / `ScreenDamage` / `ScreenDamageFlags` / `SlowTicks` / `FogBlownTicks` / 规则 `ZombieType` 越界 / null 规则元素）、归一化、单一胜出优先级仲裁与同优后注册胜、快照隔离（深拷贝，注册后改原定义/规则/列表不可见）、同实例换 Id、注销与 owner 清理、缝查询端 `TryGetBloverConfig`。
 - 原版植物生成 API 自检（`ModPlantSpawnSelfTest`）：参数防御性返回 null / 格位夹取数学。
 
 注：各注册表自检的"未注册"负断言均使用专用自定义种子（190001 系），清理断言按 owner 作用域——独立于其他 MOD 已注册的规则，可与其他内容 MOD 共存运行。

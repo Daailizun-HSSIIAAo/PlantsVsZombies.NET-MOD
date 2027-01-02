@@ -1034,14 +1034,14 @@ namespace Lawn.Modding
 			RunCleanupStep(theLog, theOwnerId, "磁力菇选目标", delegate { ModMagnetTargetRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "大嘴花吞噬", delegate { ModChomperRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "阳光菇成长产量", delegate { ModSunShroomRegistry.UnregisterByOwner(theOwnerId); });
-			RunCleanupStep(theLog, theOwnerId, "火爆辣椒冰爆", delegate { ModJalapenoRegistry.UnregisterByOwner(theOwnerId); });
-			RunCleanupStep(theLog, theOwnerId, "玉米投手黄油冰冻", delegate { ModKernelPultRegistry.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "整行效果覆盖", delegate { ModJalapenoRegistry.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "黄油命中效果", delegate { ModKernelPultRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "防具优先判定", delegate { ModArmorPriorityRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "坟墓模式", delegate { ModGraveModeRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "锤僵尸模式", delegate { ModWhackAZombieRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "出怪时序", delegate { ModSpawnTimingRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "土豆地雷出土爆炸", delegate { ModPotatoMineRegistry.UnregisterByOwner(theOwnerId); });
-			RunCleanupStep(theLog, theOwnerId, "胆小菇躲藏无视", delegate { ModScaredyShroomRegistry.UnregisterByOwner(theOwnerId); });
+			RunCleanupStep(theLog, theOwnerId, "胆小菇躲藏状态", delegate { ModScaredyShroomRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "植物攻距", delegate { ModPlantAttackRangeRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "火炬树桩转换", delegate { ModTorchwoodConversionRegistry.UnregisterByOwner(theOwnerId); });
 			RunCleanupStep(theLog, theOwnerId, "子弹调优", delegate { ModProjectileTuningRegistry.UnregisterByOwner(theOwnerId); });

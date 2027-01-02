@@ -810,6 +810,7 @@ namespace Lawn.Modding
 					Expect(Throws<ArgumentException>(delegate { ModBloverRegistry.Register(new ModBloverOverride { Id = "bl_fog", SlowTicks = 1000, FogBlownTicks = -1 }); }), "BL07 negative FogBlownTicks rejected");
 					Expect(Throws<ArgumentException>(delegate { ModBloverRegistry.Register(new ModBloverOverride { Id = "bl_type", SlowTicks = 1000, BlowAwayRules = new List<ModBloverZombieRule> { new ModBloverZombieRule { ZombieType = 999 } } }); }), "BL08 rule ZombieType out of range rejected");
 					Expect(Throws<ArgumentException>(delegate { ModBloverRegistry.Register(new ModBloverOverride { Id = "bl_nullrule", SlowTicks = 1000, BlowAwayRules = new List<ModBloverZombieRule> { null } }); }), "BL09 null rule element rejected");
+					Expect(Throws<ArgumentException>(delegate { ModBloverRegistry.Register(new ModBloverOverride { Id = "bl_flags", SlowTicks = 1000, ScreenDamageFlags = -1 }); }), "BL09b negative ScreenDamageFlags rejected");
 
 					// ---- 2) 归属归一化与查询 ----
 					ModBloverOverride cfg = ModBloverRegistry.Register(new ModBloverOverride { Id = "bl_base", Name = "selftest base", ScreenDamage = 50, FogBlownTicks = 6000, SlowTicks = 1000, RemoveConeHats = true, Priority = 10 });
@@ -830,6 +831,7 @@ namespace Lawn.Modding
 					{
 						Id = "bl_snap",
 						ScreenDamage = 50,
+						ScreenDamageFlags = 5,
 						FogBlownTicks = 6000,
 						SlowTicks = 1000,
 						RemoveConeHats = true,
@@ -847,6 +849,7 @@ namespace Lawn.Modding
 					Expect(sc != null && sc.ScreenDamage == 50 && sc.FogBlownTicks == 6000 && sc.SlowTicks == 1000 && sc.RemoveConeHats, "BL31 snapshot scalars isolated from later definition mutation");
 					Expect(sc != null && sc.BlowAway != null && sc.BlowAway.Length == 1 && sc.BlowAway[0].ZombieType == (int)ZombieType.ZOMBIE_POGO && sc.BlowAway[0].WhenBouncing, "BL32 blow-away rules deep-copied (mutation/addition invisible)");
 					Expect(sc != null && sc.Slow != null && sc.Slow.Length == 1 && sc.Slow[0].ZombieType == (int)ZombieType.ZOMBIE_BUNGEE, "BL33 slow rules deep-copied (clear invisible)");
+					Expect(sc != null && sc.ScreenDamageFlags == 5, "BL34 ScreenDamageFlags snapshot exposed");
 
 					// ---- 5) 同实例换 Id ----
 					ModBloverOverride moved = ModBloverRegistry.Register(new ModBloverOverride { Id = "bl_mv_old", SlowTicks = 700, Priority = 50 });
@@ -1143,9 +1146,11 @@ namespace Lawn.Modding
 					Expect(Throws<ArgumentException>(delegate { ModGargantuarSmashRegistry.Register(new ModGargantuarSmashOverride { Id = "bad", SeedType = 46, SmashDamage = -1 }); }), "GM06 negative SmashDamage rejected");
 					Expect(Throws<ArgumentException>(delegate { ModGargantuarSmashRegistry.Register(new ModGargantuarSmashOverride { Id = "bad", SeedType = 46, SmashDamage = 100, ReflectDamage = -5 }); }), "GM07 negative ReflectDamage rejected");
 					Expect(Throws<ArgumentException>(delegate { ModGargantuarSmashRegistry.Register(new ModGargantuarSmashOverride { Id = "bad", SeedType = 46, SmashDamage = 100, TransformOnLethalSeedType = -2 }); }), "GM08 TransformOnLethalSeedType below -1 rejected");
+					Expect(Throws<ArgumentException>(delegate { ModGargantuarSmashRegistry.Register(new ModGargantuarSmashOverride { Id = "bad", SeedType = 46, SmashDamage = 100, ReflectDamageFlags = -1 }); })
+						&& Throws<ArgumentException>(delegate { ModGargantuarSmashRegistry.Register(new ModGargantuarSmashOverride { Id = "bad", SeedType = 46, SmashDamage = 100, SmashDamageFlags = -1 }); }), "GM09 negative flags rejected");
 
 					// ---- 2) 归一化与查询 ----
-					ModGargantuarSmashOverride spike = ModGargantuarSmashRegistry.Register(new ModGargantuarSmashOverride { Id = "spikerock_smash", SeedType = (int)SeedType.SEED_SPIKEROCK, SmashDamage = 1800, ReflectDamage = 20 });
+					ModGargantuarSmashOverride spike = ModGargantuarSmashRegistry.Register(new ModGargantuarSmashOverride { Id = "spikerock_smash", SeedType = (int)SeedType.SEED_SPIKEROCK, SmashDamage = 1800, ReflectDamage = 20, ReflectDamageFlags = 32, SmashDamageFlags = 0 });
 					Expect(spike.IsActive && spike.OwnerId == Owner && spike.Id == Owner + ":spikerock_smash" && spike.Name == "spikerock_smash" && ModGargantuarSmashRegistry.HasAny, "GM20 register normalizes id/name, marks active and sets HasAny");
 					Expect(ReferenceEquals(ModGargantuarSmashRegistry.GetOverride("spikerock_smash"), spike), "GM21 GetOverride local name");
 					Expect(ReferenceEquals(ModGargantuarSmashRegistry.GetOverride(Owner + ":spikerock_smash"), spike), "GM22 GetOverride full id");
@@ -1226,6 +1231,13 @@ namespace Lawn.Modding
 					ModMagnetTargetRegistry.Register(new ModMagnetTargetOverride { Id = "magnet_no_pail", ExcludeHelmTypeMask = 1 << (int)HelmType.HELMTYPE_PAIL });
 					Expect(ModMagnetTargetRegistry.IsMagnetTargetExcluded(HeadlessZombie(HelmType.HELMTYPE_FOOTBALL)) && ModMagnetTargetRegistry.IsMagnetTargetExcluded(HeadlessZombie(HelmType.HELMTYPE_PAIL)), "MT50 multiple rules union their helm masks");
 					Expect(!ModMagnetTargetRegistry.IsMagnetTargetExcluded(HeadlessZombie(HelmType.HELMTYPE_TRAFFIC_CONE)), "MT51 unlisted helm still not excluded under union");
+					Expect(Throws<ArgumentException>(delegate { ModMagnetTargetRegistry.Register(new ModMagnetTargetOverride { Id = "bad", ExcludeHelmTypeMask = 0, ExcludeZombieTypes = new int[0] }); })
+						&& Throws<ArgumentException>(delegate { ModMagnetTargetRegistry.Register(new ModMagnetTargetOverride { Id = "bad", ExcludeZombieTypes = new int[] { -1 } }); }), "MT52 empty/invalid ExcludeZombieTypes rejected");
+					ModMagnetTargetRegistry.Register(new ModMagnetTargetOverride { Id = "magnet_no_football_type", ExcludeZombieTypes = new int[] { (int)ZombieType.ZOMBIE_FOOTBALL } });
+					Zombie footballTypeZombie = HeadlessZombie(HelmType.HELMTYPE_TRAFFIC_CONE);
+					footballTypeZombie.mZombieType = ZombieType.ZOMBIE_FOOTBALL;
+					Expect(ModMagnetTargetRegistry.IsMagnetTargetExcluded(footballTypeZombie), "MT53 ExcludeZombieTypes excludes matching zombie type even without helm mask");
+					Expect(!ModMagnetTargetRegistry.IsMagnetTargetExcluded(HeadlessZombie(HelmType.HELMTYPE_TRAFFIC_CONE)), "MT54 other zombie types unaffected by type exclusion");
 
 					// ---- 12) 注销与按 owner 清理 ----
 					Expect(ModMagnetTargetRegistry.Unregister("magnet_no_pail"), "MT70 Unregister by local id");
@@ -1245,6 +1257,7 @@ namespace Lawn.Modding
 					Expect(Throws<ArgumentException>(delegate { ModChomperRegistry.Register(new ModChomperOverride { Id = "bad", SeedType = -1 }); }), "CH04 negative seed rejected");
 					Expect(Throws<ArgumentException>(delegate { ModChomperRegistry.Register(new ModChomperOverride { Id = "bad", SeedType = (int)SeedType.SEED_CHOMPER, DigestionCountdown = 0 }); }), "CH05 non-positive DigestionCountdown rejected");
 					Expect(Throws<ArgumentException>(delegate { ModChomperRegistry.Register(new ModChomperOverride { Id = "bad", SeedType = (int)SeedType.SEED_CHOMPER, BiteInsteadOfSwallowZombieTypes = new int[] { -1 } }); }), "CH06 negative zombie type rejected");
+					Expect(Throws<ArgumentException>(delegate { ModChomperRegistry.Register(new ModChomperOverride { Id = "bad", SeedType = (int)SeedType.SEED_CHOMPER, BiteDamage = -1 }); }), "CH07 negative BiteDamage rejected");
 
 					// ---- 14) 归一化与查询 ----
 					ModChomperOverride chomperFull = ModChomperRegistry.Register(new ModChomperOverride
@@ -1252,7 +1265,8 @@ namespace Lawn.Modding
 						Id = "chomper_full",
 						SeedType = (int)SeedType.SEED_CHOMPER,
 						BiteInsteadOfSwallowZombieTypes = new int[] { (int)ZombieType.ZOMBIE_GARGANTUAR, (int)ZombieType.ZOMBIE_FOOTBALL },
-						DigestionCountdown = 2500
+						DigestionCountdown = 2500,
+						BiteDamage = 55
 					});
 					Expect(chomperFull.IsActive && chomperFull.OwnerId == Owner && chomperFull.Id == Owner + ":chomper_full" && chomperFull.Name == "chomper_full" && ModChomperRegistry.HasAny, "CH20 register normalizes id/name, marks active and sets HasAny");
 					Expect(ReferenceEquals(ModChomperRegistry.GetOverride("chomper_full"), chomperFull), "CH21 GetOverride local name");
@@ -1280,6 +1294,8 @@ namespace Lawn.Modding
 					Expect(ModChomperRegistry.GetDigestionCountdown(HeadlessPlant((SeedType)190003, 300)) == 3000, "CH41 digest-only override applies");
 					Expect(ModChomperRegistry.GetDigestionCountdown(HeadlessPlant((SeedType)190001, 300)) == 4000, "CH42 unregistered seed returns vanilla 4000");
 					Expect(ModChomperRegistry.GetDigestionCountdown(null) == 4000, "CH43 null chomper returns vanilla 4000");
+					Expect(ModChomperRegistry.GetBiteDamage(HeadlessPlant(SeedType.SEED_CHOMPER, 300)) == 55, "CH44 BiteDamage override applies");
+					Expect(ModChomperRegistry.GetBiteDamage(HeadlessPlant((SeedType)190001, 300)) == 40 && ModChomperRegistry.GetBiteDamage(null) == 40, "CH45 unregistered/null chomper returns vanilla BiteDamage 40");
 
 					// ---- 17) 优先级与同优后注册胜 ----
 					ModChomperRegistry.Register(new ModChomperOverride { Id = "prio_low", SeedType = 190004, DigestionCountdown = 1000, Priority = 0 });
@@ -1310,6 +1326,8 @@ namespace Lawn.Modding
 					int invalidCoin = Enum.GetValues(typeof(CoinType)).Length;
 					Expect(Throws<ArgumentException>(delegate { ModSunShroomRegistry.Register(new ModSunShroomOverride { Id = "bad", SeedType = (int)SeedType.SEED_SUNSHROOM, BigSunCoinType = invalidCoin }); }), "SS07 out-of-range BigSunCoinType rejected");
 					Expect(Throws<ArgumentException>(delegate { ModSunShroomRegistry.Register(new ModSunShroomOverride { Id = "bad", SeedType = (int)SeedType.SEED_SUNSHROOM }); }), "SS08 all fields null rejected");
+					Expect(Throws<ArgumentException>(delegate { ModSunShroomRegistry.Register(new ModSunShroomOverride { Id = "bad", SeedType = (int)SeedType.SEED_SUNSHROOM, SmallSunDropCount = 0 }); })
+						&& Throws<ArgumentException>(delegate { ModSunShroomRegistry.Register(new ModSunShroomOverride { Id = "bad", SeedType = (int)SeedType.SEED_SUNSHROOM, BigSunDropCount = -1 }); }), "SS09 non-positive drop counts rejected");
 
 					// ---- 20) 归一化与查询 ----
 					ModSunShroomOverride sunshroomFull = ModSunShroomRegistry.Register(new ModSunShroomOverride
@@ -1318,7 +1336,9 @@ namespace Lawn.Modding
 						SeedType = (int)SeedType.SEED_SUNSHROOM,
 						GrowthCountdown = 9000,
 						SmallSunCoinType = (int)CoinType.COIN_SUN,
-						BigSunCoinType = (int)CoinType.COIN_LARGESUN
+						BigSunCoinType = (int)CoinType.COIN_LARGESUN,
+						SmallSunDropCount = 2,
+						BigSunDropCount = 3
 					});
 					Expect(sunshroomFull.IsActive && sunshroomFull.OwnerId == Owner && sunshroomFull.Id == Owner + ":sunshroom_test" && sunshroomFull.Name == "sunshroom_test" && ModSunShroomRegistry.HasAny, "SS20 register normalizes id/name, marks active and sets HasAny");
 					Expect(ReferenceEquals(ModSunShroomRegistry.GetOverride("sunshroom_test"), sunshroomFull), "SS21 GetOverride local name");
@@ -1348,6 +1368,8 @@ namespace Lawn.Modding
 					Expect(!ModSunShroomRegistry.TryGetProductionCoin(ssPartialBig, out prodCoin), "SS42 state without coin override falls back to vanilla");
 					Expect(!ModSunShroomRegistry.TryGetProductionCoin(HeadlessPlant((SeedType)190001, 300), out prodCoin), "SS43 unregistered seed returns false");
 					Expect(!ModSunShroomRegistry.TryGetProductionCoin(null, out prodCoin), "SS44 null sun-shroom is safe");
+					Expect(ModSunShroomRegistry.GetProductionDropCount(ssSmall) == 2 && ModSunShroomRegistry.GetProductionDropCount(ssBig) == 3, "SS45 state-specific drop counts override");
+					Expect(ModSunShroomRegistry.GetProductionDropCount(HeadlessPlant((SeedType)190001, 300)) == 1 && ModSunShroomRegistry.GetProductionDropCount(null) == 1, "SS46 unregistered/null sun-shroom returns vanilla drop count 1");
 
 					// ---- 23) 优先级与同优后注册胜 ----
 					ModSunShroomRegistry.Register(new ModSunShroomOverride { Id = "ss_prio_low", SeedType = 190006, GrowthCountdown = 1000, Priority = 0 });
@@ -1376,6 +1398,12 @@ namespace Lawn.Modding
 					Expect(Throws<ArgumentException>(delegate { ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "bad", SeedType = (int)SeedType.SEED_JALAPENO, Damage = -1 }); }), "JL05 negative Damage rejected");
 					Expect(Throws<ArgumentException>(delegate { ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "bad", SeedType = (int)SeedType.SEED_JALAPENO, Damage = 1000, FreezeTicks = 0 }); }), "JL06 non-positive FreezeTicks rejected");
 					Expect(Throws<ArgumentException>(delegate { ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "bad", SeedType = (int)SeedType.SEED_JALAPENO, Damage = 1000, FreezeTicks = -5 }); }), "JL07 negative FreezeTicks rejected");
+					Expect(Throws<ArgumentException>(delegate { ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "bad", SeedType = (int)SeedType.SEED_JALAPENO, Damage = 1000, RowRange = -1 }); })
+						&& Throws<ArgumentException>(delegate { ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "bad", SeedType = (int)SeedType.SEED_JALAPENO, Damage = 1000, DamageFlags = -1 }); })
+						&& Throws<ArgumentException>(delegate { ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "bad", SeedType = (int)SeedType.SEED_JALAPENO, Damage = 1000, SlowTicks = 0 }); })
+						&& Throws<ArgumentException>(delegate { ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "bad", SeedType = (int)SeedType.SEED_JALAPENO, Damage = 1000, StatusDurationTicks = 0 }); })
+						&& Throws<ArgumentException>(delegate { ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "bad", SeedType = (int)SeedType.SEED_JALAPENO, Damage = 1000, FreezeStatusId = "no_such_status" }); })
+						&& Throws<ArgumentException>(delegate { ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "bad", SeedType = (int)SeedType.SEED_JALAPENO, Damage = 1000, StatusEffectId = "no_such_status" }); }), "JL08 invalid row range/damage flags/slow/status config rejected");
 
 					// ---- 26) 归一化与查询 ----
 					ModJalapenoOverride jalapenoFull = ModJalapenoRegistry.Register(new ModJalapenoOverride
@@ -1400,6 +1428,18 @@ namespace Lawn.Modding
 					ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "jalapeno_damage_only", SeedType = 190008, Damage = 500 });
 					Expect(ModJalapenoRegistry.TryGetConfig(HeadlessPlant((SeedType)190008, 300), out jlDamage, out jlFreeze) && jlDamage == 500 && jlFreeze == 0, "JL32 damage-only override yields zero freeze");
 					Expect(!ModJalapenoRegistry.TryGetConfig(null, out jlDamage, out jlFreeze), "JL33 null jalapeno is safe");
+					ModJalapenoOverride jalapenoRich = ModJalapenoRegistry.Register(new ModJalapenoOverride
+					{
+						Id = "jalapeno_rich", SeedType = 190014, Damage = 777, FreezeTicks = 123,
+						RowRange = 2, DamageFlags = 0, SlowTicks = 55, ClearColdEffects = true,
+						DestroyLadders = false, AffectHostilePlants = false
+					});
+					ModJalapenoConfig jlConfig;
+					Expect(ModJalapenoRegistry.TryGetConfig(HeadlessPlant((SeedType)190014, 300), out jlConfig)
+						&& jlConfig.Damage == 777 && jlConfig.FreezeTicks == 123 && jlConfig.RowRange == 2
+						&& jlConfig.HasDamageFlags && jlConfig.DamageFlags == 0 && jlConfig.SlowTicks == 55
+						&& jlConfig.ClearColdEffects && !jlConfig.DestroyLadders && !jlConfig.AffectHostilePlants,
+						"JL34 extended row-effect snapshot config exposed");
 
 					// ---- 28) 优先级与同优后注册胜 ----
 					ModJalapenoRegistry.Register(new ModJalapenoOverride { Id = "jl_prio_low", SeedType = 190007, Damage = 100, Priority = 0 });
@@ -1428,6 +1468,8 @@ namespace Lawn.Modding
 					Expect(Throws<ArgumentException>(delegate { ModPotatoMineRegistry.Register(new ModPotatoMineOverride { Id = "bad", SeedType = (int)SeedType.SEED_POTATOMINE, EmergeCountdown = 0 }); }), "PM05 non-positive EmergeCountdown rejected");
 					Expect(Throws<ArgumentException>(delegate { ModPotatoMineRegistry.Register(new ModPotatoMineOverride { Id = "bad", SeedType = (int)SeedType.SEED_POTATOMINE, ExplosionRadius = 0 }); }), "PM06 non-positive ExplosionRadius rejected");
 					Expect(Throws<ArgumentException>(delegate { ModPotatoMineRegistry.Register(new ModPotatoMineOverride { Id = "bad", SeedType = (int)SeedType.SEED_POTATOMINE, ExplosionRowRange = -1 }); }), "PM07 negative ExplosionRowRange rejected");
+					Expect(Throws<ArgumentException>(delegate { ModPotatoMineRegistry.Register(new ModPotatoMineOverride { Id = "bad", SeedType = (int)SeedType.SEED_POTATOMINE, ExplosionDamage = -1 }); })
+						&& Throws<ArgumentException>(delegate { ModPotatoMineRegistry.Register(new ModPotatoMineOverride { Id = "bad", SeedType = (int)SeedType.SEED_POTATOMINE, ExplosionDamageFlags = -1 }); }), "PM08 negative ExplosionDamage/Flags rejected");
 
 					// ---- 31) 归一化与查询 ----
 					ModPotatoMineOverride potatoFull = ModPotatoMineRegistry.Register(new ModPotatoMineOverride
@@ -1456,6 +1498,16 @@ namespace Lawn.Modding
 					ModPotatoMineRegistry.Register(new ModPotatoMineOverride { Id = "potato_emerge_only", SeedType = 190010, EmergeCountdown = 800 });
 					Expect(ModPotatoMineRegistry.TryGetExplosionConfig(HeadlessPlant((SeedType)190010, 300), out pmRadius, out pmRowRange) && pmRadius == 60 && pmRowRange == 0, "PM34 emerge-only override yields vanilla explosion defaults");
 					Expect(!ModPotatoMineRegistry.TryGetEmergeCountdown(null, out pmEmerge), "PM35 null potato is safe");
+					ModPotatoMineOverride potatoRich = ModPotatoMineRegistry.Register(new ModPotatoMineOverride
+					{
+						Id = "potato_rich", SeedType = 190015, EmergeCountdown = 600, ExplosionRadius = 90, ExplosionRowRange = 2,
+						ExplosionDamage = 1234, ExplosionDamageFlags = 0, DestroyLadders = false
+					});
+					int pmDamage, pmDamageFlags;
+					bool pmDestroyLadders;
+					Expect(ModPotatoMineRegistry.TryGetExplosionConfig(HeadlessPlant((SeedType)190015, 300), out pmRadius, out pmRowRange, out pmDamage, out pmDamageFlags, out pmDestroyLadders)
+						&& pmRadius == 90 && pmRowRange == 2 && pmDamage == 1234 && pmDamageFlags == 0 && !pmDestroyLadders,
+						"PM36 extended explosion config exposed");
 
 					// ---- 33) 优先级与同优后注册胜 ----
 					ModPotatoMineRegistry.Register(new ModPotatoMineOverride { Id = "pm_prio_low", SeedType = 190009, EmergeCountdown = 500, Priority = 0 });
@@ -1488,13 +1540,15 @@ namespace Lawn.Modding
 					ModStatusRegistry.RegisterStatus(new ModStatusDefinition { Id = "ss_high2", Name = "hide high2", TargetEntity = ModStatusTarget.Plant, IgnoredByZombieTargeting = true });
 					Expect(Throws<ArgumentException>(delegate { ModScaredyShroomRegistry.Register(new ModScaredyShroomOverride { Id = "bad", SeedType = (int)SeedType.SEED_SCAREDYSHROOM, HideStatusId = "no_such_status" }); })
 						&& Throws<ArgumentException>(delegate { ModScaredyShroomRegistry.Register(new ModScaredyShroomOverride { Id = "bad", SeedType = (int)SeedType.SEED_SCAREDYSHROOM, HideStatusId = ModStatusRegistry.PlantChillStatusId }); }), "SHY06 unregistered or non-ignore status rejected");
+					Expect(Throws<ArgumentException>(delegate { ModScaredyShroomRegistry.Register(new ModScaredyShroomOverride { Id = "bad", SeedType = (int)SeedType.SEED_SCAREDYSHROOM, HideStatusId = "ss_ignore_test", HideStatusDurationTicks = 0 }); }), "SHY07 non-positive HideStatusDurationTicks rejected");
 
 					// ---- 36) 归一化与查询 ----
 					ModScaredyShroomOverride scaredyFull = ModScaredyShroomRegistry.Register(new ModScaredyShroomOverride
 					{
 						Id = "scaredy_test",
 						SeedType = (int)SeedType.SEED_SCAREDYSHROOM,
-						HideStatusId = "ss_ignore_test"
+						HideStatusId = "ss_ignore_test",
+						HideStatusDurationTicks = 500
 					});
 					Expect(scaredyFull.IsActive && scaredyFull.OwnerId == Owner && scaredyFull.Id == Owner + ":scaredy_test" && scaredyFull.Name == "scaredy_test" && ModScaredyShroomRegistry.HasAny, "SHY20 register normalizes id/name, marks active and sets HasAny");
 					Expect(ReferenceEquals(ModScaredyShroomRegistry.GetOverride("scaredy_test"), scaredyFull), "SHY21 GetOverride local name");
@@ -1509,6 +1563,9 @@ namespace Lawn.Modding
 					Expect(!ModScaredyShroomRegistry.TryGetHideStatusId(null, out shyStatusId), "SHY32 null shroom is safe");
 					Expect(ModScaredyShroomRegistry.IsHidingState(PlantState.STATE_SCAREDYSHROOM_LOWERING) && ModScaredyShroomRegistry.IsHidingState(PlantState.STATE_SCAREDYSHROOM_SCARED) && ModScaredyShroomRegistry.IsHidingState(PlantState.STATE_SCAREDYSHROOM_RAISING), "SHY33 hiding states detected");
 					Expect(!ModScaredyShroomRegistry.IsHidingState(PlantState.STATE_READY), "SHY34 ready is not a hiding state");
+					Expect(ModScaredyShroomRegistry.GetHideStatusDuration(HeadlessPlant(SeedType.SEED_SCAREDYSHROOM, 300)) == 500
+						&& ModScaredyShroomRegistry.GetHideStatusDuration(HeadlessPlant((SeedType)190001, 300)) == ModScaredyShroomRegistry.HideStatusDurationTicks,
+						"SHY35 hide duration override and vanilla fallback");
 
 					// ---- 38) 优先级与同优后注册胜 ----
 					ModScaredyShroomRegistry.Register(new ModScaredyShroomOverride { Id = "ss_prio_low", SeedType = 190011, HideStatusId = "ss_low", Priority = 0 });
@@ -1536,6 +1593,8 @@ namespace Lawn.Modding
 					Expect(Throws<ArgumentException>(delegate { ModPlantAttackRangeRegistry.Register(new ModPlantAttackRangeOverride { Id = "bad", SeedType = -1, ForwardWidth = 200 }); }), "PAR04 negative seed rejected");
 					Expect(Throws<ArgumentException>(delegate { ModPlantAttackRangeRegistry.Register(new ModPlantAttackRangeOverride { Id = "bad", SeedType = (int)SeedType.SEED_CHOMPER, ForwardWidth = 0 }); }), "PAR05 zero ForwardWidth rejected");
 					Expect(Throws<ArgumentException>(delegate { ModPlantAttackRangeRegistry.Register(new ModPlantAttackRangeOverride { Id = "bad", SeedType = (int)SeedType.SEED_CHOMPER, ForwardWidth = -10 }); }), "PAR06 negative ForwardWidth rejected");
+					Expect(Throws<ArgumentException>(delegate { ModPlantAttackRangeRegistry.Register(new ModPlantAttackRangeOverride { Id = "bad", SeedType = (int)SeedType.SEED_CHOMPER, Width = 0 }); })
+						&& Throws<ArgumentException>(delegate { ModPlantAttackRangeRegistry.Register(new ModPlantAttackRangeOverride { Id = "bad", SeedType = (int)SeedType.SEED_CHOMPER, Height = -1 }); }), "PAR07 non-positive Width/Height rejected");
 
 					// ---- 41) 归一化与查询 ----
 					ModPlantAttackRangeOverride rangeFull = ModPlantAttackRangeRegistry.Register(new ModPlantAttackRangeOverride
@@ -1558,6 +1617,12 @@ namespace Lawn.Modding
 					// 注册了但未设 ForwardWidth（null）→ 返回 false（原版宽度，不覆盖）
 					ModPlantAttackRangeRegistry.Register(new ModPlantAttackRangeOverride { Id = "range_null_width", SeedType = 190013 });
 					Expect(!ModPlantAttackRangeRegistry.TryGetForwardWidth(HeadlessPlant((SeedType)190013, 300), out parWidth), "PAR33 registered but no ForwardWidth returns false");
+					ModPlantAttackRangeRegistry.Register(new ModPlantAttackRangeOverride { Id = "range_rect", SeedType = 190016, XOffset = 12, YOffset = -8, Width = 250, Height = 90 });
+					int parX, parY, parW, parH;
+					Expect(ModPlantAttackRangeRegistry.TryGetRectOverride(HeadlessPlant((SeedType)190016, 300), out parX, out parY, out parW, out parH)
+						&& parX == 12 && parY == -8 && parW == 250 && parH == 90,
+						"PAR34 extended rect override (offset/width/height) exposed");
+					Expect(!ModPlantAttackRangeRegistry.TryGetRectOverride(HeadlessPlant(SeedType.SEED_CHOMPER, 300), out parX, out parY, out parW, out parH), "PAR35 ForwardWidth-only / unregistered rules do not hit rect-override path");
 
 					// ---- 43) 优先级与同优后注册胜 ----
 					ModPlantAttackRangeRegistry.Register(new ModPlantAttackRangeOverride { Id = "par_prio_low", SeedType = 190012, ForwardWidth = 100, Priority = 0 });
@@ -1583,12 +1648,19 @@ namespace Lawn.Modding
 					Expect(Throws<ArgumentException>(delegate { ModKernelPultRegistry.Register(new ModKernelPultOverride { Id = "other:stolen", FreezeTicks = 400 }); }), "KP03 foreign owner prefix rejected");
 					Expect(Throws<ArgumentException>(delegate { ModKernelPultRegistry.Register(new ModKernelPultOverride { Id = "bad", FreezeTicks = 0 }); }), "KP04 non-positive FreezeTicks rejected");
 					Expect(Throws<ArgumentException>(delegate { ModKernelPultRegistry.Register(new ModKernelPultOverride { Id = "bad", FreezeTicks = -5 }); }), "KP05 negative FreezeTicks rejected");
+					Expect(Throws<ArgumentException>(delegate { ModKernelPultRegistry.Register(new ModKernelPultOverride { Id = "bad", FreezeTicks = 400, SlowTicks = 0 }); })
+						&& Throws<ArgumentException>(delegate { ModKernelPultRegistry.Register(new ModKernelPultOverride { Id = "bad", FreezeTicks = 400, StatusDurationTicks = 0 }); })
+						&& Throws<ArgumentException>(delegate { ModKernelPultRegistry.Register(new ModKernelPultOverride { Id = "bad", FreezeTicks = 400, FreezeStatusId = "no_such_status" }); })
+						&& Throws<ArgumentException>(delegate { ModKernelPultRegistry.Register(new ModKernelPultOverride { Id = "bad", FreezeTicks = 400, StatusEffectId = "no_such_status" }); }), "KP06 invalid extended butter config rejected");
 
 					// ---- 46) 归一化与查询 ----
 					ModKernelPultOverride kpFull = ModKernelPultRegistry.Register(new ModKernelPultOverride
 					{
 						Id = "kernelpult_test",
-						FreezeTicks = 400
+						FreezeTicks = 400,
+						SlowTicks = 50,
+						StatusEffectId = ModStatusRegistry.ZombieFreezeStatusId,
+						StatusDurationTicks = 25
 					});
 					Expect(kpFull.IsActive && kpFull.OwnerId == Owner && kpFull.Id == Owner + ":kernelpult_test" && kpFull.Name == "kernelpult_test" && ModKernelPultRegistry.HasAny, "KP20 register normalizes id/name, marks active and sets HasAny");
 					Expect(ReferenceEquals(ModKernelPultRegistry.GetOverride("kernelpult_test"), kpFull), "KP21 GetOverride local name");
@@ -1599,6 +1671,10 @@ namespace Lawn.Modding
 					// ---- 47) 黄油缝判定端 ----
 					int kpFreeze;
 					Expect(ModKernelPultRegistry.TryGetFreezeTicks(out kpFreeze) && kpFreeze == 400, "KP30 registered override yields freeze config");
+					ModKernelPultConfig kpConfig;
+					Expect(ModKernelPultRegistry.TryGetConfig(out kpConfig) && kpConfig.FreezeTicks == 400 && kpConfig.SlowTicks == 50
+						&& kpConfig.StatusEffectId == ModStatusRegistry.ZombieFreezeStatusId && kpConfig.StatusDurationTicks == 25,
+						"KP31 extended butter snapshot config exposed");
 
 					// ---- 48) 优先级与同优后注册胜 ----
 					ModKernelPultRegistry.Register(new ModKernelPultOverride { Id = "kp_prio_low", FreezeTicks = 100, Priority = 0 });
@@ -1806,6 +1882,14 @@ namespace Lawn.Modding
 						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_STAR, StraightenSpeedX = 3f }); })
 						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_SPIKE, StraightenAfterAgeTicks = 10, StraightenSpeedX = float.NaN }); }), "PT06 invalid straighten age/speed rejected");
 					Expect(Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, Damage = 1, RequiredMotionType = 99 }); })
+						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, Damage = 1, LifetimeTicks = 0 }); })
+						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, Damage = 1, AddDamageFlags = -1 }); })
+						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, Damage = 1, Effects = new List<ModProjectileEffectRule> { new ModProjectileEffectRule { StatusEffectId = "" } } }); })
+						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, Damage = 1, Effects = new List<ModProjectileEffectRule> { new ModProjectileEffectRule { StatusEffectId = "no_such_status" } } }); })
+						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, Damage = 1, Effects = new List<ModProjectileEffectRule> { new ModProjectileEffectRule { StatusEffectId = ModStatusRegistry.PlantChillStatusId } } }); })
+						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, Damage = 1, Effects = new List<ModProjectileEffectRule> { new ModProjectileEffectRule { StatusEffectId = ModStatusRegistry.ZombieFreezeStatusId, DurationTicks = 0 } } }); })
+						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, Damage = 1, Effects = new List<ModProjectileEffectRule> { new ModProjectileEffectRule { StatusEffectId = ModStatusRegistry.ZombieFreezeStatusId, Stacks = 0 } } }); })
+						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, Damage = 1, Effects = new List<ModProjectileEffectRule> { new ModProjectileEffectRule { StatusEffectId = ModStatusRegistry.ZombieFreezeStatusId, ZombieTypes = new int[] { -1 } } } }); })
 						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, FrameDamageTotal = 10 }); })
 						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, FrameDamagePerTick = 1, FrameDamageTotal = 0 }); })
 						&& Throws<ArgumentException>(delegate { ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "bad", ProjectileType = (int)ProjectileType.PROJECTILE_PUFF, FrameDamagePerTick = 1, FrameDamageMaxTargets = 0 }); })
@@ -1863,6 +1947,17 @@ namespace Lawn.Modding
 					ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride { Id = "cabbage_homing_dmg", ProjectileType = (int)ProjectileType.PROJECTILE_CABBAGE, RequiredMotionType = (int)ProjectileMotion.MOTION_HOMING, Damage = 123 });
 					Expect(ModProjectileTuningRegistry.GetEffectiveDamage((int)ProjectileType.PROJECTILE_CABBAGE, (int)ProjectileMotion.MOTION_HOMING, 40) == 123
 						&& ModProjectileTuningRegistry.GetEffectiveDamage((int)ProjectileType.PROJECTILE_CABBAGE, (int)ProjectileMotion.MOTION_STRAIGHT, 40) == 99, "PT34 exact-motion damage beats wildcard; other motions use wildcard");
+					ModProjectileTuningRegistry.Register(new ModProjectileTuningOverride
+					{
+						Id = "butter_extra", ProjectileType = (int)ProjectileType.PROJECTILE_BUTTER, LifetimeTicks = 7, IgnoreZombieRow = true, AddDamageFlags = 4,
+						Effects = new List<ModProjectileEffectRule> { new ModProjectileEffectRule { StatusEffectId = ModStatusRegistry.ZombieFreezeStatusId, DurationTicks = 10, Stacks = 2, ZombieTypes = new int[] { (int)ZombieType.ZOMBIE_NORMAL } } }
+					});
+					int butterLife, butterAddFlags; bool butterIgnoreRow;
+					Expect(ModProjectileTuningRegistry.TryGetExtraBehavior((int)ProjectileType.PROJECTILE_BUTTER, (int)ProjectileMotion.MOTION_STRAIGHT, out butterLife, out butterIgnoreRow, out butterAddFlags)
+						&& butterLife == 7 && butterIgnoreRow && butterAddFlags == 4, "PT35 Lifetime/IgnoreZombieRow/AddDamageFlags tuning resolved");
+					Projectile butterShot = (Projectile)FormatterServices.GetUninitializedObject(typeof(Projectile));
+					butterShot.mProjectileType = ProjectileType.PROJECTILE_BUTTER;
+					Expect((butterShot.GetDamageFlags(null) & 4U) != 0U, "PT36 tuning AddDamageFlags sets damage bit2");
 
 					// ---- 5) 注销与按 owner 清理 ----
 					Expect(ModProjectileTuningRegistry.Unregister("move_b") && !ModProjectileTuningRegistry.Unregister("move_b"), "PT40 Unregister local id true once then false");

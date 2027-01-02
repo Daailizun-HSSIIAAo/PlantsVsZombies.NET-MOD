@@ -308,6 +308,18 @@ namespace Lawn
 				this.Die();
 				return;
 			}
+			if (Lawn.Modding.ModProjectileTuningRegistry.HasAny)
+			{
+				int modTuningLifetime;
+				bool modTuningIgnoreRow;
+				int modTuningAddFlags;
+				if (Lawn.Modding.ModProjectileTuningRegistry.TryGetExtraBehavior((int)this.mProjectileType, (int)this.mMotionType, out modTuningLifetime, out modTuningIgnoreRow, out modTuningAddFlags)
+					&& modTuningLifetime > 0 && this.mProjectileAge > modTuningLifetime)
+				{
+					this.Die();
+					return;
+				}
+			}
 			if (this.mApp.mGameScene != GameScenes.SCENE_PLAYING && !this.mBoard.mCutScene.ShouldRunUpsellBoard())
 			{
 				return;
@@ -657,6 +669,7 @@ namespace Lawn
 			this.mModStickyActive = true;
 			this.mModStickyTargetsHit++;
 			this.ModStickySnapToTarget(theZombie);
+			Lawn.Modding.ModProjectileTuningRegistry.ApplyEffects((int)this.mProjectileType, (int)this.mMotionType, theZombie, this);
 			return true;
 		}
 
@@ -766,6 +779,8 @@ namespace Lawn
 				Lawn.Modding.ModContentRegistry.DispatchProjectileImpact(this, theZombie, ref mDamage);
 				ProjectileType projectileType = this.mProjectileType;
 				Lawn.Modding.ModZombieDamageApi.Damage(theZombie, mDamage, Lawn.Modding.ModZombieDamageKind.Projectile, this, damageFlags);
+				if (!theZombie.mDead && !theZombie.IsDeadOrDying())
+					Lawn.Modding.ModProjectileTuningRegistry.ApplyEffects((int)this.mProjectileType, (int)this.mMotionType, theZombie, this);
 			}
 			if (modImpactDef != null)
 			{
@@ -859,11 +874,18 @@ namespace Lawn
 				particleEffect = ParticleEffect.PARTICLE_BUTTER_SPLAT;
 				if (theZombie != null)
 				{
-					// MOD：黄油命中改为冰冻并减速（复用原版僵尸冰冻镜像状态 pvz:core.zombie_freeze：设冰冻定身 mIceTrapCounter 并附带减速 mChilledCounter），替代原版黄油眩晕；无改造时沿用原版。
-					int kernelPultFreeze;
-					if (Lawn.Modding.ModKernelPultRegistry.HasAny && Lawn.Modding.ModKernelPultRegistry.TryGetFreezeTicks(out kernelPultFreeze) && kernelPultFreeze > 0)
+					// MOD 黄油命中效果改造：默认复用原版僵尸冰冻镜像状态（冰冻定身 + 附带减速），
+					// 可自定义冻结状态、追加纯减速与任意状态；无改造时沿用原版黄油眩晕。
+					Lawn.Modding.ModKernelPultConfig kernelPultConfig;
+					if (Lawn.Modding.ModKernelPultRegistry.HasAny && Lawn.Modding.ModKernelPultRegistry.TryGetConfig(out kernelPultConfig))
 					{
-						Lawn.Modding.ModStatusRegistry.ApplyStatus(theZombie, Lawn.Modding.ModStatusRegistry.ZombieFreezeStatusId, kernelPultFreeze, 1, this);
+						string freezeStatusId = string.IsNullOrEmpty(kernelPultConfig.FreezeStatusId)
+							? Lawn.Modding.ModStatusRegistry.ZombieFreezeStatusId
+							: kernelPultConfig.FreezeStatusId;
+						Lawn.Modding.ModStatusRegistry.ApplyStatus(theZombie, freezeStatusId, kernelPultConfig.FreezeTicks, 1, this);
+						if (kernelPultConfig.SlowTicks > 0) theZombie.ApplyChill(kernelPultConfig.SlowTicks);
+						if (!string.IsNullOrEmpty(kernelPultConfig.StatusEffectId))
+							Lawn.Modding.ModStatusRegistry.ApplyStatus(theZombie, kernelPultConfig.StatusEffectId, kernelPultConfig.StatusDurationTicks ?? -1, 1, this);
 					}
 					else
 					{
@@ -989,7 +1011,13 @@ namespace Lawn
 		private bool IgnoresZombieRowForCollision()
 		{
 			// 行忽略是每一枚子弹对象的参数；自定义定义的同名字段只在初始化时作为该对象的默认值写入。
-			return this.mIgnoreZombieRowCollision;
+			if (this.mIgnoreZombieRowCollision) return true;
+			if (!Lawn.Modding.ModProjectileTuningRegistry.HasAny) return false;
+			int modLifetime;
+			bool modIgnoreRow;
+			int modAddFlags;
+			return Lawn.Modding.ModProjectileTuningRegistry.TryGetExtraBehavior((int)this.mProjectileType, (int)this.mMotionType, out modLifetime, out modIgnoreRow, out modAddFlags)
+				&& modIgnoreRow;
 		}
 
 		
@@ -1591,6 +1619,8 @@ namespace Lawn
 					{
 						zombie.TakeDamage(num3, damageFlags);
 					}
+					if (!zombie.mDead && !zombie.IsDeadOrDying())
+						Lawn.Modding.ModProjectileTuningRegistry.ApplyEffects((int)this.mProjectileType, (int)this.mMotionType, zombie, this);
 				}
 			}
 			// 原版僵尸溅射结算保持不变；统一受击适配额外结算同一爆心范围内的敌对可破坏格位物品（植物方/僵尸方按投射物阵营判断）。
@@ -1638,6 +1668,14 @@ namespace Lawn
 				TodCommon.SetBit(ref result, 2, 1);
 				// bit6：冰火豌豆标记——命中时允许按 ModTorchwoodConversionRegistry 的例外列表穿透完好防具减速（如二爷）。
 				TodCommon.SetBit(ref result, 6, 1);
+			}
+			if (Lawn.Modding.ModProjectileTuningRegistry.HasAny)
+			{
+				int modLifetime;
+				bool modIgnoreRow;
+				int modAddFlags;
+				if (Lawn.Modding.ModProjectileTuningRegistry.TryGetExtraBehavior((int)this.mProjectileType, (int)this.mMotionType, out modLifetime, out modIgnoreRow, out modAddFlags) && modAddFlags != 0)
+					result |= (uint)modAddFlags;
 			}
 			if (Lawn.Modding.ModContentRegistry.IsCustomProjectile((int)this.mProjectileType))
 			{

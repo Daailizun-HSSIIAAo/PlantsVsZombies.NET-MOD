@@ -3,7 +3,11 @@
 // * 与 ModPlantStatsRegistry（植物属性）、ModPlantTransformRegistry（植物变身）同约定：
 //   owner 作用域、owner:local Id 规范化、Priority 降序/同优先级后注册胜、按 owner 清理、
 //   HasAny 短路原版热路径（未注册时行为与原版完全等价）。
-// * 本文件集中定义"原版机制类改造"：目前含两组互相独立的缝——
+// * 本文件集中定义"原版机制类改造"（共 12 组，均以通用数据配置为主、默认保持原版行为）：
+//   巨人砸击、磁力菇选目标、大嘴花吞噬、阳光菇成长产量、整行效果（火爆辣椒等）、黄油命中效果、
+//   土豆地雷出土爆炸、胆小菇躲藏状态、植物攻击范围、三叶草增强、火炬树桩转换、原版子弹调优。
+//   以下保留前两组早期说明；其余各组字段与缝见对应小节及 docs/MOD_PLANT_API.md。
+// * 前两组缝：
 //   ① 巨人砸击（ModGargantuarSmashRegistry）：缝在 Zombie.UpdateZombieGargantuar 的
 //      PHASE_GARGANTUAR_SMASHING 分支。原版对非地刺王植物一击秒杀（SquishAllInSquare）、
 //      对地刺王固定 50 伤；注册 SmashDamage 后改为"伤害结算"：巨人按 ReflectDamage 反伤、
@@ -62,6 +66,10 @@ namespace Lawn.Modding
 		public int? SmashDamage;
 		/// <summary>每次砸击反伤巨人的血量；null 表示不反伤。非负。</summary>
 		public int? ReflectDamage;
+		/// <summary>反伤巨人时使用的伤害标志（默认 32U，即原版反伤标志）；设置时须 &gt;= 0。</summary>
+		public int? ReflectDamageFlags;
+		/// <summary>砸击植物时传给 ModPlantDamageApi 的伤害标志（默认 0U）；设置时须 &gt;= 0。</summary>
+		public int? SmashDamageFlags;
 		/// <summary>
 		/// 致命一击的变身目标卡种：当本次砸击会把植物打到血量≤0 时，不死亡而是变身为此卡种
 		/// （血量保持为变身前的正值）。null / 负值表示致命时照常死亡。
@@ -80,6 +88,8 @@ namespace Lawn.Modding
 			public int SeedType;
 			public int? SmashDamage;
 			public int? ReflectDamage;
+			public int? ReflectDamageFlags;
+			public int? SmashDamageFlags;
 			public int? TransformOnLethalSeedType;
 			public int Priority;
 			public long Order;
@@ -134,6 +144,10 @@ namespace Lawn.Modding
 				throw new ArgumentException("SmashDamage is required and cannot be negative", "theOverride");
 			if (theOverride.ReflectDamage.HasValue && theOverride.ReflectDamage.Value < 0)
 				throw new ArgumentException("ReflectDamage cannot be negative", "theOverride");
+			if (theOverride.ReflectDamageFlags.HasValue && theOverride.ReflectDamageFlags.Value < 0)
+				throw new ArgumentException("ReflectDamageFlags cannot be negative", "theOverride");
+			if (theOverride.SmashDamageFlags.HasValue && theOverride.SmashDamageFlags.Value < 0)
+				throw new ArgumentException("SmashDamageFlags cannot be negative", "theOverride");
 			if (theOverride.TransformOnLethalSeedType.HasValue && theOverride.TransformOnLethalSeedType.Value < -1)
 				throw new ArgumentException("TransformOnLethalSeedType cannot be below -1", "theOverride");
 			string normalizedId = owner + ":" + localId;
@@ -145,6 +159,8 @@ namespace Lawn.Modding
 			entry.SeedType = theOverride.SeedType;
 			entry.SmashDamage = theOverride.SmashDamage;
 			entry.ReflectDamage = theOverride.ReflectDamage;
+			entry.ReflectDamageFlags = theOverride.ReflectDamageFlags;
+			entry.SmashDamageFlags = theOverride.SmashDamageFlags;
 			entry.TransformOnLethalSeedType = theOverride.TransformOnLethalSeedType;
 			entry.Priority = theOverride.Priority;
 			lock (sLock)
@@ -209,7 +225,11 @@ namespace Lawn.Modding
 			if (!entry.SmashDamage.HasValue) return false;
 			int from = (int)thePlant.mSeedType;
 			int smashDamage = entry.SmashDamage.Value;
-			if (entry.ReflectDamage.HasValue) theGargantuar.TakeDamage(entry.ReflectDamage.Value, 32U);
+			if (entry.ReflectDamage.HasValue)
+			{
+				uint reflectFlags = entry.ReflectDamageFlags.HasValue ? (uint)entry.ReflectDamageFlags.Value : 32U;
+				theGargantuar.TakeDamage(entry.ReflectDamage.Value, reflectFlags);
+			}
 			int transformSeed = entry.TransformOnLethalSeedType.HasValue ? entry.TransformOnLethalSeedType.Value : -1;
 			if (transformSeed >= 0 && thePlant.mPlantHealth - smashDamage <= 0)
 			{
@@ -221,7 +241,8 @@ namespace Lawn.Modding
 			else
 			{
 				// 非致命（或未配置变身）→ 经统一伤害管道扣血；血量≤0 由 Plant.Update 原生 Die。
-				ModPlantDamageApi.Apply(thePlant, smashDamage, ModPlantDamageKind.Generic, theGargantuar, 0U);
+				uint smashFlags = entry.SmashDamageFlags.HasValue ? (uint)entry.SmashDamageFlags.Value : 0U;
+				ModPlantDamageApi.Apply(thePlant, smashDamage, ModPlantDamageKind.Generic, theGargantuar, smashFlags);
 			}
 			return true;
 		}
@@ -362,6 +383,8 @@ namespace Lawn.Modding
 		/// 不进入磁力菇候选。必填、须 &gt; 0。
 		/// </summary>
 		public int ExcludeHelmTypeMask;
+		/// <summary>按僵尸类型整体屏蔽（ZombieType 枚举值数组，可选）；与 ExcludeHelmTypeMask 取并集。非空数组时允许 ExcludeHelmTypeMask=0。</summary>
+		public int[] ExcludeZombieTypes;
 		/// <summary>优先级（保留字段，过滤规则为并集语义、不参与裁决）。默认 0。</summary>
 		public int Priority;
 		public bool IsActive { get; internal set; }
@@ -373,6 +396,7 @@ namespace Lawn.Modding
 		{
 			public ModMagnetTargetOverride Definition;
 			public int ExcludeHelmTypeMask;
+			public int[] ExcludeZombieTypes;
 			public long Order;
 		}
 
@@ -380,6 +404,7 @@ namespace Lawn.Modding
 		private static readonly Dictionary<string, Entry> sById = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
 		// 全部活动规则的屏蔽位并集；仅在注册变化时重建（volatile 写），读路径无锁。
 		private static volatile int sExcludeHelmMask;
+		private static volatile int[] sExcludeZombieTypes = new int[0];
 		private static volatile bool sHasAny;
 		private static long sNextOrder;
 
@@ -419,7 +444,18 @@ namespace Lawn.Modding
 				if (!string.Equals(prefix, owner, StringComparison.OrdinalIgnoreCase))
 					throw new ArgumentException("Magnet target override Id belongs to another owner; register under your own local name", "theOverride");
 			}
-			if (theOverride.ExcludeHelmTypeMask <= 0) throw new ArgumentException("ExcludeHelmTypeMask must be positive (1 << (int)HelmType)", "theOverride");
+			if (theOverride.ExcludeHelmTypeMask < 0) throw new ArgumentException("ExcludeHelmTypeMask cannot be negative", "theOverride");
+			int[] excludeZombieTypes = null;
+			if (theOverride.ExcludeZombieTypes != null)
+			{
+				if (theOverride.ExcludeZombieTypes.Length == 0) throw new ArgumentException("ExcludeZombieTypes cannot be empty when set", "theOverride");
+				excludeZombieTypes = (int[])theOverride.ExcludeZombieTypes.Clone();
+				for (int i = 0; i < excludeZombieTypes.Length; i++)
+					if (excludeZombieTypes[i] < 0 || excludeZombieTypes[i] >= (int)ZombieType.NUM_ZOMBIE_TYPES)
+						throw new ArgumentException("ExcludeZombieTypes contains an invalid ZombieType value", "theOverride");
+			}
+			if (theOverride.ExcludeHelmTypeMask == 0 && (excludeZombieTypes == null || excludeZombieTypes.Length == 0))
+				throw new ArgumentException("ExcludeHelmTypeMask must be positive (1 << (int)HelmType) or ExcludeZombieTypes must be provided", "theOverride");
 			string normalizedId = owner + ":" + localId;
 			theOverride.OwnerId = owner;
 			theOverride.Id = normalizedId;
@@ -427,6 +463,7 @@ namespace Lawn.Modding
 			Entry entry = new Entry();
 			entry.Definition = theOverride;
 			entry.ExcludeHelmTypeMask = theOverride.ExcludeHelmTypeMask;
+			entry.ExcludeZombieTypes = excludeZombieTypes;
 			lock (sLock)
 			{
 				List<string> oldKeys = new List<string>();
@@ -449,11 +486,18 @@ namespace Lawn.Modding
 		private static void RebuildSnapshotLocked()
 		{
 			int mask = 0;
+			HashSet<int> zombieTypes = new HashSet<int>();
 			foreach (Entry entry in sById.Values)
 			{
-				if (entry != null && entry.Definition != null && entry.Definition.IsActive) mask |= entry.ExcludeHelmTypeMask;
+				if (entry == null || entry.Definition == null || !entry.Definition.IsActive) continue;
+				mask |= entry.ExcludeHelmTypeMask;
+				if (entry.ExcludeZombieTypes != null)
+					for (int i = 0; i < entry.ExcludeZombieTypes.Length; i++) zombieTypes.Add(entry.ExcludeZombieTypes[i]);
 			}
 			sExcludeHelmMask = mask;
+			int[] types = new int[zombieTypes.Count];
+			zombieTypes.CopyTo(types);
+			sExcludeZombieTypes = types;
 			sHasAny = sById.Count > 0;
 		}
 
@@ -463,6 +507,9 @@ namespace Lawn.Modding
 		internal static bool IsMagnetTargetExcluded(Zombie theZombie)
 		{
 			if (theZombie == null) return false;
+			int[] excludedTypes = sExcludeZombieTypes;
+			for (int i = 0; i < excludedTypes.Length; i++)
+				if (excludedTypes[i] == (int)theZombie.mZombieType) return true;
 			int mask = sExcludeHelmMask;
 			if (mask == 0) return false;
 			int helmType = (int)theZombie.mHelmType;
@@ -582,7 +629,7 @@ namespace Lawn.Modding
 
 	/// <summary>
 	/// 一条大嘴花吞噬规则改造。Id 注册前是本地名，Register 返回后是 owner:local。
-	/// SeedType 必填；BiteInsteadOfSwallowZombieTypes / DigestionCountdown 可选（至少填一项才有意义）。
+	/// SeedType 必填；BiteInsteadOfSwallowZombieTypes / DigestionCountdown / BiteDamage 可选（至少填一项才有意义）。
 	/// 注册后修改定义对象的字段不会改变已生效规则，更新请重新 Register。
 	/// </summary>
 	public sealed class ModChomperOverride
@@ -603,6 +650,8 @@ namespace Lawn.Modding
 		/// 单位与引擎充能计数一致（100 ≈ 1 秒）；示例消化 25 秒 → 2500。
 		/// </summary>
 		public int? DigestionCountdown;
+		/// <summary>"啃咬而不吞噬"时每次造成的伤害（默认 40）；须 &gt;= 0。null 沿用原版 40。</summary>
+		public int? BiteDamage;
 		/// <summary>优先级，数值越大越优先；同优先级后注册的胜出。默认 0。</summary>
 		public int Priority;
 		public bool IsActive { get; internal set; }
@@ -616,6 +665,7 @@ namespace Lawn.Modding
 			public int SeedType;
 			public int[] BiteInsteadOfSwallowZombieTypes;
 			public int? DigestionCountdown;
+			public int? BiteDamage;
 			public int Priority;
 			public long Order;
 		}
@@ -667,6 +717,8 @@ namespace Lawn.Modding
 			if (theOverride.SeedType < 0) throw new ArgumentException("SeedType cannot be negative", "theOverride");
 			if (theOverride.DigestionCountdown.HasValue && theOverride.DigestionCountdown.Value <= 0)
 				throw new ArgumentException("DigestionCountdown must be positive when set", "theOverride");
+			if (theOverride.BiteDamage.HasValue && theOverride.BiteDamage.Value < 0)
+				throw new ArgumentException("BiteDamage cannot be negative", "theOverride");
 			if (theOverride.BiteInsteadOfSwallowZombieTypes != null)
 			{
 				foreach (int zt in theOverride.BiteInsteadOfSwallowZombieTypes)
@@ -681,6 +733,7 @@ namespace Lawn.Modding
 			entry.SeedType = theOverride.SeedType;
 			entry.BiteInsteadOfSwallowZombieTypes = theOverride.BiteInsteadOfSwallowZombieTypes != null ? (int[])theOverride.BiteInsteadOfSwallowZombieTypes.Clone() : null;
 			entry.DigestionCountdown = theOverride.DigestionCountdown;
+			entry.BiteDamage = theOverride.BiteDamage;
 			entry.Priority = theOverride.Priority;
 			lock (sLock)
 			{
@@ -756,6 +809,15 @@ namespace Lawn.Modding
 			Entry entry;
 			if (!TryGetEntry((int)theChomper.mSeedType, out entry)) return VanillaDigestionCountdown;
 			return entry.DigestionCountdown.HasValue ? entry.DigestionCountdown.Value : VanillaDigestionCountdown;
+		}
+
+		/// <summary>大嘴花吞噬缝：该大嘴花啃咬而不吞噬时的单次伤害；无改造/未设置时返回原版 40。</summary>
+		internal static int GetBiteDamage(Plant theChomper)
+		{
+			if (theChomper == null || !sHasAny) return 40;
+			Entry entry;
+			if (!TryGetEntry((int)theChomper.mSeedType, out entry)) return 40;
+			return entry.BiteDamage.HasValue ? entry.BiteDamage.Value : 40;
 		}
 
 		/// <summary>查询某卡种的吞噬规则定义（胜出条目）；无改造返回 null。</summary>
@@ -896,6 +958,10 @@ namespace Lawn.Modding
 		/// 示例成熟产 50 → COIN_LARGESUN。
 		/// </summary>
 		public int? BigSunCoinType;
+		/// <summary>幼苗期每次产出的阳光币数量（默认 1）；须 &gt; 0。</summary>
+		public int? SmallSunDropCount;
+		/// <summary>成熟期每次产出的阳光币数量（默认 1）；须 &gt; 0。</summary>
+		public int? BigSunDropCount;
 		/// <summary>优先级，数值越大越优先；同优先级后注册的胜出。默认 0。</summary>
 		public int Priority;
 		public bool IsActive { get; internal set; }
@@ -910,6 +976,8 @@ namespace Lawn.Modding
 			public int? GrowthCountdown;
 			public int? SmallSunCoinType;
 			public int? BigSunCoinType;
+			public int? SmallSunDropCount;
+			public int? BigSunDropCount;
 			public int Priority;
 			public long Order;
 		}
@@ -964,6 +1032,10 @@ namespace Lawn.Modding
 				throw new ArgumentException("SmallSunCoinType is not a valid CoinType value", "theOverride");
 			if (theOverride.BigSunCoinType.HasValue && (theOverride.BigSunCoinType.Value < 0 || theOverride.BigSunCoinType.Value >= Enum.GetValues(typeof(CoinType)).Length))
 				throw new ArgumentException("BigSunCoinType is not a valid CoinType value", "theOverride");
+			if (theOverride.SmallSunDropCount.HasValue && theOverride.SmallSunDropCount.Value <= 0)
+				throw new ArgumentException("SmallSunDropCount must be positive when set", "theOverride");
+			if (theOverride.BigSunDropCount.HasValue && theOverride.BigSunDropCount.Value <= 0)
+				throw new ArgumentException("BigSunDropCount must be positive when set", "theOverride");
 			if (!theOverride.GrowthCountdown.HasValue && !theOverride.SmallSunCoinType.HasValue && !theOverride.BigSunCoinType.HasValue)
 				throw new ArgumentException("At least one of GrowthCountdown / SmallSunCoinType / BigSunCoinType must be provided", "theOverride");
 			string normalizedId = owner + ":" + localId;
@@ -976,6 +1048,8 @@ namespace Lawn.Modding
 			entry.GrowthCountdown = theOverride.GrowthCountdown;
 			entry.SmallSunCoinType = theOverride.SmallSunCoinType;
 			entry.BigSunCoinType = theOverride.BigSunCoinType;
+			entry.SmallSunDropCount = theOverride.SmallSunDropCount;
+			entry.BigSunDropCount = theOverride.BigSunDropCount;
 			entry.Priority = theOverride.Priority;
 			lock (sLock)
 			{
@@ -1056,6 +1130,17 @@ namespace Lawn.Modding
 			if (!coinValue.HasValue) return false;
 			theCoin = (CoinType)coinValue.Value;
 			return true;
+		}
+
+		/// <summary>阳光菇生产缝：本次产出的阳光币数量（幼苗/成熟分别配置，默认 1）。</summary>
+		internal static int GetProductionDropCount(Plant theSunShroom)
+		{
+			if (theSunShroom == null || !sHasAny) return 1;
+			Entry entry;
+			if (!TryGetEntry((int)theSunShroom.mSeedType, out entry)) return 1;
+			bool isSmall = theSunShroom.mState == PlantState.STATE_SUNSHROOM_SMALL;
+			int? count = isSmall ? entry.SmallSunDropCount : entry.BigSunDropCount;
+			return count.HasValue && count.Value > 0 ? count.Value : 1;
 		}
 
 		/// <summary>查询某卡种的阳光菇改造定义（胜出条目）；无改造返回 null。</summary>
@@ -1166,11 +1251,12 @@ namespace Lawn.Modding
 		}
 	}
 
-	// ============================== ⑤ 火爆辣椒冰爆改造 ==============================
+	// ============================== ⑤ 整行效果改造（火爆辣椒等） ==============================
 
 	/// <summary>
-	/// 一条火爆辣椒改造规则。Id 注册前是本地名，Register 返回后是 owner:local。
-	/// SeedType / Damage 必填；FreezeTicks 可选。注册后修改定义对象的字段不会改变已生效规则，更新请重新 Register。
+	/// 一条整行效果改造规则（用于火爆辣椒及自定义卡种）。Id 注册前是本地名，Register 返回后是 owner:local。
+	/// SeedType / Damage 必填；其余字段可选，默认值保持原版火爆辣椒的当前行/灰烬旗标/清梯子语义。
+	/// 注册后修改定义对象的字段不会改变已生效规则，更新请重新 Register。
 	/// </summary>
 	public sealed class ModJalapenoOverride
 	{
@@ -1182,7 +1268,7 @@ namespace Lawn.Modding
 		public int SeedType = -1;
 		/// <summary>
 		/// 对本行僵尸造成的伤害（替代原版"低于 1800 血即死、否则扣 1800"的灰烬即死）。必填、非负。
-		/// 示例冰爆辣椒伤害 1000。沿用原版火爆辣椒的灰烬伤害通道（TakeDamage 18U 标志）。
+	/// 默认沿用原版火爆辣椒的灰烬伤害通道（TakeDamage 18U 标志）；配合 RowRange / DamageFlags / 附加状态可构造任意整行效果。
 		/// </summary>
 		public int Damage;
 		/// <summary>
@@ -1190,9 +1276,44 @@ namespace Lawn.Modding
 		/// null 或 &lt;= 0 表示不冰冻。示例冰冻 7 秒 → 700。设置时须 &gt; 0。
 		/// </summary>
 		public int? FreezeTicks;
+		/// <summary>效果波及的行范围（0=仅当前行，1=上下各一行，以此类推）；默认 0。负值拒绝。</summary>
+		public int RowRange;
+		/// <summary>覆盖伤害标志（位掩码，如 18U=灰烬伤害+溅射标记）；null 表示沿用防具优先归一后的灰烬标志。设置时须 &gt;= 0。</summary>
+		public int? DamageFlags;
+		/// <summary>冻结状态 Id（已注册状态）；为空/未设置时沿用内核僵尸冰冻状态 ModStatusRegistry.ZombieFreezeStatusId。</summary>
+		public string FreezeStatusId = string.Empty;
+		/// <summary>伤害后对幸存者施加的纯减速 tick（100≈1秒；走 ApplyChill，不附带定身）；null/&lt;=0 不施加。</summary>
+		public int? SlowTicks;
+		/// <summary>伤害后对幸存者施加的任意已注册僵尸状态 Id；空 = 不施加。</summary>
+		public string StatusEffectId = string.Empty;
+		/// <summary>StatusEffectId 的持续 tick；null 使用状态定义默认时长，设置时须 &gt; 0。</summary>
+		public int? StatusDurationTicks;
+		/// <summary>造成伤害前是否先清除目标已有寒冷/冰封效果（原版火爆辣椒路径默认清除）；默认 false（不改动既有状态）。</summary>
+		public bool ClearColdEffects;
+		/// <summary>是否顺手销毁效果行上的梯子（原版火爆辣椒行为）；默认 true。</summary>
+		public bool DestroyLadders = true;
+		/// <summary>是否同时影响同行（按 RowRange）倒戈到僵尸阵营的魅惑植物（原版行为）；默认 true。</summary>
+		public bool AffectHostilePlants = true;
 		/// <summary>优先级，数值越大越优先；同优先级后注册的胜出。默认 0。</summary>
 		public int Priority;
 		public bool IsActive { get; internal set; }
+	}
+
+	/// <summary>整行效果改造的快照配置（引擎缝读取；由 ModJalapenoRegistry.TryGetConfig(Plant, out ModJalapenoConfig) 返回）。</summary>
+	internal sealed class ModJalapenoConfig
+	{
+		public int Damage;
+		public int FreezeTicks;
+		public int RowRange;
+		public bool HasDamageFlags;
+		public int DamageFlags;
+		public string FreezeStatusId = string.Empty;
+		public int SlowTicks;
+		public string StatusEffectId = string.Empty;
+		public int? StatusDurationTicks;
+		public bool ClearColdEffects;
+		public bool DestroyLadders;
+		public bool AffectHostilePlants;
 	}
 
 	public static class ModJalapenoRegistry
@@ -1203,6 +1324,15 @@ namespace Lawn.Modding
 			public int SeedType;
 			public int Damage;
 			public int? FreezeTicks;
+			public int RowRange;
+			public int? DamageFlags;
+			public string FreezeStatusId;
+			public int? SlowTicks;
+			public string StatusEffectId;
+			public int? StatusDurationTicks;
+			public bool ClearColdEffects;
+			public bool DestroyLadders;
+			public bool AffectHostilePlants;
 			public int Priority;
 			public long Order;
 		}
@@ -1252,6 +1382,23 @@ namespace Lawn.Modding
 			if (theOverride.Damage < 0) throw new ArgumentException("Damage cannot be negative", "theOverride");
 			if (theOverride.FreezeTicks.HasValue && theOverride.FreezeTicks.Value <= 0)
 				throw new ArgumentException("FreezeTicks must be positive when set", "theOverride");
+			if (theOverride.RowRange < 0) throw new ArgumentException("RowRange cannot be negative", "theOverride");
+			if (theOverride.DamageFlags.HasValue && theOverride.DamageFlags.Value < 0)
+				throw new ArgumentException("DamageFlags cannot be negative", "theOverride");
+			if (theOverride.SlowTicks.HasValue && theOverride.SlowTicks.Value <= 0)
+				throw new ArgumentException("SlowTicks must be positive when set", "theOverride");
+			if (theOverride.StatusDurationTicks.HasValue && theOverride.StatusDurationTicks.Value <= 0)
+				throw new ArgumentException("StatusDurationTicks must be positive when set", "theOverride");
+			if (!string.IsNullOrWhiteSpace(theOverride.FreezeStatusId))
+			{
+				if (!ModStatusRegistry.TryGetStatusDefinition(theOverride.FreezeStatusId.Trim(), out _))
+					throw new ArgumentException("FreezeStatusId must reference a registered status", "theOverride");
+			}
+			if (!string.IsNullOrWhiteSpace(theOverride.StatusEffectId))
+			{
+				if (!ModStatusRegistry.TryGetStatusDefinition(theOverride.StatusEffectId.Trim(), out _))
+					throw new ArgumentException("StatusEffectId must reference a registered status", "theOverride");
+			}
 			string normalizedId = owner + ":" + localId;
 			theOverride.OwnerId = owner;
 			theOverride.Id = normalizedId;
@@ -1261,6 +1408,15 @@ namespace Lawn.Modding
 			entry.SeedType = theOverride.SeedType;
 			entry.Damage = theOverride.Damage;
 			entry.FreezeTicks = theOverride.FreezeTicks;
+			entry.RowRange = theOverride.RowRange;
+			entry.DamageFlags = theOverride.DamageFlags;
+			entry.FreezeStatusId = string.IsNullOrWhiteSpace(theOverride.FreezeStatusId) ? string.Empty : theOverride.FreezeStatusId.Trim();
+			entry.SlowTicks = theOverride.SlowTicks;
+			entry.StatusEffectId = string.IsNullOrWhiteSpace(theOverride.StatusEffectId) ? string.Empty : theOverride.StatusEffectId.Trim();
+			entry.StatusDurationTicks = theOverride.StatusDurationTicks;
+			entry.ClearColdEffects = theOverride.ClearColdEffects;
+			entry.DestroyLadders = theOverride.DestroyLadders;
+			entry.AffectHostilePlants = theOverride.AffectHostilePlants;
 			entry.Priority = theOverride.Priority;
 			lock (sLock)
 			{
@@ -1310,9 +1466,33 @@ namespace Lawn.Modding
 			return snapshot.TryGetValue(theSeedType, out theEntry);
 		}
 
+		/// <summary>整行效果缝：取该植物的完整快照配置；返回 false 表示无改造（调用方沿用原版灰烬即死）。</summary>
+		internal static bool TryGetConfig(Plant theJalapeno, out ModJalapenoConfig theConfig)
+		{
+			theConfig = null;
+			if (theJalapeno == null || !sHasAny) return false;
+			Entry entry;
+			if (!TryGetEntry((int)theJalapeno.mSeedType, out entry)) return false;
+			theConfig = new ModJalapenoConfig
+			{
+				Damage = entry.Damage,
+				FreezeTicks = entry.FreezeTicks.HasValue ? entry.FreezeTicks.Value : 0,
+				RowRange = entry.RowRange,
+				HasDamageFlags = entry.DamageFlags.HasValue,
+				DamageFlags = entry.DamageFlags.HasValue ? entry.DamageFlags.Value : 0,
+				FreezeStatusId = entry.FreezeStatusId ?? string.Empty,
+				SlowTicks = entry.SlowTicks.HasValue ? entry.SlowTicks.Value : 0,
+				StatusEffectId = entry.StatusEffectId ?? string.Empty,
+				StatusDurationTicks = entry.StatusDurationTicks,
+				ClearColdEffects = entry.ClearColdEffects,
+				DestroyLadders = entry.DestroyLadders,
+				AffectHostilePlants = entry.AffectHostilePlants
+			};
+			return true;
+		}
+
 		/// <summary>
-		/// 火爆辣椒缝：取该植物的冰爆配置。返回 true 表示注册了改造（theDamage 为伤害、theFreezeTicks 为冰冻时长，
-		/// 0 表示不冰冻），调用方按此结算；返回 false 表示无改造（调用方沿用原版灰烬即死）。
+		/// 兼容查询：取该植物的伤害与冰冻时长（0 表示不冰冻）。完整配置请使用 TryGetConfig(Plant, out ModJalapenoConfig)。
 		/// </summary>
 		internal static bool TryGetConfig(Plant theJalapeno, out int theDamage, out int theFreezeTicks)
 		{
@@ -1435,11 +1615,11 @@ namespace Lawn.Modding
 		}
 	}
 
-	// ============================== ⑤b 玉米投手黄油冰冻改造 ==============================
+	// ============================== ⑤b 黄油命中效果改造（玉米投手等） ==============================
 
 	/// <summary>
-	/// 一条玉米投手黄油冰冻改造规则。Id 注册前是本地名，Register 返回后是 owner:local。
-	/// FreezeTicks 必填（&gt; 0）；注册后修改定义对象的字段不会改变已生效规则，更新请重新 Register。
+	/// 一条黄油命中效果改造规则。Id 注册前是本地名，Register 返回后是 owner:local。
+	/// FreezeTicks 必填（&gt; 0）；冻结状态、减速与追加状态可选。注册后修改定义对象的字段不会改变已生效规则，更新请重新 Register。
 	/// 黄油投射物（PROJECTILE_BUTTER）全局唯一由玉米投手产生，故本改造为全局配置（不区分卡种）。
 	/// </summary>
 	public sealed class ModKernelPultOverride
@@ -1454,9 +1634,27 @@ namespace Lawn.Modding
 		/// 即“冰冻并减速”。必填、须 &gt; 0。占位 400（与原版黄油眩晕时长一致，精确时长待校准）。
 		/// </summary>
 		public int FreezeTicks;
+		/// <summary>冻结状态 Id（已注册状态）；为空/未设置时沿用核心冰冻状态 ModStatusRegistry.ZombieFreezeStatusId。</summary>
+		public string FreezeStatusId = string.Empty;
+		/// <summary>冻结后附加的纯减速 tick（100≈1秒；走 ApplyChill，不附带定身）；null/&lt;=0 不施加。</summary>
+		public int? SlowTicks;
+		/// <summary>命中后附加的任意已注册僵尸状态 Id；空 = 不施加。</summary>
+		public string StatusEffectId = string.Empty;
+		/// <summary>StatusEffectId 的持续 tick；null 使用状态定义默认时长，设置时须 &gt; 0。</summary>
+		public int? StatusDurationTicks;
 		/// <summary>优先级，数值越大越优先；同优先级后注册的胜出。默认 0。</summary>
 		public int Priority;
 		public bool IsActive { get; internal set; }
+	}
+
+	/// <summary>黄油命中效果改造的快照配置（引擎缝读取；由 ModKernelPultRegistry.TryGetConfig(out ModKernelPultConfig) 返回）。</summary>
+	public sealed class ModKernelPultConfig
+	{
+		public int FreezeTicks;
+		public string FreezeStatusId = string.Empty;
+		public int SlowTicks;
+		public string StatusEffectId = string.Empty;
+		public int? StatusDurationTicks;
 	}
 
 	public static class ModKernelPultRegistry
@@ -1465,6 +1663,10 @@ namespace Lawn.Modding
 		{
 			public ModKernelPultOverride Definition;
 			public int FreezeTicks;
+			public string FreezeStatusId;
+			public int? SlowTicks;
+			public string StatusEffectId;
+			public int? StatusDurationTicks;
 			public int Priority;
 			public long Order;
 		}
@@ -1489,7 +1691,7 @@ namespace Lawn.Modding
 		}
 
 		/// <summary>
-		/// 注册或覆盖一条玉米投手黄油冰冻改造。成功后返回同一定义，Id 已规范化为 owner:local。
+		/// 注册或覆盖一条黄油命中效果改造。成功后返回同一定义，Id 已规范化为 owner:local。
 		/// </summary>
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		public static ModKernelPultOverride Register(ModKernelPultOverride theOverride)
@@ -1511,6 +1713,20 @@ namespace Lawn.Modding
 					throw new ArgumentException("KernelPult override Id belongs to another owner; register under your own local name", "theOverride");
 			}
 			if (theOverride.FreezeTicks <= 0) throw new ArgumentException("FreezeTicks must be positive", "theOverride");
+			if (theOverride.SlowTicks.HasValue && theOverride.SlowTicks.Value <= 0)
+				throw new ArgumentException("SlowTicks must be positive when set", "theOverride");
+			if (theOverride.StatusDurationTicks.HasValue && theOverride.StatusDurationTicks.Value <= 0)
+				throw new ArgumentException("StatusDurationTicks must be positive when set", "theOverride");
+			if (!string.IsNullOrWhiteSpace(theOverride.FreezeStatusId))
+			{
+				if (!ModStatusRegistry.TryGetStatusDefinition(theOverride.FreezeStatusId.Trim(), out _))
+					throw new ArgumentException("FreezeStatusId must reference a registered status", "theOverride");
+			}
+			if (!string.IsNullOrWhiteSpace(theOverride.StatusEffectId))
+			{
+				if (!ModStatusRegistry.TryGetStatusDefinition(theOverride.StatusEffectId.Trim(), out _))
+					throw new ArgumentException("StatusEffectId must reference a registered status", "theOverride");
+			}
 			string normalizedId = owner + ":" + localId;
 			theOverride.OwnerId = owner;
 			theOverride.Id = normalizedId;
@@ -1518,6 +1734,10 @@ namespace Lawn.Modding
 			Entry entry = new Entry();
 			entry.Definition = theOverride;
 			entry.FreezeTicks = theOverride.FreezeTicks;
+			entry.FreezeStatusId = string.IsNullOrWhiteSpace(theOverride.FreezeStatusId) ? string.Empty : theOverride.FreezeStatusId.Trim();
+			entry.SlowTicks = theOverride.SlowTicks;
+			entry.StatusEffectId = string.IsNullOrWhiteSpace(theOverride.StatusEffectId) ? string.Empty : theOverride.StatusEffectId.Trim();
+			entry.StatusDurationTicks = theOverride.StatusDurationTicks;
 			entry.Priority = theOverride.Priority;
 			lock (sLock)
 			{
@@ -1570,7 +1790,25 @@ namespace Lawn.Modding
 			return true;
 		}
 
-		/// <summary>查询生效的黄油冰冻改造定义（胜出条目）；无改造返回 null。</summary>
+		/// <summary>黄油命中缝：取完整快照配置；返回 false 表示无改造（调用方沿用原版黄油眩晕）。</summary>
+		public static bool TryGetConfig(out ModKernelPultConfig theConfig)
+		{
+			theConfig = null;
+			if (!sHasAny) return false;
+			Entry entry = sEffective;
+			if (entry == null) return false;
+			theConfig = new ModKernelPultConfig
+			{
+				FreezeTicks = entry.FreezeTicks,
+				FreezeStatusId = entry.FreezeStatusId ?? string.Empty,
+				SlowTicks = entry.SlowTicks.HasValue ? entry.SlowTicks.Value : 0,
+				StatusEffectId = entry.StatusEffectId ?? string.Empty,
+				StatusDurationTicks = entry.StatusDurationTicks
+			};
+			return true;
+		}
+
+		/// <summary>查询生效的黄油命中效果改造定义（胜出条目）；无改造返回 null。</summary>
 		public static ModKernelPultOverride GetEffectiveOverride()
 		{
 			Entry entry = sEffective;
@@ -1680,7 +1918,7 @@ namespace Lawn.Modding
 
 	/// <summary>
 	/// 一条土豆地雷改造规则。Id 注册前是本地名，Register 返回后是 owner:local。
-	/// SeedType 必填；EmergeCountdown / ExplosionRadius / ExplosionRowRange 可选。
+	/// SeedType 必填；EmergeCountdown / ExplosionRadius / ExplosionRowRange / ExplosionDamage / ExplosionDamageFlags / DestroyLadders 可选。
 	/// 注册后修改定义对象的字段不会改变已生效规则，更新请重新 Register。
 	/// </summary>
 	public sealed class ModPotatoMineOverride
@@ -1705,6 +1943,12 @@ namespace Lawn.Modding
 		/// 爆炸行范围：爆炸波及的上下行数（0 = 仅本行）。null 表示原版 0。示例与樱桃炸弹相同 → 1（波及相邻行）。设置时须 &gt;= 0。
 		/// </summary>
 		public int? ExplosionRowRange;
+		/// <summary>爆炸伤害（默认 1800）；须 &gt;= 0。null 沿用原版 1800。与 ExplosionDamageFlags 一起可替代灰烬即死语义。</summary>
+		public int? ExplosionDamage;
+		/// <summary>爆炸伤害标志（位掩码，如 18=原版灰烬+溅射标记）；null 沿用防具优先归一后的灰烬标志。设置时须 &gt;= 0。</summary>
+		public int? ExplosionDamageFlags;
+		/// <summary>爆炸是否销毁范围内的梯子（原版 KillAllZombiesInRadius 行为）；默认 true。</summary>
+		public bool DestroyLadders = true;
 		/// <summary>优先级，数值越大越优先；同优先级后注册的胜出。默认 0。</summary>
 		public int Priority;
 		public bool IsActive { get; internal set; }
@@ -1719,6 +1963,9 @@ namespace Lawn.Modding
 			public int? EmergeCountdown;
 			public int? ExplosionRadius;
 			public int? ExplosionRowRange;
+			public int? ExplosionDamage;
+			public int? ExplosionDamageFlags;
+			public bool DestroyLadders;
 			public int Priority;
 			public long Order;
 		}
@@ -1771,6 +2018,10 @@ namespace Lawn.Modding
 				throw new ArgumentException("ExplosionRadius must be positive when set", "theOverride");
 			if (theOverride.ExplosionRowRange.HasValue && theOverride.ExplosionRowRange.Value < 0)
 				throw new ArgumentException("ExplosionRowRange cannot be negative", "theOverride");
+			if (theOverride.ExplosionDamage.HasValue && theOverride.ExplosionDamage.Value < 0)
+				throw new ArgumentException("ExplosionDamage cannot be negative", "theOverride");
+			if (theOverride.ExplosionDamageFlags.HasValue && theOverride.ExplosionDamageFlags.Value < 0)
+				throw new ArgumentException("ExplosionDamageFlags cannot be negative", "theOverride");
 			string normalizedId = owner + ":" + localId;
 			theOverride.OwnerId = owner;
 			theOverride.Id = normalizedId;
@@ -1781,6 +2032,9 @@ namespace Lawn.Modding
 			entry.EmergeCountdown = theOverride.EmergeCountdown;
 			entry.ExplosionRadius = theOverride.ExplosionRadius;
 			entry.ExplosionRowRange = theOverride.ExplosionRowRange;
+			entry.ExplosionDamage = theOverride.ExplosionDamage;
+			entry.ExplosionDamageFlags = theOverride.ExplosionDamageFlags;
+			entry.DestroyLadders = theOverride.DestroyLadders;
 			entry.Priority = theOverride.Priority;
 			lock (sLock)
 			{
@@ -1852,14 +2106,31 @@ namespace Lawn.Modding
 		/// </summary>
 		internal static bool TryGetExplosionConfig(Plant thePotato, out int theRadius, out int theRowRange)
 		{
+			int damage, damageFlags;
+			bool destroyLadders;
+			return TryGetExplosionConfig(thePotato, out theRadius, out theRowRange, out damage, out damageFlags, out destroyLadders);
+		}
+
+		/// <summary>
+		/// 土豆地雷缝（爆炸完整配置）：半径/行范围/伤害/伤害标志/是否清梯子。
+		/// 未设字段回退原版：半径 60、行范围 0、伤害 1800、标志 -1（调用方以防具优先归一灰烬标志）、清梯子 true。
+		/// </summary>
+		internal static bool TryGetExplosionConfig(Plant thePotato, out int theRadius, out int theRowRange, out int theDamage, out int theDamageFlags, out bool theDestroyLadders)
+		{
 			theRadius = 60;
 			theRowRange = 0;
+			theDamage = 1800;
+			theDamageFlags = -1;
+			theDestroyLadders = true;
 			if (thePotato == null) return false;
 			if (!sHasAny) return false;
 			Entry entry;
 			if (!TryGetEntry((int)thePotato.mSeedType, out entry)) return false;
 			if (entry.ExplosionRadius.HasValue) theRadius = entry.ExplosionRadius.Value;
 			if (entry.ExplosionRowRange.HasValue) theRowRange = entry.ExplosionRowRange.Value;
+			if (entry.ExplosionDamage.HasValue) theDamage = entry.ExplosionDamage.Value;
+			if (entry.ExplosionDamageFlags.HasValue) theDamageFlags = entry.ExplosionDamageFlags.Value;
+			theDestroyLadders = entry.DestroyLadders;
 			return true;
 		}
 
@@ -1971,10 +2242,10 @@ namespace Lawn.Modding
 		}
 	}
 
-	// ============================== ⑦ 胆小菇躲藏无视改造 ==============================
+	// ============================== ⑦ 胆小菇躲藏状态改造 ==============================
 
 	/// <summary>
-	/// 一条胆小菇躲藏无视改造规则。Id 注册前是本地名，Register 返回后是 owner:local。
+	/// 一条胆小菇躲藏状态改造规则。Id 注册前是本地名，Register 返回后是 owner:local。
 	/// SeedType / HideStatusId 必填。注册后修改定义对象的字段不会改变已生效规则，更新请重新 Register。
 	/// </summary>
 	public sealed class ModScaredyShroomOverride
@@ -1991,6 +2262,8 @@ namespace Lawn.Modding
 		/// 从而使僵尸索敌无视躲藏中的胆小菇（不啃食、不碾压，径直走过）。必填、非空。
 		/// </summary>
 		public string HideStatusId = string.Empty;
+		/// <summary>躲藏状态施加时长（tick，100≈1秒）；null 沿用默认 HideStatusDurationTicks（离开躲藏时由状态机主动移除）。设置时须 &gt; 0。</summary>
+		public int? HideStatusDurationTicks;
 		/// <summary>优先级，数值越大越优先；同优先级后注册的胜出。默认 0。</summary>
 		public int Priority;
 		public bool IsActive { get; internal set; }
@@ -2003,6 +2276,7 @@ namespace Lawn.Modding
 			public ModScaredyShroomOverride Definition;
 			public int SeedType;
 			public string HideStatusId;
+			public int? HideStatusDurationTicks;
 			public int Priority;
 			public long Order;
 		}
@@ -2062,6 +2336,8 @@ namespace Lawn.Modding
 				throw new ArgumentException("HideStatusId must target plants", "theOverride");
 			if (!hideStatus.IgnoredByZombieTargeting)
 				throw new ArgumentException("HideStatusId must set IgnoredByZombieTargeting=true", "theOverride");
+			if (theOverride.HideStatusDurationTicks.HasValue && theOverride.HideStatusDurationTicks.Value <= 0)
+				throw new ArgumentException("HideStatusDurationTicks must be positive when set", "theOverride");
 			string normalizedId = owner + ":" + localId;
 			theOverride.OwnerId = owner;
 			theOverride.Id = normalizedId;
@@ -2070,6 +2346,7 @@ namespace Lawn.Modding
 			entry.Definition = theOverride;
 			entry.SeedType = theOverride.SeedType;
 			entry.HideStatusId = hideStatusId;
+			entry.HideStatusDurationTicks = theOverride.HideStatusDurationTicks;
 			entry.Priority = theOverride.Priority;
 			lock (sLock)
 			{
@@ -2131,6 +2408,15 @@ namespace Lawn.Modding
 			if (string.IsNullOrEmpty(entry.HideStatusId)) return false;
 			theStatusId = entry.HideStatusId;
 			return true;
+		}
+
+		/// <summary>胆小菇躲藏缝：取该植物躲藏状态的施加时长；无改造/未设置时返回默认 HideStatusDurationTicks。</summary>
+		internal static int GetHideStatusDuration(Plant theShroom)
+		{
+			if (theShroom == null || !sHasAny) return HideStatusDurationTicks;
+			Entry entry;
+			if (!TryGetEntry((int)theShroom.mSeedType, out entry)) return HideStatusDurationTicks;
+			return entry.HideStatusDurationTicks.HasValue ? entry.HideStatusDurationTicks.Value : HideStatusDurationTicks;
 		}
 
 		/// <summary>给定植物状态是否属于胆小菇躲藏状态（lowering / scared / raising）。</summary>
@@ -2269,6 +2555,14 @@ namespace Lawn.Modding
 		/// 示例大嘴花"前方2.5格" → 200。设置时须 &gt; 0。
 		/// </summary>
 		public int? ForwardWidth;
+		/// <summary>相对原版攻击矩形的 X 偏移（像素，可负）；默认 0。</summary>
+		public int? XOffset;
+		/// <summary>相对原版攻击矩形的 Y 偏移（像素，可负）；默认 0。</summary>
+		public int? YOffset;
+		/// <summary>攻击矩形宽度（像素，覆盖原版宽度；与 ForwardWidth 二选一，Width 优先）；null 保持原版宽度。设置时须 &gt; 0。</summary>
+		public int? Width;
+		/// <summary>攻击矩形高度（像素，覆盖原版高度）；null 保持原版高度。设置时须 &gt; 0。</summary>
+		public int? Height;
 		/// <summary>优先级，数值越大越优先；同优先级后注册的胜出。默认 0。</summary>
 		public int Priority;
 		public bool IsActive { get; internal set; }
@@ -2281,6 +2575,10 @@ namespace Lawn.Modding
 			public ModPlantAttackRangeOverride Definition;
 			public int SeedType;
 			public int? ForwardWidth;
+			public int? XOffset;
+			public int? YOffset;
+			public int? Width;
+			public int? Height;
 			public int Priority;
 			public long Order;
 		}
@@ -2332,6 +2630,10 @@ namespace Lawn.Modding
 			if (theOverride.SeedType < 0) throw new ArgumentException("SeedType cannot be negative", "theOverride");
 			if (theOverride.ForwardWidth.HasValue && theOverride.ForwardWidth.Value <= 0)
 				throw new ArgumentException("ForwardWidth must be positive when set", "theOverride");
+			if (theOverride.Width.HasValue && theOverride.Width.Value <= 0)
+				throw new ArgumentException("Width must be positive when set", "theOverride");
+			if (theOverride.Height.HasValue && theOverride.Height.Value <= 0)
+				throw new ArgumentException("Height must be positive when set", "theOverride");
 			string normalizedId = owner + ":" + localId;
 			theOverride.OwnerId = owner;
 			theOverride.Id = normalizedId;
@@ -2340,6 +2642,10 @@ namespace Lawn.Modding
 			entry.Definition = theOverride;
 			entry.SeedType = theOverride.SeedType;
 			entry.ForwardWidth = theOverride.ForwardWidth;
+			entry.XOffset = theOverride.XOffset;
+			entry.YOffset = theOverride.YOffset;
+			entry.Width = theOverride.Width;
+			entry.Height = theOverride.Height;
 			entry.Priority = theOverride.Priority;
 			lock (sLock)
 			{
@@ -2400,6 +2706,27 @@ namespace Lawn.Modding
 			if (!TryGetEntry((int)thePlant.mSeedType, out entry)) return false;
 			if (!entry.ForwardWidth.HasValue) return false;
 			theForwardWidth = entry.ForwardWidth.Value;
+			return true;
+		}
+
+		/// <summary>
+		/// 攻击矩形改造缝：取 X/Y 偏移与宽高覆盖。返回 true 表示至少覆盖了偏移/宽高之一；
+		/// 未设置项以 0 返回（调用方对 width/height &lt;= 0 保持原版值）。仅设置 ForwardWidth 的旧规则返回 false（走 TryGetForwardWidth）。
+		/// </summary>
+		internal static bool TryGetRectOverride(Plant thePlant, out int theXOffset, out int theYOffset, out int theWidth, out int theHeight)
+		{
+			theXOffset = 0;
+			theYOffset = 0;
+			theWidth = 0;
+			theHeight = 0;
+			if (thePlant == null || !sHasAny) return false;
+			Entry entry;
+			if (!TryGetEntry((int)thePlant.mSeedType, out entry)) return false;
+			if (!entry.XOffset.HasValue && !entry.YOffset.HasValue && !entry.Width.HasValue && !entry.Height.HasValue) return false;
+			theXOffset = entry.XOffset.HasValue ? entry.XOffset.Value : 0;
+			theYOffset = entry.YOffset.HasValue ? entry.YOffset.Value : 0;
+			theWidth = entry.Width.HasValue ? entry.Width.Value : 0;
+			theHeight = entry.Height.HasValue ? entry.Height.Value : 0;
 			return true;
 		}
 
@@ -2764,8 +3091,25 @@ namespace Lawn.Modding
 	// ============================== ⑩ 原版子弹调优 ==============================
 
 	/// <summary>
+	/// 原版子弹命中后的附加效果规则（可多条）：命中僵尸后按顺序施加一个已注册状态。
+	/// 与 ModProjectileTuningOverride.Effects 配合使用；不会改变原版弹种伤害/结算流程。
+	/// </summary>
+	public sealed class ModProjectileEffectRule
+	{
+		/// <summary>要施加的已注册状态 Id（须 TargetEntity 为 Zombie 或 Both）；必填。</summary>
+		public string StatusEffectId = string.Empty;
+		/// <summary>状态持续时长（tick，100≈1秒）；null 使用状态定义默认时长，设置时须 &gt; 0。</summary>
+		public int? DurationTicks;
+		/// <summary>施加层数（默认 1）；设置时须 &gt; 0。</summary>
+		public int? Stacks;
+		/// <summary>可选目标过滤：仅对这些 ZombieType 生效；null/空 = 所有僵尸。</summary>
+		public int[] ZombieTypes;
+	}
+
+	/// <summary>
 	/// 一条原版子弹调优规则。Id 注册前是本地名，Register 返回后是 owner:local。
-	/// ProjectileType 必填；Damage / StraightenAfterAgeTicks 至少填一项，同一弹种仅胜出条目生效。
+	/// ProjectileType 必填；Damage / LifetimeTicks / IgnoreZombieRow / AddDamageFlags / Effects /
+	/// StraightenAfterAgeTicks / 帧伤至少填一项，同一弹种仅胜出条目生效。
 	/// StraightenAfterAgeTicks 仅对 MOTION_STAR 弹道生效（如 PROJECTILE_STAR）：达到该弹龄后垂直速度归零、
 	/// 水平速度改为 StraightenSpeedX（默认 3.33），并把 mRow 更新为当前所在行；适用于"杨桃星星飞约2格后改直线"。
 	/// </summary>
@@ -2781,6 +3125,14 @@ namespace Lawn.Modding
 		public int? RequiredMotionType;
 		/// <summary>基础伤害覆盖（>=0）；null 沿用原版 ProjectileDefinition.mDamage。</summary>
 		public int? Damage;
+		/// <summary>弹体寿命上限（tick，&gt;0）：超过即销毁；null 表示不按寿命销毁。对所有弹道生效。</summary>
+		public int? LifetimeTicks;
+		/// <summary>是否忽略发射行做碰撞判定（true=按实际坐标跨行命中）；默认 false（保持原版行判定）。</summary>
+		public bool IgnoreZombieRow;
+		/// <summary>命中时额外按位或进伤害标志的位掩码（如 4=冰冻减速 bit2、16=灰烬 bit4、任意组合）；null/0 不改。</summary>
+		public int? AddDamageFlags;
+		/// <summary>命中后附加的任意状态效果列表（可多条，按顺序施加；空/null=无）。每条规则命中僵尸后走 ModStatusRegistry.ApplyStatus。</summary>
+		public List<ModProjectileEffectRule> Effects;
 		/// <summary>MOTION_STAR 弹道变轨弹龄（>0，100≈1 秒）；达到后 mVelY=0、mVelX=StraightenSpeedX、mRow 锁定当前行。null 不变轨。</summary>
 		public int? StraightenAfterAgeTicks;
 		/// <summary>变轨后的水平速度（默认 3.33；设置时须 >0 且为有限值，并且必须同时设置 StraightenAfterAgeTicks）。</summary>
@@ -2806,6 +3158,10 @@ namespace Lawn.Modding
 			public int ProjectileType;
 			public int? RequiredMotionType;
 			public int? Damage;
+			public int? LifetimeTicks;
+			public bool IgnoreZombieRow;
+			public int? AddDamageFlags;
+			public ModProjectileEffectRule[] Effects;
 			public int? StraightenAfterAgeTicks;
 			public float StraightenSpeedX;
 			public int? FrameDamagePerTick;
@@ -2862,6 +3218,45 @@ namespace Lawn.Modding
 				throw new ArgumentException("RequiredMotionType must be a valid ProjectileMotion value", "theOverride");
 			if (theOverride.Damage.HasValue && theOverride.Damage.Value < 0)
 				throw new ArgumentException("Damage cannot be negative", "theOverride");
+			if (theOverride.LifetimeTicks.HasValue && theOverride.LifetimeTicks.Value <= 0)
+				throw new ArgumentException("LifetimeTicks must be positive when set", "theOverride");
+			if (theOverride.AddDamageFlags.HasValue && theOverride.AddDamageFlags.Value < 0)
+				throw new ArgumentException("AddDamageFlags cannot be negative", "theOverride");
+			ModProjectileEffectRule[] effectSnapshot = null;
+			if (theOverride.Effects != null && theOverride.Effects.Count > 0)
+			{
+				effectSnapshot = new ModProjectileEffectRule[theOverride.Effects.Count];
+				for (int i = 0; i < theOverride.Effects.Count; i++)
+				{
+					ModProjectileEffectRule rule = theOverride.Effects[i];
+					if (rule == null) throw new ArgumentException("Effects cannot contain null entries", "theOverride");
+					if (string.IsNullOrWhiteSpace(rule.StatusEffectId))
+						throw new ArgumentException("Effects.StatusEffectId is required", "theOverride");
+					string statusId = rule.StatusEffectId.Trim();
+					ModStatusDefinition statusDef = ModStatusRegistry.GetStatusDefinition(statusId);
+					if (statusDef == null) throw new ArgumentException("Effects.StatusEffectId must reference a registered status", "theOverride");
+					if (statusDef.TargetEntity != ModStatusTarget.Zombie && statusDef.TargetEntity != ModStatusTarget.Both)
+						throw new ArgumentException("Effects.StatusEffectId must target zombies", "theOverride");
+					if (rule.DurationTicks.HasValue && rule.DurationTicks.Value <= 0)
+						throw new ArgumentException("Effects.DurationTicks must be positive when set", "theOverride");
+					if (rule.Stacks.HasValue && rule.Stacks.Value <= 0)
+						throw new ArgumentException("Effects.Stacks must be positive when set", "theOverride");
+					int[] zombieTypes = null;
+					if (rule.ZombieTypes != null && rule.ZombieTypes.Length > 0)
+					{
+						zombieTypes = (int[])rule.ZombieTypes.Clone();
+						for (int z = 0; z < zombieTypes.Length; z++)
+							if (zombieTypes[z] < 0 || zombieTypes[z] >= (int)ZombieType.NUM_ZOMBIE_TYPES)
+								throw new ArgumentException("Effects.ZombieTypes contains an invalid ZombieType value", "theOverride");
+					}
+					ModProjectileEffectRule copy = new ModProjectileEffectRule();
+					copy.StatusEffectId = statusId;
+					copy.DurationTicks = rule.DurationTicks;
+					copy.Stacks = rule.Stacks;
+					copy.ZombieTypes = zombieTypes;
+					effectSnapshot[i] = copy;
+				}
+			}
 			if (theOverride.StraightenAfterAgeTicks.HasValue && theOverride.StraightenAfterAgeTicks.Value <= 0)
 				throw new ArgumentException("StraightenAfterAgeTicks must be positive when set", "theOverride");
 			if (theOverride.StraightenSpeedX.HasValue)
@@ -2888,8 +3283,10 @@ namespace Lawn.Modding
 			{
 				throw new ArgumentException("RetargetAfterTarget requires FrameDamagePerTick", "theOverride");
 			}
-			if (!theOverride.Damage.HasValue && !theOverride.StraightenAfterAgeTicks.HasValue && !hasFrameConfig)
-				throw new ArgumentException("At least one of Damage / StraightenAfterAgeTicks / FrameDamagePerTick must be provided", "theOverride");
+			if (!theOverride.Damage.HasValue && !theOverride.StraightenAfterAgeTicks.HasValue && !hasFrameConfig
+				&& !theOverride.LifetimeTicks.HasValue && !theOverride.IgnoreZombieRow && !theOverride.AddDamageFlags.HasValue
+				&& effectSnapshot == null && !theOverride.RetargetAfterTarget)
+				throw new ArgumentException("At least one of Damage / LifetimeTicks / IgnoreZombieRow / AddDamageFlags / Effects / StraightenAfterAgeTicks / FrameDamagePerTick must be provided", "theOverride");
 			string normalizedId = owner + ":" + localId;
 			theOverride.OwnerId = owner;
 			theOverride.Id = normalizedId;
@@ -2899,6 +3296,10 @@ namespace Lawn.Modding
 			entry.ProjectileType = theOverride.ProjectileType;
 			entry.RequiredMotionType = theOverride.RequiredMotionType;
 			entry.Damage = theOverride.Damage;
+			entry.LifetimeTicks = theOverride.LifetimeTicks;
+			entry.IgnoreZombieRow = theOverride.IgnoreZombieRow;
+			entry.AddDamageFlags = theOverride.AddDamageFlags;
+			entry.Effects = effectSnapshot;
 			entry.StraightenAfterAgeTicks = theOverride.StraightenAfterAgeTicks;
 			entry.StraightenSpeedX = theOverride.StraightenSpeedX.HasValue ? theOverride.StraightenSpeedX.Value : 3.33f;
 			entry.FrameDamagePerTick = theOverride.FrameDamagePerTick;
@@ -2985,6 +3386,47 @@ namespace Lawn.Modding
 			Entry entry;
 			if (!TryGetAnyEntry(theProjectileType, out entry) || !entry.Damage.HasValue) return theBaseDamage;
 			return entry.Damage.Value;
+		}
+
+		/// <summary>寿命/行/伤害标志调优查询：返回生效规则是否存在，以及 LifetimeTicks（0=不限）、IgnoreZombieRow、AddDamageFlags（0=无）。</summary>
+		public static bool TryGetExtraBehavior(int theProjectileType, int theMotionType, out int theLifetimeTicks, out bool theIgnoreZombieRow, out int theAddDamageFlags)
+		{
+			theLifetimeTicks = 0;
+			theIgnoreZombieRow = false;
+			theAddDamageFlags = 0;
+			Entry entry;
+			if (!TryGetEntry(theProjectileType, theMotionType, out entry)) return false;
+			theLifetimeTicks = entry.LifetimeTicks.HasValue ? entry.LifetimeTicks.Value : 0;
+			theIgnoreZombieRow = entry.IgnoreZombieRow;
+			theAddDamageFlags = entry.AddDamageFlags.HasValue ? entry.AddDamageFlags.Value : 0;
+			return theLifetimeTicks > 0 || theIgnoreZombieRow || theAddDamageFlags != 0;
+		}
+
+		/// <summary>
+		/// 命中附加效果缝：按生效规则顺序向目标僵尸施加 Effects 中的任意已注册状态；
+		/// 支持 ZombieTypes 过滤、DurationTicks/Stacks 覆盖；无 Effects 时零开销返回。
+		/// </summary>
+		internal static void ApplyEffects(int theProjectileType, int theMotionType, Zombie theZombie, object theSource)
+		{
+			if (theZombie == null || !sHasAny) return;
+			Entry entry;
+			if (!TryGetEntry(theProjectileType, theMotionType, out entry)) return;
+			ModProjectileEffectRule[] effects = entry.Effects;
+			if (effects == null || effects.Length == 0) return;
+			for (int i = 0; i < effects.Length; i++)
+			{
+				if (theZombie.mDead || theZombie.IsDeadOrDying()) return;
+				ModProjectileEffectRule rule = effects[i];
+				if (rule == null) continue;
+				if (rule.ZombieTypes != null && rule.ZombieTypes.Length > 0)
+				{
+					bool matched = false;
+					for (int z = 0; z < rule.ZombieTypes.Length; z++)
+						if (rule.ZombieTypes[z] == (int)theZombie.mZombieType) { matched = true; break; }
+					if (!matched) continue;
+				}
+				ModStatusRegistry.ApplyStatus(theZombie, rule.StatusEffectId, rule.DurationTicks ?? -1, rule.Stacks ?? 1, theSource);
+			}
 		}
 
 		/// <summary>查询某弹种是否设置了伤害覆盖。</summary>

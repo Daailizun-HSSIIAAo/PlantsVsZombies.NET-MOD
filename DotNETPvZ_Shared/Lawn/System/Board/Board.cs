@@ -9474,7 +9474,8 @@ namespace Lawn
 		}
 
 		
-		public int KillAllZombiesInRadius(int theRow, int theX, int theY, int theRadius, int theRowRange, bool theBurn, int theDamageRangeFlags)
+		public int KillAllZombiesInRadius(int theRow, int theX, int theY, int theRadius, int theRowRange, bool theBurn, int theDamageRangeFlags,
+			int theExplosionDamage = 1800, int theExplosionDamageFlags = -1, bool theDestroyLadders = true)
 		{
 			int num = 0;
 			int count = this.mZombies.Count;
@@ -9498,9 +9499,11 @@ namespace Lawn
 						}
 						else
 						{
-							// MOD 防具优先判定：MOD 开启时灰烬爆炸伤害去掉 bit1 溅射标记，盾/盔顺序吸收
-							//（bit4 灰烬死标记保留）；未开启时原样返回 18U。
-							zombie.TakeDamage(1800, Lawn.Modding.ModArmorPriorityRegistry.NormalizeAshFlags(18U));
+							// MOD 爆炸伤害可配置；未显式给标志时沿用防具优先归一后的灰烬标志（去 bit1 溅射、保留 bit4 灰烬死标记）。
+							uint explosionFlags = theExplosionDamageFlags >= 0
+								? (uint)theExplosionDamageFlags
+								: Lawn.Modding.ModArmorPriorityRegistry.NormalizeAshFlags(18U);
+							zombie.TakeDamage(theExplosionDamage, explosionFlags);
 						}
 						if (!flag && zombie.IsDeadOrDying())
 						{
@@ -9520,23 +9523,26 @@ namespace Lawn
 					if (rowDiff > theRowRange || rowDiff < -theRowRange) continue;
 					if (GameConstants.GetCircleRectOverlap(theX, theY, theRadius, hostile.GetPlantRect()))
 					{
-						Lawn.Modding.ModPlantDamageApi.Damage(hostile, 1800, Lawn.Modding.ModPlantDamageKind.Special, null, 0U);
+						Lawn.Modding.ModPlantDamageApi.Damage(hostile, theExplosionDamage, Lawn.Modding.ModPlantDamageKind.Special, null, 0U);
 					}
 				}
 			}
-			int num3 = this.PixelToGridXKeepOnBoard(theX, theY);
-			int num4 = this.PixelToGridYKeepOnBoard(theX, theY);
-			int num5 = -1;
-			GridItem gridItem = null;
-			while (this.IterateGridItems(ref gridItem, ref num5))
+			if (theDestroyLadders)
 			{
-				if (gridItem.mGridItemType == GridItemType.GRIDITEM_LADDER)
+				int num3 = this.PixelToGridXKeepOnBoard(theX, theY);
+				int num4 = this.PixelToGridYKeepOnBoard(theX, theY);
+				int num5 = -1;
+				GridItem gridItem = null;
+				while (this.IterateGridItems(ref gridItem, ref num5))
 				{
-					int num6 = gridItem.mGridX - num3;
-					int num7 = gridItem.mGridY - num4;
-					if (num6 <= theRowRange && num6 >= -theRowRange && num7 <= theRowRange && num7 >= -theRowRange)
+					if (gridItem.mGridItemType == GridItemType.GRIDITEM_LADDER)
 					{
-						gridItem.GridItemDie();
+						int num6 = gridItem.mGridX - num3;
+						int num7 = gridItem.mGridY - num4;
+						if (num6 <= theRowRange && num6 >= -theRowRange && num7 <= theRowRange && num7 >= -theRowRange)
+						{
+							gridItem.GridItemDie();
+						}
 					}
 				}
 			}
